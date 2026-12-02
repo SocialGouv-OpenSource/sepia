@@ -37,7 +37,7 @@ func readSaid(data string) (State, string) {
 
 func TestTheStateIsWrittenWholeAndReadBack(t *testing.T) {
 	data := dataRoot(t)
-	written := State{Theme: "dark", Window: &Window{X: -20, Y: 30, Width: 1200, Height: 800, Maximised: true}}
+	written := State{Theme: "dark", Language: "fr", Window: &Window{X: -20, Y: 30, Width: 1200, Height: 800, Maximised: true}}
 	if err := Write(data, written); err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +56,17 @@ func TestTheStateIsWrittenWholeAndReadBack(t *testing.T) {
 	if err := Write(data, State{Theme: "light"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := readSaid(data); got.Theme != "light" || got.Window != nil {
+	if got, _ := readSaid(data); got.Theme != "light" || got.Language != "system" || got.Window != nil {
 		t.Errorf("the second write reads %+v", got)
+	}
+	if raw, _ := os.ReadFile(Path(data)); strings.Contains(string(raw), "language") {
+		t.Errorf("the language of the system is written: %s", raw)
 	}
 }
 
 func TestAFileThatIsNotThereIsTheDefault(t *testing.T) {
 	got, said := readSaid(dataRoot(t))
-	if !reflect.DeepEqual(got, State{Theme: "system"}) || said != "" {
+	if !reflect.DeepEqual(got, State{Theme: "system", Language: "system"}) || said != "" {
 		t.Errorf("%+v, said %q", got, said)
 	}
 }
@@ -147,6 +150,40 @@ func TestAFieldOutOfShapeIsDroppedAndSaidOnce(t *testing.T) {
 	}
 }
 
+// TestAKeptLanguageIsOneOfTheChoices: a choice of the closed list is read as it is, "" as the
+// system's, and any other value is dropped and said once; the file is left as it is.
+func TestAKeptLanguageIsOneOfTheChoices(t *testing.T) {
+	for _, each := range []struct {
+		file, language string
+		lines          int
+	}{
+		{`{"version":1,"theme":"dark","language":"fr"}`, "fr", 0},
+		{`{"version":1,"theme":"dark","language":"en"}`, "en", 0},
+		{`{"version":1,"theme":"dark","language":"system"}`, "system", 0},
+		{`{"version":1,"theme":"dark","language":""}`, "system", 0},
+		{`{"version":1,"theme":"dark"}`, "system", 0},
+		{`{"version":1,"theme":"dark","language":"de"}`, "system", 1},
+		{`{"version":1,"theme":"dark","language":"FR"}`, "system", 1},
+		{`{"version":1,"theme":"dark","language":"fr-FR"}`, "system", 1},
+		{`{"version":1,"theme":"dark","language":1}`, "system", 1},
+		{`{"version":1,"theme":"dark","language":null}`, "system", 1},
+		{`{"version":1,"theme":"dark","language":["fr"]}`, "system", 1},
+	} {
+		data := dataRoot(t)
+		plant(t, data, each.file)
+		got, said := readSaid(data)
+		if got.Language != each.language || got.Theme != "dark" || strings.Count(said, "\n") != each.lines {
+			t.Errorf("%s is read as %+v, said %q", each.file, got, said)
+		}
+		if each.lines == 1 && !strings.Contains(said, "langue") {
+			t.Errorf("%s: what is said names no language: %q", each.file, said)
+		}
+		if raw, _ := os.ReadFile(Path(data)); string(raw) != each.file {
+			t.Errorf("%s was written back as %s", each.file, raw)
+		}
+	}
+}
+
 func TestTheFileIsReplacedAndNeverWrittenThrough(t *testing.T) {
 	data := dataRoot(t)
 	plant(t, data, `{"version":1,"theme":"dark"}`)
@@ -183,7 +220,7 @@ func TestTheFileIsReplacedAndNeverWrittenThrough(t *testing.T) {
 
 func TestAStateOutOfShapeIsNotWritten(t *testing.T) {
 	data := dataRoot(t)
-	for _, state := range []State{{Theme: "blue"}, {Theme: "dark", Window: &Window{Width: -1, Height: 1}}} {
+	for _, state := range []State{{Theme: "blue"}, {Theme: "dark", Language: "de"}, {Theme: "dark", Window: &Window{Width: -1, Height: 1}}} {
 		if err := Write(data, state); err == nil {
 			t.Errorf("%+v is written", state)
 		}
@@ -208,7 +245,7 @@ func TestTheStateIsKeptBehindADataRootThatIsALink(t *testing.T) {
 	if err := os.Symlink(moved, data); err != nil {
 		t.Fatal(err)
 	}
-	kept := State{Theme: "dark", Window: &Window{X: 10, Y: 20, Width: 800, Height: 600}}
+	kept := State{Theme: "dark", Language: "en", Window: &Window{X: 10, Y: 20, Width: 800, Height: 600}}
 	if err := Write(data, kept); err != nil {
 		t.Fatalf("the state is not written behind the link: %v", err)
 	}

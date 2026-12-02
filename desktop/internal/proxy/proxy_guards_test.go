@@ -67,7 +67,7 @@ func TestEveryAnswerOfTheProxysOwnCarriesTheServersSixHeaders(t *testing.T) {
 	hasOwnHeaders(t, "the style", ask(p, "GET", StyleRoute, "", nil), own)
 	// The views' policy is written out: no script, the desktop's stylesheet alone, in no frame.
 	view := "default-src 'none'; style-src 'self'; frame-ancestors 'none'"
-	hasOwnHeaders(t, "the starting view", ask(New("system"), "GET", "/", "", nil), view)
+	hasOwnHeaders(t, "the starting view", ask(New("system", "system", "en"), "GET", "/", "", nil), view)
 	refused := httptest.NewRequest("GET", "http://wails/", nil)
 	refused.Host = "evil"
 	recorder := httptest.NewRecorder()
@@ -295,7 +295,7 @@ func TestTheStyleIsGivenByGetAlone(t *testing.T) {
 
 func TestAKeyWithALineEndIsNoKey(t *testing.T) {
 	for _, key := range []string{"a\r\nX-Other: 1", "a\nb", "a\rb"} {
-		if err := New("system").Ready("http://127.0.0.1:1", key); err == nil {
+		if err := New("system", "system", "en").Ready("http://127.0.0.1:1", key); err == nil {
 			t.Errorf("the key %q is taken", key)
 		}
 	}
@@ -327,7 +327,7 @@ func goneServer(t *testing.T) string {
 }
 
 func TestAServerThatIsGoneIsSaid(t *testing.T) {
-	p := New("system")
+	p := New("system", "system", "en")
 	if err := p.Ready(goneServer(t), serverKey); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func redirecting(t *testing.T, status int) (string, *atomic.Int32) {
 func TestARedirectOfTheServerIsNeitherFollowedNorHandedToThePage(t *testing.T) {
 	for _, status := range []int{301, 302, 303, 307, 308} {
 		origin, heard := redirecting(t, status)
-		p := New("system")
+		p := New("system", "system", "en")
 		if err := p.Ready(origin, serverKey); err != nil {
 			t.Fatal(err)
 		}
@@ -425,7 +425,7 @@ func TestAnAnswerNoHandlerOfTheServerMadeIsTheProxysOwn(t *testing.T) {
 		"node's 408":               {"HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n", 408},
 		"a 200 without the policy": {"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok", 502},
 	} {
-		p := New("system")
+		p := New("system", "system", "en")
 		if err := p.Ready(rawServer(t, answer.raw), serverKey); err != nil {
 			t.Fatal(err)
 		}
@@ -438,7 +438,7 @@ func TestAnAnswerNoHandlerOfTheServerMadeIsTheProxysOwn(t *testing.T) {
 		}
 	}
 	document := "<!doctype html>\n<html data-theme-anchor lang=\"fr\"><body>page</body></html>\n"
-	p := New("system")
+	p := New("system", "system", "en")
 	if err := p.Ready(rawServer(t, fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(document), document)), serverKey); err != nil {
 		t.Fatal(err)
 	}

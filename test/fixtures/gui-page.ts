@@ -87,7 +87,7 @@ registerHooks({
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string; reload(): void }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
 
 /**
  * Where the page is drawn: the scheme of its address (`http:` unless told), what its window holds
@@ -95,13 +95,14 @@ type Environment = { document: DocumentDouble; location: { hash: string; pathnam
  * window has the focus (it has unless told), and the theme the document's root is served with
  * (`data-theme` on `<html>`, as the application writes it; none unless told), and the languages
  * the browser says the user prefers (`navigator.languages`; `["fr-FR", "fr"]` unless told, none at
- * all when told `"absent"`).
+ * all when told `"absent"`), and the language choice and the system's language the application
+ * writes on the root in its window (`data-language`, `data-language-system`; none unless told).
  */
-export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string; languages?: readonly string[] | "absent" };
+export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string; languages?: readonly string[] | "absent"; language?: string; languageSystem?: string };
 /** A call the page made of a binding of the application or of Wails' runtime: its name and its arguments. */
 export type BindingCall = { name: string; args: unknown[] };
 /** The bindings of the desktop application, by name. */
-export const BINDING_NAMES = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"] as const;
+export const BINDING_NAMES = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought", "SetLanguage"] as const;
 /** What a binding answers a call: its value, or a promise of it, or it throws. */
 export type BindingAnswers = Partial<Record<(typeof BINDING_NAMES)[number], (...args: unknown[]) => unknown>>;
 
@@ -329,7 +330,7 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 }
 
 /** What the page asked of the server, and what the history of its tab was told, in order. */
-export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string; asked?: "notifications"; notified?: { title: string; options: unknown } };
+export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string; asked?: "notifications"; notified?: { title: string; options: unknown }; reloaded?: true };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
 export const NO_STATE = { statuses: [], widgets: [], change: null, running: false, compacting: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null }, exit: null };
 
@@ -357,10 +358,12 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	const seen: Seen[] = [];
 	const listeners = new Map<string, ((event?: unknown) => void)[]>();
 	const heard = (name: string, event?: unknown) => { for (const listener of listeners.get(name) ?? []) listener(event); };
-	const location = { hash, pathname: "/", protocol: where.protocol ?? "http:" };
+	const location = { hash, pathname: "/", protocol: where.protocol ?? "http:", reload() { seen.push({ reloaded: true }); } };
 	const document = new DocumentDouble(records, byId, jar);
 	document.focused = where.focused ?? true;
 	if (where.theme !== undefined) document.documentElement.attributes.set("data-theme", where.theme);
+	if (where.language !== undefined) document.documentElement.attributes.set("data-language", where.language);
+	if (where.languageSystem !== undefined) document.documentElement.attributes.set("data-language-system", where.languageSystem);
 	/** Each use the page made of the browser's notifications: what it read of them, asked, or made. */
 	const touched: string[] = [];
 	const window: Record<string, unknown> = {};

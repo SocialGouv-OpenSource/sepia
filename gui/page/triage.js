@@ -12,21 +12,22 @@
 // comes from someone else (a label, a title) is handed on as data. What the server names itself
 // (« Sans dossier », a thread's name) it sends as a said text, drawn here once (said.js).
 import { said } from "./said.js";
+import { t } from "./words.js";
 
 /** The words of a live thread's state, as a row says it beside its sign. */
 export const STATES = Object.freeze({
-	question: "question en attente",
-	running: "en cours",
-	done: "fini, non vu",
-	stopped: "arrêté",
-	open: "ouvert",
+	question: t("triage.question"),
+	running: t("triage.running"),
+	done: t("triage.done"),
+	stopped: t("triage.stopped"),
+	open: t("triage.open"),
 });
 /** The kinds of « À traiter », in the order the card draws them. */
 export const TRIAGE = Object.freeze(["question", "stopped", "done"]);
 /** The label of a folder the `folders` record does not name. */
-export const UNKNOWN_FOLDER = "Dossier inconnu";
+export const UNKNOWN_FOLDER = t("triage.unknownFolder");
 /** The title of a thread whose session has neither a name nor a message of the user's yet: the server sends none. */
-export const NEW_SESSION = "Nouvelle session";
+export const NEW_SESSION = t("html.newSession");
 
 /** « Sans dossier », as the page names it: the server sends its group without a label. */
 export const privateLabel = () => said({ code: "folder.private", params: {} });
@@ -53,8 +54,8 @@ export function stateOf(entry) {
 
 /** How a thread's process ended: its status, or the name of its signal; nothing else the server sends in their place. */
 function exitOf(entry) {
-	if (Number.isInteger(entry.code)) return ` (code ${entry.code})`;
-	return typeof entry.signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(entry.signal) ? ` (signal ${entry.signal})` : "";
+	if (Number.isInteger(entry.code)) return ` (${t("triage.code", { code: String(entry.code) })})`;
+	return typeof entry.signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(entry.signal) ? ` (${t("triage.signal", { signal: entry.signal })})` : "";
 }
 
 /** A live thread's state in words, with how its process ended. */
@@ -124,7 +125,7 @@ export function triage(threads, folders, current = null) {
 	if (running.some((entry) => !groups.some((group) => group.id === entry.folder))) labels.push(UNKNOWN_FOLDER);
 	return {
 		rows,
-		running: { count: running.length, labels, text: running.length === 0 ? "" : `${running.length} en cours — ${labels.join(", ")}`, filter: ["running"] },
+		running: { count: running.length, labels, text: running.length === 0 ? "" : t("triage.runningIn", { count: running.length, labels: labels.join(t("join.names")) }), filter: ["running"] },
 	};
 }
 

@@ -10,7 +10,7 @@
 // one mention; the others are counted, and never written. The page keeps MAX_PATHS names, the ones
 // seen last, and offers MAX_SHOWN at a time: the one that is what is typed first, then the ones seen
 // last. A list drawn does not change under a key: what a key writes is the name drawn as chosen.
-import { grouped } from "/bounds.js";
+import { t } from "/i18n.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { messageBlocks, showsAsItself } from "/text.js";
@@ -31,13 +31,13 @@ const QUOTED = /\s|(?=\p{Punctuation})[\p{Script_Extensions=Han}\p{Script_Extens
 const NOT_DRAWN = /[\p{Cs}\p{Cn}\p{Co}]/u;
 
 /** What the list says before its choices. */
-export const PATH_KEYS = "Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer";
+export const PATH_KEYS = t("mentions.pathKeys");
 /** What the list says of its keys when it offers no name. */
-export const CLOSE_KEYS = "Échap : fermer · Entrée : envoyer";
+export const CLOSE_KEYS = t("mentions.closeKeys");
 /** What the list says when the thread has shown no path. */
-export const NO_PATH_SEEN = "Aucun chemin vu dans ce fil : @ propose les chemins que ses appels d’outils ont nommés et ceux que vous avez déjà mentionnés.";
+export const NO_PATH_SEEN = t("mentions.noPathSeen");
 /** Why some of the names seen are not offered. */
-export const NOT_OFFERED = "non proposé(s) : la page ne les écrirait pas tels qu’ils sont (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets).";
+export const NOT_OFFERED = t("mentions.notOffered");
 
 /** The names seen, the one seen last at the end, each with whether it is offered and its text in small letters, which the list is filtered on. */
 const names = new Map();
@@ -187,9 +187,9 @@ function draw() {
 	const list = $("mentions");
 	const notes = [];
 	if (seen === 0) notes.push(NO_PATH_SEEN);
-	else if (shown.length === 0 && withheld === 0) notes.push(`Aucun chemin vu dans ce fil ne contient « ${mention.query} ».`);
-	if (more > 0) notes.push(`${grouped(more)} autre(s) chemin(s) correspondant(s), non affiché(s) : précisez.`);
-	if (withheld > 0) notes.push(`${grouped(withheld)} nom(s) vu(s) ${NOT_OFFERED}`);
+	else if (shown.length === 0 && withheld === 0) notes.push(t("mentions.noneContains", { query: mention.query }));
+	if (more > 0) notes.push(t("mentions.more", { count: more }));
+	if (withheld > 0) notes.push(t("mentions.withheld", { count: withheld, why: NOT_OFFERED }));
 	const choices = make("div", { class: "choices" });
 	const buttons = shown.map((name, index) => set(button(name, () => write(name, mention)), "aria-current", String(index === chosen)));
 	choices.append(...buttons);

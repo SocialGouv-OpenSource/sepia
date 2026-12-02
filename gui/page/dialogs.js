@@ -4,6 +4,7 @@
 // authorization, when the change is published for it), and how many questions wait behind it.
 // Its choices carry numbers drawn by the style, to find one's way in the list: no key answers a
 // question, a click alone does.
+import { t } from "/i18n.js";
 import { questionsAre } from "/atelier.js";
 import { button } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
@@ -12,7 +13,7 @@ import { changeDelta, questionText } from "/review.js";
 import { editableText } from "/text.js";
 
 /** What the page says under the choices: their numbers orient the list, and answer nothing. */
-export const NUMBERS_NOTE = "Les numéros orientent la liste ; aucune touche ne répond à une question.";
+export const NUMBERS_NOTE = t("dialogs.numbersNote");
 
 let currentQuestion;
 /** The element that holds the text of the question drawn, its head, and how many questions wait. */
@@ -34,9 +35,9 @@ function headOf(request) {
 	const head = make("div", { class: "qhead" });
 	const shield = make("span", { class: "shield" });
 	shield.append(icon(delta ? "shield" : "question"));
-	head.append(shield, make("span", { class: "qtitle" }, delta ? "Autorisation demandée" : "Question en attente"));
-	if (delta) head.append(make("span", { class: "qmeta literal" }, `${delta.tool === "edit" ? "modifier" : "écrire"} ${delta.path} · ${deltaText(delta)}`));
-	head.append(make("span", { class: "qright" }, `Question 1 sur ${waiting}${waiting > 1 ? " · la suivante attend derrière" : ""}`));
+	head.append(shield, make("span", { class: "qtitle" }, t(delta ? "dialogs.authorization" : "dialogs.question")));
+	if (delta) head.append(make("span", { class: "qmeta literal" }, t(delta.tool === "edit" ? "dialogs.edit" : "dialogs.write", { path: delta.path, delta: deltaText(delta) })));
+	head.append(make("span", { class: "qright" }, t(waiting > 1 ? "dialogs.firstOfMany" : "dialogs.firstOf", { count: waiting })));
 	return head;
 }
 
@@ -64,13 +65,13 @@ export function dialogs(queue, answer) {
 	if (request.message) question.append(make("pre", {}, request.message));
 	const choices = make("div", { class: "actions choices" });
 	if (request.method === "select") for (const option of request.options) choices.append(button(option, () => reply({ value: option })));
-	else if (request.method === "confirm") choices.append(button("Confirmer", () => reply({ confirmed: true })), button("Refuser", () => reply({ confirmed: false })));
+	else if (request.method === "confirm") choices.append(button(t("dialogs.confirm"), () => reply({ confirmed: true })), button(t("dialogs.refuse"), () => reply({ confirmed: false })));
 	else {
-		const input = make(request.method === "editor" ? "textarea" : "input", { placeholder: request.placeholder ?? "Votre réponse", "aria-label": "Votre réponse" });
+		const input = make(request.method === "editor" ? "textarea" : "input", { placeholder: request.placeholder ?? t("dialogs.yourAnswer"), "aria-label": t("dialogs.yourAnswer") });
 		input.value = editableText(request.prefill ?? "");
-		question.append(input); choices.append(button("Valider", () => reply({ value: input.value })));
+		question.append(input); choices.append(button(t("dialogs.submit"), () => reply({ value: input.value })));
 	}
-	choices.append(button("Annuler", () => reply({ cancelled: true })));
+	choices.append(button(t("dialogs.cancel"), () => reply({ cancelled: true })));
 	firstChoice = choices.children[0];
 	question.append(choices, make("p", { class: "qnote" }, NUMBERS_NOTE));
 }

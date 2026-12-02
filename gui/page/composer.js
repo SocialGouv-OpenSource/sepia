@@ -16,14 +16,13 @@
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
 // message as typed when it writes none (the name typed whole, or nothing offered).
+import { said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
-import { grouped } from "/bounds.js";
 import { action, button, error } from "/controls.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
-import { said as drawn } from "/said.js";
 import { editableText, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
@@ -34,18 +33,18 @@ export const DRAFT = "draft";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export const KEYS = Object.freeze({
-	idle: "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu",
-	running: "Entrée : orienter · Alt+Entrée : mettre en file · Échap : interrompre",
+	idle: t("composer.keysIdle"),
+	running: t("composer.keysRunning"),
 });
 /** What the main button of the composer says: it sends out of a run, and orients the run during one. */
-export const SEND = Object.freeze({ idle: "Envoyer", running: "Orienter" });
+export const SEND = Object.freeze({ idle: t("html.send"), running: t("composer.steer") });
 /** Why Escape interrupts nothing while a question waits. */
-export const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
+export const QUESTION_WAITS = t("composer.questionWaits");
 
 /** Why a send is refused while the one before it to the same thread has not been taken: the same text would go twice. */
-export const SENDING = "Un envoi est en cours dans ce fil : attendez qu’il soit parti.";
+export const SENDING = t("composer.sending");
 /** What the line under the bar says while a draft's first send makes its thread, and why a second send waits. */
-export const STARTING = "La session se crée : le message part dès qu’elle existe.";
+export const STARTING = t("composer.starting");
 
 /** The draft of each thread: its text, the images it carries, and how many are being made. */
 const drafts = new Map();
@@ -76,13 +75,13 @@ function showImages() {
 	const draft = thread === undefined ? undefined : drafts.get(thread);
 	$("images").replaceChildren(...(draft?.images ?? []).map((image) => {
 		const item = make("div", { class: "image" });
-		item.append(image.canvas, make("span", { class: "note" }, `${image.mimeType === "image/png" ? "PNG" : "JPEG"} · ${image.width} × ${image.height} · ${grouped(Math.ceil((image.data.length * 3) / 4 / 1024))} Kio`), button("Retirer", () => {
+		item.append(image.canvas, make("span", { class: "note" }, `${image.mimeType === "image/png" ? "PNG" : "JPEG"} · ${image.width} × ${image.height} · ${t("unit.kib", { size: Math.ceil((image.data.length * 3) / 4 / 1024) })}`), button(t("composer.remove"), () => {
 			draft.images = draft.images.filter((kept) => kept !== image);
 			showImages();
 		}));
 		return item;
 	}));
-	if (draft?.preparing > 0) $("images").append(make("p", { class: "note" }, "Préparation de l’image…"));
+	if (draft?.preparing > 0) $("images").append(make("p", { class: "note" }, t("composer.preparing")));
 }
 
 /**
@@ -187,9 +186,9 @@ export function send(behavior) {
 	const message = $("message").value;
 	const draft = draftOf(id);
 	const images = [...draft.images];
-	if (draft.preparing > 0) throw new Error("Une image est en préparation : envoyez une fois son aperçu affiché.");
+	if (draft.preparing > 0) throw new Error(t("composer.imagePreparing"));
 	if (!message.trim()) {
-		if (images.length > 0) throw new Error("Écrivez un texte avec l’image : un message ne part pas sans texte.");
+		if (images.length > 0) throw new Error(t("composer.textWithImage"));
 		return;
 	}
 	if (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);
@@ -216,7 +215,7 @@ export function send(behavior) {
  */
 async function firstSend(message, images) {
 	const chosen = draftChoice();
-	if (chosen === null) throw new Error("Choisissez d’abord le dossier de la session.");
+	if (chosen === null) throw new Error(t("composer.chooseFolder"));
 	set($("send"), "disabled", true);
 	sending.add(DRAFT);
 	putText($("connection"), STARTING);
@@ -318,8 +317,8 @@ async function add(files, ignored = 0) {
 	const taken = images.slice(0, Math.max(0, MAX_IMAGES - draft.images.length - draft.preparing));
 	const said = [];
 	const notImages = files.length - images.length + ignored;
-	if (notImages > 0) said.push(`${notImages} fichier(s) ignoré(s) : seules les images s’ajoutent à un message.`);
-	if (taken.length < images.length) said.push(`Un message porte ${MAX_IMAGES} images au plus : ${images.length - taken.length} non ajoutée(s).`);
+	if (notImages > 0) said.push(t("composer.notImages", { count: notImages }));
+	if (taken.length < images.length) said.push(t("composer.tooManyImages", { max: MAX_IMAGES, count: images.length - taken.length }));
 	draft.preparing += taken.length;
 	if (thread === id) showImages();
 	for (const file of taken) {
@@ -342,9 +341,9 @@ const addressesAlone = (event) => { const types = [...(event.dataTransfer?.types
  * address from the page).
  */
 export const DROPPED_ADDRESS = Object.freeze({
-	file: "Un fichier déposé ici n’arrive que par son adresse, que la page ne peut pas lire : déposez l’image dans sepia ouvert dans le navigateur (« Ouvrir dans le navigateur » du raccourci).",
-	link: "Un lien déposé ne s’ajoute pas au message : collez son adresse.",
-	unread: "La fenêtre n’a reçu de ce dépôt aucune image qu’elle puisse lire.",
+	file: t("composer.dropFile"),
+	link: t("composer.dropLink"),
+	unread: t("composer.dropUnread"),
 });
 /** The addresses of a list of them (text/uri-list), its comments left out. */
 const addressesOf = (event) => String(event.dataTransfer?.getData?.("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line !== "" && !line.startsWith("#"));

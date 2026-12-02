@@ -190,12 +190,13 @@ func main() {
 }
 
 // The defects the smoke may plant in the page, to see a scenario red on its own guard
-// (SMOKE_DEFECT): the page without its listener of the middle button's click, or without the style
-// that hides WebKit's menu on a link.
+// (SMOKE_DEFECT): the page without its listener of the middle button's click, without the style
+// that hides WebKit's menu on a link, or a selector of the language that has the window keep nothing.
 var defects = map[string]struct{ route, find, replace string }{
 	"auxclick": {"/desktop.js", `addEventListener("auxclick", clicked, true);`, ""},
 	"click":    {"/desktop.js", `addEventListener("click", clicked, true);`, ""},
 	"menu":     {"/style.css", `--default-contextmenu: hide;`, ""},
+	"language": {"/theme.js", `try { await setLanguage(choice); }`, `try { }`},
 }
 
 // defective is a file of the page with the defect the smoke asked for, where it applies.
@@ -235,6 +236,10 @@ func handler(log *logger, probe []byte, queue *commands, own string, target *url
 			fromCheckout := os.Getenv("SMOKE_CHECKOUT") != "" && slices.Contains(strings.Split(os.Getenv("SMOKE_FROM_CHECKOUT"), ","), request.URL.Path)
 			switch request.URL.Path {
 			case "/", "/desktop.js", "/style.css":
+			case "/theme.js":
+				if defects[os.Getenv("SMOKE_DEFECT")].route != "/theme.js" && !fromCheckout {
+					return nil
+				}
 			default:
 				if !fromCheckout {
 					return nil
@@ -264,6 +269,8 @@ func handler(log *logger, probe []byte, queue *commands, own string, target *url
 				planted = append(append(defective(body, "/desktop.js"), '\n'), probe...)
 			case "/style.css":
 				planted = defective(body, "/style.css")
+			case "/theme.js":
+				planted = defective(body, "/theme.js")
 			default:
 				planted = body
 			}

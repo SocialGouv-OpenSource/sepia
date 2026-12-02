@@ -7,20 +7,21 @@
 // before a binding is handed it, and each value a binding gives back before the page uses it; the
 // application checks every argument again. A page served over http is never in desktop mode,
 // whatever `window.go` holds; a page of the window without its bindings says so and stays inert.
+import { newSessionTitle, t } from "/i18n.js";
 import { error } from "/controls.js";
-import { $, onScreen as tabOnScreen, set, THEMES, windowFocused } from "/dom.js";
+import { $, LANGUAGE_CHOICES, onScreen as tabOnScreen, set, THEMES, windowFocused } from "/dom.js";
 import { putText, showsAsItself } from "/text.js";
 
 /** The bindings the application gives the page: all of them, or the page is not in desktop mode. */
-export const BINDINGS = Object.freeze(["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"]);
+export const BINDINGS = Object.freeze(["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought", "SetLanguage"]);
 /** The functions of Wails' runtime the page uses: the event of a notification clicked, and the quit. */
 const RUNTIME = Object.freeze(["EventsOn", "Quit"]);
 /** The longest text of each kind a binding is handed or gives back, in characters. */
 export const BOUNDS = Object.freeze({ tag: 80, title: 120, body: 300, url: 2048, path: 4096, code: 512 });
 /** What a page of the window without its bindings says, in place of the connection's line. */
-export const UNBOUND = "La fenêtre n’a pas ses liaisons : réinstallez sepia.";
+export const UNBOUND = t("desktop.unbound");
 /** What a page of a browser is told when it asks for what the window alone gives. */
-const NOT_IN_THE_WINDOW = "Cette page n’est pas dans la fenêtre de l’application.";
+const NOT_IN_THE_WINDOW = t("desktop.notInTheWindow");
 /** The event the application emits when a notification is clicked, with the id of its thread. */
 export const FIL_EVENT = "sepia:fil";
 /** A code the window gives for the key: the characters of base64url alone. */
@@ -56,7 +57,7 @@ function binding(name) {
 export async function code() {
 	const answer = await binding("Code")();
 	if (answer === "") return "";
-	if (!fits(answer, BOUNDS.code) || !CODE.test(answer)) throw new Error("La fenêtre a donné un code d’une forme inattendue.");
+	if (!fits(answer, BOUNDS.code) || !CODE.test(answer)) throw new Error(t("desktop.badCode"));
 	return answer;
 }
 
@@ -64,13 +65,13 @@ export async function code() {
 export async function pickFolder() {
 	const answer = await binding("PickFolder")();
 	if (answer === "") return "";
-	if (!fits(answer, BOUNDS.path) || !answer.startsWith("/")) throw new Error("La fenêtre du système a donné un chemin que la page ne peut pas écrire tel quel.");
+	if (!fits(answer, BOUNDS.path) || !answer.startsWith("/")) throw new Error(t("desktop.badPath"));
 	return answer;
 }
 
 /** A notification of the application: a tag, a title and a body, each a text within its bound. */
 export async function notifyApp(tag, title, body) {
-	if (!fits(tag, BOUNDS.tag) || !fits(title, BOUNDS.title) || !fits(body, BOUNDS.body)) throw new Error("La page ne notifie pas d’un texte de cette forme.");
+	if (!fits(tag, BOUNDS.tag) || !fits(title, BOUNDS.title) || !fits(body, BOUNDS.body)) throw new Error(t("desktop.badNotification"));
 	await binding("Notify")(tag, title, body);
 }
 
@@ -87,7 +88,7 @@ function external(url) {
 
 /** The application opens an address apart from the page, with the system's opener. */
 export async function openExternal(url) {
-	if (!external(url)) throw new Error("La page n’ouvre pas cette adresse.");
+	if (!external(url)) throw new Error(t("desktop.badAddress"));
 	await binding("OpenExternal")(url);
 }
 
@@ -111,12 +112,12 @@ function bytesOf(text) {
  * brought are none. The window gives a gesture once.
  */
 export async function brought(kind) {
-	if (kind !== "drop" && kind !== "paste") throw new Error("La page ne demande à la fenêtre que ce qu’un dépôt ou un collage a apporté.");
+	if (kind !== "drop" && kind !== "paste") throw new Error(t("desktop.badGesture"));
 	const answer = await binding("Brought")(kind);
 	const images = answer?.images;
-	if (answer === null || typeof answer !== "object" || !Array.isArray(images) || images.length > MOST_BROUGHT || !Number.isSafeInteger(answer.ignored) || answer.ignored < 0) throw new Error("La fenêtre a donné ce qu’un geste a apporté sous une forme inattendue.");
+	if (answer === null || typeof answer !== "object" || !Array.isArray(images) || images.length > MOST_BROUGHT || !Number.isSafeInteger(answer.ignored) || answer.ignored < 0) throw new Error(t("desktop.badBrought"));
 	const files = images.map((image, at) => {
-		if (image === null || typeof image !== "object" || !BROUGHT_TYPES.includes(image.mimeType) || typeof image.data !== "string") throw new Error("La fenêtre a donné une image d’une forme inattendue.");
+		if (image === null || typeof image !== "object" || !BROUGHT_TYPES.includes(image.mimeType) || typeof image.data !== "string") throw new Error(t("desktop.badImage"));
 		return new File([bytesOf(image.data)], `image-${at + 1}`, { type: image.mimeType });
 	});
 	return { files, ignored: answer.ignored };
@@ -124,8 +125,14 @@ export async function brought(kind) {
 
 /** The application keeps a theme for the next start of the window. */
 export async function setTheme(theme) {
-	if (!THEMES.includes(theme)) throw new Error("La page n’a pas ce thème.");
+	if (!THEMES.includes(theme)) throw new Error(t("desktop.badTheme"));
 	await binding("SetTheme")(theme);
+}
+
+/** The application keeps a language choice for the next load of the page, which it writes on the page's root. */
+export async function setLanguage(choice) {
+	if (!LANGUAGE_CHOICES.includes(choice)) throw new Error(t("desktop.badLanguage"));
+	await binding("SetLanguage")(choice);
 }
 
 /** Quits the application: Ctrl+Q, which asks first when a session works or waits for an answer. */
@@ -166,5 +173,5 @@ if (DESKTOP) {
 	addEventListener("click", clicked, true);
 	addEventListener("auxclick", clicked, true);
 	putText($("new-key"), NEW_KEY);
-	set($("rail-new"), "title", `Nouvelle session (${NEW_KEY})`);
+	set($("rail-new"), "title", newSessionTitle(NEW_KEY));
 }

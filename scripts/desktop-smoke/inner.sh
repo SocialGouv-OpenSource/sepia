@@ -46,6 +46,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if declare -F "s$scenario" > /dev/null; then
+	pin_language
 	"s$scenario"
 	status=0
 else

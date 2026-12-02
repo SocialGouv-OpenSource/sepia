@@ -1,7 +1,7 @@
 package window
 
 // What the desktop keeps from one start to the next (the state file of internal/state): the
-// theme the page chose and the window's place, held in memory and written whole at each change.
+// theme and the language the page chose and the window's place, held in memory and written whole at each change.
 
 import (
 	"sync"
@@ -63,6 +63,19 @@ func (kept *Kept) Theme(theme string) error {
 	defer kept.mu.Unlock()
 	next := kept.state
 	next.Theme = theme
+	if err := state.Write(kept.data, next); err != nil {
+		return err
+	}
+	kept.state = next
+	return nil
+}
+
+// Language keeps a choice of language and writes the file.
+func (kept *Kept) Language(choice string) error {
+	kept.mu.Lock()
+	defer kept.mu.Unlock()
+	next := kept.state
+	next.Language = choice
 	if err := state.Write(kept.data, next); err != nil {
 		return err
 	}

@@ -4,16 +4,15 @@
 // reloaded page has no key, and is opened again at the next address the server prints. In the
 // desktop application's window the page asks the window for a code instead (desktop.js), at each
 // load: no code is ever in an address there.
+import { said, t } from "/i18n.js";
 import { IN_THE_WINDOW } from "/desktop.js";
-import { refusalOf, said } from "/said.js";
+import { refusalOf } from "/said.js";
 
 let key = "";
-export const NO_KEY = IN_THE_WINDOW
-	? "La fenêtre n’a pas reçu sa clé : fermez sepia et rouvrez-le."
-	: "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
+export const NO_KEY = t(IN_THE_WINDOW ? "api.noKeyWindow" : "api.noKey");
 
 /** What a body that holds no refusal the page can read is drawn as. */
-export const REFUSED = "Requête refusée.";
+export const REFUSED = t("api.refused");
 
 /**
  * The error a refusal throws: what the server or the desktop's proxy says, drawn in the page's

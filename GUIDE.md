@@ -2848,9 +2848,9 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
     revérifie que sa page est à sa place, et rien ne change), le début d'un déplacement ou d'un
     redimensionnement de la fenêtre sans bouton pressé, l'inspecteur (absent de l'application : rien
     ne s'ouvre) ;
-  - appeler les sept fonctions de l'application (un code de clé, la fenêtre de dossiers, une
+  - appeler les huit fonctions de l'application (un code de clé, la fenêtre de dossiers, une
     notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur, les
-    images d'un dépôt ou d'un collage), dont chaque argument est revérifié par l'application ; prendre
+    images d'un dépôt ou d'un collage, la langue), dont chaque argument est revérifié par l'application ; prendre
     ainsi, une fois et dans les 10 s, l'image d'un vrai dépôt ou d'un vrai Ctrl+V avant la zone de
     saisie (en fabriquer un, il ne le peut pas : un glisser qu'il lance depuis la page est ignoré par la
     fenêtre, et une touche qu'il fabrique n'est pas une touche du clavier) ;

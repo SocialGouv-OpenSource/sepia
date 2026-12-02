@@ -11,8 +11,8 @@
 // move in it, → and ← unfold and fold a head (← on a row goes to its head), Entrée opens. Every
 // text that comes from someone else — a folder's label or path, a title, a thread's name — is
 // drawn as text by make(); a path stands in its own isolated run, left to right.
+import { count, size, t } from "/i18n.js";
 import { api, hasKey } from "/api.js";
-import { grouped } from "/bounds.js";
 import { action, button, error } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
 import { draftChoice } from "/folders.js";
@@ -31,27 +31,27 @@ export const SEARCH_DELAY = 250;
 /** The saved sessions « Afficher N de plus » asks the server for at most, a folder alone. */
 export const MORE_AT_ONCE = 200;
 /** What the draft's row says, on top of its group. */
-export const DRAFT_ROW = "Nouvelle session — brouillon, pas encore envoyée";
+export const DRAFT_ROW = t("panel.draftRow");
 /** What a proposal says of the folder it brings: a program of the user's account, which the page cannot tell apart. */
-export const PROPOSED = "Un programme de votre compte (le raccourci, ou un autre) propose le dossier";
+export const PROPOSED = t("panel.proposed");
 /** The confirmation of a deletion of a session « Sans dossier », with what goes. */
-export const DELETE_ASKED = (measured) => (measured?.kept === true ? DELETE_KEPT : `Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits (${filesText(measured)}) partent avec. Cette action ne s’annule pas.`);
+export const DELETE_ASKED = (measured) => (measured?.kept === true ? DELETE_KEPT : t("panel.deleteAsked", { files: filesText(measured) }));
 /** The confirmation of a deletion whose private folder stays: a thread or another session works in it, and the session alone goes. */
-export const DELETE_KEPT = "Supprimer cette session ? Son dossier privé reste : un fil ou une autre session y travaille. Cette action ne s’annule pas.";
+export const DELETE_KEPT = t("panel.deleteKept");
 /** What the panel says once a session « Sans dossier » is deleted: what went with it, or that its private folder stayed. */
-export const DELETED_SAID = (deleted) => (deleted?.kept === true ? "Session supprimée. Son dossier privé reste : un fil ou une autre session y travaille." : `Session supprimée, avec son dossier privé (${filesText(deleted)}).`);
+export const DELETED_SAID = (deleted) => (deleted?.kept === true ? t("panel.deletedKept") : t("panel.deleted", { files: filesText(deleted) }));
 /** What « Sans dossier » says under its head. */
-export const PRIVATE_NOTE = "un dossier privé par session";
+export const PRIVATE_NOTE = t("panel.privateNote");
 /** A folder whose path no longer leads to it. */
-export const GONE_FOLDER = "Ce dossier n’existe plus là, ou son chemin mène maintenant ailleurs : retirez-le de la liste et ajoutez-le à nouveau.";
+export const GONE_FOLDER = t("panel.goneFolder");
 /** What the first run says: what a session's folder is, what « Sans dossier » does, what « À traiter » gathers, and the keys. */
 export const FIRST_RUN = Object.freeze([
-	"Une session travaille dans un dossier : l’agent y lit et y écrit, et pi la reprend toujours là. Choisissez-le sous le champ, avec « Dossier ».",
-	"« Sans dossier » crée un dossier privé pour la session, à son premier envoi.",
-	"« À traiter » rassemble, en haut, ce qui attend votre réponse, dans tous les dossiers.",
+	t("panel.firstRunFolder"),
+	t("panel.firstRunPrivate"),
+	t("panel.firstRunTriage"),
 ]);
 /** The keys the first run says: Ctrl+N for a new session in the desktop application's window, Alt+N in a browser. */
-export const FIRST_RUN_KEYS = `${NEW_KEY} : nouvelle session · Ctrl+K : chercher partout · Alt+Maj+↓ : la session suivante à traiter`;
+export const FIRST_RUN_KEYS = t("panel.firstRunKeys", { key: NEW_KEY });
 
 let followed = { threads: new Map(), folders: null };
 /** The `/api/sessions` answer drawn: the overview, or what the search found. */
@@ -166,7 +166,7 @@ export async function refreshSessions() {
 	if (!hasKey()) return;
 	const mine = ++asked;
 	const query = $("search").value.trim();
-	const answer = await (await api("sessions", query ? { query } : {})).json();
+	const answer = await (await api("sessions", query ? { query, privateLabel: privateLabel() } : {})).json();
 	if (mine === asked) { listing = answer; listedFor = query; draw(); }
 }
 
@@ -251,8 +251,7 @@ async function showMore(group) {
 function filesText(measured) {
 	const files = Number.isSafeInteger(measured?.files) ? measured.files : 0;
 	const bytes = Number.isSafeInteger(measured?.bytes) ? measured.bytes : 0;
-	const size = bytes < 1024 ? `${grouped(bytes)} octet${bytes === 1 ? "" : "s"}` : bytes < 1024 * 1024 ? `${grouped(Math.ceil(bytes / 1024))} Kio` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} Mio`;
-	return `${measured?.bounded === true ? "au moins " : ""}${grouped(files)} fichier${files === 1 ? "" : "s"}, ${size}`;
+	return t(measured?.bounded === true ? "panel.filesAtLeast" : "panel.files", { files: t("kinds.files", { count: files }), size: size(bytes) });
 }
 
 /** « Supprimer… » of a session « Sans dossier »: what it takes away asked first, then the confirmation drawn. */
@@ -325,11 +324,11 @@ function confirmation(where) {
 	if (asked428?.where !== where) return [];
 	askedDrawn = true;
 	const { question, again } = asked428;
-	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": "Confirmer le dossier" });
+	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": t("panel.confirmFolder") });
 	const actions = make("div", { class: "actions" });
-	const yes = button("Oui, ajouter", async () => { asked428 = null; await again(); });
+	const yes = button(t("panel.yesAdd"), async () => { asked428 = null; await again(); });
 	set(yes, "class", "primary");
-	actions.append(yes, button("Non", () => { asked428 = null; draw(); }));
+	actions.append(yes, button(t("folders.no"), () => { asked428 = null; draw(); }));
 	box.append(make("p", {}, question), actions);
 	return [box];
 }
@@ -373,7 +372,7 @@ const pathNode = (where) => make("span", { class: "path literal" }, where);
 /** What the row of a session says: its sign and state for a live one, its title, its age, its folder where the list mixes folders. */
 function rowNode(row, mixed, role) {
 	const live = row.live || row.draft === true;
-	const mark = row.draft ? { kind: "draft", sign: "plus", text: "brouillon" } : row.live ? markOf(followed.threads.get(row.thread) ?? { exited: row.state === "stopped", input: row.state === "question", working: row.state === "running", done: row.state === "done" }) : null;
+	const mark = row.draft ? { kind: "draft", sign: "plus", text: t("panel.draft") } : row.live ? markOf(followed.threads.get(row.thread) ?? { exited: row.state === "stopped", input: row.state === "question", working: row.state === "running", done: row.state === "done" }) : null;
 	const node = make("button", { type: "button", class: `srow ${live ? "live" : "saved"} ${mark?.kind ?? "none"}${role === "triage" && row.current ? " current" : ""}`, tabindex: "-1" });
 	if (role === "tree") set(node, "role", "treeitem");
 	if (row.current && role !== "triage") set(node, "aria-current", "true");
@@ -404,8 +403,8 @@ function rowItem(row, mixed, role, index) {
 	const node = rowNode(row, mixed, role);
 	item.append(node);
 	if (role === "tree" && !row.draft) {
-		const more = make("button", { type: "button", class: "iconbtn rmore", title: "Actions de la session", tabindex: "-1" });
-		more.append(icon("more"), make("span", { class: "visually-hidden" }, "Actions de la session"));
+		const more = make("button", { type: "button", class: "iconbtn rmore", title: t("panel.sessionActions"), tabindex: "-1" });
+		more.append(icon("more"), make("span", { class: "visually-hidden" }, t("panel.sessionActions")));
 		more.onclick = action(() => { menu = menu === row.key ? null : row.key; draw(); });
 		item.append(more);
 		if (menu === row.key) item.append(sessionMenu(row));
@@ -416,26 +415,26 @@ function rowItem(row, mixed, role, index) {
 
 /** The « … » of a session: open it, pin it, rename it, and delete one « Sans dossier » that no thread holds. */
 function sessionMenu(row) {
-	const box = make("div", { class: "menu", role: "menu", "aria-label": "Actions de la session" });
+	const box = make("div", { class: "menu", role: "menu", "aria-label": t("panel.sessionActions") });
 	const entry = (label, run) => { const node = button(label, run); set(node, "role", "menuitem"); set(node, "class", "mitem"); return node; };
-	box.append(entry("Ouvrir", () => openRow(row)));
-	if (typeof row.session === "string") box.append(entry(row.pinned ? "Désépingler" : "Épingler", () => pinSession(row, !row.pinned)));
-	box.append(entry("Renommer…", () => renameRow(row)));
-	if (row.folder.private && !row.live && typeof row.session === "string") box.append(entry("Supprimer…", () => askDelete(row)));
+	box.append(entry(t("panel.open"), () => openRow(row)));
+	if (typeof row.session === "string") box.append(entry(t(row.pinned ? "panel.unpin" : "panel.pin"), () => pinSession(row, !row.pinned)));
+	box.append(entry(t("html.rename"), () => renameRow(row)));
+	if (row.folder.private && !row.live && typeof row.session === "string") box.append(entry(t("panel.deleteEllipsis"), () => askDelete(row)));
 	return box;
 }
 
 /** The confirmation of a deletion, with what goes, or what the server said. */
 function deletion() {
-	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": "Supprimer la session" });
-	if (deleting.measured === null && deleting.said === "") { box.append(make("p", {}, "Compte de ce que la suppression emporte…")); return box; }
+	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": t("panel.deleteSession") });
+	if (deleting.measured === null && deleting.said === "") { box.append(make("p", {}, t("panel.measuring"))); return box; }
 	if (deleting.measured !== null) box.append(make("p", {}, DELETE_ASKED(deleting.measured)));
 	if (deleting.said !== "") box.append(make("p", { class: "said" }, deleting.said));
 	const actions = make("div", { class: "actions" });
-	const yes = button("Supprimer", confirmDelete);
+	const yes = button(t("panel.delete"), confirmDelete);
 	set(yes, "class", "dang");
 	set(yes, "disabled", deleting.measured === null);
-	const keep = button("Garder", () => { deleting = null; draw(); });
+	const keep = button(t("panel.keep"), () => { deleting = null; draw(); });
 	keeping = keep;
 	actions.append(yes, keep);
 	box.append(actions);
@@ -452,12 +451,12 @@ async function renameRow(row) {
 
 /** The « … » of a folder: rename it, pin it, fold it, forget it; « Sans dossier » is neither renamed nor forgotten. */
 function groupMenu(group) {
-	const box = make("div", { class: "menu", role: "menu", "aria-label": `Actions du dossier ${group.label}` });
+	const box = make("div", { class: "menu", role: "menu", "aria-label": t("panel.folderActions", { label: group.label }) });
 	const entry = (label, run) => { const node = button(label, run); set(node, "role", "menuitem"); set(node, "class", "mitem"); return node; };
-	if (!group.private) box.append(entry("Renommer…", () => { menu = null; startRenaming(group); draw(); }));
-	box.append(entry(group.pinned ? "Désépingler" : "Épingler", () => change(group.id, { pinned: !group.pinned })));
-	box.append(entry(group.folded ? "Déplier" : "Replier", () => change(group.id, { folded: !group.folded })));
-	if (!group.private) box.append(entry("Retirer de la liste", () => forget(group.id)));
+	if (!group.private) box.append(entry(t("html.rename"), () => { menu = null; startRenaming(group); draw(); }));
+	box.append(entry(t(group.pinned ? "panel.unpin" : "panel.pin"), () => change(group.id, { pinned: !group.pinned })));
+	box.append(entry(t(group.folded ? "panel.unfold" : "html.fold"), () => change(group.id, { folded: !group.folded })));
+	if (!group.private) box.append(entry(t("panel.forget"), () => forget(group.id)));
 	return box;
 }
 
@@ -476,7 +475,7 @@ function startRenaming(group) {
  */
 function renameField(group) {
 	const box = make("div", { class: "rename" });
-	const field = make("input", { "aria-label": `Nouveau nom du dossier ${group.label}`, placeholder: "Nom du dossier", class: "rfield", maxlength: "80" });
+	const field = make("input", { "aria-label": t("panel.newName", { label: group.label }), placeholder: t("panel.folderName"), class: "rfield", maxlength: "80" });
 	field.value = renameText;
 	field.oninput = () => { renameText = field.value; };
 	field.onfocus = () => { renameFocused = true; };
@@ -488,7 +487,7 @@ function renameField(group) {
 		else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); renaming = null; draw(); }
 	};
 	const actions = make("div", { class: "actions" });
-	actions.append(button("Renommer", run), button("Annuler", () => { renaming = null; draw(); }));
+	actions.append(button(t("sessions.rename"), run), button(t("dialogs.cancel"), () => { renaming = null; draw(); }));
 	box.append(field, actions);
 	return box;
 }
@@ -499,17 +498,17 @@ function groupNode(group, tree) {
 	const head = make("div", { class: "ghead" });
 	const fold = make("button", { type: "button", class: "gfold", role: "treeitem", "aria-level": "1", "aria-expanded": String(!group.folded), tabindex: "-1", title: group.where ?? group.label });
 	fold.append(icon("chevron"), icon(group.private ? "lock" : "folder"), make("span", { class: "gname" }, group.label));
-	if (group.pinned) fold.append(icon("pin"), make("span", { class: "visually-hidden" }, " · épinglé"));
-	fold.append(make("span", { class: "gcount" }, group.pending ? "" : grouped(group.count)));
+	if (group.pinned) fold.append(icon("pin"), make("span", { class: "visually-hidden" }, ` · ${t("panel.pinned")}`));
+	fold.append(make("span", { class: "gcount" }, group.pending ? "" : count(group.count)));
 	fold.onclick = action(() => (group.pending ? undefined : change(group.id, { folded: !group.folded })));
 	head.append(fold);
 	if (!group.pending) {
 		const acts = make("span", { class: "gacts" });
-		const plus = make("button", { type: "button", class: "iconbtn", title: `Nouvelle session dans ${group.label}`, tabindex: "-1" });
-		plus.append(icon("plus"), make("span", { class: "visually-hidden" }, `Nouvelle session dans ${group.label}`));
+		const plus = make("button", { type: "button", class: "iconbtn", title: t("panel.newIn", { label: group.label }), tabindex: "-1" });
+		plus.append(icon("plus"), make("span", { class: "visually-hidden" }, t("panel.newIn", { label: group.label })));
 		plus.onclick = action(() => newSession(group.id));
-		const more = make("button", { type: "button", class: "iconbtn", title: `Actions du dossier ${group.label}`, tabindex: "-1" });
-		more.append(icon("more"), make("span", { class: "visually-hidden" }, `Actions du dossier ${group.label}`));
+		const more = make("button", { type: "button", class: "iconbtn", title: t("panel.folderActions", { label: group.label }), tabindex: "-1" });
+		more.append(icon("more"), make("span", { class: "visually-hidden" }, t("panel.folderActions", { label: group.label })));
 		more.onclick = action(() => { menu = menu === `g:${group.id}` ? null : `g:${group.id}`; draw(); });
 		acts.append(plus, more);
 		head.append(acts);
@@ -542,11 +541,11 @@ function groupNode(group, tree) {
 	if (group.empty) {
 		const empty = make("div", { class: "gempty" });
 		empty.append(make("p", {}, group.emptyText));
-		const here = button("Nouvelle session ici", () => newSession(group.id));
+		const here = button(t("panel.newHere"), () => newSession(group.id));
 		set(here, "class", "linkish");
 		here.prepend(icon("plus"));
 		empty.append(here);
-		if (!group.private) { const out = button("Retirer de la liste", () => forget(group.id)); set(out, "class", "linkish"); empty.append(out); }
+		if (!group.private) { const out = button(t("panel.forget"), () => forget(group.id)); set(out, "class", "linkish"); empty.append(out); }
 		box.append(empty);
 	}
 	return box;
@@ -568,11 +567,11 @@ function drawTriage(triage) {
 	const section = $("triage");
 	set(section, "hidden", triage.rows.length === 0 && triage.running.count === 0);
 	const head = make("h2", {});
-	head.append(icon("bell"), make("span", { class: "tname" }, "À traiter"), make("span", { class: "tri-n" }, grouped(triage.rows.length)), make("span", { class: "kb" }, "Alt+Maj+↓"));
-	const list = make("ul", { class: "rows", role: "list", "aria-label": "Sessions à traiter" });
+	head.append(icon("bell"), make("span", { class: "tname" }, t("html.triage")), make("span", { class: "tri-n" }, count(triage.rows.length)), make("span", { class: "kb" }, t("panel.triageKey")));
+	const list = make("ul", { class: "rows", role: "list", "aria-label": t("panel.triageList") });
 	const nodes = [];
 	for (const row of triage.rows) {
-		const shaped = { key: `x:${row.id}`, live: true, thread: row.id, name: row.name, session: row.session, title: row.title || "Session sans titre", folder: row.folder, state: row.kind, words: row.words, when: row.since, pinned: false, current: row.current, match: null };
+		const shaped = { key: `x:${row.id}`, live: true, thread: row.id, name: row.name, session: row.session, title: row.title || t("panel.untitled"), folder: row.folder, state: row.kind, words: row.words, when: row.since, pinned: false, current: row.current, match: null };
 		const { item, node } = rowItem(shaped, true, "triage");
 		list.append(item);
 		nodes.push({ key: row.id, element: node, kind: "triage", row: shaped });
@@ -587,7 +586,7 @@ function drawTriage(triage) {
 	if (triage.running.count > 0) {
 		const line = button("", () => { filter.clear(); filter.add("running"); view = "folders"; draw(); });
 		set(line, "class", "runningline");
-		line.append(icon("half"), make("span", {}, triage.running.text), make("span", { class: "go" }, " · voir"));
+		line.append(icon("half"), make("span", {}, triage.running.text), make("span", { class: "go" }, ` · ${t("panel.see")}`));
 		section.append(line);
 	}
 }
@@ -654,15 +653,15 @@ function drawFilter(chips, applied) {
 	box.replaceChildren(...chips.map((chip) => {
 		const kind = { question: "input", running: "working", done: "done", stopped: "exited" }[chip.kind];
 		const node = make("button", { type: "button", class: `fchip ${kind}`, "aria-pressed": String(chip.on) });
-		node.append(icon({ question: "question", running: "half", done: "dot", stopped: "stopped" }[chip.kind]), make("span", {}, chip.words), make("span", { class: "n" }, grouped(chip.count)));
+		node.append(icon({ question: "question", running: "half", done: "dot", stopped: "stopped" }[chip.kind]), make("span", {}, chip.words), make("span", { class: "n" }, count(chip.count)));
 		node.onclick = action(() => { if (filter.has(chip.kind)) filter.delete(chip.kind); else filter.add(chip.kind); draw(); });
 		return node;
 	}));
 	const line = $("filter-line");
 	set(line, "hidden", applied === null);
 	if (applied === null) { line.replaceChildren(); return; }
-	const text = `Filtre : ${applied.kinds.join(", ")}${applied.hiddenText === "" ? "" : ` · ${applied.hiddenText}`}`;
-	const clear = button("Effacer", () => { filter.clear(); draw(); });
+	const text = `${t("panel.filter", { kinds: applied.kinds.join(t("join.names")) })}${applied.hiddenText === "" ? "" : ` · ${applied.hiddenText}`}`;
+	const clear = button(t("panel.clear"), () => { filter.clear(); draw(); });
 	set(clear, "class", "linkish");
 	line.replaceChildren(icon("filter"), make("span", {}, text), clear);
 }
@@ -672,7 +671,7 @@ function drawSearch(search) {
 	const head = $("search-head");
 	set(head, "hidden", search === null);
 	if (search === null) { head.replaceChildren(); return; }
-	head.replaceChildren(make("p", { class: "found" }, `${search.text} · ${search.counted}`), make("p", { class: "hint" }, "↓ parcourir · Entrée ouvrir"));
+	head.replaceChildren(make("p", { class: "found" }, `${search.text} · ${search.counted}`), make("p", { class: "hint" }, t("panel.searchKeys")));
 }
 
 /** The folders a program proposes, each added on the user's click alone. */
@@ -683,8 +682,8 @@ function drawProposals(proposals) {
 		const line = make("div", { class: "proposal" });
 		const text = make("p", {});
 		text.append(make("span", {}, `${PROPOSED} `), pathNode(proposal.where ?? proposal.path), make("span", {}, " —"));
-		const add = button("Ajouter", () => answerProposal(proposal.id, true));
-		const ignore = button("Ignorer", () => answerProposal(proposal.id, false));
+		const add = button(t("panel.add"), () => answerProposal(proposal.id, true));
+		const ignore = button(t("panel.ignore"), () => answerProposal(proposal.id, false));
 		set(add, "class", "linkish"); set(ignore, "class", "linkish");
 		line.append(icon("folder"), text, add, ignore, ...confirmation(`p:${proposal.id}`));
 		return line;
@@ -699,15 +698,15 @@ function drawMigration(migration) {
 	const list = make("ul", { class: "mlist" });
 	for (const folder of migration.folders) {
 		const item = make("li", {});
-		const add = button("Ajouter", () => answerMigration({ add: [folder.id] }));
+		const add = button(t("panel.add"), () => answerMigration({ add: [folder.id] }));
 		set(add, "class", "linkish");
-		item.append(pathNode(folder.where ?? folder.path), make("span", { class: "mcount" }, ` · ${grouped(folder.sessions)} session${folder.sessions === 1 ? "" : "s"}`), add);
+		item.append(pathNode(folder.where ?? folder.path), make("span", { class: "mcount" }, ` · ${t("listing.sessions", { count: folder.sessions })}`), add);
 		list.append(item);
 	}
 	const actions = make("div", { class: "actions" });
-	actions.append(button("Tout ajouter", () => answerMigration({ all: true })), button("Ignorer", () => answerMigration({ ignore: true })));
-	box.replaceChildren(make("h2", {}, "Des sessions d’anciens dossiers ont été retrouvées"), list);
-	if (migration.more > 0) box.append(make("p", { class: "note" }, `Et ${grouped(migration.more)} autre(s), ajouté(s) avec « Tout ajouter ».`));
+	actions.append(button(t("panel.addAll"), () => answerMigration({ all: true })), button(t("panel.ignore"), () => answerMigration({ ignore: true })));
+	box.replaceChildren(make("h2", {}, t("panel.migrationFound")), list);
+	if (migration.more > 0) box.append(make("p", { class: "note" }, t("panel.migrationMore", { count: migration.more })));
 	box.append(actions, ...confirmation("migration"));
 }
 
@@ -716,14 +715,14 @@ function drawFirstRun(first) {
 	const box = $("firstrun");
 	set(box, "hidden", !first);
 	if (!first) { box.replaceChildren(); return; }
-	box.replaceChildren(make("p", { class: "big" }, "Pas encore de session."), ...FIRST_RUN.map((line) => make("p", {}, line)), make("p", { class: "keys" }, FIRST_RUN_KEYS));
+	box.replaceChildren(make("p", { class: "big" }, t("panel.noSessionYet")), ...FIRST_RUN.map((line) => make("p", {}, line)), make("p", { class: "keys" }, FIRST_RUN_KEYS));
 }
 
 /** The rail of a middle-sized window: one button for each session of « À traiter », its sign and its folder's initial. */
 function drawRail(triage) {
 	$("rail-triage").replaceChildren(...triage.rows.map((row) => {
 		const mark = markOf(followed.threads.get(row.id) ?? {});
-		const words = `${row.title || "Session sans titre"} — ${row.words} — ${row.folder.label}`;
+		const words = `${row.title || t("panel.untitled")} — ${row.words} — ${row.folder.label}`;
 		const node = make("button", { type: "button", class: `rbtn rtri ${mark.kind}`, title: words });
 		if (row.current) set(node, "aria-current", "true");
 		node.append(icon(mark.sign), make("span", { class: "rini" }, row.folder.private ? "∅" : Array.from(row.folder.label)[0] ?? "?"), make("span", { class: "visually-hidden" }, words));
@@ -742,7 +741,7 @@ export function draw() {
 	deletionDrawn = false; askedDrawn = false;
 	items = new Map();
 	const first = model.firstRun && current !== DRAFT;
-	putText($("sheet-mark"), model.triage.rows.length === 0 ? "" : grouped(model.triage.rows.length));
+	putText($("sheet-mark"), model.triage.rows.length === 0 ? "" : count(model.triage.rows.length));
 	set($("view-folders"), "aria-pressed", String(model.view === "folders"));
 	set($("view-chrono"), "aria-pressed", String(model.view === "chrono"));
 	drawFilter(model.chips, model.filter);
@@ -760,17 +759,17 @@ export function draw() {
 	const pinned = $("pinned");
 	set(pinned, "hidden", model.pinned.length === 0);
 	if (model.pinned.length > 0) {
-		const list = make("ul", { class: "rows", role: "group", "aria-label": "Épinglées" });
+		const list = make("ul", { class: "rows", role: "group", "aria-label": t("html.pinned") });
 		for (const row of model.pinned) { const { item, node } = rowItem(row, true, "tree"); list.append(item); tree.push({ key: row.key, element: node, kind: "row", row }); }
 		const head = make("h2", {});
-		head.append(icon("pin"), make("span", {}, "Épinglées"), make("span", { class: "n" }, grouped(model.pinned.length)));
+		head.append(icon("pin"), make("span", {}, t("html.pinned")), make("span", { class: "n" }, count(model.pinned.length)));
 		pinned.replaceChildren(head, list);
 	} else pinned.replaceChildren();
 
 	const groups = $("groups");
-	const body = make("div", { class: "tree", role: "tree", "aria-label": "Dossiers et sessions" });
+	const body = make("div", { class: "tree", role: "tree", "aria-label": t("panel.tree") });
 	if (model.view === "chrono") {
-		const head = make("h2", {}, "Toutes les sessions");
+		const head = make("h2", {}, t("panel.allSessions"));
 		for (const day of model.days) {
 			body.append(make("p", { class: "day" }, day.label));
 			const list = make("ul", { class: "rows", role: "group", "aria-label": day.label });
@@ -782,7 +781,7 @@ export function draw() {
 		const shownGroups = withDraft(model.groups);
 		const added = shownGroups.filter((group) => !group.private && !group.pending).length;
 		const head = make("h2", {});
-		head.append(make("span", {}, "Dossiers"), make("span", { class: "n" }, `${grouped(added)} + Sans dossier`));
+		head.append(make("span", {}, t("html.groups")), make("span", { class: "n" }, t("panel.foldersCount", { count: added, private: privateLabel() })));
 		for (const group of shownGroups) body.append(groupNode(group, tree));
 		groups.replaceChildren(head, body);
 	}

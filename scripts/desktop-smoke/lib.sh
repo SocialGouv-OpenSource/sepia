@@ -47,12 +47,37 @@ EOF
 	[ -e "$R/script.json" ] || echo '{"lead":[{"echo":"Réponse : "},{"echo":"Réponse : "},{"echo":"Réponse : "}]}' > "$R/script.json"
 }
 
-# The desktop's state file (the theme, the window's place) under the shared data root.
+# The desktop's state file (the theme, the language, the window's place) under the shared data root.
 STATE=$XDG_DATA_HOME/sepia/desktop/state.json
+# The smoke pins its language (rvp F23): the window runs under LANG=C.UTF-8, whose « Système » is
+# English, and its facts read the page's French; the choice kept in the state file says French. The
+# window's own locale stays C.UTF-8: its native questions are answered by GTK's English mnemonics.
+PINNED_LANGUAGE=fr
 kept_theme() {
-	# kept_theme <theme>|none: the state file a start reads.
+	# kept_theme <theme>|none: the state file a start reads, French pinned; none keeps no theme.
 	mkdir -p -m 700 "$XDG_DATA_HOME/sepia/desktop"
-	if [ "$1" = none ]; then rm -f "$STATE"; else printf '{"version":1,"theme":"%s"}\n' "$1" > "$STATE"; chmod 600 "$STATE"; fi
+	if [ "$1" = none ]; then printf '{"version":1,"language":"%s"}\n' "$PINNED_LANGUAGE" > "$STATE"
+	else printf '{"version":1,"theme":"%s","language":"%s"}\n' "$1" "$PINNED_LANGUAGE" > "$STATE"; fi
+	chmod 600 "$STATE"
+}
+# pin_language: the state file a scenario starts from keeps what an earlier one left, with French
+# chosen (before each scenario, inner.sh).
+pin_language() {
+	mkdir -p -m 700 "$XDG_DATA_HOME/sepia/desktop"
+	local kept='{"version":1}'
+	[ -s "$STATE" ] && kept=$(cat "$STATE")
+	jq -c --arg l "$PINNED_LANGUAGE" '.language = $l' <<< "$kept" > "$STATE.pin" && mv "$STATE.pin" "$STATE"
+	chmod 600 "$STATE"
+}
+# kept_theme_only <theme>: a state file with a theme and no choice of language: the window's « Système ».
+kept_theme_only() {
+	mkdir -p -m 700 "$XDG_DATA_HOME/sepia/desktop"
+	printf '{"version":1,"theme":"%s"}\n' "$1" > "$STATE"; chmod 600 "$STATE"
+}
+kept_language() {
+	# kept_language <theme> <choice>: the state file a start reads, with a theme and a choice of language.
+	mkdir -p -m 700 "$XDG_DATA_HOME/sepia/desktop"
+	printf '{"version":1,"theme":"%s","language":"%s"}\n' "$1" "$2" > "$STATE"; chmod 600 "$STATE"
 }
 
 # start_desktop <name> <real|wrap> [arguments…]: a sepia-desktop of the session's, started from the

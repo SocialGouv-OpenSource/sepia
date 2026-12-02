@@ -6,20 +6,19 @@
 // (`get_fork_messages`, `fork`): pi replaces the session in the same thread by a new one that holds
 // the conversation up to that message, the one before stays saved, and the message's text comes
 // back to the composer.
+import { said, t } from "/i18n.js";
 import { api } from "/api.js";
-import { grouped } from "/bounds.js";
 import { putDraft } from "/composer.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { refreshSessions } from "/panel.js";
-import { said } from "/said.js";
 import { closePicker, openPicker, rowThread, sessionName } from "/settings.js";
 import { select } from "/threads.js";
 
 /** What the fork's choice says before the user picks a message. */
-export const FORK_NOTE = "Pi repart du message choisi, dans ce même fil : une nouvelle session reprend la conversation jusqu’à ce message, dont le texte revient dans la zone de saisie, et la session d’avant reste enregistrée. C’est refusé pendant une exécution ou un compactage, quand une question attend, et tant que des agents lancés en arrière-plan peuvent encore travailler : pi les arrêterait.";
+export const FORK_NOTE = t("sessions.forkNote");
 /** What the rename panel says. */
-export const RENAME_NOTE = "Le nom s’écrit dans le fichier de la session ; la liste des sessions le montre à la place du premier message.";
+export const RENAME_NOTE = t("sessions.renameNote");
 
 const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 
@@ -38,16 +37,16 @@ export async function openSession(session) {
 export function renameSession() {
 	const id = rowThread();
 	if (id === undefined) return;
-	const field = make("input", { "aria-label": "Nom de la session", placeholder: "Nom de la session" });
+	const field = make("input", { "aria-label": t("sessions.name"), placeholder: t("sessions.name") });
 	field.value = sessionName() ?? "";
 	const actions = make("div", { class: "actions" });
-	actions.append(button("Renommer", async () => {
+	actions.append(button(t("sessions.rename"), async () => {
 		await api("command", { thread: id, command: { type: "set_session_name", name: field.value } });
 		if (rowThread() === id) closePicker();
 		await refreshSessions();
-	}), button("Annuler", closePicker));
+	}), button(t("dialogs.cancel"), closePicker));
 	const picker = $("picker");
-	picker.replaceChildren(make("h3", {}, "Renommer la session"), make("p", { class: "note" }, RENAME_NOTE), field, actions);
+	picker.replaceChildren(make("h3", {}, t("sessions.renameTitle")), make("p", { class: "note" }, RENAME_NOTE), field, actions);
 	set(picker, "hidden", false);
 }
 
@@ -58,16 +57,16 @@ export async function forkFrom() {
 	const answer = (await (await api("command", { thread: id, command: { type: "get_fork_messages" } })).json()).data;
 	if (rowThread() !== id) return;
 	const messages = (Array.isArray(answer?.messages) ? answer.messages : []).filter((message) => typeof message?.entryId === "string" && typeof message?.text === "string");
-	openPicker("Repartir d’un message", [...messages].reverse().map((message) => ({
+	openPicker(t("sessions.forkTitle"), [...messages].reverse().map((message) => ({
 		label: message.text,
 		current: false,
 		choose: async () => {
 			const forked = (await (await api("command", { thread: id, command: { type: "fork", entryId: message.entryId } })).json()).data;
 			if (rowThread() !== id) return;
 			closePicker();
-			if (forked?.cancelled === true) throw new Error("Pi n’est pas reparti de ce message : une extension l’en a empêché.");
+			if (forked?.cancelled === true) throw new Error(t("sessions.forkCancelled"));
 			if (typeof forked?.text === "string") putDraft(forked.text);
 			await refreshSessions();
 		},
-	})), [FORK_NOTE, ...(messages.length === 0 ? ["Cette session n’a encore aucun message de votre part."] : []), ...(isCount(answer?.hidden) ? [`${grouped(answer.hidden)} message(s) plus ancien(s) non proposé(s).`] : [])]);
+	})), [FORK_NOTE, ...(messages.length === 0 ? [t("sessions.noMessage")] : []), ...(isCount(answer?.hidden) ? [t("sessions.olderHidden", { count: answer.hidden })] : [])]);
 }

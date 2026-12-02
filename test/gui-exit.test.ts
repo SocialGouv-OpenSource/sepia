@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { childExitText } from "../gui/page/text.js";

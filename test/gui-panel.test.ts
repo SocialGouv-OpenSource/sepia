@@ -1,6 +1,8 @@
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FRENCH, said } from "../gui/page/said.js";
+import { FR } from "../gui/page/fr.js";
+import { said } from "../gui/page/said.js";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
 
@@ -15,7 +17,7 @@ const tagged = (root: ElementDouble, tag: string) => within(root).filter((elemen
 const text = (root: ElementDouble | undefined) => root?.textContent ?? "";
 /** The body of a refusal as the server sends it, for the French text the page draws of it: the code the table draws so, without parameters. */
 function refusing(text: string): { error: string; params: Record<string, never> } {
-	const code = Object.keys(FRENCH).find((each) => { try { return FRENCH[each]({}) === text; } catch { return false; } });
+	const code = Object.keys(FR).find((key) => key.startsWith("said.") && FR[key] === text)?.slice("said.".length);
 	assert.ok(code !== undefined, `no code reads ${text}`);
 	return { error: code, params: {} };
 }

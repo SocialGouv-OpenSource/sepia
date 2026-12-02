@@ -1,11 +1,12 @@
-// What the line of each kind of tool call says, and what its fold holds: the French label, the
+// What the line of each kind of tool call says, and what its fold holds: its label, the
 // icon, the call's key argument and its measure, then its arguments and its result as text.
 //
 // Everything here reads what the model wrote (the arguments) or what a tool answered (its
 // result); every text reaches the page through putText() or putCode(), never as Markdown and
 // never as a link. A path, a command, a pattern, an address and code are marked `literal`: they
 // are drawn in the order of their text.
-import { grouped, headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
+import { count as counted, t } from "/i18n.js";
+import { headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
 import { copyButton } from "/controls.js";
 import { make } from "/dom.js";
 import { putCode } from "/text.js";
@@ -46,26 +47,24 @@ export function deltaOf(diff) {
 	return { plus, minus };
 }
 /** A delta as the line says it: `+9 −1`. */
-export const deltaText = ({ plus, minus }) => `+${grouped(plus)} −${grouped(minus)}`;
-/** A count and the word for it, one or several: `1 commande tourne`, `2 commandes tournent`. */
-export const plural = (count, one, several) => `${grouped(count)} ${count > 1 ? several : one}`;
+export const deltaText = ({ plus, minus }) => `+${counted(plus)} −${counted(minus)}`;
 
 /** A duration in whole minutes, past the first: `3 min`, `1 h 04`; a shorter one in seconds. */
 export function minutesOf(ms) {
 	if (!Number.isFinite(ms) || ms < 0) return "";
-	if (ms < 60_000) return `${Math.round(ms / 1000)} s`;
+	if (ms < 60_000) return t("duration.seconds", { s: String(Math.round(ms / 1000)) });
 	const minutes = Math.floor(ms / 60_000);
-	return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+	return minutes < 60 ? t("duration.minutes", { m: String(minutes) }) : t("duration.hours", { h: String(Math.floor(minutes / 60)), mm: String(minutes % 60).padStart(2, "0") });
 }
 
 /** A duration in milliseconds as the page says it: `9 s`, `2 min 05`, `1 h 04`. */
 export function duration(ms) {
 	if (!Number.isFinite(ms) || ms < 0) return "";
 	const seconds = Math.round(ms / 1000);
-	if (seconds < 60) return `${seconds} s`;
+	if (seconds < 60) return t("duration.seconds", { s: String(seconds) });
 	const minutes = Math.floor(seconds / 60);
-	if (minutes < 60) return seconds % 60 === 0 ? `${minutes} min` : `${minutes} min ${String(seconds % 60).padStart(2, "0")}`;
-	return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+	if (minutes < 60) return seconds % 60 === 0 ? t("duration.minutes", { m: String(minutes) }) : t("duration.minutesSeconds", { m: String(minutes), ss: String(seconds % 60).padStart(2, "0") });
+	return t("duration.hours", { h: String(Math.floor(minutes / 60)), mm: String(minutes % 60).padStart(2, "0") });
 }
 
 /** The server and the tool of an MCP tool's name, as pi writes it: `mcp__server__tool`. */
@@ -87,44 +86,44 @@ function firstText(args) {
  * entry names, are drawn by kindOf() from the generic ones.
  */
 export const KINDS = Object.freeze({
-	bash: Object.freeze({ label: "Commande", icon: "command", prefix: "$ ", key: (args) => firstLine(args?.command) }),
+	bash: Object.freeze({ label: t("kinds.bash"), icon: "command", prefix: "$ ", key: (args) => firstLine(args?.command) }),
 	read: Object.freeze({
-		label: "Lecture", icon: "read", key: (args) => {
+		label: t("kinds.read"), icon: "read", key: (args) => {
 			const from = count(args?.offset);
 			const lines = count(args?.limit);
 			return `${firstLine(args?.path)}${from !== undefined ? `:${from}${lines !== undefined ? `-${from + lines - 1}` : ""}` : ""}`;
 		},
 	}),
-	write: Object.freeze({ label: "Écriture", icon: "write", key: (args) => firstLine(args?.path) }),
-	edit: Object.freeze({ label: "Modification", icon: "edit", key: (args) => firstLine(args?.path) }),
-	grep: Object.freeze({ label: "Recherche", icon: "search", key: (args) => `"${firstLine(args?.pattern)}" dans ${firstLine(args?.path) || "."}` }),
-	find: Object.freeze({ label: "Fichiers", icon: "files", key: (args) => firstLine(args?.pattern) }),
-	ls: Object.freeze({ label: "Dossier", icon: "folder", key: (args) => firstLine(args?.path) || "." }),
-	web_search: Object.freeze({ label: "Recherche web", icon: "web", key: (args) => `« ${firstLine(args?.query)} »` }),
-	web_fetch: Object.freeze({ label: "Page web", icon: "web", key: (args) => firstLine(args?.url) }),
+	write: Object.freeze({ label: t("kinds.write"), icon: "write", key: (args) => firstLine(args?.path) }),
+	edit: Object.freeze({ label: t("kinds.edit"), icon: "edit", key: (args) => firstLine(args?.path) }),
+	grep: Object.freeze({ label: t("kinds.grep"), icon: "search", key: (args) => t("kinds.grepKey", { pattern: firstLine(args?.pattern), path: firstLine(args?.path) || "." }) }),
+	find: Object.freeze({ label: t("kinds.find"), icon: "files", key: (args) => firstLine(args?.pattern) }),
+	ls: Object.freeze({ label: t("kinds.ls"), icon: "folder", key: (args) => firstLine(args?.path) || "." }),
+	web_search: Object.freeze({ label: t("kinds.webSearch"), icon: "web", key: (args) => t("kinds.quoted", { text: firstLine(args?.query) }) }),
+	web_fetch: Object.freeze({ label: t("kinds.webFetch"), icon: "web", key: (args) => firstLine(args?.url) }),
 	todo: Object.freeze({
-		label: "Tâches", icon: "tasks", key: (args) => {
+		label: t("kinds.todo"), icon: "tasks", key: (args) => {
 			const todos = Array.isArray(args?.todos) ? args.todos : [];
 			const current = todos.find((todo) => todo?.status === "in_progress");
-			return `${grouped(todos.length)} tâche(s) écrite(s)${current ? ` · en cours : ${firstLine(current.content)}` : ""}`;
+			return current ? t("kinds.todoKeyCurrent", { count: todos.length, current: firstLine(current.content) }) : t("kinds.todoKey", { count: todos.length });
 		},
 	}),
-	ask_user: Object.freeze({ label: "Question", icon: "question", key: (args) => firstLine(args?.question) }),
+	ask_user: Object.freeze({ label: t("kinds.askUser"), icon: "question", key: (args) => firstLine(args?.question) }),
 	agent: Object.freeze({
-		label: "Agents", icon: "agents", key: (args) => {
+		label: t("kinds.agent"), icon: "agents", key: (args) => {
 			const tasks = Array.isArray(args?.tasks) ? args.tasks : [];
-			if (tasks.length > 0) return `${grouped(tasks.length)} agent(s) : ${tasks.map((task) => firstLine(task?.name || task?.agent)).join(", ")}`;
-			return `${firstLine(args?.name || args?.agent)}${args?.background === true ? " (arrière-plan)" : ""} : ${firstLine(args?.task)}`;
+			if (tasks.length > 0) return t("kinds.agentTasks", { count: tasks.length, names: tasks.map((task) => firstLine(task?.name || task?.agent)).join(t("join.names")) });
+			return t(args?.background === true ? "kinds.agentKeyBackground" : "kinds.agentKey", { name: firstLine(args?.name || args?.agent), task: firstLine(args?.task) });
 		},
 	}),
-	send_message: Object.freeze({ label: "Message", icon: "message", key: (args) => `à ${firstLine(args?.to)} : ${firstLine(args?.message)}` }),
-	list_agents: Object.freeze({ label: "Liste d’agents", icon: "agents", key: () => "les agents de l’équipe" }),
-	stop_agent: Object.freeze({ label: "Arrêt d’agent", icon: "stopped", key: (args) => firstLine(args?.name) }),
-	codemode: Object.freeze({ label: "Script", icon: "script", key: (args) => firstLine(args?.code) }),
+	send_message: Object.freeze({ label: t("kinds.sendMessage"), icon: "message", key: (args) => t("kinds.sendMessageKey", { to: firstLine(args?.to), message: firstLine(args?.message) }) }),
+	list_agents: Object.freeze({ label: t("kinds.listAgents"), icon: "agents", key: () => t("kinds.listAgentsKey") }),
+	stop_agent: Object.freeze({ label: t("kinds.stopAgent"), icon: "stopped", key: (args) => firstLine(args?.name) }),
+	codemode: Object.freeze({ label: t("kinds.codemode"), icon: "script", key: (args) => firstLine(args?.code) }),
 });
 /** A tool of an MCP server, and a tool the table does not name. */
 const MCP_KIND = Object.freeze({ label: "MCP", icon: "plug" });
-const OTHER_KIND = Object.freeze({ label: "Outil", icon: "plug" });
+const OTHER_KIND = Object.freeze({ label: t("kinds.other"), icon: "plug" });
 
 /**
  * The kind of a call by its tool's name, as pi names it: its label, its icon, the prefix of its
@@ -169,23 +168,23 @@ export function fileBlock(head, value, { numbered = false, first = 1, copy = fal
 			pre.append(make("span", { class: "ln" }, `${String(first + index).padStart(width, " ")} `), putCode(make("span"), index === shown.length - 1 ? line : `${line}\n`));
 		});
 		block.append(pre);
-		if (lines.length > NUMBERED_LINES) block.append(note(`${grouped(lines.length - NUMBERED_LINES)} ligne(s) de plus, non affichée(s).`));
+		if (lines.length > NUMBERED_LINES) block.append(note(t("kinds.moreLines", { count: lines.length - NUMBERED_LINES })));
 	} else {
 		putCode(pre, whole.text);
 		block.append(pre);
 	}
-	if (whole.cut) block.append(note(`Coupé à ${grouped(MESSAGE_LIMIT)} caractères.`));
+	if (whole.cut) block.append(note(t("kinds.cut", { count: MESSAGE_LIMIT })));
 	return block;
 }
 
 /** What a call's arguments open its fold with, by its kind: what the model wrote, as the kind shows it. */
 export function argumentsOf(tool, args) {
-	if (args === undefined) return [note("Arguments non conservés par cette page.")];
-	if (tool === "bash" && typeof args?.command === "string") return [fileBlock("Commande", args.command)];
-	if (tool === "write" && typeof args?.content === "string") return [fileBlock(`${firstLine(args.path)} · ${grouped(linesIn(args.content))} ligne(s) à écrire`, args.content, { numbered: true })];
-	if (tool === "codemode" && typeof args?.code === "string") return [note("Chaque appel du script passe par les mêmes contrôles de permission qu’une ligne du fil."), fileBlock(`Script (${grouped(linesIn(args.code))} lignes)`, args.code, { numbered: true, copy: true })];
+	if (args === undefined) return [note(t("kinds.argumentsNotKept"))];
+	if (tool === "bash" && typeof args?.command === "string") return [fileBlock(t("kinds.bash"), args.command)];
+	if (tool === "write" && typeof args?.content === "string") return [fileBlock(t("kinds.linesToWrite", { path: firstLine(args.path), count: linesIn(args.content) }), args.content, { numbered: true })];
+	if (tool === "codemode" && typeof args?.code === "string") return [note(t("kinds.scriptNote")), fileBlock(t("kinds.scriptHead", { count: linesIn(args.code) }), args.code, { numbered: true, copy: true })];
 	const shown = JSON.stringify(args, null, 2) ?? "";
-	return [note("Arguments tels que le modèle les a écrits :"), fileBlock(firstLine(tool) || "arguments", shown)];
+	return [note(t("kinds.argumentsAsWritten")), fileBlock(firstLine(tool) || t("kinds.arguments"), shown)];
 }
 
 /** What the fold says of a result, by the call's kind: the tool's text, numbered for a read. */
@@ -193,13 +192,13 @@ export function resultOf(tool, message, args) {
 	const output = outputOf(message);
 	if (tool === "read" && message.isError !== true) {
 		const first = count(args?.offset) ?? 1;
-		return [fileBlock(`Lignes ${grouped(first)} à ${grouped(first + Math.max(0, linesIn(output) - 1))}`, output, { numbered: true, first })];
+		return [fileBlock(t("kinds.linesFromTo", { first, last: first + Math.max(0, linesIn(output) - 1) }), output, { numbered: true, first })];
 	}
 	if (tool === "edit" && typeof message.details?.diff === "string") {
-		return [fileBlock(`Différence calculée par pi · ${deltaText(deltaOf(message.details.diff))}`, message.details.diff, { kind: "diff" }), note("pi l’a calculée sur les arguments préparés ; les modifications de la session sont dans l’atelier, panneau « Modifications ».")];
+		return [fileBlock(t("kinds.diffHead", { delta: deltaText(deltaOf(message.details.diff)) }), message.details.diff, { kind: "diff" }), note(t("kinds.diffNote"))];
 	}
-	if (tool === "codemode") return [fileBlock("Sortie du script", output, { kind: "result" })];
-	return [fileBlock(message.isError === true ? "Erreur" : "Résultat", output, { kind: "result" })];
+	if (tool === "codemode") return [fileBlock(t("kinds.scriptOutput"), output, { kind: "result" })];
+	return [fileBlock(t(message.isError === true ? "kinds.error" : "kinds.result"), output, { kind: "result" })];
 }
 
 /** The measure a line says of a call once its result came, by its kind; nothing when there is none. */
@@ -207,13 +206,13 @@ export function measureOf(tool, message, args) {
 	const output = outputOf(message);
 	if (message.isError === true) return "";
 	switch (tool) {
-		case "read": return `${grouped(linesIn(output))} lignes`;
-		case "write": return typeof args?.content === "string" ? `${grouped(linesIn(args.content))} lignes écrites` : "";
+		case "read": return t("kinds.lines", { count: linesIn(output) });
+		case "write": return typeof args?.content === "string" ? t("kinds.linesWritten", { count: linesIn(args.content) }) : "";
 		case "edit": { const delta = deltaOf(message.details?.diff); return delta ? deltaText(delta) : ""; }
-		case "grep": case "find": case "ls": return `${grouped(linesIn(output))} ${tool === "ls" ? "entrées" : tool === "find" ? "fichiers" : "lignes"}`;
+		case "grep": case "find": case "ls": return t(tool === "ls" ? "kinds.entries" : tool === "find" ? "kinds.files" : "kinds.lines", { count: linesIn(output) });
 		case "todo": {
 			const todos = Array.isArray(args?.todos) ? args.todos : [];
-			return `${grouped(todos.filter((todo) => todo?.status === "completed").length)}/${grouped(todos.length)}`;
+			return `${counted(todos.filter((todo) => todo?.status === "completed").length)}/${counted(todos.length)}`;
 		}
 		default: return "";
 	}

@@ -10,7 +10,12 @@
  * with its status; a field of an answer that holds a text the server makes is a said text
  * (`{ code, params }`).
  */
-import { said as drawn } from "./page/said.js";
+import { saidIn } from "./page/said.js";
+import { useLanguage } from "./page/words.js";
+
+// The texts the server's process draws with the page's words (a block of a running output that is
+// no text, bounds.js) are French, as its console is, until the server is given a language of its own.
+useLanguage("fr");
 
 /** Every code, with the names of its parameters. */
 export const CODES = Object.freeze({
@@ -209,8 +214,8 @@ export function said<C extends Code>(code: C, ...params: ParamsArg<C>): Said {
 	return { code, params: (params[0] ?? {}) as Record<string, Param> };
 }
 
-/** What a said text reads in French, as the page draws it (`said` of `gui/page/said.js`): for the server's console alone. */
-export const french: (value: Said | string) => string = drawn;
+/** What a said text reads in French, as a French page draws it (`saidIn` of `gui/page/said.js`): for the server's console alone. */
+export const french = (value: Said | string): string => saidIn("fr", value);
 
 /** What an error says, as a parameter of another said text: a GuiError's said text, else the system's code or message as it is. */
 export function detailOf(error: unknown): Param {

@@ -344,6 +344,10 @@ type themes struct{ kept []string }
 
 func (th *themes) SetTheme(theme string) error { th.kept = append(th.kept, theme); return nil }
 
+type languages struct{ kept []string }
+
+func (l *languages) SetLanguage(choice string) error { l.kept = append(l.kept, choice); return nil }
+
 type notes struct{ sent []bridge.Note }
 
 func (n *notes) Notify(note bridge.Note) error { n.sent = append(n.sent, note); return nil }
@@ -413,6 +417,36 @@ func TestAThemeIsKeptForTheNextDocumentAndTheNextStart(t *testing.T) {
 	}
 	if got := state.Read(data, &bytes.Buffer{}).Theme; got != "light" {
 		t.Fatalf("the file keeps the theme %q", got)
+	}
+}
+
+func TestALanguageIsKeptForTheNextDocumentAndTheNextStart(t *testing.T) {
+	data := dataRoot(t)
+	kept := &languages{}
+	b := &Bindings{Languages: kept, Kept: NewKept(data, state.State{Theme: "dark", Language: "system", Window: &state.Window{Width: 900, Height: 700}})}
+	for _, refused := range []string{"", "de", "FR", "fr-FR"} {
+		if err := b.SetLanguage(refused); err == nil {
+			t.Fatalf("%q is kept", refused)
+		}
+	}
+	if _, err := os.Stat(state.Path(data)); err == nil || len(kept.kept) != 0 {
+		t.Fatalf("a refused choice reached the proxy (%q) or the file", kept.kept)
+	}
+	if err := b.SetLanguage("en"); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept.kept) != 1 || kept.kept[0] != "en" {
+		t.Fatalf("the proxy keeps %q", kept.kept)
+	}
+	read := state.Read(data, &bytes.Buffer{})
+	if read.Language != "en" || read.Theme != "dark" || read.Window == nil || read.Window.Width != 900 {
+		t.Fatalf("the file keeps %+v, where en, the theme and the place are", read)
+	}
+	if err := b.Kept.Theme("light"); err != nil {
+		t.Fatal(err)
+	}
+	if read := state.Read(data, &bytes.Buffer{}); read.Language != "en" {
+		t.Fatalf("a theme chosen after it took the language away: %+v", read)
 	}
 }
 

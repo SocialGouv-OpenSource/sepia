@@ -12,21 +12,21 @@
 // the conversation, with instructions of the user's if any; pi interrupts a run before it
 // compacts, which the page says, and the server refuses it during a run or while a question
 // waits, saying why. The row also says the name of the thread's session, which sessions.js renames.
+import { cost, t } from "/i18n.js";
 import { api } from "/api.js";
-import { grouped } from "/bounds.js";
 import { compacted, gauge, sessionStatsAre } from "/atelier.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { putText } from "/text.js";
 
 /** What the page calls each permission mode of the package, by the name its status gives (MODES of engine.ts). */
-export const MODE_NAMES = Object.freeze({ default: "demander", acceptEdits: "⏵⏵ éditions acceptées", plan: "⏸ plan", auto: "⏵⏵ auto", bypass: "⏵⏵ sans contrôle" });
+export const MODE_NAMES = Object.freeze({ default: t("settings.modeDefault"), acceptEdits: t("settings.modeAcceptEdits"), plan: t("settings.modePlan"), auto: t("settings.modeAuto"), bypass: t("settings.modeBypass") });
 /** What the page calls each of pi's thinking levels. */
-export const LEVELS = Object.freeze({ off: "désactivée", minimal: "minimale", low: "faible", medium: "moyenne", high: "élevée", xhigh: "très élevée", max: "maximale" });
+export const LEVELS = Object.freeze({ off: t("settings.levelOff"), minimal: t("settings.levelMinimal"), low: t("settings.levelLow"), medium: t("settings.levelMedium"), high: t("settings.levelHigh"), xhigh: t("settings.levelXhigh"), max: t("settings.levelMax") });
 /** What the compaction panel says before the user compacts. */
-export const COMPACT_NOTE = "Pi résume la conversation pour libérer du contexte : le modèle ne voit plus, à la place des messages anciens, que ce résumé. Compacter interrompt l’exécution en cours ; c’est pourquoi le compactage est refusé pendant une exécution, ou quand une question attend.";
+export const COMPACT_NOTE = t("settings.compactNote");
 /** What the row says of the context when pi gives no measure of it, as right after a compaction. */
-export const UNKNOWN_CONTEXT = "Contexte : inconnu";
+export const UNKNOWN_CONTEXT = t("settings.contextUnknown");
 
 /** The thread the row is of, and the model, the level and the name of the session pi last said it has. */
 let thread;
@@ -59,25 +59,25 @@ export function settingsFor(id) {
 	compactingIs(false);
 }
 
-/** A control of the row: its label dim, its value strong. */
+/** A control of the row: its label dim (its own colon, as the language writes it), its value strong. */
 function labelled(element, label, value) {
-	element.replaceChildren(make("span", {}, `${label} : `), make("strong", {}, value));
+	element.replaceChildren(make("span", {}, `${label} `), make("strong", {}, value));
 }
 
 /** The mode the package's status names, in the page's words; unknown for none or a name the page does not know. */
-export function modeIs(name) { labelled($("permissions"), "Mode", typeof name === "string" && Object.hasOwn(MODE_NAMES, name) ? MODE_NAMES[name] : "inconnu"); }
+export function modeIs(name) { labelled($("permissions"), t("settings.mode"), typeof name === "string" && Object.hasOwn(MODE_NAMES, name) ? MODE_NAMES[name] : t("settings.unknown")); }
 
 /** The context gauge: the share of the model's window the conversation takes, or unknown; the window's tokens are the atelier's. */
 function gaugeOf(usage) {
 	const context = $("context");
 	if (!isCount(usage?.percent)) { context.replaceChildren(make("span", {}, UNKNOWN_CONTEXT)); return; }
 	const share = Math.round(usage.percent);
-	context.replaceChildren(make("span", {}, "Contexte : "), gauge(share), make("strong", {}, `${share} %`));
+	context.replaceChildren(make("span", {}, `${t("settings.context")} `), gauge(share), make("strong", {}, t("settings.percent", { share })));
 }
 
 /** The cost pi counted for the session, when the provider bills it; its tokens are the atelier's. */
 function usageOf(stats) {
-	return isCount(stats?.cost) && stats.cost > 0 ? `Coût : ${stats.cost.toFixed(2).replace(".", ",")} $` : "";
+	return isCount(stats?.cost) && stats.cost > 0 ? t("settings.cost", { cost: cost(stats.cost) }) : "";
 }
 
 /** What pi last said of the thread's session (`state.session` of a snapshot, or a `session_state`): its model, its level, the context, tokens and cost. */
@@ -86,21 +86,21 @@ export function sessionIs(session) {
 	const stats = session?.stats;
 	model = isModel(state?.model) ? state.model : undefined;
 	level = levelName(state?.thinkingLevel) === undefined ? undefined : state.thinkingLevel;
-	labelled($("model"), "Modèle", model ? `${model.provider}/${model.id}` : "inconnu");
-	labelled($("level"), "Réflexion", levelName(level) ?? "inconnue");
+	labelled($("model"), t("settings.model"), model ? `${model.provider}/${model.id}` : t("settings.unknown"));
+	labelled($("level"), t("settings.level"), levelName(level) ?? t("settings.unknownLevel"));
 	gaugeOf(stats?.contextUsage);
 	putText($("usage"), usageOf(stats));
 	sessionStatsAre(stats);
 	named = typeof state?.sessionName === "string" && state.sessionName ? state.sessionName : undefined;
-	putText($("session"), `Session : ${named ?? "sans nom"}`);
+	putText($("session"), named === undefined ? t("settings.sessionUnnamed") : t("settings.session", { name: named }));
 }
 
 /** Whether pi compacts the conversation, as its records and the thread's state say; at its end, how it ended. */
 export function compactingIs(value, ended) {
-	if (value === true) { putText($("compacting"), "Compactage en cours…"); return; }
-	if (typeof ended?.errorMessage === "string" && ended.errorMessage) putText($("compacting"), `Compactage échoué : ${ended.errorMessage}`);
-	else if (ended?.aborted === true) putText($("compacting"), "Compactage interrompu.");
-	else putText($("compacting"), ended ? "Conversation compactée." : "");
+	if (value === true) { putText($("compacting"), t("settings.compacting")); return; }
+	if (typeof ended?.errorMessage === "string" && ended.errorMessage) putText($("compacting"), t("settings.compactFailed", { why: ended.errorMessage }));
+	else if (ended?.aborted === true) putText($("compacting"), t("settings.compactAborted"));
+	else putText($("compacting"), ended ? t("settings.compacted") : "");
 	if (ended !== undefined) compacted();
 }
 
@@ -119,7 +119,7 @@ export function openPicker(title, choices, notes) {
 		set(node, "aria-current", String(choice.current));
 		list.append(node);
 	}
-	picker.replaceChildren(make("h3", {}, title), list, ...notes.map((note) => make("p", { class: "note" }, note)), button("Fermer", closePicker));
+	picker.replaceChildren(make("h3", {}, title), list, ...notes.map((note) => make("p", { class: "note" }, note)), button(t("settings.close"), closePicker));
 	set(picker, "hidden", false);
 }
 
@@ -134,11 +134,11 @@ export async function chooseModel() {
 	if (thread !== id) return;
 	const models = (Array.isArray(answer?.models) ? answer.models : []).filter(isModel);
 	const hidden = isCount(answer?.hidden) && answer.hidden > 0 ? answer.hidden : 0;
-	openPicker("Choisir le modèle", models.map((offered) => ({
-		label: `${typeof offered.name === "string" ? offered.name : offered.id} · ${offered.provider}/${offered.id}${offered.reasoning === true ? " · réflexion" : ""}`,
+	openPicker(t("settings.chooseModel"), models.map((offered) => ({
+		label: t(offered.reasoning === true ? "settings.modelReasoning" : "settings.modelOffered", { name: typeof offered.name === "string" ? offered.name : offered.id, model: `${offered.provider}/${offered.id}` }),
 		current: offered.provider === model?.provider && offered.id === model?.id,
 		choose: async () => { await asked(id, { type: "set_model", provider: offered.provider, modelId: offered.id }); if (thread === id) closePicker(); },
-	})), [...(models.length === 0 ? ["Pi ne connaît aucun modèle pour lequel il a des identifiants."] : []), ...(hidden > 0 ? [`${grouped(hidden)} autre(s) modèle(s) non affiché(s).`] : [])]);
+	})), [...(models.length === 0 ? [t("settings.noModel")] : []), ...(hidden > 0 ? [t("settings.modelsHidden", { count: hidden })] : [])]);
 }
 
 /** The thinking levels the current model takes, to choose one. */
@@ -148,20 +148,20 @@ export async function chooseLevel() {
 	const answer = await asked(id, { type: "get_available_thinking_levels" });
 	if (thread !== id) return;
 	const levels = (Array.isArray(answer?.levels) ? answer.levels : []).filter((offered) => levelName(offered) !== undefined);
-	openPicker("Niveau de réflexion", levels.map((offered) => ({
+	openPicker(t("settings.levelTitle"), levels.map((offered) => ({
 		label: levelName(offered),
 		current: offered === level,
 		choose: async () => { await asked(id, { type: "set_thinking_level", level: offered }); if (thread === id) closePicker(); },
-	})), levels.length <= 1 ? ["Ce modèle ne prend pas d’autre niveau."] : []);
+	})), levels.length <= 1 ? [t("settings.oneLevel")] : []);
 }
 
 /** The compaction of the conversation: what it does, instructions for the summary if the user gives some, and the button that asks pi for it. */
 export function askCompact() {
 	const id = thread;
 	if (id === undefined) return;
-	const instructions = make("textarea", { "aria-label": "Consignes pour le résumé (facultatives)", placeholder: "Consignes pour le résumé, facultatives : ce qu’il doit garder." });
+	const instructions = make("textarea", { "aria-label": t("settings.instructionsLabel"), placeholder: t("settings.instructionsPlaceholder") });
 	const actions = make("div", { class: "actions" });
-	actions.append(button("Compacter", async () => {
+	actions.append(button(t("settings.compact"), async () => {
 		const command = { type: "compact" };
 		if (instructions.value.trim()) command.customInstructions = instructions.value;
 		set($("compact"), "disabled", true);
@@ -169,8 +169,8 @@ export function askCompact() {
 			await asked(id, command);
 			if (thread === id) closePicker();
 		} finally { if (thread === id) set($("compact"), "disabled", false); }
-	}), button("Annuler", closePicker));
+	}), button(t("dialogs.cancel"), closePicker));
 	const picker = $("picker");
-	picker.replaceChildren(make("h3", {}, "Compacter la conversation"), make("p", { class: "note" }, COMPACT_NOTE), instructions, actions);
+	picker.replaceChildren(make("h3", {}, t("settings.compactTitle")), make("p", { class: "note" }, COMPACT_NOTE), instructions, actions);
 	set(picker, "hidden", false);
 }

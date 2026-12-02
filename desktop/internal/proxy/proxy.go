@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"sepia/carrier/instance"
 	"sepia/desktop/internal/loopback"
 )
 
@@ -86,8 +87,8 @@ const (
 	StyleRoute = "/sepia-desktop.css"
 )
 
-// Anchor is the start of the root of a document (gui/page/index.html and the views) the theme is
-// written in the place of, once: an attribute of its own, first on the tag, so that the document's
+// Anchor is the start of the root of a document (gui/page/index.html and the views) the theme and
+// the choice of language are written in the place of, once: an attribute of its own, first on the tag, so that the document's
 // language, or any other attribute of its root, plays no part.
 const Anchor = `<html data-theme-anchor`
 
@@ -144,26 +145,56 @@ type Proxy struct {
 	code string
 	// current is the page that traded the last code, nil before and once retired.
 	current *page
-	// theme is the theme written into the next document.
-	theme string
+	// theme is the theme written into the next document, language the choice of language.
+	theme, language string
+	// system is the language « Système » means in the window: the desktop's, resolved once at its
+	// start (SystemLanguage), never WebKit's navigator.languages.
+	system string
 	// live counts the forward handlers that have not returned, by route.
 	live map[string]int
 }
 
-// New is a proxy in the starting state, which writes theme into the documents it serves; a theme
-// out of shape is "system".
-func New(theme string) *Proxy {
+// New is a proxy in the starting state, which writes theme, the choice of language and the
+// language of the system into the documents it serves; a theme or a choice out of shape, "" among
+// them, is "system", and a language of the system that is neither en nor fr is en.
+func New(theme, language, system string) *Proxy {
 	if !validTheme(theme) {
 		theme = "system"
 	}
+	if !validLanguage(language) {
+		language = "system"
+	}
+	if system != "en" && system != "fr" {
+		system = "en"
+	}
 	return &Proxy{
-		client: loopback.Client(),
-		theme:  theme,
-		live:   map[string]int{},
+		client:   loopback.Client(),
+		theme:    theme,
+		language: language,
+		system:   system,
+		live:     map[string]int{},
 	}
 }
 
+// SystemLanguage is the language « Système » means for the desktop started in environment, as the
+// carrier, the server and pi resolve it (instance.LanguageOf): WebKitGTK's navigator.languages reads
+// neither LANGUAGE nor LC_MESSAGES, and gives en-US for a locale the machine lacks. LanguageOf
+// refuses no "system"; were it to, that is said on said and the language is English, the base every
+// text has.
+func SystemLanguage(environment []string, said io.Writer) string {
+	language, err := instance.LanguageOf("system", environment)
+	if err != nil {
+		fmt.Fprintf(said, "sepia-desktop: la langue du système ne se lit pas (%v) : l'anglais est pris\n", err)
+		return "en"
+	}
+	return language
+}
+
 func validTheme(theme string) bool { return theme == "system" || theme == "light" || theme == "dark" }
+
+// validLanguage says whether a choice of language is one of the closed list
+// (carrier/instance/language.go).
+func validLanguage(choice string) bool { return choice == "system" || choice == "en" || choice == "fr" }
 
 // Ready installs the origin and key of a server that has started: the one step every start goes
 // through, the first as each restart. The proxy must be starting.
@@ -213,6 +244,17 @@ func (p *Proxy) SetTheme(theme string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.theme = theme
+	return nil
+}
+
+// SetLanguage keeps a choice of language for the next document.
+func (p *Proxy) SetLanguage(choice string) error {
+	if !validLanguage(choice) {
+		return errors.New("langue refusée")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.language = choice
 	return nil
 }
 
@@ -286,25 +328,26 @@ func (p *Proxy) refuse(w http.ResponseWriter, document bool, status int, code st
 	w.Write(body)
 }
 
-// themed writes the theme into a document whose anchor stands once; ok is false otherwise.
-func themed(document []byte, theme string) ([]byte, bool) {
+// themed writes the theme, the choice of language and the language of the system into a document
+// whose anchor stands once; ok is false otherwise.
+func themed(document []byte, theme, language, system string) ([]byte, bool) {
 	if bytes.Count(document, []byte(Anchor)) != 1 {
 		return nil, false
 	}
-	return bytes.Replace(document, []byte(Anchor), []byte(`<html data-theme="`+theme+`"`), 1), true
+	return bytes.Replace(document, []byte(Anchor), []byte(`<html data-theme="`+theme+`" data-language="`+language+`" data-language-system="`+system+`"`), 1), true
 }
 
 // view answers one of the desktop's own views: text/html, no script, never a 404 (Wails puts its
 // own page in the place of a 404 on `/`).
 func (p *Proxy) view(w http.ResponseWriter, status int, name string) {
 	p.mu.Lock()
-	theme := p.theme
+	theme, language, system := p.theme, p.language, p.system
 	p.mu.Unlock()
 	raw, err := views.ReadFile("views/" + name)
 	if err != nil {
 		panic(err)
 	}
-	body, ok := themed(raw, theme)
+	body, ok := themed(raw, theme, language, system)
 	if !ok {
 		panic("the view " + name + " has no anchor")
 	}
@@ -384,10 +427,11 @@ func contains(list []string, word string) bool {
 	return false
 }
 
-// document answers `/`: the view of the state, or the server's document given the theme.
+// document answers `/`: the view of the state, or the server's document given the theme and the
+// choice of language.
 func (p *Proxy) document(w http.ResponseWriter) {
 	p.mu.Lock()
-	state, origin, theme := p.state, p.origin, p.theme
+	state, origin, theme, language, system := p.state, p.origin, p.theme, p.language, p.system
 	p.mu.Unlock()
 	switch state {
 	case Starting:
@@ -419,7 +463,7 @@ func (p *Proxy) document(w http.ResponseWriter) {
 		p.view(w, http.StatusBadGateway, "broken.html")
 		return
 	}
-	body, ok := themed(read, theme)
+	body, ok := themed(read, theme, language, system)
 	if !ok {
 		p.view(w, http.StatusBadGateway, "broken.html")
 		return

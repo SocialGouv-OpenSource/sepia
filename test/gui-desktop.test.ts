@@ -396,7 +396,7 @@ describe("the keys of the window", () => {
 		const { DROPPED_ADDRESS } = (await p.module("composer.js")) as { DROPPED_ADDRESS: Record<string, string> };
 		assert.equal(dropped().prevented, true);
 		await until(() => images() === 1 && !p.element("images").textContent.includes("Préparation"));
-		assert.equal(p.element("error").textContent, "1 fichier(s) ignoré(s) : seules les images s’ajoutent à un message.");
+		assert.equal(p.element("error").textContent, "1 fichier ignoré : seules les images s’ajoutent à un message.");
 		// A link is refused as before, and the window is not asked.
 		dropped("https://example.com/vue.png\r\n");
 		assert.equal(p.element("error").textContent, DROPPED_ADDRESS.link);

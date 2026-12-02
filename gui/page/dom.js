@@ -4,8 +4,8 @@
 // reaches an element through putText() of text.js, as printable() spells it. An address
 // becomes a link in link() alone, the one place that writes an href. An icon is drawn by icon()
 // alone, from the page's own ICONS table: the shape of a path is never anyone else's text. The
-// page's root takes the theme alone, from applyTheme(), and the one cookie the page keeps is the
-// theme's.
+// page's root takes the theme, from applyTheme(), and the language, from applyLanguage(), alone;
+// the two cookies the page keeps are the theme's and the language's.
 import { putText, showsAsItself, visibleText } from "/text.js";
 
 /** The tags the page makes or changes, each with the attributes it may be given. */
@@ -40,7 +40,9 @@ export const TAGS = Object.freeze({
 	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex"]),
 	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled"]),
 	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
-	section: Object.freeze(["hidden"]),
+	section: Object.freeze(["hidden", "aria-label"]),
+	// The panels of index.html, named in the page's language as it loads (i18n.js).
+	aside: Object.freeze(["aria-label"]),
 	// An image of the user's own file, drawn at its size (images.js): no address is ever given it.
 	canvas: Object.freeze(["width", "height"]),
 	// An icon of the page's own table, drawn by icon() alone: the shape of its paths is never anyone else's text.
@@ -115,15 +117,21 @@ export function windowFocused() { return document.hasFocus(); }
 
 /** The themes the page is drawn in: Système follows the scheme the system asks for, Clair and Sombre hold one whatever it asks. */
 export const THEMES = Object.freeze(["system", "light", "dark"]);
+/** The choices of the page's language: the system's (the browser's languages), English, French (language.js). */
+export const LANGUAGE_CHOICES = Object.freeze(["system", "en", "fr"]);
+/** The languages the page's root says it is written in. */
+const LANGUAGES = Object.freeze(["en", "fr"]);
 /**
- * The cookie the browser keeps the theme in. A cookie of 127.0.0.1 is the same for every port of
- * it, so that the choice outlives a server whose port the system picked. It is no secret and the
- * server never reads it; any page of 127.0.0.1 may write it, so that what it holds is a theme
- * only when it is one of THEMES.
+ * The cookies the browser keeps the theme and the language in. A cookie of 127.0.0.1 is the same
+ * for every port of it, so that the choice outlives a server whose port the system picked. They
+ * are no secret and the server never reads them; any page of 127.0.0.1 may write them, so that
+ * what one holds is a choice only when it is one of its list. Two cookies rather than one: each
+ * choice stands alone, and a value of one that is no choice leaves the other as it was kept.
  */
 const THEME_COOKIE = "sepia-theme";
-/** How long the browser keeps the theme once it is chosen, in seconds: a year. */
-const THEME_KEPT_FOR = 365 * 24 * 60 * 60;
+const LANGUAGE_COOKIE = "sepia-language";
+/** How long the browser keeps a choice once it is made, in seconds: a year. */
+const KEPT_FOR = 365 * 24 * 60 * 60;
 
 /** A theme of THEMES as it is, or throws. */
 function aTheme(theme) {
@@ -131,8 +139,20 @@ function aTheme(theme) {
 	return theme;
 }
 
+/** A language choice of LANGUAGE_CHOICES as it is, or throws. */
+function aChoice(choice) {
+	if (!LANGUAGE_CHOICES.includes(choice)) throw new Error(`The page has no language choice "${visibleText(choice)}".`);
+	return choice;
+}
+
 /** Draws the page in a theme: its root holds it, and the style picks the scheme from there. */
 export function applyTheme(theme) { document.documentElement.setAttribute("data-theme", aTheme(theme)); }
+
+/** Says on the page's root the language it is written in, for the browser and the screen reader. */
+export function applyLanguage(language) {
+	if (!LANGUAGES.includes(language)) throw new Error(`The page has no language "${visibleText(language)}".`);
+	document.documentElement.setAttribute("lang", language);
+}
 
 /** The theme the page's root was served with, when it is one of THEMES; Système otherwise. */
 export function rootTheme() {
@@ -141,20 +161,50 @@ export function rootTheme() {
 }
 
 /**
- * The theme the browser keeps for the page: the value of its cookie, when every cookie of that
- * name holds the same theme; Système when it keeps none, one that is no theme, or two that differ.
- * Throws what the browser throws when it refuses the page its cookies.
+ * The language choice the page's root was served with: the window's, which the application writes
+ * on it (`data-language`) and no server of a browser does; Système for a value that is no choice;
+ * undefined when the root holds none.
  */
-export function keptTheme() {
-	const values = document.cookie.split(";").map((pair) => pair.trim()).filter((pair) => pair.startsWith(`${THEME_COOKIE}=`)).map((pair) => pair.slice(THEME_COOKIE.length + 1));
-	return values.length > 0 && values.every((value) => value === values[0]) && THEMES.includes(values[0]) ? values[0] : "system";
+export function rootLanguage() {
+	const choice = document.documentElement.getAttribute("data-language");
+	if (choice === null) return undefined;
+	return LANGUAGE_CHOICES.includes(choice) ? choice : "system";
 }
 
-/** Asks the browser to keep a theme for every page of the address's host, whatever its port, a year: whether it did, read back. */
-export function keepTheme(theme) {
-	document.cookie = `${THEME_COOKIE}=${aTheme(theme)}; Path=/; Max-Age=${THEME_KEPT_FOR}; SameSite=Strict`;
-	return keptTheme() === theme;
+/**
+ * The language the window resolved for the choice Système (`data-language-system`, the desktop's
+ * own reading of the system's environment, which WebKitGTK's list of languages does not follow),
+ * when it is one the page speaks; undefined otherwise.
+ */
+export function rootSystemLanguage() {
+	const language = document.documentElement.getAttribute("data-language-system");
+	return LANGUAGES.includes(language) ? language : undefined;
 }
+
+/**
+ * What the browser keeps under a cookie's name: its value, when every cookie of that name holds
+ * the same one of `choices`; Système when it keeps none, one that is no choice, or two that
+ * differ. Throws what the browser throws when it refuses the page its cookies.
+ */
+function kept(name, choices) {
+	const values = document.cookie.split(";").map((pair) => pair.trim()).filter((pair) => pair.startsWith(`${name}=`)).map((pair) => pair.slice(name.length + 1));
+	return values.length > 0 && values.every((value) => value === values[0]) && choices.includes(values[0]) ? values[0] : "system";
+}
+
+/** Asks the browser to keep a choice under a cookie's name for every page of the address's host, whatever its port, a year: whether it did, read back. */
+function keep(name, choices, value) {
+	document.cookie = `${name}=${value}; Path=/; Max-Age=${KEPT_FOR}; SameSite=Strict`;
+	return kept(name, choices) === value;
+}
+
+/** The theme the browser keeps for the page. */
+export const keptTheme = () => kept(THEME_COOKIE, THEMES);
+/** Asks the browser to keep a theme: whether it did. */
+export const keepTheme = (theme) => keep(THEME_COOKIE, THEMES, aTheme(theme));
+/** The language choice the browser keeps for the page. */
+export const keptLanguage = () => kept(LANGUAGE_COOKIE, LANGUAGE_CHOICES);
+/** Asks the browser to keep a language choice: whether it did. */
+export const keepLanguage = (choice) => keep(LANGUAGE_COOKIE, LANGUAGE_CHOICES, aChoice(choice));
 
 /** Runs `changed` each time the tab of the page comes on screen or leaves it. */
 export function onVisibility(changed) { document.addEventListener("visibilitychange", changed); }

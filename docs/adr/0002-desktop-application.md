@@ -127,7 +127,7 @@ What shapes the options:
   mutation runner runs a Go mutation in the module its file is in, the same way
   (`scripts/mutate.mjs:20-22`, `:76`, `:84`). The Wails glue is a thin `main` built with the tag
   `desktop` (`desktop/main.go`, `desktop/app.go`), and what the window decides without Wails (its
-  environment, the system's dark preference, its place, the seven bindings over the core's validators)
+  environment, the system's dark preference, its place, the eight bindings over the core's validators)
   is `desktop/internal/window`, tested without cgo.
 - **The shared instance code (Jo, D3).** What both binaries need of L9-A is moved, not rewritten,
   from the carrier's `package main` into `carrier/instance`, which the desktop imports: the data root
@@ -135,7 +135,7 @@ What shapes the options:
   files (`files.go`), the server's output and its redaction (`output.go`), the reopen socket and its
   grammar, the opener (`reopen.go`) (`sepia-l9b.md:709-730`; done in L9B-1, `85ea228`).
 - **The desktop supervises the one server** (`sepia-l9b.md:326-340`). Before any window
-  (`desktop/main.go:116-128`, `Begin` before `wails.Run`; a desktop that finds another holding the
+  (`desktop/main.go:118-130`, `Begin` before `wails.Run`; a desktop that finds another holding the
   lock hands it its folders and ends with 0, smoke (6)) it computes
   the lock folder with the carrier's own code (`desktop/internal/supervisor/supervisor.go:103-120`),
   takes the lock (`:131-144`), opens the journal, makes one input pipe for every server it will
@@ -173,7 +173,7 @@ What shapes the options:
   whose pid the kernel may have given another process; the latest address is then cleared
   (`children.go:221-247`, `:306-348`).
 - **One instance is the lock.** Wails' own `SingleInstanceLock` is left nil and the bindings answer
-  the main frame's origin alone (`BindingsAllowedOrigins` empty, `desktop/main.go:179-182`; both are
+  the main frame's origin alone (`BindingsAllowedOrigins` empty, `desktop/main.go:182-185`; both are
   Wails' defaults, set explicitly, and no test sees them).
 - **The carrier's pin (Jo, (j)).** The carrier's main goroutine is locked to the main thread
   (`func init() { runtime.LockOSThread() }`, `carrier/main.go:28-33`; `carrier/pdeath_test.go`): an
@@ -193,32 +193,32 @@ What shapes the options:
   while the desktop is between two servers; it then prints « terminé : <dossier> (son superviseur a
   quitté) » (`carrier/launch.go:669-712`, `:773-798`).
 - **The proxy** (`desktop/internal/proxy/proxy.go`; `sepia-l9b.md:444-494`). The AssetServer has
-  `Assets: nil` and the proxy as its `Handler` (`desktop/main.go:176`). Host must be `wails`;
-  `Origin` absent or exactly `wails://wails` (`:312-323`). A path other than `/` that ends in `/` or
-  `/index.html`, the paths into which Wails injects its runtime, is refused (`:324-329`). The routes
+  `Assets: nil` and the proxy as its `Handler` (`desktop/main.go:179`). Host must be `wails`;
+  `Origin` absent or exactly `wails://wails` (`:355-366`). A path other than `/` that ends in `/` or
+  `/index.html`, the paths into which Wails injects its runtime, is refused (`:367-372`). The routes
   are a closed list in `routes.json` (32 page files, `/desktop.js` among them, by GET; 17 API routes
-  by POST with the page's token, `:350-366`), held by `test/desktop-routes.test.ts` to the server's
+  by POST with the page's token, `:393-409`), held by `test/desktop-routes.test.ts` to the server's
   `PAGE` and `ROUTES` with two exceptions: `/api/key`, answered by the proxy and never forwarded,
   and `/api/threads`, which the page never asks for (`test/desktop-routes.test.ts:17-18`). The route
-  is the cleaned path, so `/api/key` is answered under every spelling (`:330-333`). A forwarded
+  is the cleaned path, so `/api/key` is answered under every spelling (`:373-376`). A forwarded
   request is rebuilt: the cleaned route on the server's origin, the query dropped, `Content-Type` and
   `Accept` alone of the page's headers, the server's own Origin and, on the API, its key set
-  (`:507-510`, `:562-575`). The client (`desktop/internal/loopback/loopback.go`), which the trade of
+  (`:551-554`, `:606-619`). The client (`desktop/internal/loopback/loopback.go`), which the trade of
   the server's code and D2's snapshot use too, takes no proxy of the environment and follows no
   redirect: net/http keeps the key and the Origin on a redirect to any address, and sends the body
   again (the code of a trade) on a 307 or 308. None of the
   server's routes redirects, so a 3xx is answered to the page as a 502 « Le serveur de l'interface a
   répondu par une redirection. », never with its `Location`, and on `/` as the 502 view
-  (`proxy.go:585-590`). An answer without the server's `Content-Security-Policy`, which its handler
+  (`proxy.go:629-634`). An answer without the server's `Content-Security-Policy`, which its handler
   sets before anything else, is made by node's own parser before any handler (431 for headers past
   its bound, 400, 408, with no header but `Connection: close`) or by a process that is not the
   server: the proxy answers a refusal of its own, its six headers and « Le serveur de l'interface a
   refusé la requête (statut N). », with that status when it is an error and 502 otherwise, and on `/`
-  the 502 view (`:432-438`, `:407-410`, `:591-600`).
+  the 502 view (`:476-482`, `:451-454`, `:635-644`).
   - **The page's body is read whole before the server is asked**, within `mostBody` of `routes.json`
     (10 205 952 bytes, three times `COMMAND_BODY_LIMIT` since the server counts that limit in UTF-16
     units, `test/desktop-routes.test.ts:40`): past it 413 « Requête trop volumineuse. », a read error
-    400 « Requête illisible. » (`proxy.go:519-535`). A transport handed the page's body still reads it
+    400 « Requête illisible. » (`proxy.go:563-579`). A transport handed the page's body still reads it
     for its end while the answer streams, and closes the connection the answer comes on when the host
     has closed that body meanwhile (net/http's server does at the answer's first write): a stress test
     lost the current page's stream 19 times in 900 runs that way, and none in 2400 once the body was
@@ -230,20 +230,21 @@ What shapes the options:
   - **States.** Before the server is ready (starting) and once it has ended (ended), `/` is a
     script-free view of the desktop's own (« sepia démarre… », `views/starting.html:12`; « L’interface
     s’est arrêtée. La fenêtre vous demande s’il faut la relancer. », `views/ended.html:12`), under
-    `default-src 'none'; style-src 'self'; frame-ancestors 'none'` (`proxy.go:102`, `:291-310`). Once
+    `default-src 'none'; style-src 'self'; frame-ancestors 'none'` (`proxy.go:102`, `:340-359`). Once
     ready it is the server's document, read whole within 1 MiB and 30 s, with its root's own
     attribute `data-theme-anchor` (first on `<html`, whatever the document's `lang`) standing exactly
-    once and replaced by `data-theme`, the server's own headers kept (`:381-430`); a
+    once and replaced by `data-theme` and `data-language` (the choice of language kept, `system`
+    where none is), the server's own headers kept (`:430-480`); a
     document of another shape is a 502 view (« La page de l’interface n’a pas la forme attendue :
     fermez sepia et rouvrez-le. », `views/broken.html:12`). `/` is never a 404, since Wails puts its
     own page in the place of a 404 there (`pkg/assetserver/assetserver.go:174-175`). The server's
     origin and key are installed at each entry into ready, and dropped with the page's token and its
-    streams at ended (`proxy.go:168-199`).
+    streams at ended (`proxy.go:199-230`).
   - **One page at a time, one stream of each kind per page.** `Code()` gives a code only while ready,
-    one outstanding at a time (`:233-244`); a page that trades it gets a token of the proxy's own, never
-    the server's key, and the page before loses its token and its streams (`:457-503`); a code already
-    used answers « Ce code a déjà servi : rechargez la fenêtre. » (`:490`). A second `/api/events` or
-    `/api/attention` of the page ends the one before (`:544-549`): Wails never cancels a request the
+    one outstanding at a time (`:275-286`); a page that trades it gets a token of the proxy's own, never
+    the server's key, and the page before loses its token and its streams (`:501-547`); a code already
+    used answers « Ce code a déjà servi : rechargez la fenêtre. » (`:534`). A second `/api/events` or
+    `/api/attention` of the page ends the one before (`:588-593`): Wails never cancels a request the
     page left (`assetserver_webview.go:109`, a request with no context), the server takes at most
     `MAX_PAGES` (8) streams of a kind (`gui/server.ts:198`), and the spike saw a 429 at the eighth
     reopening without it (`sepia-desktop.md:370-371`).
@@ -287,16 +288,16 @@ What shapes the options:
     Wails' own file drop stays off: its message `DD:` is one a script of the page forges with any
     paths, and its native drop reaches the same dispatcher (limit (g), `D`).
 - **The bindings** (`sepia-l9b.md:496-509`, Jo's D4, D5): `Code`, `PickFolder`, `Notify`,
-  `OpenExternal`, `SetTheme`, `OpenInBrowser`, and `Brought` since the image lot
-  (`gui/page/desktop.js:15`; `desktop/app.go`, the struct Wails binds having these seven methods and no
-  other, each handing its arguments to `desktop/internal/window/bindings.go`; smoke (1) reads the seven
-  on the page). Each
+  `OpenExternal`, `SetTheme`, `OpenInBrowser`, `Brought` since the image lot, and `SetLanguage` since
+  U1 (`gui/page/desktop.js:15`; `desktop/app.go`, the struct Wails binds having these eight methods and
+  no other, each handing its arguments to `desktop/internal/window/bindings.go`; smoke (1) reads the
+  eight on the page). Each
   argument is checked by the page before the call (`gui/page/desktop.js:19`, `:56-98`) and again in Go
   as hostile, to the same bounds: tag 80, title 120, body 300, URL 2048, path 4096, code 512
   characters (`desktop/internal/bridge/bridge.go:20-27`). `OpenExternal` takes http or https with a
   host, no user name, nothing that does not show as itself (`:32-55`); a notification takes the tag
   `sepia` or `sepia-<thread>`, its title and body spelled out, the body's markup escaped (`:70-91`);
-  the folder dialog's answer is an absolute path that shows as itself, or nothing (`:161-169`), one
+  the folder dialog's answer is an absolute path that shows as itself, or nothing (`:168-178`), one
   dialog at a time (`bridge/picker.go:17-25`). No binding lists a folder, reads a path or reaches the
   server. A folder from the native dialog is a typed path the server checks; a folder from anywhere
   else (the command line, a second instance, `self launch`) reaches the server's input as a launcher
@@ -311,14 +312,28 @@ What shapes the options:
   `~/.config` (`notify.go:1-5`). Wails calls `InitializeNotifications` on no
   path of its own; only `runtime.InitializeNotifications` (`pkg/runtime/notifications.go:28-31`),
   which nothing of `desktop/` calls, and the page-side system call (limit (g)) do.
-- **The theme (Jo, D4)** is kept in `<data root>/desktop/state.json` with the window's place
-  (`desktop/internal/state/state.go:35-48`), read through a descriptor that follows no link, judged by
+- **The theme (Jo, D4)**, and since U1 the choice of language (`system`, `en` or `fr`: the closed list
+  of `carrier/instance/language.go`, absent or `""` being `system`), are kept in
+  `<data root>/desktop/state.json` with the window's place
+  (`desktop/internal/state/state.go:35-57`), read through a descriptor that follows no link, judged by
   that descriptor (a regular file of mode 0600 in a folder of mode 0700), within 64 KiB, a field out
-  of shape dropped and said once (`:62-114`); written whole to a draft made anew (`O_EXCL`), synced,
-  then renamed (`:141-190`). The data root itself may be a symbolic link, followed as the carrier
+  of shape dropped and said once (`:68-132`); written whole to a draft made anew (`O_EXCL`), synced,
+  then renamed (`:160-212`). The data root itself may be a symbolic link, followed as the carrier
   follows it for its stores, what it leads to judged a private folder (`instance.DataRootFolder`, which
-  the launcher's `last-project` goes through too). The proxy writes the theme into the document
-  (`proxy.go:208-217`, `:283-289`). The browser's cookie is unchanged.
+  the launcher's `last-project` goes through too). A choice of language is set by the binding
+  `SetLanguage`, which the bridge holds to the closed list (`bridge/bridge.go:144-153`), then the
+  proxy and the file keep (`window/bindings.go:99-110`); the page reloads itself, and the next
+  document the proxy serves carries it. Smoke (24) measures what WebKitGTK gives the page as
+  `navigator.languages`: one tag, the locale of the process (`LC_ALL`, else `LANG`) written as BCP 47
+  (`fr-FR`, `fr-CA`, `en-US`; `C` under `C.UTF-8`); `LANGUAGE` and `LC_MESSAGES` are not read, and a
+  locale the machine does not have (`fr_XX.UTF-8`) gives `en-US`. « Système » in the window may so
+  differ from what `carrier/instance/language.go` reads of the same environment, which reads
+  `LANGUAGE` and `LC_MESSAGES` and goes by the locale's name; so in the window the desktop says what
+  « Système » means: `LanguageOf("system", …)` of the environment it started in, computed once
+  (`proxy.SystemLanguage`, English said and taken if it ever failed), is written as
+  `data-language-system` beside `data-language`, and the page reads it there in place of
+  `navigator.languages`. The proxy writes the theme and the choice into the document
+  (`proxy.go:239-259`, `:331-338`). The browser's cookie is unchanged.
 - **Who yields (Jo, D1).** A desktop started while another interface holds the lock first asks the
   holder a bare `window`, whose answer alone says who holds it: « ok » is a desktop, which raises its
   window, is then handed the folders of the command line, and this one opens none
@@ -343,7 +358,7 @@ What shapes the options:
   read again before and after, so that a quit decided meanwhile drops the answer
   (`supervisor.go:310-330`). Every text a dialog shows is spelled out, its runs of more than 80
   characters without a space folded, then every `%` written twice, since GTK reads the message as a
-  format (`bridge.go:171-204`;
+  format (`bridge.go:181-214`;
   `internal/frontend/desktop/linux/window.c:715-719`). A quit decided while a question is open ends
   the process (`supervisor.go:386-393`, `os.Exit`) with the question still open: smoke (18) sees a
   desktop asked to quit under its restart question end with 0.
@@ -363,14 +378,14 @@ What shapes the options:
   dans le navigateur » (`sepia self launch`, which hands the desktop that holds the lock a folder to
   propose and has it open its latest address; smoke (8)) (`debian/sepia.desktop`).
 - **The logger.** Wails' `options.Logger` is the desktop's (`desktop/internal/bridge/logger.go`,
-  `desktop/main.go:185`): every line, a page's own logs included, written to the desktop's error
+  `desktop/main.go:188`): every line, a page's own logs included, written to the desktop's error
   output as « sepia-desktop: <level>: <message> », spelled out (a line end too) and cut at 512
   characters (`logger.go:15`, `:28-35`). Its `Fatal` writes its line and returns; Wails then exits
   (limit (g)): smoke (19), a page's script logging at level `F`, sees the desktop end at once with 1,
   its line written out, and no server nor pi of the run left within 1 s.
 - **Signals and its own words.** SIGTERM and SIGINT let everything go, as a quit does, and end the
   desktop with 128 and the signal's number whichever handler runs first: Wails installs one of its own,
-  which would quit with 0 (`desktop/main.go:130-141`, `:213-215`; smoke (18), 143). `--help` and `-h`
+  which would quit with 0 (`desktop/main.go:132-143`, `:216-218`; smoke (18), 143). `--help` and `-h`
   print the usage in French and end with 0 before anything is read or started (`desktop/main.go:44-50`,
   `:60-65`); any other word that starts with `-` is no folder and is passed over
   (`desktop/internal/bridge/bridge.go:243-245`), and the window opens. The desktop finds `sepia` in the

@@ -62,7 +62,7 @@ export const mutations = [
 	{ name: "L9-A the filter keeps what every kind holds", file: LISTING, find: ".filter((row) => !filtering || kinds.has(filterKindOf(row)))", replace: ".filter((row) => !filtering || [...kinds].every((kind) => filterKindOf(row) === kind))", expect: FILTER, tests },
 	{ name: "L9-A the folders a filter hides are not counted", file: LISTING, find: "if (narrowed && own.length === 0) { hidden.push(head); continue; }", replace: "if (narrowed && own.length === 0) continue;", expect: FILTER, tests },
 	{ name: "L9-A a search leaves out the live threads it did not list", file: LISTING, find: "const hit = (row) => row.listed || (", replace: "const hit = (row) => row.listed || false && (", expect: SEARCH, tests },
-	{ name: "L9-A a search does not say what it did not search", file: LISTING, find: "${finite(searched.notSearched) > 0 ? `, ${grouped(searched.notSearched)} non cherchée${searched.notSearched === 1 ? \"\" : \"s\"}` : \"\"}", replace: "", expect: SEARCH, tests },
+	{ name: "L9-A a search does not say what it did not search", file: LISTING, find: "counted: finite(searched.notSearched) > 0 ?", replace: "counted: false ?", expect: SEARCH, tests },
 	{ name: "L9-A a proposal's path is not shown as the panel shows paths", file: LISTING, find: "proposals: (Array.isArray(folders?.proposals) ? folders.proposals : []).map((proposal) => ({ ...proposal, where: whereOf(proposal.path, home) })),", replace: "proposals: folders?.proposals ?? [],", expect: PASSED, tests },
 	{ name: "L9-A a draft passes over the starting folder", file: LISTING, find: "if (start !== null && typeof start === \"object\" && typeof start.path === \"string\") return", replace: "if (false) return", expect: DRAFT, tests },
 ];

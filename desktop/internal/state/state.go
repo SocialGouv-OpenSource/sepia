@@ -1,9 +1,9 @@
-// Package state is the desktop's own file, `<data root>/desktop/state.json`: the theme the page
-// chose and the window's place, kept for the next start. The data root is no folder a session may
-// work in, and the engine refuses an agent's write there. The file is the user's alone: read
-// through a descriptor that follows no link and does not wait on a fifo, judged by that
-// descriptor (a regular file of one name, of mode 0600, in a folder of mode 0700), bounded; and
-// replaced whole, never written in place.
+// Package state is the desktop's own file, `<data root>/desktop/state.json`: the theme and the
+// language the page chose and the window's place, kept for the next start. The data root is no
+// folder a session may work in, and the engine refuses an agent's write there. The file is the
+// user's alone: read through a descriptor that follows no link and does not wait on a fifo,
+// judged by that descriptor (a regular file of one name, of mode 0600, in a folder of mode 0700),
+// bounded; and replaced whole, never written in place.
 package state
 
 import (
@@ -41,10 +41,19 @@ type Window struct {
 	Maximised bool `json:"maximised"`
 }
 
-// State is what the file keeps. Window is nil when no place is kept.
+// State is what the file keeps. Window is nil when no place is kept. Language is the choice of
+// language (carrier/instance/language.go): "system", "en" or "fr", and "" is the system's too,
+// which the file does not write.
 type State struct {
-	Theme  string  `json:"theme"`
-	Window *Window `json:"window,omitempty"`
+	Theme    string  `json:"theme"`
+	Language string  `json:"language,omitempty"`
+	Window   *Window `json:"window,omitempty"`
+}
+
+// languageChoice says whether a choice of language is one the file keeps: the closed list of
+// carrier/instance/language.go, "" being the system's.
+func languageChoice(choice string) bool {
+	return choice == "" || choice == "system" || choice == "en" || choice == "fr"
 }
 
 // Folder is the folder of the desktop's file under a data root.
@@ -56,11 +65,11 @@ func Path(data string) string { return filepath.Join(Folder(data), "state.json")
 // draftName is the name the file is written under before it takes its place.
 const draftName = "state.json.draft"
 
-// Read reads the file: what it does not keep, or keeps out of shape, is the default (the theme of
-// the system, no place), each field dropped said once on said. A file that is not there is the
-// default, and nothing is said.
+// Read reads the file: what it does not keep, or keeps out of shape, is the default (the theme and
+// the language of the system, no place), each field dropped said once on said, and the file left
+// as it is. A file that is not there is the default, and nothing is said.
 func Read(data string, said io.Writer) State {
-	kept := State{Theme: "system"}
+	kept := State{Theme: "system", Language: "system"}
 	if err := instance.PrivateFolder(Folder(data)); err != nil {
 		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %v\n", err)
 		return kept
@@ -99,6 +108,15 @@ func Read(data string, said io.Writer) State {
 				continue
 			}
 			kept.Theme = theme
+		case "language":
+			var language string
+			if strict(value, &language) != nil || !languageChoice(language) {
+				fmt.Fprintf(said, "sepia-desktop: la langue gardée n'a pas la forme attendue : elle est laissée de côté\n")
+				continue
+			}
+			if language != "" {
+				kept.Language = language
+			}
 		case "window":
 			var window Window
 			if strict(value, &window) != nil || !placed(window) {
@@ -113,10 +131,14 @@ func Read(data string, said io.Writer) State {
 	return kept
 }
 
-// strict decodes a value of one field: every key known, nothing after it.
+// strict decodes a value of one field: every key known, nothing after it, and no null, which
+// json leaves the zero value of every type for.
 func strict(value json.RawMessage, into any) error {
 	if value == nil {
 		return errors.New("absent")
+	}
+	if string(bytes.TrimSpace(value)) == "null" {
+		return errors.New("null")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(value))
 	decoder.DisallowUnknownFields()
@@ -139,7 +161,7 @@ func placed(window Window) bool {
 // synced, then renamed over the file, so that a reader sees the file before or after, and a
 // second name of the file, or a link at its place, is never written through.
 func Write(data string, state State) error {
-	if state.Theme != "system" && state.Theme != "light" && state.Theme != "dark" || state.Window != nil && !placed(*state.Window) {
+	if state.Theme != "system" && state.Theme != "light" && state.Theme != "dark" || !languageChoice(state.Language) || state.Window != nil && !placed(*state.Window) {
 		return errors.New("l'état de la fenêtre n'a pas la forme attendue")
 	}
 	if err := instance.DataRootFolder(data); err != nil {

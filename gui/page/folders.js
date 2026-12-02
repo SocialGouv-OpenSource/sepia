@@ -7,23 +7,23 @@
 // the server on Entrée (`/api/folders/check`), which answers its real path and label, or why it is
 // refused; the home folder is used only once the user confirmed it. Nothing is made on the server before the
 // first send (threads.js `startThread`); once the thread exists, the control is gone.
+import { said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
 import { action, button } from "/controls.js";
 import { DESKTOP, pickFolder } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
 import { draftOf, whereOf } from "/listing.js";
 import { draw, foldersNow } from "/panel.js";
-import { said as drawn } from "/said.js";
 import { putText } from "/text.js";
 import { draftShown } from "/threads.js";
 import { compareGroups, groupsOf } from "/triage.js";
 
 /** What the popover says once: where a session works. */
-export const RULE = "Une session reste dans le dossier où elle commence : pi la reprend toujours là.";
+export const RULE = t("folders.rule");
 /** The choice of « Sans dossier » in the popover. */
-export const PRIVATE_CHOICE = "Sans dossier — un dossier privé, créé pour cette session";
+export const PRIVATE_CHOICE = t("folders.privateChoice");
 /** What the field says before anything is typed. */
-export const FIELD = "Filtrer, ou taper un chemin : ~/…";
+export const FIELD = t("folders.field");
 /** The longest path the field takes, in characters (the server bounds it in bytes). */
 export const MAX_TYPED = 4096;
 
@@ -68,7 +68,7 @@ function drawControl() {
 	const popover = $("folder-popover");
 	set(popover, "hidden", !open);
 	if (!open) { popover.replaceChildren(); list = null; field = null; return; }
-	field = make("input", { "aria-label": "Filtrer les dossiers, ou taper un chemin", placeholder: FIELD, class: "fpfield", maxlength: String(MAX_TYPED) });
+	field = make("input", { "aria-label": t("folders.fieldLabel"), placeholder: FIELD, class: "fpfield", maxlength: String(MAX_TYPED) });
 	field.value = typed;
 	field.oninput = () => { typed = field.value; said = ""; confirming = null; asking++; drawList(); };
 	field.onkeydown = (event) => {
@@ -77,7 +77,7 @@ function drawControl() {
 		action(enter)();
 	};
 	list = make("div", { class: "fp-body" });
-	popover.replaceChildren(make("p", { class: "fp-head" }, "Dossier de la session"), field, list);
+	popover.replaceChildren(make("p", { class: "fp-head" }, t("folders.head")), field, list);
 	drawList();
 }
 
@@ -86,14 +86,14 @@ function drawList() {
 	if (list === null) return;
 	const parts = [];
 	const text = typed.trim();
-	if (isPath(text)) parts.push(make("p", { class: "fp-typed" }, "Entrée : vérifier ce chemin, puis commencer la session là."));
+	if (isPath(text)) parts.push(make("p", { class: "fp-typed" }, t("folders.typed")));
 	if (said !== "") parts.push(make("p", { class: "fp-error" }, said));
 	if (confirming !== null) {
 		const box = make("div", { class: "fp-confirm" });
 		box.append(make("p", {}, confirming.confirm));
-		const yes = button("Oui, commencer ici", () => choose(typedDraft(confirming, true)));
+		const yes = button(t("folders.yes"), () => choose(typedDraft(confirming, true)));
 		set(yes, "class", "primary");
-		box.append(yes, button("Non", () => { confirming = null; drawList(); }));
+		box.append(yes, button(t("folders.no"), () => { confirming = null; drawList(); }));
 		parts.push(box);
 	}
 	const folders = foldersNow();
@@ -104,7 +104,7 @@ function drawList() {
 		.filter((group) => wanted === "" || String(group.label).toLowerCase().includes(wanted) || String(whereOf(group.path, home) ?? "").toLowerCase().includes(wanted))
 		.sort((a, b) => (b.lastUsed ?? -Infinity) - (a.lastUsed ?? -Infinity) || compareGroups(a, b));
 	firstKept = recent[0] ?? null;
-	parts.push(make("p", { class: "fp-sect" }, "Récents"));
+	parts.push(make("p", { class: "fp-sect" }, t("folders.recent")));
 	const rows = make("ul", { class: "fp-list" });
 	for (const group of recent) {
 		const chosen = draft?.choice?.folder === group.id;
@@ -116,10 +116,10 @@ function drawList() {
 		item.append(node);
 		rows.append(item);
 	}
-	if (recent.length === 0) parts.push(make("p", { class: "fp-note" }, wanted === "" ? "Aucun dossier pour l’instant : tapez un chemin." : "Aucun dossier connu ne porte ce nom : tapez un chemin qui commence par / ou ~."));
+	if (recent.length === 0) parts.push(make("p", { class: "fp-note" }, t(wanted === "" ? "folders.noneYet" : "folders.noneNamed")));
 	else parts.push(rows);
 	const pick = make("button", { type: "button", class: "fp-row fp-act" });
-	pick.append(make("span", {}), icon("folder"), make("span", { class: "fp-name" }, "Choisir un dossier…"), make("span", { class: "fp-note" }, DESKTOP ? "la fenêtre du système" : "tapez son chemin ci-dessus"));
+	pick.append(make("span", {}), icon("folder"), make("span", { class: "fp-name" }, t("folders.choose")), make("span", { class: "fp-note" }, t(DESKTOP ? "folders.chooseDialog" : "folders.chooseTyped")));
 	pick.onclick = action(DESKTOP ? picked : () => field?.focus());
 	const own = draft?.choice?.private === true;
 	const alone = make("button", { type: "button", class: "fp-row" });
@@ -138,7 +138,7 @@ function drawList() {
 function typedDraft(checked, confirmed) {
 	const where = whereOf(checked.path, foldersNow()?.home);
 	const choice = typeof checked.known === "string" ? { folder: checked.known } : confirmed ? { path: checked.path, confirmed: true } : { path: checked.path };
-	return { choice, label: checked.label, where, works: `Travaillera dans ${where}` };
+	return { choice, label: checked.label, where, works: t("folders.worksIn", { where }) };
 }
 
 /**
@@ -149,7 +149,7 @@ function typedDraft(checked, confirmed) {
 export function askConfirmation(chosen, question) {
 	if (draft === null || draft.choice.path !== chosen.choice.path) return;
 	open = true; typed = ""; said = ""; asking++;
-	confirming = { path: chosen.choice.path, label: chosen.label, known: null, confirm: `${question} Confirmez, puis envoyez de nouveau.` };
+	confirming = { path: chosen.choice.path, label: chosen.label, known: null, confirm: t("folders.confirm", { question }) };
 	drawControl();
 }
 

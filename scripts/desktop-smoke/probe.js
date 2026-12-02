@@ -19,6 +19,11 @@
 		return {
 			href: location.href,
 			theme: document.documentElement.dataset.theme ?? null,
+			language: document.documentElement.dataset.language ?? null,
+			languageSystem: document.documentElement.dataset.languageSystem ?? null,
+			lang: document.documentElement.lang ?? null,
+			navigatorLanguage: navigator.language ?? null,
+			navigatorLanguages: Array.isArray(navigator.languages) ? [...navigator.languages] : null,
 			bindings: bindings ? Object.keys(bindings).sort() : null,
 			runtime: typeof window.runtime,
 			inline: window.__smokeInline === 1,

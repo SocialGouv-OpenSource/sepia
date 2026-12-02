@@ -6,7 +6,8 @@
 # The policy of the page as the server sends it (gui/security.ts).
 page_csp() { sed -n 's/^export const CSP = "\(.*\)";$/\1/p' "$SMOKE_CHECKOUT/gui/security.ts"; }
 READY_LINE="Serveur local prêt · ouvrez une session, ou commencez-en une."
-SEVEN='["Brought","Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetTheme"]'
+READY_LINE_EN="Local server ready · open a session, or start one."
+EIGHT='["Brought","Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetLanguage","SetTheme"]'
 
 # quit_by_keys <name>: Ctrl+Q in the window, which asks nothing while no session works (D2).
 quit_by_keys() {
@@ -27,7 +28,9 @@ webkit_has() {
 }
 # ready_page <ms>: the probe of the page reports the server ready.
 ready_page() { within "$1" ready_now; }
-ready_now() { local r; r=$(probe '{"do":"report"}' 3000) && [ "$(json "$r" .connection)" = "\"$READY_LINE\"" ]; }
+ready_now() { ready_in "$READY_LINE"; }
+# ready_in <line>: the probe of the page reports that ready line.
+ready_in() { local r; r=$(probe '{"do":"report"}' 3000) && [ "$(json "$r" .connection)" = "$(jq -cn --arg l "$1" '$l')" ]; }
 
 s1() {
 	# (1) The cold start: the window at once on the starting view, then the page of the interface,
@@ -67,7 +70,7 @@ s1() {
 		log "load: $r"
 		fact "($theme) the page stands at wails://wails/" equal "$(json "$r" .href)" '"wails://wails/"'
 		fact "($theme) the document carries the theme kept" equal "$(json "$r" .theme)" "\"$theme\""
-		fact "($theme) the page has the seven bindings, and no other" equal "$(json "$r" .bindings)" "$SEVEN"
+		fact "($theme) the page has the eight bindings, and no other" equal "$(json "$r" .bindings)" "$EIGHT"
 		fact "($theme) Wails' runtime is in the page" equal "$(json "$r" .runtime)" '"object"'
 		fact "($theme) the inline script planted in the document did not run" equal "$(json "$r" .inline)" false
 		fact "($theme) the page trades its code and says the server ready" ready_page 30000
@@ -637,7 +640,8 @@ s18() {
 	kept_theme none
 	kill -TERM "$(pid_of later)"
 	fact "a desktop sent SIGTERM lets everything go and ends with 143" ends_with later 20000 143
-	fact "it wrote its state on its way out" test -s "$STATE"
+	# kept_theme none left a file without a theme: the window writes its whole state, the theme with it.
+	fact "it wrote its state on its way out" equal "$(jq -r 'has("theme")' "$STATE" 2>/dev/null)" true
 	fact "its server ends with it" within 5000 none_of gui/server.ts
 	mkdir -p "$R/moved"
 	ln -s "$XDG_DATA_HOME/sepia" "$R/moved/sepia"
@@ -860,4 +864,71 @@ s23() {
 	done
 	fact "a file that only passed over the window brings nothing, 6 rounds of 6, in both orders" equal "$came" 0
 	fact "nothing joins the message" images_are 0
+}
+
+# first_spoken <load>: the first tag of the page's navigator.languages whose primary subtag, case
+# aside, is en or fr (as languageOf of gui/page/language.js reads the list), "none" where none is.
+first_spoken() { jq -r '[(.navigatorLanguages // [])[] | strings | (split("-")[0] | ascii_downcase) | select(. == "en" or . == "fr")][0] // "none"' <<< "$1" 2>/dev/null; }
+
+s24() {
+	# (24) The language: what WebKitGTK gives the page as navigator.languages under the locale the
+	# desktop starts in (the page resolves « Système » from it), and the choice the desktop keeps,
+	# written on the document's root and set by the eighth binding.
+	local each r n=0
+	kept_theme_only light
+	# Each case is the variables of the locale the desktop starts with (LANG=C.UTF-8 is the smoke's own).
+	for each in "LANG=C.UTF-8" "LANG=C.UTF-8 LANGUAGE=fr" "LANG=fr_FR.UTF-8" "LANG=fr_FR.UTF-8 LANGUAGE=en" "LANG=en_US.UTF-8" "LANG=en_US.UTF-8 LANGUAGE=fr" "LANG=fr_CA.UTF-8" "LANG=C.UTF-8 LC_ALL=fr_FR.UTF-8" "LANG=en_US.UTF-8 LC_MESSAGES=fr_FR.UTF-8" "LANG=fr_XX.UTF-8"; do
+		n=$((n + 1))
+		rm -f "$R/proxy.log" "$R/commands"
+		eval "$each SMOKE_PLANT=1 start_desktop l$n wrap"
+		if ! within 40000 loaded 1; then fail "($each) the page loads in the window"; else
+			r=$(last_load)
+			echo "$each: navigator.language=$(json "$r" .navigatorLanguage) navigator.languages=$(json "$r" .navigatorLanguages) first spoken=$(first_spoken "$r") desktop's system=$(json "$r" .languageSystem)" >> "$R/languages.txt"
+			log "languages under $each: $r"
+			case "$each" in
+			"LANG=fr_FR.UTF-8") fact "under fr_FR.UTF-8 the window gives the page a French first language" equal "$(first_spoken "$r")" fr;;
+			"LANG=C.UTF-8") fact "under C.UTF-8 the window gives the page an English first language, or none" bash -c '[ "$1" = en ] || [ "$1" = none ]' _ "$(first_spoken "$r")";;
+			"LANG=fr_FR.UTF-8 LANGUAGE=en") fact "under fr_FR.UTF-8 with LANGUAGE=en the document carries the desktop's English, where WebKit says French" equal "$(json "$r" .languageSystem) $(first_spoken "$r")" '"en" fr';;
+			esac
+			fact "($each) the document carries the choice of the system where none is kept" equal "$(json "$r" .language)" '"system"'
+		fi
+		quit_by_keys
+		within 20000 gone "$(pid_of "l$n")" || fail "($each) the window quits"
+		mv "$R/proxy.log" "$R/proxy-l$n.log" 2>/dev/null
+	done
+	kept_language light fr
+	rm -f "$R/proxy.log" "$R/commands"
+	SMOKE_PLANT=1 start_desktop kept wrap
+	fact "the page loads with a language kept" within 40000 loaded 1
+	r=$(last_load)
+	fact "the document carries the choice kept, fr" equal "$(json "$r" .language)" '"fr"'
+	r=$(probe '{"do":"bindings","calls":[["SetLanguage",["de"]]]}')
+	log "SetLanguage de: $r"
+	fact "the binding refuses a choice outside the closed list" equal "$(json "$r" .results.SetLanguage.failed | grep -c refusée)" 1
+	fact "a refused choice leaves the file as it was" equal "$(jq -r .language "$STATE")" fr
+	r=$(probe '{"do":"bindings","calls":[["SetLanguage",["en"]]]}')
+	fact "the binding keeps a choice of the closed list" equal "$(json "$r" .results.SetLanguage.ok)" null
+	fact "the choice set is written to the state file" equal "$(jq -r .language "$STATE")" en
+	command_probe '{"do":"reload"}' > /dev/null
+	fact "the page loads again" within 30000 loaded 2
+	r=$(last_load)
+	fact "the next document carries the choice set, en" equal "$(json "$r" .language)" '"en"'
+	quit_by_keys
+	fact "Ctrl+Q quits with 0" ends_with kept 20000 0
+	# The choice set in the window is kept across a restart: the next window's page speaks it from
+	# its first load; then the page's own selector chooses French again, which the page redraws.
+	rm -f "$R/proxy.log" "$R/commands"
+	SMOKE_PLANT=1 start_desktop again wrap
+	fact "the page loads in the window started again" within 40000 loaded 1
+	r=$(last_load)
+	log "the first load after the restart: $r"
+	fact "after a restart the page's root speaks the choice kept, en, from its first load" equal "$(json "$r" .lang) $(json "$r" .language)" '"en" "en"'
+	fact "after a restart the page draws its English ready line" within 30000 ready_in "$READY_LINE_EN"
+	# The click reloads the page at once: its result may not reach the smoke, the next load does.
+	command_probe '{"do":"click","sel":"#language-fr"}' > /dev/null
+	fact "the page loads again in French" within 30000 loaded 2
+	fact "the page chosen French draws its French ready line" within 30000 ready_in "$READY_LINE"
+	fact "the state file keeps the choice the selector made" equal "$(jq -r .language "$STATE")" fr
+	quit_by_keys
+	fact "the window started again quits with 0" ends_with again 20000 0
 }

@@ -105,7 +105,7 @@ export const MIGRATED: Shape = FOLDERS;
 export const LISTED: Shape = { object: { handle: "string", title: "string", named: "boolean", modified: "number", created: maybe("string"), folder: GROUP_ID, pinned: "boolean", thread: { object: { id: "string", name: "said" } } }, optional: ["thread"] };
 /** The saved sessions of one group and what was not read there (`gui/sessions.ts:74`). */
 export const GROUP: Shape = { object: { folder: GROUP_ID, sessions: { array: LISTED }, more: "number", unread: "number", ignored: "number", unlooked: "number", unsure: "number" } };
-/** `/api/sessions` `{ query?, folder?, limit? }`: the groups read, the groups past the budget, and what a search searched. */
+/** `/api/sessions` `{ query?, folder?, limit?, privateLabel? }` (the page's word for « Sans dossier », which a search across folders matches): the groups read, the groups past the budget, and what a search searched. */
 export const SESSIONS: Shape = { object: { groups: { array: GROUP }, skipped: { array: GROUP_ID }, searched: maybe({ object: { query: "string", titles: "number", notSearched: "number", folderNames: "boolean" } }) } };
 /**
  * `/api/sessions/measure` `{ handle }` (a session « Sans dossier »): what deleting it takes away,

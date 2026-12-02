@@ -195,16 +195,20 @@ describe("the page the GUI server serves", () => {
 			};
 			const text = await served(`${gui.origin}/text.js`);
 			const specifiers = [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
-			// The package's definition, and the bounds of the page (relative: the server's node loads text.js too).
-			assert.deepEqual(specifiers, ["../../extensions/shared/visible.ts", "./bounds.js"]);
-			// What a browser does: resolve each import from /text.js, fetch it, and link it to text.js.
+			// The package's definition, the bounds and the words of the page (relative: the server's node loads text.js too).
+			assert.deepEqual(specifiers, ["../../extensions/shared/visible.ts", "./bounds.js", "./words.js"]);
+			// What a browser does: resolve each import from the module that names it, fetch it, and link it there, down to modules that import nothing.
 			const asData = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
-			let linked = text;
-			for (const specifier of specifiers) {
-				const imported = await served(new URL(specifier, `${gui.origin}/text.js`));
-				assert.doesNotMatch(imported, /^import /m, `${specifier} imports nothing`);
-				linked = linked.replace(`"${specifier}"`, JSON.stringify(asData(imported)));
-			}
+			const linkedFrom = async (url: URL, source: string, depth = 0): Promise<string> => {
+				assert.ok(depth < 4, `${url} is imported through fewer than four modules`);
+				let linked = source;
+				for (const [, specifier] of source.matchAll(/^import .* from "([^"]+)";$/gm)) {
+					const at = new URL(specifier, url);
+					linked = linked.replace(`"${specifier}"`, JSON.stringify(asData(await linkedFrom(at, await served(at), depth + 1))));
+				}
+				return linked;
+			};
+			const linked = await linkedFrom(new URL(`${gui.origin}/text.js`), text);
 			const page = await import(asData(linked)) as { visibleText(value: unknown): string; editableText(value: unknown): string };
 			for (let code = 0; code <= 0x10ffff; code++) {
 				const sample = `a${String.fromCodePoint(code)}b`;

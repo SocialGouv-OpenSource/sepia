@@ -14,7 +14,8 @@
 //
 // The transcript scrolls alone. While the reader is at its end, what comes is kept in view; once
 // they scrolled up, what comes is counted, and « Revenir à la fin » brings them back.
-import { grouped, headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
+import { count, t } from "/i18n.js";
+import { headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
 import { reported, tasksAre, todosAre } from "/atelier.js";
 import { callCard, cardInfo, forgetCards, onCardChange, resulted } from "/cards.js";
 import { copyButton } from "/controls.js";
@@ -26,23 +27,18 @@ import { called, changed, changeUnread, forgetChanges } from "/review.js";
 import { modeIs } from "/settings.js";
 import { messageBlocks, putText, withoutColours } from "/text.js";
 
-const LABELS = { user: "Vous", assistant: "Assistant", toolResult: "Résultat de l’outil", custom: "Information" };
+const LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") };
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
-const CUSTOM = Object.freeze({ "sepia-agent-result": "Rapport d’un agent en arrière-plan", "sepia-team-message": "Message d’un agent" });
+const CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage") });
 /** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
 const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
 /** Each kind of pi's queue, by when pi delivers its messages. */
-const QUEUED = { steering: "part après le tour en cours", followUp: "part à la fin de l’exécution" };
+const QUEUED = { steering: t("transcript.steering"), followUp: t("transcript.followUp") };
 /** What the page says of pi's queue, which it shows and never changes. */
-export const QUEUE_NOTE = "Pi remet ces messages au modèle de lui-même ; cette page ne les retire pas. « Interrompre » arrête l’exécution sans les retirer : ils partent avec l’exécution suivante.";
-/** What a turn's digest calls each kind of activity, one and several. */
-const ACTIVITIES = Object.freeze({
-	read: ["lecture", "lectures"], grep: ["recherche", "recherches"], find: ["recherche de fichiers", "recherches de fichiers"], ls: ["dossier", "dossiers"],
-	bash: ["commande", "commandes"], edit: ["modification", "modifications"], write: ["écriture", "écritures"], thought: ["réflexion", "réflexions"],
-	agent: ["appel d’agents", "appels d’agents"], codemode: ["script", "scripts"], web_fetch: ["page web", "pages web"], web_search: ["recherche web", "recherches web"],
-	report: ["rapport", "rapports"], other: ["autre", "autres"],
-});
+export const QUEUE_NOTE = t("transcript.queueNote");
+/** The kinds of activity a turn's digest counts, each a key `transcript.activity.<kind>` of the catalogs; any other is `other`. */
+const ACTIVITIES = new Set(["read", "grep", "find", "ls", "bash", "edit", "write", "thought", "agent", "codemode", "web_fetch", "web_search", "report", "other"]);
 /** The statuses and widgets of the thread, by method and key, in the order each was first set. */
 const statuses = new Map();
 
@@ -73,10 +69,10 @@ function newTurn() {
 /** What a turn's head says: going, or its digest once it finished. */
 function sayTurn(group) {
 	group.head.replaceChildren();
-	const kinds = [...group.counts].sort((a, b) => b[1] - a[1]).map(([kind, number]) => `${grouped(number)} ${(ACTIVITIES[kind] ?? ACTIVITIES.other)[number > 1 ? 1 : 0]}`);
-	const parts = [`${grouped(group.activities)} activité${group.activities > 1 ? "s" : ""}`, ...kinds];
+	const kinds = [...group.counts].sort((a, b) => b[1] - a[1]).map(([kind, number]) => t(`transcript.activity.${ACTIVITIES.has(kind) ? kind : "other"}`, { count: number }));
+	const parts = [t("transcript.activities", { count: group.activities }), ...kinds];
 	if (group.finished && group.took !== undefined) parts.push(duration(group.took));
-	group.head.append(make("strong", {}, group.finished ? "Tour fini" : "Tour en cours"), make("span", {}, ` · ${parts.join(" · ")}`));
+	group.head.append(make("strong", {}, t(group.finished ? "transcript.turnDone" : "transcript.turnRunning")), make("span", {}, ` · ${parts.join(" · ")}`));
 }
 
 /** A turn counts one more activity of a kind. */
@@ -132,7 +128,7 @@ export function runEnds() {
 }
 
 /** The calls that only read, which a ledger folds into one line once several of them in a row have ended. */
-export const READS = Object.freeze({ read: "lecture", grep: "recherche", find: "recherche de fichiers", ls: "dossier" });
+export const READS = Object.freeze({ read: t("transcript.read"), grep: t("transcript.grep"), find: t("transcript.find"), ls: t("transcript.ls") });
 /** The lines of each ledger, in their order, whatever line of grouped reads holds some of them. */
 const entries = new Map();
 /** The line of grouped reads of each run, by the first line it holds: made once, so that it stays open or closed. */
@@ -175,7 +171,7 @@ function groupedLine(run) {
 		const kicon = make("span", { class: "kicon" });
 		kicon.append(icon("read"));
 		const done = make("span", { class: "st ended" });
-		done.append(icon("tick"), make("span", { class: "state" }, "terminées"));
+		done.append(icon("tick"), make("span", { class: "state" }, t("transcript.readsEnded")));
 		const kind = make("span", { class: "kind" });
 		const key = make("span", { class: "key" });
 		summary.append(chevron, kicon, kind, key, make("span", { class: "meta" }), done);
@@ -189,8 +185,8 @@ function groupedLine(run) {
 	}
 	const counts = new Map();
 	for (const element of run) { const tool = cardInfo(element).tool; counts.set(tool, (counts.get(tool) ?? 0) + 1); }
-	putText(line.kind, `${grouped(run.length)} lectures terminées`);
-	putText(line.key, [...counts].map(([tool, count]) => `${READS[tool]} ×${grouped(count)}`).join(" · "));
+	putText(line.kind, t("transcript.readsDone", { count: run.length }));
+	putText(line.key, [...counts].map(([tool, times]) => `${READS[tool]} ×${count(times)}`).join(" · "));
 	line.body.replaceChildren(...run);
 	return line.element;
 }
@@ -240,8 +236,8 @@ function thoughtCard(text) {
 	kicon.append(icon("thought"));
 	const firstWords = headOf(text.trim().split("\n", 1)[0], 240).text;
 	const done = make("span", { class: "st ended" });
-	done.append(icon("tick"), make("span", { class: "visually-hidden" }, "terminée"));
-	summary.append(chevron, kicon, make("span", { class: "kind" }, "Réflexion"), make("span", { class: "key" }, firstWords), make("span", { class: "meta" }), done);
+	done.append(icon("tick"), make("span", { class: "visually-hidden" }, t("transcript.thoughtDone")));
+	summary.append(chevron, kicon, make("span", { class: "kind" }, t("transcript.thought")), make("span", { class: "key" }, firstWords), make("span", { class: "meta" }), done);
 	const details = fold(summary);
 	const body = make("div", { class: "body" });
 	body.append(make("pre", { class: "thought-body" }, text));
@@ -261,9 +257,9 @@ function reportCard(message, text) {
 	const kicon = make("span", { class: "kicon" });
 	kicon.append(icon("report"));
 	const sign = make("span", { class: failed ? "st failed" : "st ended" });
-	sign.append(icon(failed ? "failed" : "tick"), make("span", { class: failed ? "" : "visually-hidden" }, failed ? "Échec" : "terminé"));
+	sign.append(icon(failed ? "failed" : "tick"), make("span", { class: failed ? "" : "visually-hidden" }, t(failed ? "transcript.reportFailed" : "transcript.reportDone")));
 	const result = /<result>\n?([\s\S]*?)\n?<\/result>/.exec(text)?.[1] ?? text;
-	summary.append(chevron, kicon, make("span", { class: "kind" }, "Rapport"), make("span", { class: "key literal" }, `${name || "?"} (arrière-plan) : ${result.trim().split("\n", 1)[0]}`), make("span", { class: "meta" }), sign);
+	summary.append(chevron, kicon, make("span", { class: "kind" }, t("transcript.report")), make("span", { class: "key literal" }, t("kinds.agentKeyBackground", { name: name || "?", task: result.trim().split("\n", 1)[0] })), make("span", { class: "meta" }), sign);
 	const details = fold(summary);
 	const body = make("div", { class: "body" });
 	body.append(make("p", { class: "note" }, CUSTOM["sepia-agent-result"]), make("pre", { class: "report" }, text));
@@ -301,7 +297,7 @@ export function drawMessage(message, target) {
 	}
 	const article = make("article", {});
 	const head = make("div", { class: "head" });
-	head.append(make("strong", {}, custom ? CUSTOM[message.customType] : LABELS[message?.role] ?? "Message"));
+	head.append(make("strong", {}, custom ? CUSTOM[message.customType] : LABELS[message?.role] ?? t("transcript.message")));
 	article.append(head);
 	let room = MESSAGE_LIMIT;
 	let cut = false;
@@ -313,7 +309,7 @@ export function drawMessage(message, target) {
 			if (block.kind === "call") {
 				called(block.id, block.tool, block.arguments);
 				addTo(ledger, callCard(block));
-				if (!preview) counted(Object.hasOwn(ACTIVITIES, block.tool) ? block.tool : "other");
+				if (!preview) counted(ACTIVITIES.has(block.tool) ? block.tool : "other");
 				continue;
 			}
 			const shown = headOf(block.text, room);
@@ -333,8 +329,8 @@ export function drawMessage(message, target) {
 			answer.push(shown.text);
 		} else article.append(make("pre", {}, shown.text));
 	}
-	if (cut) article.append(make("p", { class: "note" }, `Message coupé à ${grouped(MESSAGE_LIMIT)} caractères.`));
-	if (answer.some((text) => text !== "")) head.append(copyButton(answer.join("\n\n"), "Copier la réponse"));
+	if (cut) article.append(make("p", { class: "note" }, t("transcript.messageCut", { count: MESSAGE_LIMIT })));
+	if (answer.some((text) => text !== "")) head.append(copyButton(answer.join("\n\n"), t("transcript.copyAnswer")));
 	set(article, "class", message?.role === "user" ? "msg-user" : message?.role === "assistant" ? "prose" : "notice");
 	place.append(article);
 	followEnd();
@@ -347,15 +343,15 @@ export function drawMessage(message, target) {
 export function drawHistory(record) {
 	const hidden = Number.isSafeInteger(record.hidden) && record.hidden > 0 ? record.hidden : 0;
 	const said = record.earlier === true
-		? `Session reprise de son fichier : des messages plus anciens${hidden > 0 ? ` (${grouped(hidden)} au moins)` : ""} ne sont pas affichés.`
-		: hidden > 0 ? `Session reprise de son fichier : ses ${grouped(hidden)} message(s) les plus anciens ne sont pas affichés.` : "Session reprise de son fichier.";
+		? (hidden > 0 ? t("transcript.historyEarlierAtLeast", { count: hidden }) : t("transcript.historyEarlier"))
+		: hidden > 0 ? t("transcript.historyHidden", { count: hidden }) : t("transcript.history");
 	$("messages").append(make("p", { class: "note" }, said));
 }
 
 /** What the page says of the summaries a resumed history holds, by their kind: the model reads them in the place of what they sum up. */
 export const SUMMARY_NOTES = Object.freeze({
-	compaction: "Compaction : au-dessus de ce point, le modèle ne voit plus les messages, seulement ce résumé.",
-	branch: "Résumé d’une branche quittée de la conversation, que le modèle lit :",
+	compaction: t("transcript.compactionNote"),
+	branch: t("transcript.branchNote"),
 });
 
 /** A summary of a resumed history (a compaction's, an abandoned branch's), as text, with what it stands for and how much of it was cut. */
@@ -364,13 +360,13 @@ export function drawSummary(record) {
 	const article = make("article", { class: "notice" });
 	article.append(make("p", { class: "note" }, record.kind === "branch" ? SUMMARY_NOTES.branch : SUMMARY_NOTES.compaction));
 	article.append(make("pre", {}, typeof record.summary === "string" ? record.summary : ""));
-	if (Number.isSafeInteger(record.cut) && record.cut > 0) article.append(make("p", { class: "note" }, `Résumé coupé : ${grouped(record.cut)} caractère(s) non affiché(s).`));
+	if (Number.isSafeInteger(record.cut) && record.cut > 0) article.append(make("p", { class: "note" }, t("transcript.summaryCut", { count: record.cut })));
 	$("messages").append(article);
 }
 
 /** A message of a resumed history nested too deep for the server to send it. */
 export function drawNested() {
-	$("messages").append(make("p", { class: "note" }, "Un message de l’historique est trop imbriqué pour être affiché : le modèle le lit pourtant."));
+	$("messages").append(make("p", { class: "note" }, t("transcript.tooNested")));
 }
 
 /** The answer pi is writing, from the server's preview of it. */
@@ -378,7 +374,7 @@ export function drawPreview(record) {
 	const active = $("active");
 	active.replaceChildren();
 	const content = record.blocks.map((text) => ({ type: "text", text }));
-	if (record.limit) content.push({ type: "text", text: record.limit === "truncated" ? "Aperçu tronqué." : "Aperçu incomplet." });
+	if (record.limit) content.push({ type: "text", text: t(record.limit === "truncated" ? "transcript.previewTruncated" : "transcript.previewIncomplete") });
 	if (content.length) drawMessage({ role: "assistant", content }, active);
 }
 
@@ -386,7 +382,7 @@ export function clearPreview() { $("active").replaceChildren(); }
 
 /** What the server says of a record it passed over: too long to be shown, or a question refused. */
 export function drawSkipped(record) {
-	drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
+	drawMessage({ role: "custom", content: t(record.refused ? "transcript.questionTooLong" : "transcript.recordTooLong", { count: record.length }) });
 	// A message not read may be the result of an edit or a write: the changes of the session say so.
 	if (record.recordType === "message_end") changeUnread();
 }
@@ -431,7 +427,7 @@ export function drawQueue(queue) {
 	const summary = make("summary");
 	const sign = make("span", { class: "qsign" });
 	sign.append(icon("queue"));
-	summary.append(sign, make("span", { class: "qt" }, `File d’attente · ${grouped(total)}`), make("span", { class: "qnext" }, `${items.length > 0 ? `« ${headOf(items[0][1].split("\n", 1)[0], 80).text}… »` : ""}${total > 1 ? " · la suivante attend derrière" : ""}`));
+	summary.append(sign, make("span", { class: "qt" }, t("transcript.queueHead", { count: total })), make("span", { class: "qnext" }, `${items.length > 0 ? t("transcript.queueNext", { text: headOf(items[0][1].split("\n", 1)[0], 80).text }) : ""}${total > 1 ? t("transcript.nextBehind") : ""}`));
 	const details = make("details", { class: "queue" });
 	details.append(summary);
 	const body = make("div", { class: "qbody" });
@@ -442,7 +438,7 @@ export function drawQueue(queue) {
 		list.append(item);
 	}
 	body.append(list);
-	if (queue.hidden > 0) body.append(make("p", { class: "note" }, `${grouped(queue.hidden)} autre(s) message(s) en attente, non affiché(s).`));
+	if (queue.hidden > 0) body.append(make("p", { class: "note" }, t("transcript.queueHidden", { count: queue.hidden })));
 	body.append(make("p", { class: "note" }, QUEUE_NOTE));
 	details.append(body);
 	section.append(details);
@@ -464,7 +460,7 @@ export function scrolled() {
 function showBack() {
 	const back = $("backto");
 	set(back, "hidden", atEnd);
-	putText($("backto-text"), unseen > 0 ? `Revenir à la fin · ${grouped(unseen)} ligne${unseen > 1 ? "s" : ""} nouvelle${unseen > 1 ? "s" : ""}` : "Revenir à la fin");
+	putText($("backto-text"), unseen > 0 ? t("transcript.backToNew", { count: unseen }) : t("html.backTo"));
 }
 
 /** Something came at the end of the transcript: kept in view while the reader is there, counted otherwise. */

@@ -56,7 +56,7 @@ describe("GUI RPC allowlist", () => {
 		for (const level of [undefined, "", "Off", "HIGH", "none", "ultra", "high ", 1, null, true, ["high"], { level: "high" }, "__proto__", "constructor", "toString"]) assert.deepEqual(refusal(level === undefined ? { type: "set_thinking_level" } : { type: "set_thinking_level", level }), [400, "Niveau de réflexion inconnu."], JSON.stringify(level));
 		// The instructions of a compaction are a text of MAX_INSTRUCTIONS characters at most, which says something.
 		const instructions = (customInstructions: unknown) => ({ type: "compact", customInstructions });
-		for (const value of ["", "   ", "\n\t", 7, null, ["x"], { text: "x" }, "x".repeat(MAX_INSTRUCTIONS + 1)]) assert.deepEqual(refusal(instructions(value)), [400, `Consignes de compactage invalides : un texte de ${MAX_INSTRUCTIONS} caractères au plus.`], JSON.stringify(value).slice(0, 40));
+		for (const value of ["", "   ", "\n\t", 7, null, ["x"], { text: "x" }, "x".repeat(MAX_INSTRUCTIONS + 1)]) assert.deepEqual(refusal(instructions(value)), [400, `Consignes de compactage invalides : un texte de ${new Intl.NumberFormat("fr").format(MAX_INSTRUCTIONS)} caractères au plus.`], JSON.stringify(value).slice(0, 40));
 		assert.deepEqual(forwardedCommand(instructions("x".repeat(MAX_INSTRUCTIONS))), instructions("x".repeat(MAX_INSTRUCTIONS)));
 		// They are text for the summary, which pi appends to its prompt: a slash there starts no command, and is no message to hold to the mode's picker.
 		assert.deepEqual(forwardedCommand(instructions("/mode bypass")), instructions("/mode bypass"));

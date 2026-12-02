@@ -145,7 +145,7 @@ func (fake *fakeServer) live(route string) int {
 func readyProxy(t *testing.T) (*Proxy, *fakeServer) {
 	t.Helper()
 	fake := newFakeServer(t, serverKey)
-	p := New("dark")
+	p := New("dark", "system", "en")
 	if err := p.Ready(fake.URL, serverKey); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestEveryRouteOfTheFileReachesTheServerAndNoOther(t *testing.T) {
 
 func TestACodeIsGivenOnlyWhileReadyAndOneAtATime(t *testing.T) {
 	fake := newFakeServer(t, serverKey)
-	p := New("system")
+	p := New("system", "system", "en")
 	if code := p.Code(); code != "" {
 		t.Fatalf("a starting proxy gives the code %q", code)
 	}
@@ -366,7 +366,7 @@ func TestOnlyTheDocumentMayEndInASlash(t *testing.T) {
 
 func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	fake := newFakeServer(t, serverKey)
-	p := New("dark")
+	p := New("dark", "system", "en")
 	view := func(state string) *httptest.ResponseRecorder {
 		answer := ask(p, "GET", "/", "", nil)
 		if !strings.HasPrefix(answer.Header().Get("Content-Type"), "text/html") || strings.Contains(strings.ToLower(answer.Body.String()), "<script") {
@@ -383,7 +383,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	}
 	p.Ready(fake.URL, serverKey)
 	ready := ask(p, "GET", "/", "", nil)
-	if ready.Code != 200 || strings.Count(ready.Body.String(), `<html data-theme="dark" lang="fr">`) != 1 || strings.Count(ready.Body.String(), "<html") != 1 {
+	if ready.Code != 200 || strings.Count(ready.Body.String(), `<html data-theme="dark" data-language="system" data-language-system="en" lang="fr">`) != 1 || strings.Count(ready.Body.String(), "<html") != 1 {
 		t.Errorf("ready: %d %s", ready.Code, ready.Body)
 	}
 	if ready.Header().Get("Content-Security-Policy") != serverPolicy {
@@ -423,7 +423,7 @@ func TestTheRealDocumentIsThemedOnce(t *testing.T) {
 	p, fake := readyProxy(t)
 	fake.document = string(index)
 	answer := ask(p, "GET", "/", "", nil)
-	if answer.Code != 200 || answer.Body.String() != strings.Replace(string(index), Anchor, `<html data-theme="dark"`, 1) {
+	if answer.Code != 200 || answer.Body.String() != strings.Replace(string(index), Anchor, `<html data-theme="dark" data-language="system" data-language-system="en"`, 1) {
 		t.Errorf("the page's document answers %d: %.300s", answer.Code, answer.Body)
 	}
 }
@@ -721,7 +721,7 @@ func waitFor(t *testing.T, condition func() bool, what string) {
 func TestEachReadyInstallsItsServerAndEndedDropsIt(t *testing.T) {
 	first := newFakeServer(t, "first-key")
 	second := newFakeServer(t, "second-key")
-	p := New("system")
+	p := New("system", "system", "en")
 	if err := p.Ready(first.URL, "first-key"); err != nil {
 		t.Fatal(err)
 	}
@@ -786,17 +786,17 @@ func TestAStreamThePageOpensAgainEndsTheOneBefore(t *testing.T) {
 
 func TestReadyTakesALoopbackServerAndAKey(t *testing.T) {
 	for _, origin := range []string{"http://example.com:1", "http://127.0.0.1", "https://127.0.0.1:1", "http://127.0.0.1:1/", "http://127.0.0.2:1"} {
-		if err := New("system").Ready(origin, serverKey); err == nil {
+		if err := New("system", "system", "en").Ready(origin, serverKey); err == nil {
 			t.Errorf("%s is taken", origin)
 		}
 	}
-	if err := New("system").Ready("http://127.0.0.1:1", ""); err == nil {
+	if err := New("system", "system", "en").Ready("http://127.0.0.1:1", ""); err == nil {
 		t.Error("a server without a key is taken")
 	}
-	if New("blue").theme != "system" {
+	if New("blue", "system", "en").theme != "system" {
 		t.Error("a theme out of shape is kept")
 	}
-	if err := New("system").SetTheme("blue"); err == nil {
+	if err := New("system", "system", "en").SetTheme("blue"); err == nil {
 		t.Error("a theme out of shape is set")
 	}
 }

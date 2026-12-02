@@ -3,7 +3,9 @@
 // of the images a message carries, and of the changes it draws as diffs (review.js).
 // The server holds the same tail, queue and rows for a page that joins later, and checks
 // the same images (thread-state.ts and protocol.ts import this file), so that both cut at the
-// same place.
+// same place. A block that is no text is said in the language of the words (words.js): the
+// page's, and English in the server's process, which names no language.
+import { t } from "./words.js";
 
 /** The bytes of UTF-8 of a tool's running output a card shows at most: its last ones. */
 export const TAIL_BYTES = 64 * 1024;
@@ -67,8 +69,8 @@ export function headOf(text, limit = MESSAGE_LIMIT) {
  * image's data, only what it weighed), anything else by its kind alone.
  */
 export function otherBlock(block) {
-	if (block?.type !== "image") return "[Contenu non textuel]";
-	return Number.isSafeInteger(block.bytes) && block.bytes >= 0 ? `[Image de ${grouped(Math.ceil(block.bytes / 1024))} Kio, non affichée]` : "[Image non affichée]";
+	if (block?.type !== "image") return t("bounds.notText");
+	return Number.isSafeInteger(block.bytes) && block.bytes >= 0 ? t("bounds.image", { size: t("unit.kib", { size: Math.ceil(block.bytes / 1024) }) }) : t("bounds.imageNotShown");
 }
 
 /**
@@ -140,10 +142,6 @@ export function agentRowsOf(value) {
 	};
 }
 
-/** A count written with its thousands apart, as French writes it. */
-export function grouped(count) {
-	return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-}
 
 /** The rows of a change's diff a question draws at most: past it, the question's text, which holds the change whole. */
 export const MAX_DIFF_ROWS = 4000;

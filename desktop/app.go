@@ -2,7 +2,7 @@
 
 package main
 
-// What the page and the supervisor reach of the window: the seven bindings the page calls on
+// What the page and the supervisor reach of the window: the eight bindings the page calls on
 // `window.go.main.Desktop`, and the window and its native dialogs as the supervisor asks them.
 
 import (
@@ -16,7 +16,7 @@ import (
 	"sepia/desktop/internal/window"
 )
 
-// Desktop is the struct Wails binds: its exported methods are the page's bindings, these seven and
+// Desktop is the struct Wails binds: its exported methods are the page's bindings, these eight and
 // no other, each handed to the core that holds its arguments (internal/window).
 type Desktop struct{ core *window.Bindings }
 
@@ -34,6 +34,9 @@ func (d *Desktop) OpenExternal(address string) error { return d.core.OpenExterna
 
 // SetTheme keeps the theme the page chose.
 func (d *Desktop) SetTheme(theme string) error { return d.core.SetTheme(theme) }
+
+// SetLanguage keeps the choice of language the page made.
+func (d *Desktop) SetLanguage(choice string) error { return d.core.SetLanguage(choice) }
 
 // OpenInBrowser opens the latest address of the server in the browser.
 func (d *Desktop) OpenInBrowser() { d.core.OpenInBrowser() }

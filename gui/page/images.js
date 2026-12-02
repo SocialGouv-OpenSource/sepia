@@ -3,7 +3,8 @@
 // as PNG, or as JPEG when PNG takes more than an image's share of the message, its sides shrunk
 // until it fits. The canvas is the image the composer shows: no address is ever made of an
 // image (the page's policy loads none), and no image is ever drawn from a record of the server.
-import { grouped, IMAGES_BASE64, MAX_IMAGES } from "/bounds.js";
+import { t } from "/i18n.js";
+import { IMAGES_BASE64, MAX_IMAGES } from "/bounds.js";
 import { make, set } from "/dom.js";
 
 export { MAX_IMAGES };
@@ -42,7 +43,7 @@ function draw(canvas, bitmap, width, height, opaque) {
 }
 
 function encoded(canvas, type, quality) {
-	return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Le navigateur n’a pas pu encoder l’image."))), type, quality));
+	return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(t("images.notEncoded")))), type, quality));
 }
 
 /**
@@ -51,9 +52,9 @@ function encoded(canvas, type, quality) {
  * MAX_FILE bytes, and one that fits at none of the SIZES sizes are refused, saying why.
  */
 export async function imageOf(file) {
-	if (!(file.size <= MAX_FILE)) throw new Error(`Image refusée : elle dépasse ${grouped(MAX_FILE / 1024 / 1024)} Mo.`);
+	if (!(file.size <= MAX_FILE)) throw new Error(t("images.tooLarge", { mib: MAX_FILE / 1024 / 1024 }));
 	let bitmap;
-	try { bitmap = await createImageBitmap(file); } catch { throw new Error("Image refusée : le navigateur ne sait pas la lire."); }
+	try { bitmap = await createImageBitmap(file); } catch { throw new Error(t("images.unreadable")); }
 	try {
 		const canvas = make("canvas");
 		let scale = Math.min(1, MAX_SIDE / bitmap.width, MAX_SIDE / bitmap.height);
@@ -68,6 +69,6 @@ export async function imageOf(file) {
 				return { canvas, mimeType: blob.type, data: base64(new Uint8Array(await blob.arrayBuffer())), width, height };
 			}
 		}
-		throw new Error("Image refusée : même réduite, elle reste trop lourde pour un message.");
+		throw new Error(t("images.tooHeavy"));
 	} finally { bitmap.close?.(); }
 }

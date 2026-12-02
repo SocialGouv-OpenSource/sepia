@@ -1,6 +1,6 @@
 package window
 
-// The seven bindings the page calls on `window.go.main.Desktop` (gui/page/desktop.js), as
+// The eight bindings the page calls on `window.go.main.Desktop` (gui/page/desktop.js), as
 // desktop/app.go hands them to Wails. Any script of the main frame reaches them: each argument is
 // held by the bridge before anything is done with it, whatever the page checked first.
 
@@ -18,6 +18,9 @@ type Codes interface{ Code() string }
 // Themes keeps the theme the next document is given: the proxy's.
 type Themes interface{ SetTheme(string) error }
 
+// Languages keeps the choice of language the next document is given: the proxy's.
+type Languages interface{ SetLanguage(string) error }
+
 // Notifier sends a notification the bridge held: the desktop's notifier.
 type Notifier interface{ Notify(bridge.Note) error }
 
@@ -28,9 +31,10 @@ type Bindings struct {
 	// Notifier is nil where the session has no bus.
 	Notifier Notifier
 	// Open opens an address apart from the window, with the system's opener.
-	Open   func(address string) error
-	Themes Themes
-	Kept   *Kept
+	Open      func(address string) error
+	Themes    Themes
+	Languages Languages
+	Kept      *Kept
 	// Browser opens the latest address of the server in the browser (D5a).
 	Browser func()
 	// Brought keeps what a native drop or paste brought to the window (desktop/bring.go).
@@ -90,6 +94,19 @@ func (b *Bindings) SetTheme(theme string) error {
 		return err
 	}
 	return b.Kept.Theme(held)
+}
+
+// SetLanguage keeps the choice of language the page made: for the next document, which the page
+// loads at once, and in the state file for the next start.
+func (b *Bindings) SetLanguage(choice string) error {
+	held, err := bridge.Language(choice)
+	if err != nil {
+		return err
+	}
+	if err := b.Languages.SetLanguage(held); err != nil {
+		return err
+	}
+	return b.Kept.Language(held)
 }
 
 // OpenInBrowser opens the latest address of the server in the browser: a page of the same server

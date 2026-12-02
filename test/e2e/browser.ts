@@ -79,12 +79,16 @@ async function channel(url: string): Promise<Channel> {
 	};
 }
 
-/** A browser under `root`, a folder of the test's own, on a blank page. */
-export async function startBrowser(root: string): Promise<Browser> {
+/**
+ * A browser under `root`, a folder of the test's own, on a blank page, speaking `language`: its
+ * interface and the languages it says the user prefers (`navigator.languages`), which the page
+ * speaks when the user chose none. French unless told: the sessions' assertions are written in it.
+ */
+export async function startBrowser(root: string, language: "fr" | "en" = "fr"): Promise<Browser> {
 	const profile = path.join(root, "profile");
 	const home = path.join(root, "home");
 	mkdirSync(profile, { recursive: true }); mkdirSync(home, { recursive: true });
-	const program = spawn(browserProgram(), [...FLAGS, `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], {
+	const program = spawn(browserProgram(), [...FLAGS, `--lang=${language}`, `--accept-lang=${language}`, `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], {
 		stdio: ["ignore", "ignore", "pipe"], env: { PATH: process.env.PATH, HOME: home, TMPDIR: process.env.TMPDIR ?? root, LANG: "C.UTF-8" },
 	});
 	let said = "";

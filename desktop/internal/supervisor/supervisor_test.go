@@ -111,7 +111,7 @@ func (w *world) supervisor(folders ...string) *Supervisor {
 	w.t.Helper()
 	self, _ := os.Executable()
 	s, err := New(Options{
-		Carrier: self, Environment: w.env, Base: w.home, Folders: folders, Proxy: proxy.New("system"), Spawner: spawner,
+		Carrier: self, Environment: w.env, Base: w.home, Folders: folders, Proxy: proxy.New("system", "system", "en"), Spawner: spawner,
 		Window: w.window, Dialog: w.dialog, Log: w.log, Exit: func(code int) { w.exits <- code }, Save: func() {},
 		AddressWaits: 10 * time.Second, TradeWaits: 5 * time.Second, StopWaits: time.Second, TakeOverWaits: time.Second, CloseWaits: time.Second,
 	})

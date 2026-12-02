@@ -103,7 +103,9 @@ func run() int {
 	}
 
 	host := &host{}
-	pages := proxy.New(read.Theme)
+	// « Système » in the window is the desktop's language, read once from the environment it started
+	// in: what the server and its pi are handed too.
+	pages := proxy.New(read.Theme, read.Language, proxy.SystemLanguage(environment, os.Stderr))
 	supervised := supervisor.Defaults
 	supervised.Carrier, supervised.Environment, supervised.Base, supervised.Folders = carrier, environment, base, folders
 	supervised.Proxy, supervised.Spawner, supervised.Window, supervised.Dialog = pages, children.NewSpawner(), host, host
@@ -157,10 +159,11 @@ func run() int {
 				fmt.Fprintf(os.Stderr, "sepia-desktop: le lien n'a pas été ouvert (%s)\n", status)
 			})
 		},
-		Themes:   pages,
-		Kept:     kept,
-		Browser:  sup.OpenInBrowser,
-		Gestures: broughtStore,
+		Themes:    pages,
+		Languages: pages,
+		Kept:      kept,
+		Browser:   sup.OpenInBrowser,
+		Gestures:  broughtStore,
 	}}
 
 	ground := window.GroundOf(read.Theme, systemDark)

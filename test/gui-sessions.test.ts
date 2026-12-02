@@ -1087,6 +1087,22 @@ describe("the threads of the GUI across folders", () => {
 		} finally { await s.gui.close(); }
 	});
 
+	it("finds « Sans dossier » by the page's own word for it, in English as in French, and by no word when the page says none", async () => {
+		const p = project();
+		const s = await served({}, { p });
+		try {
+			const own = privateSessions(p);
+			mkdirSync(own, { recursive: true });
+			write(path.join(own, "mine.jsonl"), path.join(privateRoot(p), "A".repeat(22)), chain(1, () => "une note"));
+			/** The titles a search lists for the private group: its sessions when its label holds the query, the ones whose title holds it otherwise. */
+			const found = async (data: Record<string, unknown>) => (await groups(s, data)).groups.find((group) => group.folder === "private")?.sessions.map((session) => session.title) ?? [];
+			for (const [label, query] of [["No folder", "folder"], ["Sans dossier", "dossier"], ["Sans dossier", "SANS"]]) assert.deepEqual(await found({ query, privateLabel: label }), ["une note"], `${label} ${query}`);
+			// The word of the other language, or none, does not name the group: nothing matches by title either.
+			for (const data of [{ query: "dossier", privateLabel: "No folder" }, { query: "folder", privateLabel: "Sans dossier" }, { query: "dossier" }]) assert.deepEqual(await found(data), [], JSON.stringify(data));
+			for (const privateLabel of [7, "x".repeat(MAX_QUERY + 1)]) assert.deepEqual(await s.post("sessions", { query: "x", privateLabel }), { status: 400, body: { error: "search.invalid", params: {} } }, String(privateLabel).slice(0, 20));
+		} finally { await s.gui.close(); }
+	});
+
 	it("opens a session in one live thread across every folder: two pages that open it at once in one folder while another folder has a thread, one 409", async () => {
 		const p = project();
 		const b = folderBeside(p, "b");

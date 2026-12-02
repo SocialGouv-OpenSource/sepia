@@ -1,6 +1,7 @@
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
 // the page opens: with the code of its address in a browser, with a code the window gives in the
 // desktop application (desktop.js).
+import { t } from "/i18n.js";
 import { codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
 import { code as codeOfTheWindow, DESKTOP, IN_THE_WINDOW, UNBOUND } from "/desktop.js";
 import { askPermission, showPermission } from "/attention.js";
@@ -11,13 +12,13 @@ import { $, icon, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
-import { askCompact, chooseLevel, chooseModel, toggleRow } from "/settings.js";
+import { askCompact, chooseLevel, chooseModel, settingsFor, toggleRow } from "/settings.js";
 import { togglePopover } from "/folders.js";
 import { listenKeys } from "/keys.js";
 import { begin as beginPanel, foldersKnown, newSession, refreshSessions, wirePanel } from "/panel.js";
 import { forkFrom, renameSession } from "/sessions.js";
 import { askMode, endThread, followAttention } from "/threads.js";
-import { chooseTheme, themeButtons } from "/theme.js";
+import { chooseLanguage, chooseTheme, languageButtons, themeButtons } from "/theme.js";
 import { scrolled, toEnd } from "/transcript.js";
 
 /** The icon in front of each control of index.html that has one, by its id: the words beside it say what it does. */
@@ -57,6 +58,7 @@ $("sheet").onclick = action(toggleSheet);
 $("backto").onclick = action(toEnd);
 $("scroll").onscroll = scrolled;
 for (const [button, theme] of themeButtons()) button.onclick = action(() => chooseTheme(theme));
+for (const [button, choice] of languageButtons()) button.onclick = action(() => chooseLanguage(choice));
 $("composer").onsubmit = submitted;
 $("composer").onpaste = onPaste;
 $("composer").ondragenter = onDragOver;
@@ -82,11 +84,11 @@ function begin(code) {
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();
 		set($("new"), "disabled", false);
-		putText($("connection"), "Serveur local prêt · ouvrez une session, ou commencez-en une.");
+		putText($("connection"), t("app.ready"));
 	}).catch((cause) => { if (!hasKey()) putText($("connection"), NO_KEY); error(cause); });
 }
 /** What the page says while it waits for the window's code. */
-export const CONNECTING = "Connexion à l’interface locale…";
+export const CONNECTING = t("app.connecting");
 /** The window's code, traded for the key; a page of the window without its bindings says so, and asks nothing. */
 async function openedByTheWindow() {
 	if (!DESKTOP) { putText($("connection"), UNBOUND); return; }
@@ -96,7 +98,7 @@ async function openedByTheWindow() {
 	catch (cause) { putText($("connection"), NO_KEY); error(cause); return; }
 	if (given === "") putText($("connection"), NO_KEY); else begin(given);
 }
-enabled(false); set($("new"), "disabled", true); showPermission();
+enabled(false); set($("new"), "disabled", true); showPermission(); settingsFor(undefined);
 if (IN_THE_WINDOW) void openedByTheWindow();
 else {
 	// An address opened in the tab that holds the page changes its fragment alone: the page is not

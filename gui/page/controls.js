@@ -1,12 +1,13 @@
 // The controls of the page: its buttons, what a click does when it fails, which of the
 // controls of a thread take input, and the copy of a text.
+import { t } from "/i18n.js";
 import { $, make, set } from "/dom.js";
 import { copiedAsDrawn, putText } from "/text.js";
 
 /** The controls that act on the selected thread. */
 const OF_A_THREAD = ["permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork"];
 /** Why a text is not copied: what is pasted would not be what is read. */
-export const NOT_COPIED = "Copie refusée : ce texte contient des caractères qui ne s’affichent pas tels quels (la page les écrit sous la forme \\x… ou \\u…). Ce qui serait collé ne serait pas ce qui est affiché.";
+export const NOT_COPIED = t("controls.notCopied");
 
 export function error(cause) { putText($("error"), cause.message ?? cause); }
 
@@ -29,10 +30,10 @@ export async function copy(text) {
 }
 
 /** A button that copies `text`, and says so once it did. */
-export function copyButton(text, label = "Copier") {
+export function copyButton(text, label = t("controls.copy")) {
 	const node = button(label, async () => {
 		await copy(text);
-		putText(node, "Copié");
+		putText(node, t("controls.copied"));
 		setTimeout(() => putText(node, label), 1500);
 	});
 	return node;

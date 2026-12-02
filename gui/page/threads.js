@@ -1,6 +1,7 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record. In the desktop application's window, a
 // notification clicked selects its thread.
+import { t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
@@ -138,7 +139,7 @@ async function drawSnapshot(record) {
 		drawQueue(queueOf(record.state.queue));
 		enabled(!record.exited); if (record.exited) closePaths(); set($("end"), "disabled", false);
 		exitedIs(record.exited === true);
-		if (record.truncated) { putText($("connection"), "Connecté · seuls les messages récents sont conservés."); changesFromRecent(); }
+		if (record.truncated) { putText($("connection"), t("threads.connectedRecent")); changesFromRecent(); }
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
 			if (from > 0) {
@@ -198,13 +199,13 @@ export async function select(id, name) {
 	void (async () => {
 		while (!signal.aborted) {
 			try {
-				putText($("connection"), "Connexion au fil…");
+				putText($("connection"), t("threads.connecting"));
 				const response = await api("events", { thread: id }, signal);
-				putText($("connection"), "Connecté à ce fil");
+				putText($("connection"), t("threads.connected"));
 				await records(response, signal, event);
 			} catch (cause) { if (signal.aborted) return; error(cause); }
 			if (signal.aborted) return;
-			closePaths(); enabled(false); putText($("connection"), "Connexion interrompue · nouvelle tentative…");
+			closePaths(); enabled(false); putText($("connection"), t("threads.reconnecting"));
 			await new Promise((resolve) => setTimeout(resolve, 1500));
 		}
 	})();
@@ -220,15 +221,15 @@ function crumb(label, title) {
 
 /** The line under the title: where the session works, its path left to right in a run of its own. */
 function worksIn(folder) {
-	const where = folder.private === true ? "un dossier privé" : whereIs(folder.path) ?? "";
-	$("where").replaceChildren(make("span", {}, "Travaille dans "), make("span", { class: "path literal" }, where));
+	const where = folder.private === true ? t("threads.aPrivateFolder") : whereIs(folder.path) ?? "";
+	$("where").replaceChildren(make("span", {}, t("threads.worksIn")), make("span", { class: "path literal" }, where));
 }
 
 /** What the bar says of a draft: its folder and « Nouvelle session », and where it will work. */
 export function draftShown(draft) {
-	crumb(draft.label, "Nouvelle session");
+	crumb(draft.label, NEW_SESSION);
 	if (draft.where === null || draft.where === undefined) putText($("where"), draft.works);
-	else $("where").replaceChildren(make("span", {}, "Travaillera dans "), make("span", { class: "path literal" }, draft.where));
+	else $("where").replaceChildren(make("span", {}, t("threads.willWorkIn")), make("span", { class: "path literal" }, draft.where));
 }
 
 /**
@@ -249,7 +250,7 @@ export function openDraft(draft, firstRun = false) {
 }
 
 /** What the line under the bar says of a draft. */
-export const DRAFT_LINE = "Nouvelle session : rien n’est créé avant le premier envoi.";
+export const DRAFT_LINE = t("threads.draftLine");
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
 export async function startThread(choice) {
@@ -260,7 +261,7 @@ export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
 	forget(id);
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), "Fil terminé."); currentIs(undefined); }
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), t("threads.ended")); currentIs(undefined); }
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

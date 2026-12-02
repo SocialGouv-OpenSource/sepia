@@ -1,0 +1,16 @@
+export type Entry = string | Readonly<Record<string, string>>;
+export const CATALOGS: Readonly<{ en: Readonly<Record<string, Entry>>; fr: Readonly<Record<string, Entry>> }>;
+export const CATEGORIES: readonly string[];
+export function useLanguage(language: string): void;
+export const language: () => string;
+export const missed: () => string[];
+export function textIn(language: string, key: string, params?: Record<string, unknown>): string;
+export const t: (key: string, params?: Record<string, unknown>) => string;
+export function countIn(language: string, value: number): string;
+export const count: (value: number) => string;
+export const tenths: (value: number) => string;
+export function size(bytes: number): string;
+export const cost: (amount: number) => string;
+export const timeOfDay: (date: Date) => string;
+export const weekday: (date: Date) => string;
+export const dayOfMonth: (date: Date, withYear: boolean) => string;

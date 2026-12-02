@@ -4,13 +4,14 @@ import { actsOnScreen, editable, printable, showsAsItself as shownAsItself } fro
 // A relative specifier, as above: the server's node loads this file too (child.ts), where
 // `/bounds.js` would name the root of the file system.
 import { otherBlock } from "./bounds.js";
+import { t } from "./words.js";
 
 /** The page receives a numeric status or the name of a signal, and a fixed explanation, never diagnostic output. */
 export function childExitText(code, signal) {
 	// pi ends with 127 when the package it runs changed since it was verified: a restart is refused too.
-	if (code === 127) return "Le processus de ce fil est terminé (code 127) : le paquet qu’il exécutait a changé depuis sa vérification. Ses questions ne sont plus utilisables et il ne redémarre pas ; le terminal du serveur en donne la raison.";
-	if (Number.isInteger(code)) return `Le processus de ce fil est terminé (code ${code}).`;
-	return typeof signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(signal) ? `Le processus de ce fil est terminé (signal ${signal}).` : "Le processus de ce fil est terminé.";
+	if (code === 127) return t("text.exit127");
+	if (Number.isInteger(code)) return t("text.exitCode", { code: String(code) });
+	return typeof signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(signal) ? t("text.exitSignal", { signal }) : t("text.exit");
 }
 
 /** All content from pi is plain text: every character printable() spells out is spelled out here too. */

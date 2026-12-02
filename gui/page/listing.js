@@ -11,36 +11,32 @@
 // This module makes no markup and reaches nothing: what P2 draws is data, and every text that
 // comes from someone else (a folder's label or path, a session's title, a thread's name) is handed
 // on as it came, for `make()` to draw as text.
-import { grouped } from "./bounds.js";
 import { said } from "./said.js";
+import { dayOfMonth, t, timeOfDay, weekday } from "./words.js";
 import { compareGroups, entriesOf, folderOf, groupsOf, nameOf, NEW_SESSION, privateLabel, stateOf, triage, UNKNOWN_FOLDER, wordsOf } from "./triage.js";
 
 /** The days the chronological view groups the sessions by, by their ids, the one changed last first: today, yesterday, the six days before, then earlier. */
 export const DAYS = Object.freeze(["today", "yesterday", "week", "earlier"]);
 /** What the head of each day says: words alone, never a key. */
-export const DAY_LABELS = Object.freeze({ today: "Aujourd’hui", yesterday: "Hier", week: "Cette semaine", earlier: "Plus tôt" });
+export const DAY_LABELS = Object.freeze({ today: t("listing.today"), yesterday: t("listing.yesterday"), week: t("listing.week"), earlier: t("listing.earlier") });
 const DAY = 24 * 60 * 60 * 1000;
 /** The saved sessions a group shows before « Afficher N de plus ». */
 export const PER_GROUP = 5;
 /** The kinds a filter keeps, each with its words, in the order of its chips. */
 export const FILTERS = Object.freeze([
-	Object.freeze(["question", "Une question attend"]),
-	Object.freeze(["running", "En cours"]),
-	Object.freeze(["done", "Fini, non vu"]),
-	Object.freeze(["stopped", "Arrêté"]),
+	Object.freeze(["question", t("listing.filterQuestion")]),
+	Object.freeze(["running", t("listing.filterRunning")]),
+	Object.freeze(["done", t("listing.filterDone")]),
+	Object.freeze(["stopped", t("listing.filterStopped")]),
 ]);
 const KINDS = FILTERS.map(([kind]) => kind);
 /** What a group with no session says. */
-export const EMPTY_GROUP = "Aucune session dans ce dossier.";
+export const EMPTY_GROUP = t("listing.emptyGroup");
 /** What a group past the server's reading budget says. */
-export const SKIPPED_GROUP = "Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. La liste se relit d’elle-même : à la fin d’un fil, au changement d’un dossier, à une recherche.";
-const MONTHS = Object.freeze(["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]);
-const WEEKDAYS = Object.freeze(["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."]);
+export const SKIPPED_GROUP = t("listing.skippedGroup");
 
 const finite = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const two = (value) => String(value).padStart(2, "0");
-const plural = (count, one, many) => `${grouped(count)} ${count === 1 ? one : many}`;
 /** The newest first, a row whose time is unknown after the others, then by key: one order whatever the order given. */
 const newestFirst = (a, b) => (a.when === null ? (b.when === null ? 0 : 1) : b.when === null ? -1 : b.when - a.when) || compareText(a.key, b.key);
 
@@ -53,16 +49,16 @@ export function dayOf(when, now = new Date()) {
 	return days <= 0 ? DAYS[0] : days === 1 ? DAYS[1] : days < 7 ? DAYS[2] : DAYS[3];
 }
 
-/** When a row last changed, as it says it: the time today, « hier » and the time, the day of this week and the time, the date before. */
+/** When a row last changed, as it says it: the time today, « yesterday » and the time, the day of this week and the time, the date before, as the language writes them. */
 export function whenText(when, now = new Date()) {
 	if (when === null || when === undefined) return "";
 	const date = new Date(when);
-	const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
+	const time = timeOfDay(date);
 	const day = dayOf(date, now);
 	if (day === DAYS[0]) return time;
-	if (day === DAYS[1]) return `hier ${time}`;
-	if (day === DAYS[2]) return `${WEEKDAYS[date.getDay()]} ${time}`;
-	return `${date.getDate()} ${MONTHS[date.getMonth()]}${date.getFullYear() === new Date(now).getFullYear() ? "" : ` ${date.getFullYear()}`}`;
+	if (day === DAYS[1]) return t("listing.yesterdayAt", { time });
+	if (day === DAYS[2]) return t("listing.weekdayAt", { day: weekday(date), time });
+	return dayOfMonth(date, date.getFullYear() !== new Date(now).getFullYear());
 }
 
 /** A path without the slashes at its end, taken off by a loop. */
@@ -175,12 +171,12 @@ function rowsOf(entries, listing, groups, current) {
 		const saved = (typeof entry.session === "string" ? byHandle.get(entry.session) : undefined) ?? listed.find((session) => session.thread?.id === entry.id);
 		if (saved !== undefined) joined.add(saved.handle);
 		// A thread the server says has no title yet is a new session; one whose title is empty takes its saved session's.
-		const title = entry.title === null ? NEW_SESSION : typeof entry.title === "string" && entry.title !== "" ? entry.title : typeof saved?.title === "string" && saved.title !== "" ? saved.title : "Session sans titre";
+		const title = entry.title === null ? NEW_SESSION : typeof entry.title === "string" && entry.title !== "" ? entry.title : typeof saved?.title === "string" && saved.title !== "" ? saved.title : t("panel.untitled");
 		rows.push({ key: `t:${entry.id}`, live: true, thread: entry.id, name: nameOf(entry), session: typeof entry.session === "string" ? entry.session : (saved?.handle ?? null), title, folder: folderOf(groups, entry.folder), state: stateOf(entry), words: wordsOf(entry), exitSeen: entry.exitSeen === true, when: finite(entry.lastActivity), pinned: saved?.pinned === true, current: entry.id === current, saved: saved ?? null, listed: saved !== undefined, match: null });
 	}
 	for (const session of listed) {
 		if (joined.has(session.handle)) continue;
-		const title = typeof session.title === "string" && session.title !== "" ? session.title : "Session sans titre";
+		const title = typeof session.title === "string" && session.title !== "" ? session.title : t("panel.untitled");
 		rows.push({ key: `s:${session.handle}`, live: false, thread: null, name: null, session: session.handle, title, folder: folderOf(groups, session.folder), state: null, words: null, exitSeen: false, when: finite(session.modified), pinned: session.pinned === true, current: false, saved: session, listed: true, match: null });
 	}
 	return rows;
@@ -190,22 +186,22 @@ function rowsOf(entries, listing, groups, current) {
 function summaryOf(rows) {
 	const count = (test) => rows.filter((row) => row.live && test(row)).length;
 	const kinds = [
-		["question", count((row) => row.state === "question"), "question", "questions"],
-		["stopped", count((row) => row.state === "stopped" && !row.exitSeen), "arrêtée", "arrêtées"],
-		["done", count((row) => row.state === "done"), "finie, non vue", "finies, non vues"],
-		["running", count((row) => row.state === "running"), "en cours", "en cours"],
+		["question", count((row) => row.state === "question")],
+		["stopped", count((row) => row.state === "stopped" && !row.exitSeen)],
+		["done", count((row) => row.state === "done")],
+		["running", count((row) => row.state === "running")],
 	];
-	return kinds.filter(([, n]) => n > 0).map(([kind, n, one, many]) => ({ kind, count: n, text: plural(n, one, many) }));
+	return kinds.filter(([, n]) => n > 0).map(([kind, n]) => ({ kind, count: n, text: t(`listing.summary.${kind}`, { count: n }) }));
 }
 
 /** What the server says it did not read of a group, beyond what « Afficher N de plus » covers. */
 function notesOf(group) {
 	const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 	const notes = [];
-	if (isCount(group?.unread) && group.unread > (group.more ?? 0)) notes.push(`${grouped(group.unread)} fichier(s) non lu(s), plus ancien(s) ou au-delà du temps d’une lecture : cherchez par titre pour remonter plus loin.`);
-	if (isCount(group?.ignored)) notes.push(`${grouped(group.ignored)} fichier(s) ignoré(s) : ni session lisible de ce dossier, ni fichier ordinaire.`);
-	if (isCount(group?.unlooked)) notes.push(`${grouped(group.unlooked)} entrée(s) du dossier non examinée(s), récentes ou non : le dossier en tient plus que le serveur n’en regarde.`);
-	if (isCount(group?.unsure)) notes.push(`${grouped(group.unsure)} session(s) longue(s) dont le titre n’est peut-être pas le dernier nom donné : le serveur n’a pas lu le milieu de leur fichier.`);
+	if (isCount(group?.unread) && group.unread > (group.more ?? 0)) notes.push(t("listing.unread", { count: group.unread }));
+	if (isCount(group?.ignored)) notes.push(t("listing.ignored", { count: group.ignored }));
+	if (isCount(group?.unlooked)) notes.push(t("listing.unlooked", { count: group.unlooked }));
+	if (isCount(group?.unsure)) notes.push(t("listing.unsure", { count: group.unsure }));
 	return notes;
 }
 
@@ -270,9 +266,9 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 			summary: folded ? summaryOf(rows) : [],
 			count: rows.length + more,
 			more,
-			moreText: more > 0 ? `Afficher ${grouped(more)} de plus` : "",
+			moreText: more > 0 ? t("listing.more", { count: more }) : "",
 			pinnedAbove,
-			pinnedText: pinnedAbove === 0 ? "" : `+ ${plural(pinnedAbove, "épinglée", "épinglées")} plus haut`,
+			pinnedText: pinnedAbove === 0 ? "" : t("listing.pinnedAbove", { count: pinnedAbove }),
 			skipped: isSkipped,
 			skippedText: isSkipped ? SKIPPED_GROUP : "",
 			empty,
@@ -298,14 +294,14 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 			kinds: FILTERS.filter(([kind]) => kinds.has(kind)).map(([, words]) => words),
 			hidden: hidden.length,
 			hiddenLabels: hidden.map((head) => head.label),
-			hiddenText: hidden.length === 0 ? "" : `${plural(hidden.length, "dossier", "dossiers")} sans session de ce filtre`,
+			hiddenText: hidden.length === 0 ? "" : t("listing.hiddenFolders", { count: hidden.length }),
 		} : null,
 		search: searched === null ? null : {
 			query,
 			found: kept.length,
 			folders: groupsWithHits,
-			text: kept.length === 0 ? `Aucune session ne correspond à « ${query} ».` : `${plural(kept.length, "session", "sessions")} dans ${plural(groupsWithHits, "dossier", "dossiers")}, sur les titres${searched.folderNames === true ? " et les noms de dossiers" : ""}`,
-			counted: `${plural(finite(searched.titles) ?? 0, "cherchée", "cherchées")}${finite(searched.notSearched) > 0 ? `, ${grouped(searched.notSearched)} non cherchée${searched.notSearched === 1 ? "" : "s"}` : ""}`,
+			text: kept.length === 0 ? t("listing.noMatch", { query }) : t(searched.folderNames === true ? "listing.foundWithFolders" : "listing.found", { sessions: t("listing.sessions", { count: kept.length }), folders: t("listing.folders", { count: groupsWithHits }) }),
+			counted: finite(searched.notSearched) > 0 ? t("listing.searchedNot", { searched: t("listing.searched", { count: finite(searched.titles) ?? 0 }), not: t("listing.notSearched", { count: searched.notSearched }) }) : t("listing.searched", { count: finite(searched.titles) ?? 0 }),
 		},
 		firstRun: known.every((group) => group.private === true) && (folders?.proposals ?? []).length === 0 && (folders?.migration ?? null) === null && all.length === 0,
 		draft,
@@ -316,7 +312,7 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 }
 
 /** What the bar says of a draft's folder the page has no record of yet: the server checks it at the first send. */
-export const UNKNOWN_DRAFT = "Travaillera dans un dossier que la page ne connaît pas encore : le serveur le vérifie à l’envoi.";
+export const UNKNOWN_DRAFT = t("listing.unknownDraft");
 
 /**
  * The folder a new session's draft starts in, as `/api/new` takes it: the folder given (the
@@ -327,14 +323,14 @@ export const UNKNOWN_DRAFT = "Travaillera dans un dossier que la page ne connaî
 export function draftOf(folders, folder) {
 	const groups = groupsOf(folders);
 	const home = typeof folders?.home === "string" ? folders.home : null;
-	const privately = { choice: { private: true }, label: privateLabel(), where: null, works: "Travaillera dans un dossier privé, créé à l’envoi" };
-	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), works: `Travaillera dans ${whereOf(group.path, home)}` });
+	const privately = { choice: { private: true }, label: privateLabel(), where: null, works: t("listing.worksPrivately") };
+	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), works: t("folders.worksIn", { where: whereOf(group.path, home) }) });
 	const chosen = groups.find((group) => group.id === folder);
 	if (chosen !== undefined) return chosen.private === true ? privately : added(chosen);
 	if (folder === "private") return privately;
 	if (typeof folder === "string" && folder !== "") return { choice: { folder }, label: UNKNOWN_FOLDER, where: null, works: UNKNOWN_DRAFT };
 	const start = folders?.start;
-	if (start !== null && typeof start === "object" && typeof start.path === "string") return { choice: { path: start.path }, label: start.label, where: whereOf(start.path, home), works: `Travaillera dans ${whereOf(start.path, home)}` };
+	if (start !== null && typeof start === "object" && typeof start.path === "string") return { choice: { path: start.path }, label: start.label, where: whereOf(start.path, home), works: t("folders.worksIn", { where: whereOf(start.path, home) }) };
 	const recent = groups.filter((group) => group.private !== true && finite(group.lastUsed) !== null).sort((a, b) => b.lastUsed - a.lastUsed || compareGroups(a, b))[0];
 	return recent === undefined ? privately : added(recent);
 }

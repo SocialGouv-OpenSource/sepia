@@ -105,7 +105,7 @@ export const mutations = [
 	{ name: "L4 a child that holds another session file is kept", file: server, find: " || held.file !== opened.file || ", replace: " || ", expect: LIES, tests: unit },
 	{ name: "L4 a resumed thread is given no history", file: server, find: "\t\tthread.child.replay(historyRecords(opened.file));\n", replace: "", expect: STARTS, tests: unit },
 	{ name: "L4 the server's word on a history is not kept", file: server, find: "const KEPT = new Set([\"message_end\", \"extension_ui_request\", \"session_history\", ", replace: "const KEPT = new Set([\"message_end\", \"extension_ui_request\", ", expect: STARTS, tests: unit },
-	{ name: "L4 a search of any length is taken", file: server, find: " || query.length > MAX_QUERY) throw", replace: ") throw", expect: "takes a search of MAX_QUERY characters at most, and no other field", tests: unit },
+	{ name: "L4 a search of any length is taken", file: server, find: " || query.length > MAX_QUERY || typeof privateLabel", replace: " || typeof privateLabel", expect: "takes a search of MAX_QUERY characters at most, and no other field", tests: unit },
 	{ name: "L4 a fork is not followed by the server", file: server, find: "finally { if (thread.child.forksSent !== sent) await followFork(thread); }", replace: "finally { if (false) await followFork(thread); }", expect: FORK, tests: unit },
 	{ name: "L4 a fork may leave the server's folder", file: server, find: "if (held.file === undefined || !sessions.holds(held.file) || ", replace: "if (held.file === undefined || ", expect: LEFT, tests: unit },
 	{ name: "L4 a fork's history reaches the pages before its snapshot", file: server, find: "\t\tthread.clients.clear();\n", replace: "", expect: FORK, tests: unit },

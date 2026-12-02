@@ -20,7 +20,8 @@
 // silent. The block of a diff is made once, and held while its change is drawn in the view
 // alone.
 import { CHANGE_KEY, changeIn, markOf } from "../../extensions/shared/change.ts";
-import { grouped, headOf, MAX_CHANGES, MAX_DIFF_ROWS, MAX_CALL_FILES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS } from "/bounds.js";
+import { count, t } from "/i18n.js";
+import { headOf, MAX_CHANGES, MAX_DIFF_ROWS, MAX_CALL_FILES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS } from "/bounds.js";
 import { changesAre } from "/atelier.js";
 import { $, make, set } from "/dom.js";
 import { putCode, putText } from "/text.js";
@@ -95,14 +96,14 @@ export function questionText(request) {
 	// A write's content is all new: pi's write gives no diff, and the page reads no file.
 	const parts = change.tool === "edit" ? change.edits.map(replaced) : [change.content.split("\n").map((text) => ["add", text])];
 	const rows = parts.reduce((sum, part) => sum + part.length, 0);
-	if (rows > MAX_DIFF_ROWS) return [title, make("p", { class: "note" }, `Changement de ${grouped(rows)} lignes, trop long pour être présenté ligne à ligne : il figure en entier dans le texte de la question.`)];
+	if (rows > MAX_DIFF_ROWS) return [title, make("p", { class: "note" }, t("review.tooLong", { count: rows }))];
 	const elements = [make("h3", {}, change.head)];
 	// The replacements, whole, each in a block of its own: a row a line, its sign in front of it and its number beside it (the style counts the lines of each text).
 	const well = make("div", { class: "diffs" });
 	parts.forEach((part, index) => {
 		const block = make("div", { class: "diffblock" });
-		if (change.tool === "write") block.append(make("p", { class: "note rh" }, `Contenu écrit, ${grouped(linesOf(change.content))} ligne(s) :`));
-		else if (parts.length > 1) block.append(make("p", { class: "note rh" }, `Remplacement ${index + 1} sur ${parts.length} :`));
+		if (change.tool === "write") block.append(make("p", { class: "note rh" }, t("review.written", { count: linesOf(change.content) })));
+		else if (parts.length > 1) block.append(make("p", { class: "note rh" }, t("review.replacement", { index: index + 1, count: parts.length })));
 		const rows = diffBlock();
 		// A row is code: a tab stays a tab, drawn as indentation; every other such character is spelled out.
 		for (const [kind, text] of part) rows.append(putCode(make("span", { class: kind }), `${SIGNS[kind]} ${text}`));
@@ -204,20 +205,20 @@ const note = (text) => make("p", { class: "note" }, text);
  * rows (MAX_VIEW_ROWS) and of the characters (MAX_VIEW_CHARS) the view draws of its diffs together.
  */
 function drawnChange(entry, room) {
-	const named = entry.byCall ? " Fichier selon les arguments de l’appel." : "";
-	if (entry.tool === "write") return { elements: [note(`${entry.lines === undefined ? "Fichier écrit." : `${grouped(entry.lines)} ligne(s) écrite(s).`}${named}`)], rows: 0, characters: 0 };
+	const named = entry.byCall ? ` ${t("review.byCall")}` : "";
+	if (entry.tool === "write") return { elements: [note(`${entry.lines === undefined ? t("review.fileWritten") : t("review.linesWritten", { count: entry.lines })}${named}`)], rows: 0, characters: 0 };
 	const characters = entry.diff.text.length;
 	if (entry.rows > room.rows || characters > room.characters) {
 		// Said and not drawn: a block an earlier view drew for it is let go with that view.
 		entry.drawn = undefined;
-		return { elements: [note(`Différence de ${grouped(entry.rows)} lignes et ${grouped(characters)} caractères, non affichée : la vue en montre ${grouped(MAX_VIEW_ROWS)} lignes et ${grouped(MAX_VIEW_CHARS)} caractères au plus.${named}`)], rows: 0, characters: 0 };
+		return { elements: [note(`${t("review.notDrawn", { rows: entry.rows, characters, maxRows: MAX_VIEW_ROWS, maxCharacters: MAX_VIEW_CHARS })}${named}`)], rows: 0, characters: 0 };
 	}
 	if (entry.drawn === undefined) {
 		const block = diffBlock();
 		// What pi did, read and no longer approved: drawn as code, its tabs kept.
 		for (const line of entry.diff.text.split("\n")) block.append(putCode(make("span", { class: line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "same" }), line));
 		entry.drawn = [block];
-		if (entry.diff.cut) entry.drawn.push(note(`Différence coupée à ${grouped(MESSAGE_LIMIT)} caractères.`));
+		if (entry.diff.cut) entry.drawn.push(note(t("review.diffCut", { count: MESSAGE_LIMIT })));
 		if (named !== "") entry.drawn.unshift(note(named.trim()));
 	}
 	return { elements: entry.drawn, rows: entry.rows, characters };
@@ -239,11 +240,11 @@ function drawChanges() {
 		if (!files.has(entry.path)) files.set(entry.path, []);
 		files.get(entry.path).push(entry);
 	}
-	const body = [make("p", { class: "pnote" }, `${grouped(changes.length + dropped)} modification(s) de ${grouped(files.size)} fichier(s), la plus récente en tête.`)];
-	body.push(note("D’après ce que pi a fait : pour une édition, le fichier et la différence qu’il a calculés ; pour une écriture, dont pi ne dit rien de plus, le fichier et les lignes que l’appel donne."));
-	if (dropped > 0) body.push(note(`${grouped(dropped)} modification(s) plus ancienne(s), non affichée(s).`));
-	if (older) body.push(note("Seuls les messages récents sont conservés : les modifications des plus anciens ne sont pas listées."));
-	if (unread > 0) body.push(note(`${grouped(unread)} enregistrement(s) de pi trop long(s) pour cette page, non lu(s) : une modification qu’il(s) porterai(en)t n’est pas listée.`));
+	const body = [make("p", { class: "pnote" }, t("review.summary", { changes: t("review.changes", { count: changes.length + dropped }), files: t("kinds.files", { count: files.size }) }))];
+	body.push(note(t("review.fromPi")));
+	if (dropped > 0) body.push(note(t("review.dropped", { count: dropped })));
+	if (older) body.push(note(t("review.older")));
+	if (unread > 0) body.push(note(t("review.unread", { count: unread })));
 	const room = { rows: MAX_VIEW_ROWS, characters: MAX_VIEW_CHARS };
 	let plus = 0;
 	let minus = 0;
@@ -257,11 +258,11 @@ function drawChanges() {
 		if (fold === undefined) {
 			const row = make("summary");
 			const counted = make("span", { class: "delta" });
-			row.append(make("span", { class: "path literal" }, path ?? "Fichier inconnu : l’appel n’est plus dans cette page."), counted);
+			row.append(make("span", { class: "path literal" }, path ?? t("review.unknownFile")), counted);
 			fold = { file: make("details", { class: "file" }), row, counted };
 			folds.set(path, fold);
 		}
-		putText(fold.counted, `+${grouped(delta.plus)} −${grouped(delta.minus)}`);
+		putText(fold.counted, `+${count(delta.plus)} −${count(delta.minus)}`);
 		const { file } = fold;
 		file.replaceChildren(fold.row);
 		for (const entry of entries) {

@@ -9,10 +9,10 @@
 // the messages (transcript.js), the changes (review.js), pi's session (settings.js), the
 // questions (dialogs.js) and the run (threads.js). Nothing is asked of the server. What a model
 // wrote reaches the page through putText(); a name, a command and a path are `literal`.
-import { grouped, headOf } from "/bounds.js";
+import { cost, count as counted, t } from "/i18n.js";
+import { headOf } from "/bounds.js";
 import { button } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
-import { plural } from "/kinds.js";
 import { putText } from "/text.js";
 
 /** The agents the rail keeps, the ones heard of last, and the characters of a report it clamps. */
@@ -27,10 +27,10 @@ const CELLS = 10;
 const TASK_CELLS = 5;
 /** What the panels say when they hold nothing: the place where things will appear stays. */
 export const EMPTY = Object.freeze({
-	agents: "Aucun agent en arrière-plan.",
-	commands: "Aucune commande ne tourne.",
-	tasks: "Aucune tâche pour l’instant.",
-	changes: "Aucune modification.",
+	agents: t("atelier.noAgent"),
+	commands: t("atelier.noCommand"),
+	tasks: t("html.noTask"),
+	changes: t("html.noChange"),
 });
 /** What a sign of the task list says: the mark the todo extension writes in front of each task. */
 const TASK_MARKS = Object.freeze({ "☑": "done", "▶": "cur", "☐": "todo" });
@@ -65,12 +65,12 @@ const jumped = { failed: undefined, waiting: undefined };
 let scheduled = false;
 
 const now = () => Date.now();
-/** A duration in minutes as the rail says it: `6 min`, `moins d’une minute`. */
+/** A duration in minutes as the rail says it: `6 min`, `less than a minute`. */
 function minutes(ms) {
 	if (!Number.isFinite(ms) || ms < 0) return "";
 	const whole = Math.floor(ms / 60_000);
-	if (whole < 1) return "moins d’une minute";
-	return whole < 60 ? `${whole} min` : `${Math.floor(whole / 60)} h ${String(whole % 60).padStart(2, "0")}`;
+	if (whole < 1) return t("atelier.lessThanAMinute");
+	return whole < 60 ? t("duration.minutes", { m: String(whole) }) : t("duration.hours", { h: String(Math.floor(whole / 60)), mm: String(whole % 60).padStart(2, "0") });
 }
 
 /** Draws the workshop once for the changes that come together. */
@@ -196,16 +196,16 @@ function agentRow(agent) {
 	const kind = agent.status === "running" ? "run" : agent.status === "stopped" || agent.status === "aborted" ? "stopped" : agent.status === "failed" ? "err" : "done";
 	const row = make("div", { class: `arow ${kind}` });
 	const top = make("div", { class: "top" });
-	const time = agent.status === "running" ? `en cours${now() - agent.since >= 60_000 ? ` · ${minutes(now() - agent.since)}` : ""}` : agent.status === "stopped" ? "arrêté" : agent.status === "aborted" ? "interrompu" : agent.status === "failed" ? "échec" : agent.status === "reported" ? "rapport rendu" : "terminé";
+	const time = agent.status === "running" ? (now() - agent.since >= 60_000 ? t("atelier.runningFor", { time: minutes(now() - agent.since) }) : t("atelier.running")) : t(agent.status === "stopped" ? "atelier.stopped" : agent.status === "aborted" ? "atelier.aborted" : agent.status === "failed" ? "atelier.failed" : agent.status === "reported" ? "atelier.reported" : "atelier.ended");
 	top.append(stateSign(kind), make("span", { class: "name literal" }, agent.name), make("span", { class: "akind literal" }, agent.agent || ""), stateSign(kind, time));
 	row.append(top);
 	if (agent.status === "running" && agent.activity) row.append(make("p", { class: "sub literal" }, `→ ${agent.activity}`));
-	else if (agent.status === "stopped") row.append(make("p", { class: "sub" }, "arrêté par stop_agent"));
+	else if (agent.status === "stopped") row.append(make("p", { class: "sub" }, t("atelier.stoppedByStopAgent")));
 	else if (agent.error) row.append(make("p", { class: "sub" }, agent.error));
 	if (agent.report !== undefined) {
 		row.append(make("p", { class: "sub clamp" }, agent.report));
 		if (agent.element) {
-			const read = button("↑ Lire dans le fil", () => { agent.element.scrollIntoView?.({ block: "start" }); });
+			const read = button(t("atelier.readInThread"), () => { agent.element.scrollIntoView?.({ block: "start" }); });
 			set(read, "class", "small");
 			row.append(read);
 		}
@@ -219,9 +219,9 @@ function commandRow(call) {
 	const line = make("div", { class: "cline" });
 	const quiet = now() - (call.outputAt ?? call.startedAt ?? now());
 	const kind = call.state === "awaiting" ? "await" : quiet >= QUIET ? "wait" : "run";
-	line.append(stateSign(kind === "await" ? "wait" : kind), make("span", { class: "mono literal" }, `$ ${call.key}`), make("span", { class: "meta" }, `${call.startedAt !== undefined ? minutes(now() - call.startedAt) : ""}${kind === "await" ? " · en attente de décision" : kind === "wait" ? " · en attente" : ""}`));
+	line.append(stateSign(kind === "await" ? "wait" : kind), make("span", { class: "mono literal" }, `$ ${call.key}`), make("span", { class: "meta" }, `${call.startedAt !== undefined ? minutes(now() - call.startedAt) : ""}${kind === "await" ? t("atelier.awaitingDecision") : kind === "wait" ? t("atelier.waiting") : ""}`));
 	row.append(line);
-	const said = call.state === "awaiting" ? "attend votre décision, sous le fil" : call.lastLine && quiet < QUIET ? call.lastLine : `silencieuse depuis ${minutes(quiet)} · ${call.lastLine ? `dernière ligne : ${call.lastLine}` : "aucune sortie"}`;
+	const said = call.state === "awaiting" ? t("atelier.awaitsYourDecision") : call.lastLine && quiet < QUIET ? call.lastLine : call.lastLine ? t("atelier.silentLastLine", { time: minutes(quiet), line: call.lastLine }) : t("atelier.silentNoOutput", { time: minutes(quiet) });
 	row.append(make("p", { class: `peek${call.lastLine && quiet < QUIET ? " literal" : ""}` }, said));
 	return row;
 }
@@ -235,8 +235,8 @@ function drawBackground(commands) {
 	anew("background", said, () => {
 		const count = $("count-background");
 		count.replaceChildren();
-		if (commands.length > 0) count.append(make("span", { class: "hot" }, plural(commands.length, "commande", "commandes")), make("span", { class: "cool" }, " · "));
-		count.append(make("span", { class: "cool" }, `${grouped(at)} en cours`));
+		if (commands.length > 0) count.append(make("span", { class: "hot" }, t("atelier.commands", { count: commands.length })), make("span", { class: "cool" }, " · "));
+		count.append(make("span", { class: "cool" }, t("atelier.inProgress", { count: at })));
 		$("agents").replaceChildren(...(shown.length > 0 ? shown.map(agentRow) : [make("p", { class: "empty" }, EMPTY.agents)]));
 		$("commands").replaceChildren(...(commands.length > 0 ? commands.map(commandRow) : [make("p", { class: "empty" }, EMPTY.commands)]));
 	});
@@ -250,7 +250,7 @@ function drawTasks() {
 	set(list, "hidden", lines.length === 0);
 	const parsed = lines.map((line) => ({ status: TASK_MARKS[line[0]] ?? "todo", text: Object.hasOwn(TASK_MARKS, line[0]) ? line.slice(1).trimStart() : line }));
 	const done = parsed.filter((task) => task.status === "done").length;
-	putText($("count-todo"), lines.length === 0 ? "" : `${grouped(done)} sur ${grouped(lines.length)}`);
+	putText($("count-todo"), lines.length === 0 ? "" : t("atelier.doneOf", { done, all: lines.length }));
 	if (lines.length === 0) { list.replaceChildren(); return { done, all: 0 }; }
 	const rule = make("div", { class: "todo-gauge" });
 	const lit = Math.round((done / lines.length) * TASK_CELLS);
@@ -259,7 +259,7 @@ function drawTasks() {
 		const row = make("div", { class: `task ${task.status}` });
 		const sign = make("span", { class: `tm ${task.status}` });
 		sign.append(icon(task.status === "done" ? "tick" : task.status === "cur" ? "half" : "planned"));
-		row.append(sign, make("span", {}, task.text), make("span", { class: "visually-hidden" }, task.status === "done" ? " (faite)" : task.status === "cur" ? " (en cours)" : " (à faire)"));
+		row.append(sign, make("span", {}, task.text), make("span", { class: "visually-hidden" }, ` (${t(task.status === "done" ? "atelier.taskDone" : task.status === "cur" ? "atelier.taskCurrent" : "atelier.taskTodo")})`));
 		return row;
 	}));
 	return { done, all: lines.length };
@@ -289,15 +289,15 @@ function drawContext() {
 }
 
 function drawContextPanel(share) {
-	putText($("count-context"), share === undefined ? "inconnu" : `${share} %`);
+	putText($("count-context"), share === undefined ? t("settings.unknown") : t("settings.percent", { share }));
 	const big = make("div", { class: "bigpct" });
-	big.append(make("span", {}, share === undefined ? "inconnu" : `${share} %`), gauge(share, true));
+	big.append(make("span", {}, share === undefined ? t("settings.unknown") : t("settings.percent", { share })), gauge(share, true));
 	const rows = [big];
 	const row = (label, value) => { const line = make("div", { class: "crow" }); line.append(make("span", { class: "lab" }, label), make("span", { class: "val" }, value)); return line; };
 	const usage = session?.contextUsage;
-	rows.push(row("Jetons", isCount(usage?.tokens) && isCount(usage?.contextWindow) ? `${grouped(Math.round(usage.tokens))} / ${grouped(Math.round(usage.contextWindow))}` : "inconnu"));
-	rows.push(row("Coût", isCount(session?.cost) && session.cost > 0 ? `${session.cost.toFixed(2).replace(".", ",")} $` : "inconnu"));
-	rows.push(row("Compactages", grouped(compactions)));
+	rows.push(row(t("atelier.tokens"), isCount(usage?.tokens) && isCount(usage?.contextWindow) ? `${counted(Math.round(usage.tokens))} / ${counted(Math.round(usage.contextWindow))}` : t("settings.unknown")));
+	rows.push(row(t("atelier.cost"), isCount(session?.cost) && session.cost > 0 ? cost(session.cost) : t("settings.unknown")));
+	rows.push(row(t("atelier.compactions"), counted(compactions)));
 	$("context-panel").replaceChildren(...rows);
 }
 
@@ -320,12 +320,12 @@ export function openPanel(id) {
 /** The words the bar and the end of the ledger say of the run: what waits first, in accent. */
 function runWords(counts) {
 	const awaitingChanges = [...calls.values()].filter((call) => call.state === "awaiting" && (call.tool === "edit" || call.tool === "write")).length;
-	const hot = questions > 0 ? (awaitingChanges > 0 ? `${plural(awaitingChanges, "modification attend", "modifications attendent")} votre décision` : `${questions > 1 ? `${grouped(questions)} questions attendent` : "une question attend"} votre réponse`) : "";
+	const hot = questions > 0 ? (awaitingChanges > 0 ? t("atelier.changesAwait", { count: awaitingChanges }) : t("atelier.questionsAwait", { count: questions })) : "";
 	const parts = [];
-	if (running) parts.push(`En cours${runSince !== undefined ? ` · ${minutes(now() - runSince)}` : ""}`);
-	else if (exited) parts.push("Processus terminé");
-	if (counts.commands > 0) parts.push(plural(counts.commands, "commande tourne", "commandes tournent"));
-	if (counts.agents > 0) parts.push(plural(counts.agents, "agent en arrière-plan", "agents en arrière-plan"));
+	if (running) parts.push(runSince !== undefined ? t("atelier.runFor", { time: minutes(now() - runSince) }) : t("atelier.run"));
+	else if (exited) parts.push(t("atelier.processEnded"));
+	if (counts.commands > 0) parts.push(t("atelier.commandsRun", { count: counts.commands }));
+	if (counts.agents > 0) parts.push(t("atelier.agentsInBackground", { count: counts.agents }));
 	return { cool: parts.join(" · "), hot };
 }
 
@@ -354,14 +354,14 @@ function draw() {
 	const counts = drawBackground(commands);
 	const todo = drawTasks();
 	const share = drawContext();
-	putText($("count-changes"), changes.files === 0 ? "" : `${grouped(changes.files)} fichier(s) · +${grouped(changes.plus)} −${grouped(changes.minus)}`);
+	putText($("count-changes"), changes.files === 0 ? "" : t("atelier.changedFiles", { count: changes.files, delta: `+${counted(changes.plus)} −${counted(changes.minus)}` }));
 	// The chips, under the bar of a narrow window and in the folded rail: what each panel holds, in words.
 	const chips = () => [
-		...(questions > 0 ? [chip("question", "Question", "p-background", true)] : []),
-		chip("half", `${grouped(counts.agents + counts.commands)} en cours`, "p-background"),
-		chip("tasks", todo.all === 0 ? "aucune tâche" : `${grouped(todo.done)}/${grouped(todo.all)}`, "p-todo"),
-		chip("edit", plural(changes.files, "fichier", "fichiers"), "p-changes"),
-		chip("gauge", share === undefined ? "inconnu" : `${share} %`, "p-context"),
+		...(questions > 0 ? [chip("question", t("html.question"), "p-background", true)] : []),
+		chip("half", t("atelier.inProgress", { count: counts.agents + counts.commands }), "p-background"),
+		chip("tasks", todo.all === 0 ? t("atelier.noTaskChip") : `${counted(todo.done)}/${counted(todo.all)}`, "p-todo"),
+		chip("edit", t("kinds.files", { count: changes.files }), "p-changes"),
+		chip("gauge", share === undefined ? t("settings.unknown") : t("settings.percent", { share }), "p-context"),
 	];
 	anew("chips", [questions, counts, todo, changes.files, share], () => {
 		$("chips").replaceChildren(...chips());

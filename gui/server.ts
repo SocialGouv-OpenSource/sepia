@@ -11,7 +11,7 @@ import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
-import { detailOf, french, type Said, said } from "./said.ts";
+import { detailOf, type Said, said } from "./said.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions, readLauncherLines } from "./launch.ts";
 import { ERRORS, Folders, PRIVATE } from "./folders.ts";
@@ -48,8 +48,11 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/desktop.js", { file: new URL("./page/desktop.js", import.meta.url), type: SCRIPT }],
 	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
 	["/dom.js", { file: new URL("./page/dom.js", import.meta.url), type: SCRIPT }],
+	["/en.js", { file: new URL("./page/en.js", import.meta.url), type: SCRIPT }],
 	["/fold.js", { file: new URL("./page/fold.js", import.meta.url), type: SCRIPT }],
+	["/i18n.js", { file: new URL("./page/i18n.js", import.meta.url), type: SCRIPT }],
 	["/folders.js", { file: new URL("./page/folders.js", import.meta.url), type: SCRIPT }],
+	["/fr.js", { file: new URL("./page/fr.js", import.meta.url), type: SCRIPT }],
 	["/images.js", { file: new URL("./page/images.js", import.meta.url), type: SCRIPT }],
 	["/keys.js", { file: new URL("./page/keys.js", import.meta.url), type: SCRIPT }],
 	["/kinds.js", { file: new URL("./page/kinds.js", import.meta.url), type: SCRIPT }],
@@ -68,6 +71,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/text.js", { file: new URL("./page/text.js", import.meta.url), type: SCRIPT }],
 	["/theme.js", { file: new URL("./page/theme.js", import.meta.url), type: SCRIPT }],
 	["/triage.js", { file: new URL("./page/triage.js", import.meta.url), type: SCRIPT }],
+	["/words.js", { file: new URL("./page/words.js", import.meta.url), type: SCRIPT }],
 	["/style.css", { file: new URL("./page/style.css", import.meta.url), type: "text/css; charset=utf-8" }],
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
@@ -611,7 +615,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/sessions") {
 				const query = data.query ?? "";
 				const limit = data.limit ?? MAX_LISTED;
-				if (Object.keys(data).some((name) => !["query", "folder", "limit"].includes(name)) || typeof query !== "string" || query.length > MAX_QUERY) throw new GuiError(400, "search.invalid");
+				// The page names « Sans dossier » in its own language: a search finds that group by the page's word for it.
+				const privateLabel = data.privateLabel ?? "";
+				if (Object.keys(data).some((name) => !["query", "folder", "limit", "privateLabel"].includes(name)) || typeof query !== "string" || query.length > MAX_QUERY || typeof privateLabel !== "string" || privateLabel.length > MAX_QUERY) throw new GuiError(400, "search.invalid");
 				if (data.folder === undefined ? data.limit !== undefined : typeof data.folder !== "string" || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LISTED) throw new GuiError(400, "search.invalid");
 				const wanted = query.trim();
 				let listing: Awaited<ReturnType<typeof listAcross>>;
@@ -625,9 +631,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					const lower = wanted.toLowerCase();
 					const view = folders.view();
 					const groups = ordered().map((id) => {
-						const label = id === PRIVATE ? french(said("folder.private")) : view.folders.find((folder) => folder.id === id)!.label;
+						const label = id === PRIVATE ? privateLabel : view.folders.find((folder) => folder.id === id)!.label;
 						const folded = id === PRIVATE ? view.private.folded : view.folders.find((folder) => folder.id === id)!.folded;
-						return { sessions: groupSessions(id), heads: !folded, pinned: new Set(folders.pinnedOf(id)), label: lower !== "" && label.toLowerCase().includes(lower) };
+						return { sessions: groupSessions(id), heads: !folded, pinned: new Set(folders.pinnedOf(id)), label: lower !== "" && label !== "" && label.toLowerCase().includes(lower) };
 					});
 					listing = await listAcross(groups, wanted, holder, () => ending);
 				}

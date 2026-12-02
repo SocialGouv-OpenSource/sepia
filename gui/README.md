@@ -25,8 +25,8 @@ it keeps in memory and sends in `X-Sepia-Key`. A spent code is refused (403). Ea
 code is spent, the server prints a new one-time address on its console: a reloaded page has
 lost its key and says so, and is opened again at that address, in the same tab (the page
 takes a code from a fragment change too) or another. The server sets no cookie and reads none;
-the one thing the page keeps in the browser is its theme, in a cookie of its own (below), no
-secret. The static assets are public, contain no private state and are the only paths
+the things the page keeps in the browser are its theme and its language, each in a cookie of
+its own (below), no secret. The static assets are public, contain no private state and are the only paths
 served as files. All other API requests are POST with JSON (`Content-Type` exactly
 `application/json`, at most 256 000 characters, `BODY_LIMIT`; a command that carries images at
 most `COMMAND_BODY_LIMIT`, that and the 3 MiB of base64 of a message's images and 256 characters
@@ -58,7 +58,9 @@ question asks to approve, drawn as a diff, and the changes of the session, `sett
 composer (the mode, the model, the thinking level, the context and its gauge, the cost, Compact;
 folded behind « … » in a narrow window) and the
 choice it opens, `fold.js` the folds and the one "Détails" toggle, `theme.js` the theme the page
-is drawn in,
+is drawn in and the choice of its language, `i18n.js` the language the page speaks and the texts of
+`index.html`, `words.js` the words of the page (`t()`, the plural forms, the numbers, sizes, costs and
+dates by `Intl`), `en.js` and `fr.js` the catalogs (below, « The language »),
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
 `bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown, the
 rows of the agents a call started and the bounds of a message's images, `dialogs.js` the question,
@@ -339,6 +341,55 @@ state holds them, as the tail of an output, for the four calls updated last. An 
 background says that its report comes later: it comes as the package's message
 (`sepia-agent-result`), drawn under its own label, as a message of the team (`sepia-team-message`)
 is. The page stops no agent.
+
+The language (`i18n.js`, `words.js`, `en.js`, `fr.js`). Every text the page draws is a key of the
+catalogs: `en.js`, English, the base, holds every key; `fr.js` is a full translation, the same keys
+with the same placeholders. One module per language: a translator reads and edits one language
+whole, the page's static graph loads both (a module imported at run time is refused), and each is
+pure data, frozen, holding no element and reaching nothing. `t(key, params)` of `words.js` draws a
+key in the page's language: a placeholder `{name}` is given its parameter, a number written by
+`Intl.NumberFormat` (the page passes a name that is a number, a thread's or an exit code, as a
+text); a text that depends on a count is a set of forms by plural category (`one`, `other`, as
+`Intl.PluralRules` of the language selects them on `count`; a category a set lacks, French's `many`
+for the millions, takes `other`). A key no catalog holds is drawn as itself and remembered
+(`missed()`), which a test fails on. A size is in binary units (`size()`: bytes, KiB, MiB with one
+decimal), a cost in US dollars named by `Intl` (« 0,12 $US », « $0.12 »), a time, a day of the
+week and a date by `Intl.DateTimeFormat` in the browser's time zone; a duration (« 2 min 05 ») is
+the page's own compact form, a key per shape. What the server and the desktop's proxy say is a
+code, drawn by `said.js` from the keys `said.<code>`, which `test/gui-said.test.ts` holds to the
+server's list in both languages; the server's console draws the French ones (`french` of
+`gui/said.ts`, and the server's own words are French, `useLanguage("fr")` there).
+
+The language the page speaks is decided once, as it loads: `theme.js`, which `index.html` loads
+first and lets nothing be drawn before it ran, imports `i18n.js` first, which reads the choice —
+in the desktop application's window the one the application writes on the root (`data-language`,
+with, for Système, the language the application resolved from the system, `data-language-system`,
+since WebKitGTK's list of languages follows LC_ALL and LANG alone), in a browser its own cookie,
+`sepia-language=<system|en|fr>` (the theme's cookie stays the theme's: two cookies, so that a value
+of one that is no choice leaves the other as it was) —, resolves it by the browser's languages
+(`pageLanguage()` of `language.js`: an explicit choice wins, else the first tag sepia speaks, else
+English), says it on the root (`lang`, through `applyLanguage()` of `dom.js`), and draws every text
+of `index.html` from its table `OF_THE_HTML` (an element's text or one of its attributes, by id:
+`index.html` holds no words but « sepia », the names of two keys and « … »). Every module that draws
+a text imports its words from `i18n.js`, so that the language is set before any of them asks; a
+module the server's node loads too (`said.js`, `bounds.js`, `text.js`, `listing.js`, `triage.js`)
+imports `words.js` by a relative specifier, and a test that imports one in node first imports
+`test/fixtures/in-french.ts`. The selector « Système », « English », « Français » stands beside the
+theme in the panel's foot: a choice is kept (the cookie, or the binding `SetLanguage` in the window)
+and applies at the next load, which draws every text in it. The window loads the page again at
+once (it asks the window for a code at each load); a browser does not, since a page loaded again
+has lost its key: the page says the choice applies at its next opening. A search across folders
+sends the page's word for « Sans dossier » (`privateLabel`), which the server matches the query
+against.
+
+A text the page draws goes into the catalogs, in both languages, under a key named after its module
+(`panel.…`, `html.…` for `index.html`): `test/gui-words.test.ts` holds the two catalogs to the same
+keys and placeholders, every key a module names to the catalogs and every key of the catalogs to a
+module, and reads the modules' texts for words outside the catalogs (a letter beyond ASCII, French
+marks, two words, one capitalised word, a class list of `style.css` aside). It does not see a text
+made of one lowercase word, nor a text built from pieces at run time. A text that names the
+application's window, `self` or `frames` writes a letter as an escape, as the guard of
+`test/gui-page.test.ts` reads every string of a module.
 
 The theme (`theme.js`). The page's colours are the tokens of `style.css`, each written once as
 `light-dark(<light>, <dark>)`: ivory paper and a soft golden accent, warm charcoal and a soft amber

@@ -141,6 +141,16 @@ func Theme(theme string) (string, error) {
 	return "", errors.New("thème refusé")
 }
 
+// Language holds a choice of language the page made to the closed list of the choices
+// (carrier/instance/language.go): the system's, English or French; "" is no choice the page makes.
+func Language(choice string) (string, error) {
+	switch choice {
+	case "system", "en", "fr":
+		return choice, nil
+	}
+	return "", errors.New("langue refusée : ni system, ni en, ni fr")
+}
+
 // Code holds what the desktop hands the page for its key to the shape the page checks: "" when
 // the interface is not ready, else base64url within MostCode.
 func Code(code string) bool {

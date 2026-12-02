@@ -20,7 +20,8 @@
 // (bounds.js cuts them as the thread's state does), what it did last while it runs, and its
 // error. A background agent's report comes later as a message of its own (transcript.js). The
 // page stops no agent.
-import { agentRowsOf, grouped, outputOf, tailOf } from "/bounds.js";
+import { t } from "/i18n.js";
+import { agentRowsOf, outputOf, tailOf } from "/bounds.js";
 import { callIs, agentsFrom, forgetCalls } from "/atelier.js";
 import { icon, make, set } from "/dom.js";
 import { fold } from "/fold.js";
@@ -29,15 +30,15 @@ import { putText } from "/text.js";
 
 /** What the page says of each state of a call, beside its sign. */
 export const STATES = Object.freeze({
-	planned: "Prévu",
-	awaiting: "En attente de décision",
-	running: "En cours",
-	waiting: "En attente",
-	ended: "Terminé",
-	failed: "Erreur",
-	refused: "Refusé",
-	stopped: "Interrompu",
-	cancelled: "Annulé",
+	planned: t("cards.planned"),
+	awaiting: t("cards.awaiting"),
+	running: t("cards.running"),
+	waiting: t("cards.waiting"),
+	ended: t("cards.ended"),
+	failed: t("cards.failed"),
+	refused: t("cards.refused"),
+	stopped: t("cards.stopped"),
+	cancelled: t("cards.cancelled"),
 });
 /** The sign of each state: a static shape, never colour alone. */
 const SIGNS = Object.freeze({ planned: "planned", awaiting: "ring", running: "half", waiting: "ring", ended: "tick", failed: "failed", refused: "refused", stopped: "stopped", cancelled: "stopped" });
@@ -45,14 +46,14 @@ const SIGNS = Object.freeze({ planned: "planned", awaiting: "ring", running: "ha
 const FINAL = new Set(["ended", "failed", "refused", "stopped", "cancelled"]);
 /** What the page says of the state of an agent's run. */
 export const AGENT_STATES = Object.freeze({
-	running: "En cours",
-	completed: "Terminé",
-	failed: "Échec",
-	aborted: "Interrompu",
-	unknown: "État inconnu",
+	running: t("cards.agentRunning"),
+	completed: t("cards.agentCompleted"),
+	failed: t("cards.agentFailed"),
+	aborted: t("cards.agentAborted"),
+	unknown: t("cards.agentUnknown"),
 });
 /** What the row of an agent in the background says while it runs. */
-export const IN_THE_BACKGROUND = "en arrière-plan : son rapport arrivera comme un message";
+export const IN_THE_BACKGROUND = t("cards.inTheBackground");
 /** How long a running command stays silent before its line says it waits, in milliseconds. */
 export const QUIET = 60_000;
 /**
@@ -64,7 +65,7 @@ export const QUIET = 60_000;
  */
 export const REFUSALS = ["The user refused this action", "Denied by rule", "Read-only mode", "Blocked by the auto-mode classifier", "The question was closed without an answer", "sepia's permission checks did not start", "The user interrupted the agent before", "Tool execution was blocked"];
 /** What the hintline of an edit or a write that awaits a decision says: where the change to approve is. */
-export const IN_THE_QUESTION = "le changement à approuver est dans la question, sous le fil";
+export const IN_THE_QUESTION = t("cards.inTheQuestion");
 
 /** The cards of the transcript drawn now, by the id of their call, and by their element. */
 const cards = new Map();
@@ -102,7 +103,7 @@ function cardOf(id, tool, args) {
 	const nested = make("div", { class: "calls" });
 	const agents = make("div", { class: "agents" });
 	const inside = make("div", { class: "body" });
-	const named = make("p", { class: "note" }, "Outil : ");
+	const named = make("p", { class: "note" }, `${t("cards.tool")} `);
 	named.append(make("span", { class: "tool literal" }, typeof tool === "string" ? tool : "?"));
 	inside.append(named, given, agents, nested, body);
 	details.append(inside);
@@ -154,7 +155,7 @@ function peekOf(card, now = Date.now()) {
 	if (card.lastLine !== "" && now - (card.outputAt ?? now) < QUIET) { putText(card.peek, card.lastLine); return; }
 	const since = minutesOf(now - (card.outputAt ?? card.startedAt ?? now));
 	set(card.peek, "class", "peek quiet");
-	putText(card.peek, card.lastLine === "" ? `silencieuse depuis ${since || "0 s"} · aucune sortie` : `silencieuse depuis ${since} · dernière ligne : ${card.lastLine}`);
+	putText(card.peek, card.lastLine === "" ? t("atelier.silentNoOutput", { time: since || t("duration.seconds", { s: "0" }) }) : t("atelier.silentLastLine", { time: since, line: card.lastLine }));
 }
 
 /** The measure of a running card: how long it has been running. */
@@ -179,7 +180,7 @@ export function tick(now = Date.now()) {
 function ledgerOfParent(parent) {
 	if (parent.ledger === undefined) {
 		parent.ledger = make("div", { class: "ledger" });
-		parent.nested.append(note("Appels du script, dans l’ordre où ils ont commencé :"));
+		parent.nested.append(note(t("cards.scriptCalls")));
 		const holder = make("div", { class: "nested" });
 		holder.append(parent.ledger);
 		parent.nested.append(holder);
@@ -210,7 +211,7 @@ export function callCard(block) { const card = cardOf(block.id, block.tool, bloc
 
 /** The end of an output, and how many bytes before it are not shown. */
 function drawTail(card, text, hidden) {
-	card.body.replaceChildren(note(hidden > 0 ? `Sortie en cours · ${grouped(hidden)} octets non affichés (début de la sortie).` : "Sortie en cours :"), make("pre", { class: "output literal" }, text));
+	card.body.replaceChildren(note(hidden > 0 ? t("cards.outputHidden", { count: hidden }) : t("cards.output")), make("pre", { class: "output literal" }, text));
 	card.lastLine = lastLine(text);
 }
 
@@ -232,8 +233,8 @@ function drawAgents(card, value) {
 		if (row.error) line.append(make("p", { class: "note" }, row.error));
 		return line;
 	}));
-	if (hidden > 0) card.agents.append(note(`${grouped(hidden)} autre(s) agent(s) non affiché(s).`));
-	if (rows.some((row) => row.background)) card.agents.append(note("En arrière-plan : le rapport de chacun arrive comme un message ; leur suivi est dans l’atelier, panneau « Arrière-plan »."));
+	if (hidden > 0) card.agents.append(note(t("cards.agentsHidden", { count: hidden })));
+	if (rows.some((row) => row.background)) card.agents.append(note(t("cards.backgroundNote")));
 }
 
 function flush() {
@@ -305,8 +306,8 @@ function resultIn(card, message) {
 function nestedOf(card, recorded) {
 	if (recorded === null || typeof recorded !== "object" || !Array.isArray(recorded.calls)) return;
 	const shown = card.children.length;
-	if (recorded.complete === false) card.nested.append(note(`Appels incomplets : pi en a gardé ${grouped(recorded.calls.length)}, la page en montre ${grouped(shown)} ; d’autres ont pu avoir lieu sans être notés.`));
-	else if (recorded.calls.length > shown) card.nested.append(note(`… et ${grouped(recorded.calls.length - shown)} appel(s) plus tôt dans le script, non affiché(s).`));
+	if (recorded.complete === false) card.nested.append(note(t("cards.callsIncomplete", { kept: recorded.calls.length, shown })));
+	else if (recorded.calls.length > shown) card.nested.append(note(t("cards.callsEarlier", { count: recorded.calls.length - shown })));
 }
 
 /** A tool's result message: the result in its call's card, or in a card of its own. */

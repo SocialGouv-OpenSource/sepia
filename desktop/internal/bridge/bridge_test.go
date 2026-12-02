@@ -90,6 +90,19 @@ func TestAThemeIsOneThePageDraws(t *testing.T) {
 	}
 }
 
+func TestALanguageIsOneOfTheChoices(t *testing.T) {
+	for _, good := range []string{"system", "en", "fr"} {
+		if got, err := Language(good); err != nil || got != good {
+			t.Errorf("%q gives %q, %v", good, got, err)
+		}
+	}
+	for _, bad := range []string{"", "FR", "fr ", "fr-FR", "fr_FR", "de", "english", "Système", "fr\x00"} {
+		if _, err := Language(bad); err == nil {
+			t.Errorf("%q is taken", bad)
+		}
+	}
+}
+
 func TestACodeHasThePageShape(t *testing.T) {
 	for _, good := range []string{"", "abc-_09XYZ", strings.Repeat("a", MostCode)} {
 		if !Code(good) {

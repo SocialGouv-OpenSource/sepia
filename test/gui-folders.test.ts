@@ -5,6 +5,7 @@
  * descriptors. Every answer is held to its shape in `test/fixtures/gui-l9a-api.ts`. Each test
  * works in a home, an agent directory and a data root of its own under the run's temporary folder.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

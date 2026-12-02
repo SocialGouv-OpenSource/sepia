@@ -6,12 +6,16 @@ import { leastThreadTimeOf } from "./fixtures/thread-time.ts";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_CALL_FILES, MAX_CHANGES, MAX_DIFF_ROWS, MAX_IMAGES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_CALL_FILES, MAX_CHANGES, MAX_DIFF_ROWS, MAX_IMAGES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { CHANGE_KEY, changeMark, publishedChange } from "../extensions/shared/change.ts";
-import { FRENCH } from "../gui/page/said.js";
+import { FR } from "../gui/page/fr.js";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
+/** A count as a French page writes it (words.js): its thousands apart, as Intl writes them in French. */
+const grouped = (count: number): string => new Intl.NumberFormat("fr").format(count);
+/** A French word for a count: the singular for 0 and 1, as French and Intl.PluralRules have it. */
+const plural = (count: number, one: string, other: string): string => (new Intl.PluralRules("fr").select(count) === "one" ? one : other);
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 /** Until a condition holds, or a few seconds have passed. */
@@ -31,7 +35,7 @@ const tasksOf = (p: { element(id: string): ElementDouble }) => classed(p.element
 /** A thread as the attention stream says it (`ENTRY` of test/fixtures/gui-l9a-api.ts), titled by its name. */
 /** The body of a refusal as the server sends it, for the French text the page draws of it: the code the table draws so, without parameters. */
 function refusing(text: string): { error: string; params: Record<string, never> } {
-	const code = Object.keys(FRENCH).find((each) => { try { return FRENCH[each]({}) === text; } catch { return false; } });
+	const code = Object.keys(FR).find((key) => key.startsWith("said.") && FR[key] === text)?.slice("said.".length);
 	assert.ok(code !== undefined, `no code reads ${text}`);
 	return { error: code, params: {} };
 }
@@ -93,7 +97,7 @@ describe("GUI page and its key", () => {
 /** The routes of PAGE, each with the file it serves. */
 const ROUTES = new Map([...PAGE].map(([route, { file }]) => [route, fileURLToPath(file)]));
 /** The routes of PAGE that no module imports yet, each with the lot that wires it: served, and reached from index.html once that lot lands. */
-const NOT_YET_IMPORTED = new Map([["/language.js", "U1, whose i18n.js imports it"]]);
+const NOT_YET_IMPORTED = new Map<string, string>();
 const FOLDER = fileURLToPath(new URL("../gui/page/", import.meta.url));
 /** The page's code without its comments, which may name what the code must not do. */
 const code = (file: string): string => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -152,8 +156,8 @@ describe("the page's modules", () => {
 	});
 });
 
-/** Whether an attribute the page set is one dom.js's table gives its tag, or the theme of the page's root, which applyTheme() alone gives it. */
-const ofTheTable = (p: Awaited<ReturnType<typeof page>>, { tag, name, value }: AttributeSet) => (tag === "html" ? name === "data-theme" && p.dom.THEMES.includes(String(value)) : Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name));
+/** Whether an attribute the page set is one dom.js's table gives its tag, or the theme or the language of the page's root, which applyTheme() and applyLanguage() alone give it. */
+const ofTheTable = (p: Awaited<ReturnType<typeof page>>, { tag, name, value }: AttributeSet) => (tag === "html" ? (name === "data-theme" && p.dom.THEMES.includes(String(value))) || (name === "lang" && ["en", "fr"].includes(String(value))) : Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name));
 
 describe("dom.js, the closed builder of the page", () => {
 	it("refuses a tag outside its table, and an attribute its table does not give a tag, before it makes or sets anything", async () => {
@@ -234,10 +238,10 @@ describe("dom.js, the closed builder of the page", () => {
 		const { TAGS } = p.dom;
 		for (const tag of p.made) assert.ok(Object.hasOwn(TAGS, tag), `made ${tag}`);
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
-		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds and the theme of the page's root were among them.
+		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds, the texts of index.html and the theme and the language of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "article class", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
-			"div aria-label", "div class", "div role", "html data-theme", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
+			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
+			"div aria-label", "div class", "div role", "html data-theme", "html lang", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section aria-label", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
 			"textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class", "ul aria-label", "ul class", "ul role",
 		].sort());
 		// The one address set is the parsed one, set once for the answer and once for its preview.
@@ -378,7 +382,7 @@ describe("the transcript of the page", () => {
 			["ls", {}, "Dossier", "."],
 			["web_search", { query: "pi rpc" }, "Recherche web", "« pi rpc »"],
 			["web_fetch", { url: "https://example.com/x" }, "Page web", "https://example.com/x"],
-			["todo", { todos: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }] }, "Tâches", "2 tâche(s) écrite(s) · en cours : b"],
+			["todo", { todos: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }] }, "Tâches", "2 tâches écrites · en cours : b"],
 			["ask_user", { question: "Les deux ?" }, "Question", "Les deux ?"],
 			["agent", { agent: "review", name: "relecteur", task: "relis", background: true }, "Agents", "relecteur (arrière-plan) : relis"],
 			["send_message", { to: "relecteur", message: "relis cards.js" }, "Message", "à relecteur : relis cards.js"],
@@ -430,7 +434,7 @@ describe("the transcript of the page", () => {
 				const shown = classed(p.element("messages"), "output")[0].textContent;
 				const total = 5 + bytes * count;
 				assert.ok(Buffer.byteLength(shown) <= TAIL_BYTES && shown === `${"x".repeat(5)}${unit.repeat(count)}`.slice(-shown.length), `${unit} × ${count}`);
-				assert.equal(classed(classed(p.element("messages"), "out")[0], "note")[0].textContent, total > TAIL_BYTES ? `Sortie en cours · ${(total - Buffer.byteLength(shown)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} octets non affichés (début de la sortie).` : "Sortie en cours :", `${unit} × ${count}`);
+				assert.equal(classed(classed(p.element("messages"), "out")[0], "note")[0].textContent, total > TAIL_BYTES ? `Sortie en cours · ${grouped(total - Buffer.byteLength(shown))} ${plural(total - Buffer.byteLength(shown), "octet non affiché", "octets non affichés")} (début de la sortie).` : "Sortie en cours :", `${unit} × ${count}`);
 				assert.ok(Buffer.byteLength(shown) > TAIL_BYTES - 4, `${unit} × ${count}: ${Buffer.byteLength(shown)}`);
 			}
 		}
@@ -444,7 +448,7 @@ describe("the transcript of the page", () => {
 		assert.deepEqual(cards.map((card) => [classed(card, "tool")[0].textContent, classed(card, "state")[0].textContent, classed(card, "output").map((pre) => pre.textContent)]), [
 			["bash", "En cours", ["sortie\\x1b[2J"]], ["read", "En attente de décision", []], ["grep", "En cours", ["trouvé"]],
 		]);
-		assert.equal(classed(cards[0], "out")[0].children[0].textContent, "Sortie en cours · 1 234 octets non affichés (début de la sortie).");
+		assert.equal(classed(cards[0], "out")[0].children[0].textContent, "Sortie en cours · 1\u202f234 octets non affichés (début de la sortie).");
 		// The card of a call no kept message holds is drawn on its own, its arguments said unknown.
 		assert.deepEqual(classed(cards[2], "note").map((note) => note.textContent), ["Outil : grep", "Arguments non conservés par cette page.", "Sortie en cours :"]);
 		// The thread's process ends: what did not end never will.
@@ -499,10 +503,10 @@ describe("the transcript of the page", () => {
 				p.snapshot([], [{ type: "message_end", message }]);
 				const [article] = tagged(p.element("messages"), "article");
 				// A reasoning's line says its first words, which its fold holds whole: what is counted is the fold.
-				const drawn = article.textContent.replace(/^(Vous|AssistantCopier la réponse)|Réflexionb*terminée|Message coupé à 100 000 caractères\.$/g, "");
+				const drawn = article.textContent.replace(/^(Vous|AssistantCopier la réponse)|Réflexionb*terminée|Message coupé à 100\u202f000 caractères\.$/g, "");
 				const whole = message.role === "user" ? length : length + 1;
 				assert.equal(drawn.length, Math.min(whole, MESSAGE_LIMIT), `${message.role} ${length}`);
-				assert.equal(article.textContent.endsWith("Message coupé à 100 000 caractères."), whole > MESSAGE_LIMIT, `${message.role} ${length}`);
+				assert.equal(article.textContent.endsWith("Message coupé à 100\u202f000 caractères."), whole > MESSAGE_LIMIT, `${message.role} ${length}`);
 			}
 		}
 	});
@@ -844,8 +848,8 @@ describe("GUI page behavior", () => {
 		const p = await page();
 		p.snapshot([], [{ type: "record_skipped", recordType: "message_end", length: 4194305 }, { type: "record_skipped", recordType: "extension_ui_request", length: 5000000, refused: true }]);
 		assert.deepEqual(p.element("messages").children.map((child) => child.textContent), [
-			"InformationPi a écrit un enregistrement trop long pour cette page (4194305 caractères) : il n’est pas affiché.",
-			"InformationPi a posé une question trop longue pour cette page (5000000 caractères) : elle a été refusée.",
+			"InformationPi a écrit un enregistrement trop long pour cette page (4\u202f194\u202f305 caractères) : il n’est pas affiché.",
+			"InformationPi a posé une question trop longue pour cette page (5\u202f000\u202f000 caractères) : elle a été refusée.",
 		]);
 	});
 	it("renders conversation, dialogs and extension UI as inert text", async () => {
@@ -1101,7 +1105,7 @@ describe("the composer of the page", () => {
 		assert.deepEqual(tagged(p.element("queue"), "button"), [], "the queue is read only");
 		// A page that joins later draws the queue the thread's state holds.
 		p.snapshot([], [], { ...NO_STATE, queue: { steering: [], followUp: ["plus tard"], hidden: 3 } });
-		assert.deepEqual([items(), notes()[0]], [["plus tard · part à la fin de l’exécution"], "3 autre(s) message(s) en attente, non affiché(s)."]);
+		assert.deepEqual([items(), notes()[0]], [["plus tard · part à la fin de l’exécution"], "3 autres messages en attente, non affichés."]);
 		p.event({ type: "queue_update", steering: [], followUp: [] });
 		assert.equal(p.element("queue").hidden, true);
 		for (const count of [QUEUE_TEXTS, QUEUE_TEXTS + 1, 100 * QUEUE_TEXTS]) {
@@ -1123,7 +1127,7 @@ describe("the composer of the page", () => {
 		assert.equal(paste(p, files), true);
 		// The images being made take their room: a fifth is refused at once.
 		assert.equal(paste(p, [imageFile("cinquième.png", 10, 10)]), true);
-		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée(s).`);
+		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée.`);
 		// A message does not leave while an image is being made.
 		p.element("message").value = "tôt";
 		press(p, "Enter");
@@ -1138,7 +1142,7 @@ describe("the composer of the page", () => {
 		// No room for a fifth: it is said, and the four stay.
 		assert.equal(paste(p, [imageFile("cinquième.png", 10, 10)]), true);
 		await until(() => p.element("error").textContent !== "");
-		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée(s).`);
+		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée.`);
 		p.element("message").value = "regarde";
 		press(p, "Enter");
 		await until(() => commands(p).length === 1);
@@ -1180,7 +1184,7 @@ describe("the composer of the page", () => {
 		assert.deepEqual(canvases(never), []);
 		for (const [file, why] of [
 			[imageFile("illisible.png", 10, 10, { unreadable: true }), "Image refusée : le navigateur ne sait pas la lire."],
-			[imageFile("lourde.png", 10, 10, { size: 50 * 1024 * 1024 + 1 }), "Image refusée : elle dépasse 50 Mo."],
+			[imageFile("lourde.png", 10, 10, { size: 50 * 1024 * 1024 + 1 }), "Image refusée : elle dépasse 50 Mio."],
 		] as const) {
 			const q = await composing();
 			paste(q, [file, imageFile("bonne.png", 10, 10)]);
@@ -1196,7 +1200,7 @@ describe("the composer of the page", () => {
 		r.element("composer").ondrop!(dragged([{ name: "notes.txt", type: "text/plain", size: 10 }, imageFile("vue.png", 30, 20)]));
 		await ready(r, 1);
 		await until(() => r.element("error").textContent !== "");
-		assert.equal(r.element("error").textContent, "1 fichier(s) ignoré(s) : seules les images s’ajoutent à un message.");
+		assert.equal(r.element("error").textContent, "1 fichier ignoré : seules les images s’ajoutent à un message.");
 		// An image does not leave without a text, nor before it is ready.
 		press(r, "Enter");
 		await settled();
@@ -1286,7 +1290,7 @@ const MAX_PATH = 4096;
 const PATH_KEYS = "Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer";
 const NO_PATH_SEEN = "Aucun chemin vu dans ce fil : @ propose les chemins que ses appels d’outils ont nommés et ceux que vous avez déjà mentionnés.";
 const CLOSE_KEYS = "Échap : fermer · Entrée : envoyer";
-const notOffered = (count: number) => `${count} nom(s) vu(s) non proposé(s) : la page ne les écrirait pas tels qu’ils sont (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets).`;
+const notOffered = (count: number) => `${count} ${plural(count, "nom vu non proposé : la page ne l’écrirait pas tel qu’il est", "noms vus non proposés : la page ne les écrirait pas tels qu’ils sont")} (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets).`;
 /** A call pi starts, which names `path`. */
 const reading = (path: string) => ({ type: "tool_execution_start", toolCallId: path, toolName: "read", args: { path } });
 /**
@@ -1731,7 +1735,7 @@ describe("the paths the composer offers after an @", () => {
 			type(p, "@");
 			const kept = Math.min(count, MAX_PATHS);
 			assert.deepEqual(offered(p), Array.from({ length: Math.min(count, MAX_SHOWN) }, (_, index) => `f${count - 1 - index}`), String(count));
-			assert.deepEqual(said(p), [PATH_KEYS, ...(kept > MAX_SHOWN ? [`${grouped(kept - MAX_SHOWN)} autre(s) chemin(s) correspondant(s), non affiché(s) : précisez.`] : [])], String(count));
+			assert.deepEqual(said(p), [PATH_KEYS, ...(kept > MAX_SHOWN ? [`${grouped(kept - MAX_SHOWN)} ${plural(kept - MAX_SHOWN, "autre chemin correspondant, non affiché", "autres chemins correspondants, non affichés")} : précisez.`] : [])], String(count));
 			type(p, "@f0");
 			assert.deepEqual([offered(p), said(p)], count > MAX_PATHS ? [[], [CLOSE_KEYS, "Aucun chemin vu dans ce fil ne contient « f0 »."]] : [["f0"], [PATH_KEYS]], String(count));
 		}
@@ -1775,11 +1779,11 @@ describe("the row under the composer", () => {
 	it("draws the mode from the package's status, the model, the thinking level, the context gauge, tokens and cost, from a snapshot and from what pi answers after, and the context unknown when pi gives no measure of it", async () => {
 		const p = await page();
 		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-mode-id", text: "\x1b[2mplan\x1b[22m" }], session: SESSION });
-		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 %", "Coût : 0,12 $"]);
+		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 %", "Coût : 0,12\u00a0$US"]);
 		// The gauge of the context: ten cells, lit to the share used; the window's tokens are in the atelier.
 		assert.deepEqual(classed(p.element("context"), "cell").map((cell) => cell.className), ["cell on", ...Array(9).fill("cell")]);
 		await settled();
-		assert.deepEqual([p.element("count-context").textContent, classed(p.element("context-panel"), "crow").map((line) => line.textContent)], ["12 %", ["Jetons24 000 / 200 000", "Coût0,12 $", "Compactages0"]]);
+		assert.deepEqual([p.element("count-context").textContent, classed(p.element("context-panel"), "crow").map((line) => line.textContent)], ["12 %", ["Jetons24\u202f000 / 200\u202f000", "Coût0,12\u00a0$US", "Compactages0"]]);
 		// After a compaction pi counts no context until the model answers again; a provider that bills nothing has no cost.
 		p.event({ type: "session_state", session: { state: { ...SESSION.state, thinkingLevel: "minimal" }, stats: { ...SESSION.stats, cost: 0, contextUsage: { tokens: null, contextWindow: 200_000, percent: null } } } });
 		assert.deepEqual(row(p).slice(2), ["Réflexion : minimale", "Contexte : inconnu", ""]);
@@ -1808,7 +1812,7 @@ describe("the row under the composer", () => {
 		p.element("model").onclick!();
 		await until(() => !p.element("picker").hidden);
 		assert.deepEqual(choices(), [["Opus · anthropic/claude-opus · réflexion", "true"], ["<b>GPT</b> · openai/gpt\\u202e", "false"], ["Fermer", null]]);
-		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), ["3 autre(s) modèle(s) non affiché(s)."]);
+		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), ["3 autres modèles non affichés."]);
 		tagged(p.element("picker"), "button")[1].onclick!();
 		await until(() => p.element("picker").hidden);
 		p.element("level").onclick!();
@@ -1956,7 +1960,7 @@ describe("the task list and the agents of a thread", () => {
 			q.snapshot([], [], { ...NO_STATE, running: true, calls: [{ id: "c", name: "agent", state: "running", tail: "…", agents: { rows: Array.from({ length: count }, (_, index) => run(`a${index}`)), hidden: 2 } }] });
 			const [card] = classed(q.element("messages"), "card");
 			assert.equal(classed(card, "agent").length, MAX_AGENT_ROWS, String(count));
-			assert.deepEqual(classed(card, "note").map((note) => note.textContent).filter((text) => text.includes("non affiché")), [`${count + 2 - MAX_AGENT_ROWS} autre(s) agent(s) non affiché(s).`], String(count));
+			assert.deepEqual(classed(card, "note").map((note) => note.textContent).filter((text) => text.includes("non affiché")), [`${count + 2 - MAX_AGENT_ROWS} ${plural(count + 2 - MAX_AGENT_ROWS, "autre agent non affiché", "autres agents non affichés")}.`], String(count));
 		}
 	});
 	it("draws a background agent's report and a message of the team as the messages they are, and a message of another kind as a notice", async () => {
@@ -2215,9 +2219,9 @@ describe("the saved sessions of the project", () => {
 		// A title is the user's text: drawn as text, every character that acts on a screen spelled out.
 		assert.match(labels[1], /^<b>x<\/b>\\u202e\\x1b\[2J · /);
 		assert.deepEqual(savedNotes(p), [
-			"2 fichier(s) ignoré(s) : ni session lisible de ce dossier, ni fichier ordinaire.",
-			"4 entrée(s) du dossier non examinée(s), récentes ou non : le dossier en tient plus que le serveur n’en regarde.",
-			"1 session(s) longue(s) dont le titre n’est peut-être pas le dernier nom donné : le serveur n’a pas lu le milieu de leur fichier.",
+			"2 fichiers ignorés : ni session lisible de ce dossier, ni fichier ordinaire.",
+			"4 entrées du dossier non examinées, récentes ou non : le dossier en tient plus que le serveur n’en regarde.",
+			"1 session longue dont le titre n’est peut-être pas le dernier nom donné : le serveur n’a pas lu le milieu de son fichier.",
 		]);
 		// A session nobody holds opens in a thread of its own: the page names it by its handle, and nothing else.
 		savedRows(p)[0].onclick!();
@@ -2240,8 +2244,8 @@ describe("the saved sessions of the project", () => {
 		p.element("search").value = "  revue ";
 		p.element("search").oninput!();
 		await new Promise((resolve) => setTimeout(resolve, 400));
-		// The typing that paused asked once, with what it holds.
-		assert.deepEqual(bodies(p, "/api/sessions"), [{}, { query: "revue" }]);
+		// The typing that paused asked once, with what it holds, and what the page calls « Sans dossier », which the server matches the query against.
+		assert.deepEqual(bodies(p, "/api/sessions"), [{}, { query: "revue", privateLabel: "Sans dossier" }]);
 	});
 	it("says what a search found across folders and what it searched, and opens the first result with Entrée", async () => {
 		const found = { ...groupedListing({ sessions: [{ handle: "h".repeat(43), title: "Revue du lot", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: null }] }), searched: { query: "revue", titles: 2000, notSearched: 340, folderNames: true } };
@@ -2249,7 +2253,7 @@ describe("the saved sessions of the project", () => {
 		const p = await saving(SAVED);
 		await searchWith(p, () => found, "revue");
 		assert.equal(p.element("search-head").hidden, false);
-		assert.deepEqual(tagged(p.element("search-head"), "p").map((line) => line.textContent), ["1 session dans 1 dossier, sur les titres et les noms de dossiers · 2 000 cherchées, 340 non cherchées", "↓ parcourir · Entrée ouvrir"]);
+		assert.deepEqual(tagged(p.element("search-head"), "p").map((line) => line.textContent), ["1 session dans 1 dossier, sur les titres et les noms de dossiers · 2\u202f000 cherchées, 340 non cherchées", "↓ parcourir · Entrée ouvrir"]);
 		// The part of the title the query names stands on a ground and is underlined.
 		assert.deepEqual(classed(p.element("groups"), "hit").map((hit) => hit.textContent), ["Revue"]);
 		await searchWith(p, () => none, "zzz");
@@ -2291,7 +2295,7 @@ describe("the saved sessions of the project", () => {
 		p.element("fork").onclick!();
 		await until(() => !p.element("picker").hidden);
 		assert.deepEqual(choices(), ["second\\x1b[2J", "premier", "Fermer"]);
-		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), [FORK_NOTE, "2 message(s) plus ancien(s) non proposé(s)."]);
+		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), [FORK_NOTE, "2 messages plus anciens non proposés."]);
 		tagged(p.element("picker"), "button")[1].onclick!();
 		await until(() => p.element("picker").hidden);
 		assert.equal(p.element("message").value, "premier\ttexte");
@@ -2378,7 +2382,7 @@ describe("the saved sessions of the project", () => {
 		await settled();
 		const messages = p.element("messages").children;
 		assert.deepEqual(messages.slice(1, 4).map((element) => element.textContent), [
-			"Compaction : au-dessus de ce point, le modèle ne voit plus les messages, seulement ce résumé.le résumé\\x1b[2JRésumé coupé : 12 caractère(s) non affiché(s).",
+			"Compaction : au-dessus de ce point, le modèle ne voit plus les messages, seulement ce résumé.le résumé\\x1b[2JRésumé coupé : 12 caractères non affichés.",
 			"Résumé d’une branche quittée de la conversation, que le modèle lit :la branche",
 			"Un message de l’historique est trop imbriqué pour être affiché : le modèle le lit pourtant.",
 		]);
@@ -2388,8 +2392,8 @@ describe("the saved sessions of the project", () => {
 		const user = { type: "message_end", message: { role: "user", content: "bonjour" } };
 		for (const [history, said] of [
 			[{ shown: 2, hidden: 0, earlier: false }, "Session reprise de son fichier."],
-			[{ shown: 2, hidden: 5, earlier: false }, "Session reprise de son fichier : ses 5 message(s) les plus anciens ne sont pas affichés."],
-			[{ shown: 2, hidden: 1200, earlier: true }, "Session reprise de son fichier : des messages plus anciens (1 200 au moins) ne sont pas affichés."],
+			[{ shown: 2, hidden: 5, earlier: false }, "Session reprise de son fichier : ses 5 messages les plus anciens ne sont pas affichés."],
+			[{ shown: 2, hidden: 1200, earlier: true }, "Session reprise de son fichier : des messages plus anciens (1\u202f200 au moins) ne sont pas affichés."],
 			[{ shown: 0, hidden: 0, earlier: true }, "Session reprise de son fichier : des messages plus anciens ne sont pas affichés."],
 		] as const) {
 			const p = await page();
@@ -2509,7 +2513,7 @@ describe("the changes of a thread", () => {
 		// A write is all new: its lines, each added, a tab kept as a tab. The change is no status of the thread.
 		assert.deepEqual(rowsUnder(question), [[["add", "+ a"], ["add", "+ \tb"], ["add", "+ "]]]);
 		assert.equal(p.element("status").children.length, 0);
-		assert.deepEqual(classed(question, "note").map((note) => note.textContent), ["Contenu écrit, 2 ligne(s) :"]);
+		assert.deepEqual(classed(question, "note").map((note) => note.textContent), ["Contenu écrit, 2 lignes :"]);
 		p.event({ ...widget, widgetLines: undefined });
 		assert.deepEqual([rowsUnder(question), tagged(question, "h3").map((heading) => heading.textContent)], [[], [text.visibleText(dialog.title)]]);
 		assert.equal(p.element("message").value, "brouillon");
@@ -2558,14 +2562,14 @@ describe("the changes of a thread", () => {
 		assert.deepEqual(filesUnder(changes), [
 			["Fichier inconnu : l’appel n’est plus dans cette page.", [[["add", "+9 orphan"]]], []],
 			["a.ts", [[["same", "  4 keep"], ["del", "-5 gone"]], [["del", "-1 old"], ["add", "+1 new\\u202e"]]], []],
-			["b.md", [], ["3 ligne(s) écrite(s). Fichier selon les arguments de l’appel."]],
+			["b.md", [], ["3 lignes écrites. Fichier selon les arguments de l’appel."]],
 		]);
-		assert.equal(classed(changes, "pnote")[0].textContent, "4 modification(s) de 3 fichier(s), la plus récente en tête.");
+		assert.equal(classed(changes, "pnote")[0].textContent, "4 modifications de 3 fichiers, la plus récente en tête.");
 		assert.deepEqual(classed(changes, "path").map((path) => path.className), ["path literal", "path literal", "path literal"]);
 		// Each file's row says the lines its changes added and took out; the panel's head counts them all.
 		assert.deepEqual(classed(changes, "delta").map((delta) => delta.textContent), ["+1 −0", "+1 −2", "+3 −0"]);
 		await settled();
-		assert.equal(p.element("count-changes").textContent, "3 fichier(s) · +5 −2");
+		assert.equal(p.element("count-changes").textContent, "3 fichiers · +5 −2");
 		// A file's fold stays as the user left it when a change comes, and the transcript drawn anew empties the view.
 		p.dom.set(tagged(changes, "details")[1], "open", true);
 		p.event(call("8", "edit", { path: "d.ts", edits: [] })); p.event(result("8", "edit", { diff: "+1 d", patch: patchOf("d.ts") }));
@@ -2581,9 +2585,9 @@ describe("the changes of a thread", () => {
 			p.snapshot([], Array.from({ length: count }, (_, index) => ({ type: "message_end", message: { role: "toolResult", toolCallId: `c${index}`, toolName: "edit", content: [], details: { diff: `+1 ligne ${index}` }, isError: false } })));
 			const changes = p.element("changes");
 			// A snapshot is drawn a slice at a time: until its last change is drawn.
-			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} modification(s) `) === true);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} ${plural(count, "modification", "modifications")} `) === true);
 			assert.equal(rowsUnder(changes).length, Math.min(count, MAX_CHANGES), String(count));
-			assert.deepEqual(classed(changes, "note").map((note) => note.textContent).filter((note) => note.includes("plus ancienne")), count > MAX_CHANGES ? [`${count - MAX_CHANGES} modification(s) plus ancienne(s), non affichée(s).`] : [], String(count));
+			assert.deepEqual(classed(changes, "note").map((note) => note.textContent).filter((note) => note.includes("plus ancienne")), count > MAX_CHANGES ? [`${count - MAX_CHANGES} ${plural(count - MAX_CHANGES, "modification plus ancienne, non affichée", "modifications plus anciennes, non affichées")}.`] : [], String(count));
 			// The newest first.
 			assert.deepEqual(rowsUnder(changes)[0], [["add", `+1 ligne ${count - 1}`]], String(count));
 		}
@@ -2648,7 +2652,7 @@ describe("the changes of a thread", () => {
 			assert.equal(classed(q.element("changes"), "path")[0].textContent, length <= PATCH_HEADERS - 4 ? "p".repeat(length) : "called.ts", String(length));
 		}
 		assert.deepEqual(filesUnder(p.element("changes")), [
-			["w.md", [], [`1 ligne(s) écrite(s). ${byCall}`]],
+			["w.md", [], [`1 ligne écrite. ${byCall}`]],
 			["called.ts", [[["add", "+1 none"]], [["add", "+1 odd"]]], [byCall, byCall]],
 			["a\nb.ts", [[["add", "+1 nl"]]], []],
 			["two.ts", [[["add", "+1 deux"]]], []],
@@ -2691,7 +2695,7 @@ describe("the changes of a thread", () => {
 			const p = await page();
 			p.snapshot([], Array.from({ length: count }, (_, index) => result(`c${index}`, "edit", { diff: diffOf(length, String(index)), patch: patchOf(`f${index}.ts`) })));
 			const changes = p.element("changes");
-			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} modification(s) `) === true);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} ${plural(count, "modification", "modifications")} `) === true);
 			const drawn = rowsUnder(changes).reduce((sum, block) => sum + block.map(([, row]) => row).join("\n").length, 0);
 			const whole = Math.min(count, Math.floor(MAX_VIEW_CHARS / length));
 			assert.ok(drawn <= MAX_VIEW_CHARS, `${drawn} characters drawn`);
@@ -2700,7 +2704,7 @@ describe("the changes of a thread", () => {
 			// One change more: the view is drawn anew, and only its own block is made.
 			const made = p.made.length;
 			p.event(result("more", "edit", { diff: "+1 more", patch: patchOf("more.ts") }));
-			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count + 1} modification(s) `) === true);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count + 1} ${plural(count + 1, "modification", "modifications")} `) === true);
 			// The card of the result, which no call of the transcript holds, is a ledger line of its own: a constant cost.
 			assert.ok(p.made.length - made < 3 * count + 80, `${p.made.length - made} elements made for one change more`);
 		}
@@ -2716,7 +2720,7 @@ describe("the changes of a thread", () => {
 		await settled();
 		const notes = () => classed(p.element("changes"), "note").map((note) => note.textContent);
 		assert.equal(p.element("changes").hidden, false);
-		assert.ok(notes().includes("2 enregistrement(s) de pi trop long(s) pour cette page, non lu(s) : une modification qu’il(s) porterai(en)t n’est pas listée."), JSON.stringify(notes()));
+		assert.ok(notes().includes("2 enregistrements de pi trop longs pour cette page, non lus : une modification qu’ils porteraient n’est pas listée."), JSON.stringify(notes()));
 		const older = "Seuls les messages récents sont conservés : les modifications des plus anciens ne sont pas listées.";
 		assert.equal(notes().includes(older), false);
 		for (const truncated of [true, false]) {

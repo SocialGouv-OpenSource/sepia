@@ -5,6 +5,7 @@
  * saved sessions a group, folded groups, the chronological view, the filter and the search. Where
  * an order is claimed, the input is given in both orders.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { DAYS, dayOf, draftOf, EMPTY_GROUP, follow, panel, PER_GROUP, SKIPPED_GROUP, whenText, whereOf } from "../gui/page/listing.js";
@@ -278,7 +279,7 @@ describe("the views, the filter and the search", () => {
 			const model = panel({ folders, threads: list, sessions: searched, now: at });
 			assert.deepEqual(model.groups.map((each) => [each.label, keys(each.rows), each.rows.map((row) => row.match)]), [["sepia", ["s:h1"], [[3, 8]]], ["iterion", ["s:h3"], [[0, 5]]], ["Notes", ["t:t12"], [[4, 9]]]]);
 			assert.deepEqual(model.pinned, []);
-			assert.deepEqual(model.search, { query: "revue", found: 3, folders: 3, text: "3 sessions dans 3 dossiers, sur les titres et les noms de dossiers", counted: "2 000 cherchées, 340 non cherchées" });
+			assert.deepEqual(model.search, { query: "revue", found: 3, folders: 3, text: "3 sessions dans 3 dossiers, sur les titres et les noms de dossiers", counted: "2\u202f000 cherchées, 340 non cherchées" });
 		}
 		const none = panel({ folders, threads, sessions: { groups: [], skipped: [], searched: { query: "zzz", titles: 1, notSearched: 0, folderNames: false } }, now: at });
 		assert.deepEqual([none.search!.text, none.search!.counted, none.groups.length], ["Aucune session ne correspond à « zzz ».", "1 cherchée", 0]);

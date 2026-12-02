@@ -521,6 +521,38 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
+	it("speaks the browser's language when the user chose none, keeps a choice for the next opening without loading the page again, and opens in it after a reload, from its first frame", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
+		const gui = await startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), launch: () => { throw new Error("no thread is made"); } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser"), "en").catch(async (error: unknown) => { await gui.close(); throw error; });
+		/** The page's language, its button pressed, a text of index.html, one a module draws and one of the server. */
+		const spoken = () => browser.evaluate<unknown[]>(`[document.documentElement.lang, ["system", "en", "fr"].filter((choice) => document.getElementById("language-" + choice).getAttribute("aria-pressed") === "true"), document.getElementById("send-label").textContent, document.getElementById("permissions").textContent, document.title]`);
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("ready")`);
+			assert.deepEqual(await browser.evaluate(`navigator.languages`), ["en"]);
+			assert.deepEqual(await spoken(), ["en", ["system"], "Send", "Mode: unknown", "sepia · Conversations"]);
+			// Chromium's Intl writes what node's does, at the bounds of each form: what the unit tests hold in node holds in the browser.
+			const SAMPLES = `const back = w.language(); const said = ["fr", "en"].flatMap((language) => { w.useLanguage(language); return [...[0, 1, 2, 1234, 1000000, 1.5].map((count) => w.t("kinds.lines", { count })), ...[1, 1023, 1024].map((count) => w.t("unit.bytes", { count })), w.timeOfDay(new Date(2026, 0, 5, 9, 5)), w.weekday(new Date(2026, 0, 5)), w.dayOfMonth(new Date(2026, 0, 5), false), w.dayOfMonth(new Date(2025, 11, 31), true), w.cost(0.12), w.cost(1234.5), w.size(1536 * 1024)]; }); w.useLanguage(back); return said;`;
+			const inChromium = await browser.evaluate<string[]>(`(async () => { const w = await import("/words.js"); return (function (w) { ${SAMPLES} })(w); })()`);
+			const inNode = new Function("w", SAMPLES)(await import("../../gui/page/words.js")) as string[];
+			assert.equal(inNode.length, 32);
+			assert.deepEqual(inChromium, inNode);
+			// Français, chosen: kept in the browser, the page not loaded again, its key kept.
+			const href = await browser.evaluate<string>(`location.href`);
+			await browser.evaluate(`window.notReloaded = true; document.getElementById("language-fr").click(); true`);
+			await browser.until(`document.getElementById("language-fr").getAttribute("aria-pressed") === "true"`);
+			assert.deepEqual(await browser.evaluate(`[window.notReloaded, location.href, document.cookie, document.getElementById("error").textContent]`), [true, href, "sepia-language=fr", "The language is kept: it applies the next time the page is opened (reloading the page now would lose its key)."]);
+			assert.deepEqual((await spoken())[0], "en");
+			// Opened again, the page speaks French from its first frame, the browser's English aside.
+			await browser.beforeEachDocument(`requestAnimationFrame(() => { window.firstFrame = [document.documentElement.lang, document.getElementById("send-label").textContent]; })`);
+			await browser.reload();
+			await browser.until(`window.firstFrame !== undefined && document.getElementById("connection").textContent.startsWith("Cette page n’a pas de clé")`);
+			assert.deepEqual(await browser.evaluate(`window.firstFrame`), ["fr", "Envoyer"], "the first frame");
+			assert.deepEqual(await spoken(), ["fr", ["fr"], "Envoyer", "Mode : inconnu", "sepia · Conversations"]);
+		} finally { await browser.close(); await gui.close(); }
+	});
+
 	it("keeps the choice in one cookie of the host, so that the GUI started again on another port opens in it", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
 		// The second start is a test's second server of the agent directory, which holds the first's port meanwhile.
@@ -652,7 +684,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			// The one seen last first; the name with an invisible character is counted, never offered.
 			assert.deepEqual(list.offered, [named, "notes.txt"]);
 			assert.deepEqual(list.current, ["true", "false"]);
-			assert.deepEqual(list.notes, ["Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer", "1 nom(s) vu(s) non proposé(s) : la page ne les écrirait pas tels qu’ils sont (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets)."]);
+			assert.deepEqual(list.notes, ["Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer", "1 nom vu non proposé : la page ne l’écrirait pas tel qu’il est (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets)."]);
 			assert.deepEqual(list.outside, []);
 			assert.deepEqual(list.bidi, ["bidi-override ltr", "bidi-override ltr"]);
 			// A path is drawn in the order of its text: its right-to-left letters do not reorder it, nor mirror its >.
@@ -858,16 +890,20 @@ describe("the panel of sessions across folders in a real browser", { timeout: 30
 	});
 });
 
+/** A word of the connection's line once the page is ready, by its language. */
+const READY = Object.freeze({ fr: "prêt", en: "ready" });
+
 describe("the design of the GUI in a real browser, on a scripted thread", { timeout: 300_000 }, () => {
-	it("draws every part of the page — the ledger, the turns, the atelier, the bar, the chips, the question, the queue, the dock — at AA in Clair and in Sombre, at 1440, 900 and 420 pixels, with no element outside the page's table and nothing wider than its column", async () => {
+	// In French and in English: the words of one language are longer than the other's, and a column must hold both.
+	for (const language of ["fr", "en"] as const) it(`draws every part of the page — the ledger, the turns, the atelier, the bar, the chips, the question, the queue, the dock — at AA in Clair and in Sombre, at 1440, 900 and 420 pixels, with no element outside the page's table and nothing wider than its column, in ${language}`, async () => {
 		const site = await serve(false);
-		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-design-"))).catch((error: unknown) => { site.close(); throw error; });
+		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-design-")), language).catch((error: unknown) => { site.close(); throw error; });
 		try {
 			for (const [width, height] of [[1440, 900], [900, 900], [420, 900]] as const) {
 				await browser.viewport(width, height);
 				// A page loaded anew at each width: an address that differs in its fragment alone would not load it again.
 				await browser.navigate(site.url.replace("/#", `/?width=${width}#`));
-				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#triage .srow").length > 0`);
+				await browser.until(`document.getElementById("connection").textContent.includes(${JSON.stringify(READY[language])}) && document.querySelectorAll("#triage .srow").length > 0`);
 				await browser.evaluate(`document.querySelectorAll("#triage .srow")[0].click(); true`);
 				await browser.until(`!document.getElementById("message").disabled && document.querySelectorAll("#messages .card").length > 10 && document.querySelectorAll("#commands .cmdrow").length === 2`);
 				// Every fold open: the bodies of the cards, the queue's messages and the files of the changes are drawn too.
@@ -933,9 +969,9 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 			}
 		} finally { await browser.close(); site.close(); }
 	});
-	it("draws the panel — « À traiter », a folded group, the filter line, a search hit, the folder's popover, the proposals, the old folders found, a deletion's confirmation — at AA in Clair and in Sombre, at 1440, at 900 as a rail and as a sheet, and at 420 open, nothing wider than its column", async () => {
+	for (const language of ["fr", "en"] as const) it(`draws the panel — « À traiter », a folded group, the filter line, a search hit, the folder's popover, the proposals, the old folders found, a deletion's confirmation — at AA in Clair and in Sombre, at 1440, at 900 as a rail and as a sheet, and at 420 open, nothing wider than its column, in ${language}`, async () => {
 		const site = await serve(false);
-		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-panel-"))).catch((error: unknown) => { site.close(); throw error; });
+		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-panel-")), language).catch((error: unknown) => { site.close(); throw error; });
 		/** The states of the panel each audit is made in, one after the other. */
 		const STATES: [string, string, string][] = [
 			["the overview", "true", "document.querySelectorAll('#triage .srow').length === 4 && document.querySelector('#groups .folded .fs') !== null && !document.getElementById('proposals').hidden && !document.getElementById('migration').hidden"],
@@ -943,7 +979,7 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 			["a search hit", "document.querySelector('#filter-line button').click(), (() => { const search = document.getElementById('search'); search.value = 'carte'; search.dispatchEvent(new Event('input')); return true; })()", "!document.getElementById('search-head').hidden && document.querySelector('#groups .hit') !== null"],
 			["a deletion's confirmation", "(() => { const search = document.getElementById('search'); search.value = ''; search.dispatchEvent(new Event('input')); return true; })()", "document.getElementById('search-head').hidden"],
 			["", "document.querySelector('#groups .fgroup.private .srowi:has(.srow.saved) .rmore').click(), true", "document.querySelector('#groups .menu') !== null"],
-			["", "[...document.querySelectorAll('#groups .menu button')].find((button) => button.textContent === 'Supprimer…').click(), true", "document.querySelectorAll('.confirm button').length === 2"],
+			["", `[...document.querySelectorAll('#groups .menu button')].find((button) => button.textContent === ${JSON.stringify(language === "fr" ? "Supprimer…" : "Delete…")}).click(), true`, "document.querySelectorAll('.confirm button').length === 2"],
 			["the folder's control", "document.getElementById('new').click(), true", "!document.getElementById('folder-control').hidden"],
 			["the folder's popover", "document.getElementById('folder-control').click(), true", "!document.getElementById('folder-popover').hidden"],
 		];
@@ -951,7 +987,7 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 			for (const [width, sheet] of [[1440, false], [900, false], [900, true], [420, true]] as const) {
 				await browser.viewport(width, 900);
 				await browser.navigate(site.url.replace("/#", `/?width=${width}${sheet ? "sheet" : ""}#`));
-				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#triage .srow").length > 0`);
+				await browser.until(`document.getElementById("connection").textContent.includes(${JSON.stringify(READY[language])}) && document.querySelectorAll("#triage .srow").length > 0`);
 				if (sheet) { await browser.evaluate(`document.getElementById("sheet").click(); true`); await browser.until(`document.getElementById("triage").getClientRects().length > 0`); }
 				const at = `${width}${sheet ? " sheet" : ""}`;
 				// The rail of a middle-sized window: one button for each session of « À traiter », the panel put away.
