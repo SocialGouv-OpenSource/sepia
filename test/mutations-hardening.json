@@ -20385,6 +20385,56 @@
 		]
 	},
 	{
+		"name": "a run whose PATH names folders of the nix store that are gone is started",
+		"file": "scripts/scratch.mjs",
+		"find": "\tif (gone.length > 0) {",
+		"replace": "\tif (false) {",
+		"expect": "ends the run with a status of its own and the cure, before anything is made or started",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the nix store is taken for there without a look",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\treturn statSync(entry, { throwIfNoEntry: false }) !== undefined;",
+		"replace": "\t\treturn true;",
+		"expect": "asks the disk by default",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "any entry under /nix/store is taken for a folder of the store",
+		"file": "scripts/scratch.mjs",
+		"find": "const IN_THE_STORE = /^\\/nix\\/store\\/[0-9a-z]{32}-[^/]+(\\/|$)/;",
+		"replace": "const IN_THE_STORE = /^\\/nix\\/store\\//;",
+		"expect": "is told by its entries",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the store named twice is said twice",
+		"file": "scripts/scratch.mjs",
+		"find": "IN_THE_STORE.test(entry) && !gone.includes(entry) && !there(entry)",
+		"replace": "IN_THE_STORE.test(entry) && !there(entry)",
+		"expect": "is told by its entries",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a run whose PATH names folders of the nix store that are gone ends with the status of a bare pi",
+		"file": "scripts/scratch.mjs",
+		"find": "export const GONE_FROM_THE_STORE = 69;",
+		"replace": "export const GONE_FROM_THE_STORE = 3;",
+		"expect": "ends the run with a status of its own and the cure, before anything is made or started",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
 		"name": "a descriptor's annotation is believed over the name the call gave",
 		"file": "test/guarantee/observe.ts",
 		"find": "if (now !== undefined && now !== annotated) return now;",

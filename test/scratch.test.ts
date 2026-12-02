@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { decoyPi, makeScratch, removeScratch, type Scratch, STARTED_A_BARE_PI } from "../scripts/scratch.mjs";
+import { decoyPi, GONE_FROM_THE_STORE, goneFromTheStore, makeScratch, removeScratch, type Scratch, STARTED_A_BARE_PI } from "../scripts/scratch.mjs";
 
 const script = path.join(import.meta.dirname, "../scripts/scratch.mjs");
 /** A folder outside any run, with folders whose modes a removal must leave alone. */
@@ -368,6 +368,86 @@ describe("the name pi during a run", () => {
 		} finally {
 			removeScratch(scratch);
 		}
+	});
+});
+
+describe("a PATH that names folders of the nix store that are gone", () => {
+	/** A hash as nix writes one: 32 characters of its alphabet. */
+	const hashOf = (seed: number): string => {
+		const alphabet = "0123456789abcdfghijklmnpqrsvwxyz";
+		let state = seed * 2654435761 + 1;
+		let hash = "";
+		for (let at = 0; at < 32; at++) {
+			state ^= state << 13;
+			state ^= state >>> 17;
+			state ^= state << 5;
+			hash += alphabet[(state >>> 0) % alphabet.length];
+		}
+		return hash;
+	};
+	/** A folder of the store no one made: the hash of a random number. */
+	const goneFolder = (name: string): string => `/nix/store/${hashOf(Math.floor(Math.random() * 2 ** 31))}-${name}`;
+
+	it("is told by its entries: a folder of the store not there, with or without a folder below it, each once and in order; nothing else", () => {
+		// What the PATH may hold, each kind with whether the check names it; `there` holds the folders that stand.
+		const present = Array.from({ length: 4 }, (_, n) => `/nix/store/${hashOf(n + 1)}-present-${n}/bin`);
+		const goneEntries = Array.from({ length: 4 }, (_, n) => `/nix/store/${hashOf(n + 100)}-coreutils-${n}/bin`);
+		const goneWithoutBin = Array.from({ length: 3 }, (_, n) => `/nix/store/${hashOf(n + 200)}-gawk-${n}`);
+		const goneDeeper = [`/nix/store/${hashOf(300)}-grep/libexec/bin`];
+		// Not there either, and none of them a folder of the store.
+		const elsewhere = ["/opt/gone/bin", "relative/bin", `nix/store/${hashOf(400)}-relative/bin`, "/nix/store", "/nix/store/", `/nix/storex/${hashOf(401)}-x/bin`, `/nix/store/${hashOf(402).slice(1)}-short/bin`, `/nix/store/${hashOf(403)}x-long/bin`, `/nix/store/${hashOf(404)}`, `//nix/store/${hashOf(405)}-twice/bin`, "~/bin", "."];
+		const kinds = [...present, ...goneEntries, ...goneWithoutBin, ...goneDeeper, ...elsewhere, ""];
+		const named = new Set([...goneEntries, ...goneWithoutBin, ...goneDeeper]);
+		const there = (entry: string): boolean => present.includes(entry);
+		let state = 7;
+		const next = (): number => {
+			state ^= state << 13;
+			state ^= state >>> 17;
+			state ^= state << 5;
+			return state >>> 0;
+		};
+		let seenNamed = 0;
+		let seenNone = 0;
+		for (let round = 0; round < 2000; round++) {
+			const entries = Array.from({ length: next() % 9 }, () => kinds[next() % kinds.length] as string);
+			const expected: string[] = [];
+			for (const entry of entries) if (named.has(entry) && !expected.includes(entry)) expected.push(entry);
+			assert.deepEqual(goneFromTheStore(entries.join(path.delimiter), there), expected, JSON.stringify(entries));
+			if (expected.length > 0) seenNamed++;
+			else seenNone++;
+		}
+		assert.ok(seenNamed > 200 && seenNone > 200, `${seenNamed} named, ${seenNone} not`);
+		assert.deepEqual(goneFromTheStore(undefined, there), []);
+		assert.deepEqual(goneFromTheStore("", there), []);
+	});
+
+	it("asks the disk by default: a folder of the store no one made is gone, one the PATH of this run finds is not", () => {
+		const gone = `${goneFolder("findutils")}/bin`;
+		assert.deepEqual(goneFromTheStore([gone, os.tmpdir(), "/opt/sepia-no-such-folder/bin"].join(path.delimiter)), [gone]);
+		const standing = (process.env.PATH ?? "").split(path.delimiter).filter((entry) => /^\/nix\/store\/[0-9a-z]{32}-/.test(entry) && existsSync(entry));
+		if (standing.length === 0) return;
+		assert.deepEqual(goneFromTheStore(standing.join(path.delimiter)), []);
+	});
+
+	it("ends the run with a status of its own and the cure, before anything is made or started", () => {
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "sepia-other-tmp-"));
+		const marker = path.join(temporary, "started");
+		const gone = [`${goneFolder("coreutils-9.12")}/bin`, goneFolder("gnused-4.9")];
+		const run = spawnSync(process.execPath, [script, "sh", "-c", `echo x > "${marker}"`], { encoding: "utf8", env: { ...process.env, TMPDIR: temporary, PATH: [gone[0], "/opt/sepia-no-such-folder/bin", process.env.PATH, gone[1]].join(path.delimiter) } });
+		assert.equal(run.status, GONE_FROM_THE_STORE);
+		assert.equal(GONE_FROM_THE_STORE, 69);
+		assert.equal(run.stdout, "");
+		assert.match(run.stderr, /^The PATH of this run names folders of the nix store that are gone:\n/);
+		assert.ok(run.stderr.includes(`\n  ${gone[0]}\n  ${gone[1]}\n`), run.stderr);
+		assert.doesNotMatch(run.stderr, /sepia-no-such-folder/);
+		assert.ok(run.stderr.includes("set `.devbox/.nix-print-dev-env-cache` aside, then run devbox again"), run.stderr);
+		assert.equal(existsSync(marker), false, "the command ran");
+		assert.equal(existsSync(path.join(temporary, "sepia-scratch")), false, "a folder was made for the run");
+	});
+
+	it("leaves a run whose PATH names other folders that are not there to its command", () => {
+		const run = spawnSync(process.execPath, [script, "sh", "-c", "exit 7"], { encoding: "utf8", env: { ...process.env, PATH: ["/opt/sepia-no-such-folder/bin", `nix/store/${hashOf(9)}-relative/bin`, "", process.env.PATH].join(path.delimiter) } });
+		assert.deepEqual([run.status, run.stderr], [7, ""]);
 	});
 });
 

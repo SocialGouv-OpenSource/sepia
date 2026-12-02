@@ -15,3 +15,7 @@ export const STARTED_A_BARE_PI: number;
  * decoy, or in it, once that folder is made and before it is opened.
  */
 export function decoyPi(scratch: Scratch, between?: () => void): { env: NodeJS.ProcessEnv & { PATH: string; SEPIA_BARE_PI_DECOY: string }; started(): string[] };
+/** The status of a run whose PATH names folders of the nix store that are gone. */
+export const GONE_FROM_THE_STORE: number;
+/** The entries of a PATH that name a folder of the nix store that is not there, each once, in the order of the PATH. `there` is for a test. */
+export function goneFromTheStore(searchPath: string | undefined, there?: (entry: string) => boolean): string[];

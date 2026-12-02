@@ -34,11 +34,18 @@
  * names (test/pi-under-test.ts): the run says so once, on its error output. A run started
  * inside a run, which finds the decoy of the first in its environment, does not say it again.
  *
+ * A run whose PATH names a folder of the nix store that is not there ends with status 69 and
+ * starts nothing, naming the entries gone. devbox builds the PATH from the environment it keeps in
+ * `.devbox/.nix-print-dev-env-cache`, and a garbage collection of nix may take that environment
+ * out of the store while the cache still names it: every program of those folders then falls to
+ * the host's in silence, and a run counts what the host's programs give. Another entry of the PATH
+ * that is not there is no concern of this check: a PATH may name such folders on purpose.
+ *
  * Usage: node scripts/scratch.mjs <command> [arguments...]
  * `SEPIA_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,6 +257,33 @@ export function decoyPi(scratch, between) {
 	};
 }
 
+/** The status of a run whose PATH names folders of the nix store that are gone. */
+export const GONE_FROM_THE_STORE = 69;
+
+/** A folder of the nix store, or a folder below one: `/nix/store/<hash>-<name>[/…]`. */
+const IN_THE_STORE = /^\/nix\/store\/[0-9a-z]{32}-[^/]+(\/|$)/;
+
+/** Whether a folder is there; one that cannot be looked at for another reason than its absence is no concern of the check. */
+function isThere(entry) {
+	try {
+		return statSync(entry, { throwIfNoEntry: false }) !== undefined;
+	} catch {
+		return true;
+	}
+}
+
+/**
+ * The entries of a PATH that name a folder of the nix store that is not there, each once, in the
+ * order of the PATH. `there` says whether an entry is there; a test hands its own.
+ */
+export function goneFromTheStore(searchPath, there = isThere) {
+	const gone = [];
+	for (const entry of (searchPath ?? "").split(path.delimiter)) {
+		if (IN_THE_STORE.test(entry) && !gone.includes(entry) && !there(entry)) gone.push(entry);
+	}
+	return gone;
+}
+
 /** Waits, for two seconds at most, until no process of a group is left. */
 function waitForTheGroupToEnd(pid) {
 	const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -270,6 +304,18 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
 	if (command === undefined) {
 		console.error("Usage: node scripts/scratch.mjs <command> [arguments...]");
 		process.exit(2);
+	}
+	// Before anything is made or started: a run on the host's programs in the place of nix's counts what it should not.
+	const gone = goneFromTheStore(process.env.PATH);
+	if (gone.length > 0) {
+		console.error(
+			[
+				`The PATH of this run names ${gone.length === 1 ? "a folder" : "folders"} of the nix store that ${gone.length === 1 ? "is" : "are"} gone:`,
+				...gone.map((entry) => `  ${entry}`),
+				`Every program of ${gone.length === 1 ? "that folder" : "those folders"} would be the host's, in silence. devbox still names ${gone.length === 1 ? "it" : "them"} from the environment it keeps: set \`.devbox/.nix-print-dev-env-cache\` aside, then run devbox again, which fetches that environment again. Nothing was started.`,
+			].join("\n"),
+		);
+		process.exit(GONE_FROM_THE_STORE);
 	}
 	let child;
 	const signalTheGroup = (signal) => {
