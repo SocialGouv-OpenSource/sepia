@@ -1,10 +1,12 @@
-Package: sepia
+Package: sepia-code
 Version: @VERSION@
 Section: devel
 Priority: optional
 Architecture: @ARCH@
 Depends: @DEPENDS@
 Recommends: zenity | kdialog, xdg-utils, librsvg2-common
+Conflicts: sepia (<< 0.2)
+Replaces: sepia (<< 0.2)
 Installed-Size: @INSTALLED_SIZE@
 Maintainer: devthejo <devthejo@protonmail.com>
 Description: l'agent pi, autonome sur le poste, et son application de bureau

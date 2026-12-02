@@ -1,3 +1,14 @@
+sepia-code (0.1.0-4) unstable; urgency=medium
+
+  * Le paquet s'appelle désormais sepia-code. Le nom sepia est déjà celui
+    d'un paquet d'Ubuntu et de Debian, une extension d'Emacs pour Perl, de
+    version plus haute : une mise à jour l'installait à la place de
+    celui-ci. sepia-code remplace le paquet sepia de cette application
+    (jusqu'à 0.1.0-3) et laisse celui d'Emacs à sa place ; les programmes
+    gardent leurs noms, sepia et sepia-desktop.
+
+ -- devthejo <devthejo@protonmail.com>  Wed, 02 Dec 2026 09:00:00 +0100
+
 sepia (0.1.0-3) unstable; urgency=medium
 
   * Dans la fenêtre de bureau, une image déposée depuis le gestionnaire

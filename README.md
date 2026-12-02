@@ -101,7 +101,7 @@ Two binaries are built from this repository, and one Debian package carries both
 `sepia-desktop` finds `sepia` in its own folder, which is why the package installs both in
 `/usr/bin`. It is built against the machine's WebKitGTK: two builds of one tree give one
 `sepia-desktop` and one `.deb` on one machine, and another machine gives others. Install the
-package with `sudo apt install ./.scratch/deb/sepia_<version>_<arch>.deb`, which brings its
+package with `sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb`, which brings its
 dependencies; how the window behaves is in GUIDE.md, « L'application de bureau ».
 
 ## Permission modes

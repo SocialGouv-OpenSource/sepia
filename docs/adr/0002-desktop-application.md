@@ -405,15 +405,20 @@ What shapes the options:
 - **A second, dynamically linked binary**, built on the host and reproducible on that machine only:
   a WebKit upgrade on the host changes it, and the `.deb` follows the host (`sepia-l9b.md:1016`).
   The package stages `/usr/bin/sepia-desktop` beside `/usr/bin/sepia`, both 0755, and says two builds
-  of one tree give one `.deb` on one machine (`scripts/deb.mjs:2-13`, `:196-200`). Its `Depends` is
+  of one tree give one `.deb` on one machine (`scripts/deb.mjs:2-13`, `:206-210`). Its `Depends` is
   computed by `dpkg-shlibdeps` on the staged program, run in a scratch folder of the build's own that
   holds a minimal source control and the program under `debian/sepia/` beside a `DEBIAN` folder, with
-  the machine's tools alone on the PATH (`dependsOf`, `scripts/deb.mjs:107-134`): on this machine
+  the machine's tools alone on the PATH (`dependsOf`, `scripts/deb.mjs:116-143`): on this machine
   `libc6`, `libgdk-pixbuf-2.0-0`, `libglib2.0-0t64`, `libgtk-3-0t64`, `libjavascriptcoregtk-4.1-0`,
   `libsoup-3.0-0` and `libwebkit2gtk-4.1-0`. `test/package/deb.test.ts` holds it to every library the
   machine's `ldd` names for the unpacked program: what the program needs by name is of a package
   `Depends` names, and each of the 127 libraries is of a package in the installed closure of those.
-  The description no longer says « sans rien installer d'autre » (`debian/control`). A gate without
+  The description no longer says « sans rien installer d'autre » (`debian/control`). The package is
+  named `sepia-code` (`debian/control:1`): Ubuntu's and Debian's archives hold a `sepia`, an Emacs mode
+  for Perl at 0.992, which an upgrade installed over this application's `sepia` on this machine. It conflicts
+  with and replaces `sepia (<< 0.2)`, this application's package alone, and keeps its docs under
+  `/usr/share/doc/sepia-code` (`scripts/deb.mjs:36-43`), where Ubuntu's `sepia` keeps its own under
+  its name: the two install side by side. A gate without
   network needs Wails' modules in the Go module cache (`task setup`), and the notifier's tests need
   `dbus-daemon` on the host (`desktop/internal/notify/notify_test.go:56-58`).
 - **WebKitGTK is a second engine to audit.** Browser mode stays held by the Chromium end-to-end tests;

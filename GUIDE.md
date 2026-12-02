@@ -1827,8 +1827,16 @@ en 2 heures environ.
 
 ```bash
 task deb                     # construit le paquet depuis les deux binaires
-sudo apt install ./.scratch/deb/sepia_<version>_<arch>.deb
+sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb
 ```
+
+Le paquet s'appelle `sepia-code` : le nom `sepia` est déjà, dans les archives d'Ubuntu et de Debian,
+celui d'une extension d'Emacs pour Perl, de version plus haute, qu'une mise à jour installait à la
+place de l'ancien paquet `sepia` de cette application (jusqu'à 0.1.0-3). `sepia-code` remplace ce
+paquet-là, et lui seul (`sepia (<< 0.2)`) : l'extension d'Emacs peut rester installée à côté. Les
+programmes gardent leurs noms, `sepia` et `sepia-desktop`. Si l'ancien paquet a été bloqué contre
+les mises à jour (`apt-mark hold sepia`), le débloquer d'abord (`sudo apt-mark unhold sepia`), pour
+que `sepia-code` le retire en s'installant.
 
 `task deb` construit d'abord le binaire autonome (`task standalone`) et l'application de bureau
 (`task desktop`, sur la machine même, hors de devbox, contre son WebKitGTK 4.1 : il faut ses paquets
@@ -1849,7 +1857,7 @@ Ce que le paquet installe :
   self launch`) ;
 - `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, et les tailles 16, 32 et 48 en PNG quand un
   moteur de rendu (rsvg-convert ou inkscape) est sur la machine — l'icône ;
-- `/usr/share/doc/sepia/` — le copyright et le journal des versions. Le copyright nomme, avec ses
+- `/usr/share/doc/sepia-code/` — le copyright et le journal des versions. Le copyright nomme, avec ses
   titulaires et sa licence, chaque œuvre que les deux programmes embarquent : le Node officiel,
   ripgrep, fd et chaque module npm du magasin, le Go et chaque module Go liés dans les programmes.
 

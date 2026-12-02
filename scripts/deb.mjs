@@ -33,10 +33,19 @@ import { carriedManifest, copyrightOf, goParagraphs, payloadIdOf, storeParagraph
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const firstLineOf = (text) => text.split("\n", 1)[0];
 
+/** The name of the package, as debian/control gives it: the folder of its docs and the name of its file follow it. */
+export function packageName() {
+  const said = /^Package: ([a-z0-9][a-z0-9+.-]+)$/m.exec(fs.readFileSync(path.join(root, "debian", "control"), "utf8"));
+  if (!said) {
+    throw new Error("debian/control names no package");
+  }
+  return said[1];
+}
+
 /** The version and the epoch the changelog states: Debian's own words for both. */
 export function ofChangelog() {
   const head = firstLineOf(fs.readFileSync(path.join(root, "debian", "changelog"), "utf8"));
-  const said = /^sepia \(([^ )]+)\) (\w+); urgency=(\w+)$/.exec(head);
+  const said = /^(\S+) \(([^ )]+)\) (\w+); urgency=(\w+)$/.exec(head);
   if (!said) {
     throw new Error(`debian/changelog does not start as a changelog: ${JSON.stringify(head)}`);
   }
@@ -50,7 +59,7 @@ export function ofChangelog() {
   if (Number.isNaN(epoch)) {
     throw new Error(`the date of debian/changelog is not read: ${JSON.stringify(date[1])}`);
   }
-  return { version: said[1], epoch };
+  return { version: said[2], epoch };
 }
 
 /** The version of the package, held against the version of the manifest: one or the other, never both. */
@@ -150,6 +159,7 @@ export function copyrightFor({ binary, desktop, tree, manifest, nodeHome, goRoot
 
 /** Stages the tree of the package: where each entry goes, its mode, and what it holds. The modes are the ones given here, whatever the umask of the process. */
 export function stage(tree, { version, epoch, binary, desktop, arch, copyright }) {
+  const docs = path.join("usr", "share", "doc", packageName());
   const folders = [
     ["DEBIAN", 0o755],
     ["usr", 0o755],
@@ -157,7 +167,7 @@ export function stage(tree, { version, epoch, binary, desktop, arch, copyright }
     ["usr/share", 0o755],
     ["usr/share/applications", 0o755],
     ["usr/share/doc", 0o755],
-    ["usr/share/doc/sepia", 0o755],
+    [docs, 0o755],
     ["usr/share/icons", 0o755],
     ["usr/share/icons/hicolor", 0o755],
     ["usr/share/icons/hicolor/scalable", 0o755],
@@ -170,8 +180,8 @@ export function stage(tree, { version, epoch, binary, desktop, arch, copyright }
   fs.copyFileSync(desktop, place(tree, "usr", "bin", "sepia-desktop"));
   fs.writeFileSync(place(tree, "usr", "share", "applications", "sepia.desktop"), read("sepia.desktop"), { mode: 0o644 });
   fs.writeFileSync(place(tree, "usr", "share", "icons", "hicolor", "scalable", "apps", "sepia.svg"), read("sepia.svg"), { mode: 0o644 });
-  fs.writeFileSync(place(tree, "usr", "share", "doc", "sepia", "copyright"), copyright, { mode: 0o644 });
-  fs.writeFileSync(place(tree, "usr", "share", "doc", "sepia", "changelog.gz"), gzipSync(read("changelog"), { level: 9 }), { mode: 0o644 });
+  fs.writeFileSync(place(tree, docs, "copyright"), copyright, { mode: 0o644 });
+  fs.writeFileSync(place(tree, docs, "changelog.gz"), gzipSync(read("changelog"), { level: 9 }), { mode: 0o644 });
   const program = renderer();
   if (program === undefined) {
     console.error("sepia: no renderer for the icon (rsvg-convert or inkscape): the scalable icon alone is installed");
@@ -198,8 +208,11 @@ export function stage(tree, { version, epoch, binary, desktop, arch, copyright }
   fs.chmodSync(tree, 0o755);
   const programs = PROGRAMS.map((program) => place(tree, program));
   for (const walked of walk(tree)) fs.chmodSync(walked, fs.statSync(walked).isDirectory() || programs.includes(walked) ? 0o755 : 0o644);
-  // One time for the whole tree: what the archive holds is the tree of the changelog.
+  // One time for the whole tree, its root included: what the archive holds is the tree of the
+  // changelog. dpkg-deb brings back to SOURCE_DATE_EPOCH an entry dated after it and no other, so
+  // an entry left at the time of the build would differ from one build to the next.
   for (const walked of walk(tree)) fs.utimesSync(walked, epoch, epoch);
+  fs.utimesSync(tree, epoch, epoch);
 }
 
 /** The md5sums of a staged tree, in the order dpkg reads them: `<md5>  <path>`, sorted, without the DEBIAN folder. */
@@ -278,7 +291,7 @@ function main() {
   fs.mkdirSync(tree, { recursive: true, mode: 0o755 });
   stage(tree, { version: whole, epoch: epoch / 1000, binary, desktop, arch, copyright });
   fs.mkdirSync(output, { recursive: true });
-  const deb = path.join(output, `sepia_${whole}_${arch}.deb`);
+  const deb = path.join(output, `${packageName()}_${whole}_${arch}.deb`);
   execFileSync("dpkg-deb", ["--root-owner-group", "--build", "-Zgzip", "-z6", tree, deb], {
     env: { ...process.env, SOURCE_DATE_EPOCH: String(Math.floor(epoch / 1000)) },
     stdio: "inherit",

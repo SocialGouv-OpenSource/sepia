@@ -5,7 +5,7 @@
 // the temporary folder of the run, and nothing outside it is written: the real install is the
 // user's step.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import * as fs from "node:fs";
@@ -25,6 +25,10 @@ const DESKTOP = path.join(ROOT, ".scratch", "standalone", "sepia-desktop");
 const DEBIAN = path.join(ROOT, "debian");
 const BUILD = path.join(ROOT, "scripts", "deb.mjs");
 const SIZES = ["16x16", "32x32", "48x48"];
+/** The name of the package: `sepia` is Ubuntu's and Debian's package of an Emacs mode for Perl, of a higher version, which an upgrade put in its place. */
+const NAME = "sepia-code";
+/** Where the package keeps its docs, under its own name: Ubuntu's `sepia` keeps its own under `usr/share/doc/sepia`. */
+const DOCS = `usr/share/doc/${NAME}`;
 /** What the standalone binary carries, where `task payload` builds it. */
 const MANIFEST = path.join(ROOT, "carrier", "payload", "MANIFEST.json");
 /** The machine's own tools answer of the libraries: devbox's ldd and readelf would read nix's. */
@@ -59,7 +63,7 @@ function unpack(name: string, deb: string): string {
 /** The version and the date the changelog states, as the build reads them. */
 function ofChangelog(): { version: string; epoch: number } {
   const text = fs.readFileSync(path.join(DEBIAN, "changelog"), "utf8");
-  const version = /^sepia \(([^ )]+)\) /.exec(text.split("\n", 1)[0])?.[1];
+  const version = /^\S+ \(([^ )]+)\) /.exec(text.split("\n", 1)[0])?.[1];
   assert.ok(version, "debian/changelog states a version");
   const date = /^ -- .*  (.+)$/m.exec(text)?.[1];
   assert.ok(date, "debian/changelog states a date");
@@ -191,8 +195,8 @@ describe("the Debian package", () => {
       fs.readFileSync(path.join(DEBIAN, "sepia.svg"), "utf8"),
       "the icon is the one of debian/",
     );
-    assert.equal(gunzipSync(fs.readFileSync(path.join(unpacked, "usr", "share", "doc", "sepia", "changelog.gz"))).toString("utf8"), fs.readFileSync(path.join(DEBIAN, "changelog"), "utf8"), "the changelog is the one of debian/");
-    for (const under of ["usr", "usr/share", "usr/share/applications", "usr/share/doc", "usr/share/doc/sepia", "usr/share/icons", "usr/share/icons/hicolor", "usr/share/icons/hicolor/scalable", "usr/share/icons/hicolor/scalable/apps"]) {
+    assert.equal(gunzipSync(fs.readFileSync(path.join(unpacked, DOCS, "changelog.gz"))).toString("utf8"), fs.readFileSync(path.join(DEBIAN, "changelog"), "utf8"), "the changelog is the one of debian/");
+    for (const under of ["usr", "usr/share", "usr/share/applications", "usr/share/doc", DOCS, "usr/share/icons", "usr/share/icons/hicolor", "usr/share/icons/hicolor/scalable", "usr/share/icons/hicolor/scalable/apps"]) {
       assert.equal(walked(under).mode & 0o777, 0o755, `${under} is a folder everyone goes through`);
     }
     assert.ok(!fs.existsSync(path.join(unpacked, "DEBIAN")), "the control folder is not installed with the payload");
@@ -208,7 +212,7 @@ describe("the Debian package", () => {
   });
 
   it("declares each work it carries, with its holders and its licence", () => {
-    const text = fs.readFileSync(path.join(unpacked, "usr", "share", "doc", "sepia", "copyright"), "utf8");
+    const text = fs.readFileSync(path.join(unpacked, DOCS, "copyright"), "utf8");
     const paragraphs = text.replace(/\n+$/, "").split(/\n\n+/);
     const template = fs.readFileSync(path.join(DEBIAN, "copyright"), "utf8").replace(/\n+$/, "").split(/\n\n+/);
     const ownFiles = template.filter((paragraph) => !paragraph.startsWith("License:"));
@@ -290,7 +294,7 @@ describe("the Debian package", () => {
   });
 
   it("is staged at one time, the one the changelog says", () => {
-    for (const under of ["usr/bin/sepia", "usr/bin/sepia-desktop", "usr/share/applications/sepia.desktop", "usr/share/icons/hicolor/scalable/apps/sepia.svg", "usr/share/doc/sepia/copyright"]) {
+    for (const under of ["usr/bin/sepia", "usr/bin/sepia-desktop", "usr/share/applications/sepia.desktop", "usr/share/icons/hicolor/scalable/apps/sepia.svg", `${DOCS}/copyright`]) {
       assert.equal(Math.floor(fs.statSync(path.join(unpacked, under)).mtimeMs / 1000), epoch, `${under} is dated by the changelog`);
     }
     assert.equal(Math.floor(fs.statSync(path.join(unpacked, "usr")).mtimeMs / 1000), epoch, "the folders are dated by the changelog too");
@@ -298,7 +302,7 @@ describe("the Debian package", () => {
 
   it("says what it is, and nothing is left to fill in", () => {
     const field = (name: string) => execFileSync("dpkg-deb", ["--field", deb, name], { encoding: "utf8" }).trim();
-    assert.equal(field("Package"), "sepia");
+    assert.equal(field("Package"), NAME);
     assert.equal(field("Version"), version, "the version is the one of the changelog");
     assert.equal(field("Architecture"), execFileSync("dpkg", ["--print-architecture"], { encoding: "utf8" }).trim(), "the package is of this machine");
     assert.equal(field("Maintainer"), "devthejo <devthejo@protonmail.com>");
@@ -314,6 +318,26 @@ describe("the Debian package", () => {
     const control = execFileSync("dpkg-deb", ["--info", deb], { encoding: "utf8" });
     for (const placeholder of ["@VERSION@", "@ARCH@", "@DEPENDS@", "@INSTALLED_SIZE@"]) {
       assert.ok(!control.includes(placeholder), `${placeholder} is not left in the control file`);
+    }
+  });
+
+  it("takes the place of this application's package of the name sepia, and of no other", () => {
+    const field = (name: string) => execFileSync("dpkg-deb", ["--field", deb, name], { encoding: "utf8" }).trim();
+    assert.equal(field("Package"), NAME, "the package is not named sepia, which Ubuntu's archive gives an Emacs mode of a higher version");
+    assert.ok(path.basename(deb).startsWith(`${NAME}_`), `the file is named after the package: ${path.basename(deb)}`);
+    assert.ok(!fs.existsSync(path.join(unpacked, "usr", "share", "doc", "sepia")), "nothing is installed where Ubuntu's sepia keeps its docs");
+    // dpkg itself says what a bound takes in: the last package of this application under the
+    // old name, and not the version of Ubuntu's sepia (noble's 0.992-8).
+    const below = (version: string, bound: string) => {
+      const run = spawnSync("dpkg", ["--compare-versions", version, "lt", bound], { env: HOST });
+      assert.ok(run.error === undefined && (run.status === 0 || run.status === 1), `dpkg compares ${version} with ${bound}`);
+      return run.status === 0;
+    };
+    for (const relation of ["Conflicts", "Replaces"]) {
+      const bound = /^sepia \(<< ([^ )]+)\)$/.exec(field(relation))?.[1];
+      assert.ok(bound, `${relation} names the package sepia below a version: ${JSON.stringify(field(relation))}`);
+      assert.ok(below("0.1.0-3", bound), `${relation} takes in this application's last package named sepia (0.1.0-3 << ${bound})`);
+      assert.ok(!below("0.992-8", bound), `${relation} leaves Ubuntu's sepia alone (0.992-8 is not << ${bound})`);
     }
   });
 
@@ -468,10 +492,21 @@ describe("the build's reading of debian/", () => {
     assert.equal(modeOf("usr/bin/sepia"), 0o755, "the binary may be run");
     assert.equal(modeOf("usr/bin/sepia-desktop"), 0o755, "the desktop application may be run");
     assert.equal(modeOf("usr/share/applications/sepia.desktop"), 0o644, "the shortcut is read by everyone");
-    assert.equal(modeOf("usr/share/doc/sepia/copyright"), 0o644, "the copyright is read by everyone");
+    assert.equal(modeOf(`${DOCS}/copyright`), 0o644, "the copyright is read by everyone");
     assert.equal(modeOf("DEBIAN"), 0o755, "the control folder is one dpkg-deb takes");
     assert.equal(modeOf("DEBIAN/control"), 0o644, "the control file is read by everyone");
     assert.equal(modeOf("usr/share/icons/hicolor/scalable/apps"), 0o755, "the folders of the icon are gone through by everyone");
+  });
+
+  it("dates the root of the tree too, so that a changelog dated after the build still gives one file", () => {
+    // dpkg-deb brings back to SOURCE_DATE_EPOCH an entry dated after it, and no other: a root left
+    // at the time of the build is in the archive as that time once the changelog is the later.
+    const tree = path.join(scratch("dated"), "tree");
+    fs.mkdirSync(tree);
+    const later = Math.floor(Date.now() / 1000) + 86_400;
+    stage(tree, { version: "0.1.0-1", epoch: later, binary: BINARY, desktop: DESKTOP, arch: "amd64", copyright: "Format: x\n" });
+    assert.equal(Math.floor(fs.statSync(tree).mtimeMs / 1000), later, "the root of the tree is dated by the changelog");
+    assert.equal(Math.floor(fs.statSync(path.join(tree, "usr")).mtimeMs / 1000), later, "and what it holds");
   });
 
   it("stages no folder of the icon's sizes where no renderer draws them", () => {
