@@ -2948,6 +2948,23 @@ with the repeat guard removed: 35 presses heard), smoke (23) asks nothing betwee
 the references removed: 5 rounds of 6), two sentences said more than the code, and the window's one
 gesture is written above.
 
+Verified on `5db17d0`, the desktop with the image in the window: `task check:standalone` green under
+`env -i`, in 11 h 15 min that hold a suspend of the machine (the family `started` ran across it, 12 of its
+lines never ended as in every gate), at a load of 10 to 48 from outside the run, the payload and the binary
+built again first (store `9d61ec07…`, 18 624 entries; 103 transforms asked by pi, 39 in the table): types,
+the carrier's and the desktop's Go tests, 2523 unit tests, the 48 tests of the guarantee suite, the 14
+families in full, none broken (150 lines of `options`, 27 of `pairs`, 15 of `denied` and 18 of git timed
+out; the 12 of `started` that never end), 301 sessions through the binary, 292 passed and 9 skipped; the
+decoy's journal empty. A garbage collection of nix had taken devbox's base environment out of the store
+(coreutils 9.12, findutils, grep, sed, gawk; nix's bash 5.3 stayed), while devbox's cache of `nix
+print-dev-env` still named it: the gate ran with the host's programs on the PATH, its families included
+(419 152 lines of `options` where the gate of `580595d` made 421 744), and the 16 tests that hold cp, mv
+and ln against coreutils 9.12 were not made. That cache was set aside, devbox made the environment again,
+and the unit suite ran again as the gate runs it: 2539 tests, those 16 among them. After the gate, `task
+egress` through its binary: no connection attempt at either start. Outside `task check`, the WebKit smoke
+and `task test:deb` as each lot of the image ran them, above. Not run on this tree: the families with
+nix's programs, `task test:real`, `task egress -- --online`, the comparers.
+
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
   included — is asked about with the restart question instead of quitting in silence: the branch
@@ -3087,6 +3104,7 @@ Known and still open:
 - pi names the tool of an MCP server with every character but letters, digits and `_` turned into `_`, cuts a name beyond 64 characters and ends it with a hash, and numbers a command two extensions register (`permissions:2`).
 - `--tools` keeps every MCP tool unless one of its entries starts with `mcp__`; `--exclude-tools` applies to MCP tools too. Entries that start with `+` or `-` change the defaults and are no list of what is allowed.
 - Under `devbox run` the programs are nix's (bash 5.3, coreutils 9.12, findutils, grep) and `/bin/bash` is the host's 5.2; a user's pi finds the host's. `rg` and `fd` are devbox's there, pinned in `devbox.json`; pi's own grep and find take the ones of `<agent directory>/bin` first when that folder holds them.
+- devbox keeps the environment `nix print-dev-env` gave in `.devbox/.nix-print-dev-env-cache` and makes it again only when its hashes change. A garbage collection of nix that takes the base environment out of the store leaves its folders on the PATH, missing, and every program falls to the host's in silence: a gate then counts fewer tests (the ones made per installed program). `devbox install` restores nothing; with the cache set aside, the next `devbox run` fetches it again. `type -a cp` under `devbox run` names coreutils of `/nix/store` first when it is there.
 - `git remote show` asks the other machine; `git remote show -n` does not. A file named `.git` is read by git as `gitdir: ` followed by the path as it stands, line ends at the end of the file taken off.
 - A test that writes next to the folder it made writes in the temporary directory itself, where the next run finds it: a mutant wrote through a link into `/tmp/outside` and every later run of that test was red. A test file whose code makes folders in the temporary directory points `TMPDIR` at a folder of its own first.
 - A process stuck in a read runs no signal handler: a test that waits for a child that may never end ends it with SIGKILL.
