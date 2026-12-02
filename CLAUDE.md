@@ -2987,10 +2987,6 @@ Run for it: `task deb` and `task test:deb` with both binaries built, the 27 muta
 the stale check, types. Not run: the gate (the package's files alone).
 
 Known and still open:
-- A server that ends with 143 before it printed its first address — a `self quit` in that window
-  included — is asked about with the restart question instead of quitting in silence: the branch
-  of `supervisor.Run` for an end before the address takes every such end for a failure
-  (`desktop/internal/supervisor/supervisor.go:227-235`).
 - The built-in denies on the interface's folders follow the session's environment only: a desktop
   started with another `XDG_RUNTIME_DIR` or `XDG_DATA_HOME` keeps its files where they do not look,
   and a line that writes there without naming the paths passes in bypass, as one that names them

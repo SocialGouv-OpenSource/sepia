@@ -337,14 +337,14 @@ What shapes the options:
   (`decisions.go:31-98`, `:125-148`; `sepia-l9b.md:555-579`).
 - **Restart.** A server that ends otherwise than with 143 or 130 is asked about once the page shows
   the ended view: « L’interface s’est arrêtée (…). », the journal's tail under « Dernières lignes de
-  son journal, sans ses codes : », then « La relancer ? »; « Non » quits (`supervisor.go:195-251`).
+  son journal, sans ses codes : », then « La relancer ? »; « Non » quits (`supervisor.go:195-254`).
   Every native question goes through one `ask()`, a mutex held over the whole dialog and its premise
   read again before and after, so that a quit decided meanwhile drops the answer
-  (`supervisor.go:301-321`). Every text a dialog shows is spelled out, its runs of more than 80
+  (`supervisor.go:310-330`). Every text a dialog shows is spelled out, its runs of more than 80
   characters without a space folded, then every `%` written twice, since GTK reads the message as a
   format (`bridge.go:171-204`;
   `internal/frontend/desktop/linux/window.c:715-719`). A quit decided while a question is open ends
-  the process (`supervisor.go:377-384`, `os.Exit`) with the question still open: smoke (18) sees a
+  the process (`supervisor.go:386-393`, `os.Exit`) with the question still open: smoke (18) sees a
   desktop asked to quit under its restart question end with 0.
 - **Closing the window (Jo, D2)** asks only while a server is ready and its attention snapshot counts
   sessions at work or waiting for an answer (`atWork`, computed by the server, `gui/server.ts:292`,
@@ -357,7 +357,7 @@ What shapes the options:
   `sepia-l9b.md:375-387`).
 - **The browser beside the window (Jo, D5).** The binding `OpenInBrowser` opens the latest address the
   server printed, a code no page used yet, in the user's browser, and nothing while no server is ready
-  (`supervisor.go:341-347`); no control of the page calls it. The desktop entry the package installs
+  (`supervisor.go:350-356`); no control of the page calls it. The desktop entry the package installs
   starts `/usr/bin/sepia-desktop`, with two actions: « Quitter sepia » (`sepia self quit`) and « Ouvrir
   dans le navigateur » (`sepia self launch`, which hands the desktop that holds the lock a folder to
   propose and has it open its latest address; smoke (8)) (`debian/sepia.desktop`).
@@ -537,10 +537,9 @@ What shapes the options:
   threads, and `self quit` cannot end it either; the next desktop's D1 then says it after 12 s. No
   watchdog (`sepia-l9b.md:996-999`).
 - **Exit 143 is ambiguous**: `self quit`, a logout and any other SIGTERM look alike to the desktop,
-  which quits without asking on 143 or 130 (`supervisor.go:220-223`; `sepia-l9b.md:1005`). A server
-  that ends with 143 before it printed its first address, a `self quit` in that window included, is
-  asked about instead: the branch for an end before the address takes every such end for a failure
-  and asks the restart question (`supervisor.go:227-235`).
+  which quits without asking on 143 or 130, before the server printed its first address as after
+  it, a `self quit` in that window included (`endedByTheUser`, `supervisor.go:220-223`, `:230-233`,
+  `:256-260`; `sepia-l9b.md:1005`).
 - **The shortcut and the window** are tied by `StartupWMClass=sepia-desktop`, the instance of the
   window's class as GTK sets it from the program's name (`desktop/main.go:207`, `ProgramName`;
   `g_set_prgname`, `linux/frontend.go:241-244`); smoke (1) reads `"sepia-desktop", "Sepia-desktop"` and

@@ -516,6 +516,24 @@ func TestAServerEndedBy143QuitsWithoutAQuestion(t *testing.T) {
 	}
 }
 
+func TestAServerEndedBy143BeforeItsAddressQuitsWithoutAQuestion(t *testing.T) {
+	for _, status := range []string{"143", "130"} {
+		w := newWorld(t, "FAKE_GUI=never")
+		s := w.supervisor()
+		s.Begin()
+		go s.Run()
+		waitFor(t, 5*time.Second, func() bool { return notePid(w) != "" }, "the server started")
+		s.tellServer(t, "exit\t"+status)
+		if code := w.exited(5 * time.Second); code != 0 {
+			t.Errorf("%s: the desktop exits with %d", status, code)
+		}
+		w.noQuestion(200 * time.Millisecond)
+		if !lockIsFree(t, s.Dir()) {
+			t.Errorf("%s: the lock is held", status)
+		}
+	}
+}
+
 func TestANoToTheRestartQuits(t *testing.T) {
 	w := newWorld(t)
 	s := w.running()

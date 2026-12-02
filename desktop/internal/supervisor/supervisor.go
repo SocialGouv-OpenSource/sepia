@@ -217,8 +217,7 @@ func (s *Supervisor) Run() {
 					return
 				}
 				s.ended()
-				if status := child.Status(); status == 143 || status == 130 {
-					// `self quit` or the end of the session: the desktop quits without asking.
+				if endedByTheUser(child.Status()) {
 					s.quit(0, nil)
 					return
 				}
@@ -228,6 +227,10 @@ func (s *Supervisor) Run() {
 			s.ended()
 			var ended *children.Ended
 			if errors.As(err, &ended) {
+				if endedByTheUser(ended.Status) {
+					s.quit(0, nil)
+					return
+				}
 				why = "avant de donner son adresse, " + endOf(ended.Status)
 			} else {
 				why = err.Error()
@@ -248,6 +251,12 @@ func (s *Supervisor) Run() {
 		s.options.Proxy.Starting()
 		s.options.Window.Reload()
 	}
+}
+
+// endedByTheUser says whether a server's status is `self quit`'s or the end of the session's
+// (SIGTERM, SIGINT): the desktop then quits without asking, before the server's address as after.
+func endedByTheUser(status int) bool {
+	return status == 143 || status == 130
 }
 
 // endOf says how a server ended.
