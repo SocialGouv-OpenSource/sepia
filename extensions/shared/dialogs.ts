@@ -24,13 +24,23 @@ type DialogOptions = Parameters<Ui["select"]>[2];
 /** The dialogs of pi's interface, for the time a turn is held. */
 export interface Dialogs {
 	/**
-	 * pi's select. A title too tall for the screen is shown over several pages, the choices
-	 * under the last one only: a choice below the screen is taken without having been read.
-	 * `stops` are the choices that end the question from any page. Without them a page offers
-	 * to go on or to cancel, and a question that is cancelled has no answer. `shows` is told the
-	 * title of the dialog that offers the choices, as it is given pi, just before it is asked.
+	 * pi's select, answered by the place of the choice taken in `options`. A title too tall for
+	 * the screen is shown over several pages, the choices under the last one only: a choice
+	 * below the screen is taken without having been read. `stops` are the places of the choices
+	 * that end the question from any page. Without them a page offers to go on or to cancel, and
+	 * a question that is cancelled has no answer. `shows` is told the title of the dialog that
+	 * offers the choices, as it is given pi, just before it is asked; a text it returns is put
+	 * under that title, after a blank line.
+	 *
+	 * A choice is known by its place, never by its text: a label is what the user reads, in
+	 * whatever language it is drawn, and two of them may read the same.
 	 */
-	select(title: string, options: string[], opts?: DialogOptions & { stops?: readonly string[]; shows?: (title: string) => void }): Promise<string | undefined>;
+	choose(title: string, options: readonly string[], opts?: DialogOptions & { stops?: readonly number[]; shows?: (title: string) => string | undefined }): Promise<number | undefined>;
+	/**
+	 * `choose` for options that are data, not labels (an identifier, a name), answered by the
+	 * option as given. `stops` are options as given.
+	 */
+	select(title: string, options: string[], opts?: DialogOptions & { stops?: readonly string[] }): Promise<string | undefined>;
 	/** pi's confirm, which is a select between yes and no: paged the same way. */
 	confirm: Ui["confirm"];
 	input: Ui["input"];
@@ -87,18 +97,28 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 	};
 	// Whatever a caller gives these comes from someone else at some point: a model, an agent,
 	// a file, a server. All of it is spelled out here, so that no caller has to remember to.
+	const choose: Dialogs["choose"] = async (given, options, opts) => {
+		const { stops, shows, ...rest } = opts ?? {};
+		// Each choice is one item and no two read the same: the answer is read back by its place.
+		const spelled = options.map(oneItem);
+		const labels = spelled.map((label, index) => (spelled.indexOf(label) === index ? label : `${label} (${index + 1})`));
+		const placeOf = (label: string | undefined): number | undefined => {
+			const index = label === undefined ? -1 : labels.indexOf(label);
+			return index === -1 ? undefined : index;
+		};
+		const stopLabels = stops?.flatMap((stop) => (Number.isInteger(stop) && stop >= 0 && stop < labels.length ? [labels[stop]] : []));
+		const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);
+		if ("stopped" in shown) return stopLabels ? placeOf(shown.stopped) : undefined;
+		const mark = shows?.(shown.title);
+		return placeOf(await ui.select(mark === undefined ? shown.title : `${shown.title}\n\n${mark}`, labels, rest));
+	};
 	const dialogs: Dialogs = {
+		choose,
 		select: async (given, options, opts) => {
-			const { stops, shows, ...rest } = opts ?? {};
-			// Each choice is one item and no two read the same: the answer is read back by its place.
-			const spelled = options.map(oneItem);
-			const labels = spelled.map((label, index) => (spelled.indexOf(label) === index ? label : `${label} (${index + 1})`));
-			const asGiven = (label: string | undefined): string | undefined => (label === undefined ? undefined : options[labels.indexOf(label)]);
-			const stopLabels = stops?.flatMap((stop) => (options.includes(stop) ? [labels[options.indexOf(stop)]] : []));
-			const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);
-			if ("stopped" in shown) return stopLabels ? asGiven(shown.stopped) : undefined;
-			shows?.(shown.title);
-			return asGiven(await ui.select(shown.title, labels, rest));
+			const { stops, ...rest } = opts ?? {};
+			const places = stops?.flatMap((stop) => (options.includes(stop) ? [options.indexOf(stop)] : []));
+			const place = await choose(given, options, { ...rest, ...(places ? { stops: places } : {}) });
+			return place === undefined ? undefined : options[place];
 		},
 		confirm: async (given, text, opts) => {
 			const title = printable(given);

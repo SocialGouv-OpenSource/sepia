@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
 import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_CALL_FILES, MAX_CHANGES, MAX_DIFF_ROWS, MAX_IMAGES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
-import { CHANGE_KEY, publishedChange } from "../extensions/shared/change.ts";
+import { CHANGE_KEY, changeMark, publishedChange } from "../extensions/shared/change.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
@@ -855,7 +855,7 @@ describe("GUI page behavior", () => {
 	it("shows a status and a widget without their colours, and every other control as text: the mode in the row, the task list in its panel, the others among the statuses", async () => {
 		const p = await page();
 		p.snapshot([], [
-			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "\x1b[39m\x1b[2mdemander\x1b[22;39m" },
+			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode-id", statusText: "\x1b[39m\x1b[2mdefault\x1b[22;39m" },
 			{ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo", widgetLines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "\x1b[38:2::255:0:0mfait\x1b[m\x1b[2J\x1b]8;;https://evil\x07lien\x1b[31"] },
 			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier", statusText: "\x1b[2mclassification…\x1b[22m" },
 			{ type: "extension_ui_request", method: "setWidget", widgetKey: "other", widgetLines: ["\x1b[31mrouge\x1b[39m\x1b[2J"] },
@@ -870,15 +870,20 @@ describe("GUI page behavior", () => {
 	});
 	it("draws the statuses and widgets of a snapshot from the thread's state, without their colours, whatever records it keeps", async () => {
 		const p = await page();
-		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: "réponse" } }], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2mdemander\x1b[22m" }, { key: "sepia-classifier", text: "classification…" }], widgets: [{ key: "sepia-todo", lines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "☑ lire\x1b[2J"] }] });
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: "réponse" } }], { ...NO_STATE, statuses: [{ key: "sepia-mode-id", text: "\x1b[2mdefault\x1b[22m" }, { key: "sepia-classifier", text: "classification…" }], widgets: [{ key: "sepia-todo", lines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "☑ lire\x1b[2J"] }] });
 		await settled();
 		assert.deepEqual([p.element("permissions").textContent, tasksOf(p), p.element("status").children.map((child) => child.textContent)], ["Mode : demander", [["todo", "écrire"], ["done", "lire\\x1b[2J"]], ["classification…"]]);
 		// A record that comes after sets its key in place, or takes it away.
-		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "auto" });
+		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode-id", statusText: "auto" });
 		p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
 		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier" });
 		await settled();
-		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children, p.element("status").children], ["Mode : auto", true, [], []]);
+		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children, p.element("status").children], ["Mode : ⏵⏵ auto", true, [], []]);
+		// The mode is said by its name alone: a label, or a name the page does not know, is an unknown mode.
+		for (const [given, shown] of [["acceptEdits", "⏵⏵ éditions acceptées"], ["bypass", "⏵⏵ sans contrôle"], ["⏵⏵ auto", "inconnu"], ["demander", "inconnu"], ["toString", "inconnu"], ["__proto__", "inconnu"], ["", "inconnu"]]) {
+			p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode-id", statusText: given });
+			assert.equal(p.element("permissions").textContent, `Mode : ${shown}`, given);
+		}
 		// A snapshot draws its state in place of what was drawn.
 		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-classifier", text: "x" }] });
 		assert.deepEqual([p.element("permissions").textContent, p.element("status").children.map((child) => child.textContent)], ["Mode : inconnu", ["x"]]);
@@ -1760,7 +1765,7 @@ const COMPACT_NOTE = "Pi résume la conversation pour libérer du contexte : le 
 describe("the row under the composer", () => {
 	it("draws the mode from the package's status, the model, the thinking level, the context gauge, tokens and cost, from a snapshot and from what pi answers after, and the context unknown when pi gives no measure of it", async () => {
 		const p = await page();
-		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2m⏸ plan\x1b[22m" }], session: SESSION });
+		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-mode-id", text: "\x1b[2mplan\x1b[22m" }], session: SESSION });
 		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 %", "Coût : 0,12 $"]);
 		// The gauge of the context: ten cells, lit to the share used; the window's tokens are in the atelier.
 		assert.deepEqual(classed(p.element("context"), "cell").map((cell) => cell.className), ["cell on", ...Array(9).fill("cell")]);
@@ -2392,20 +2397,25 @@ const patchOf = (file: string) => `--- ${file}\n+++ ${file}\n@@ -1,1 +1,1 @@\n-x
 /** Each file of the view of the changes: its name, the rows of its diffs and its notes. */
 const filesUnder = (changes: ElementDouble) => classed(changes, "file").map((file) => [classed(file, "path")[0].textContent, rowsUnder(file), classed(file, "note").map((note) => note.textContent)]);
 
-/** A permission question about a call, and the change published beside it, as the permission extension makes them. */
-function permissionQuestion(tool: string, input: Record<string, unknown>, title = `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}\n\n(la modification)`) {
-	const asked = { title, head: `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}`, foot: "\n\nRègle proposée : edit(/w/**)" };
+/** An identifier of a change, as the permission extension draws one for each question. */
+let changes = 0;
+const changeId = (): string => `0f1e2d3c-4b5a-4968-8776-${String(++changes).padStart(12, "0")}`;
+/** A permission question about a call, and the change published beside it, as the permission extension makes them: the question's title (`base`) ends with the mark of the change's identifier. */
+function permissionQuestion(tool: string, input: Record<string, unknown>, base = `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}\n\n(la modification)`) {
+	const id = changeId();
+	const asked = { id, head: `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}`, foot: "\n\nRègle proposée : edit(/w/**)" };
 	const line = publishedChange(tool, input, asked);
 	assert.ok(line);
-	return { dialog: { id: `q-${tool}`, method: "select", title, options: ["Autoriser une fois", "Refuser"] }, widget: { type: "extension_ui_request", id: "w", method: "setWidget", widgetKey: CHANGE_KEY, widgetLines: [line] }, lines: [line] };
+	const title = `${base}\n\n${changeMark(id)}`;
+	return { base, id, dialog: { id: `q-${tool}`, method: "select", title, options: ["Autoriser une fois", "Refuser"] }, widget: { type: "extension_ui_request", id: "w", method: "setWidget", widgetKey: CHANGE_KEY, widgetLines: [line] }, lines: [line] };
 }
 /** The rows of the diffs under an element: each its class and its text. */
 const rowsUnder = (root: ElementDouble) => classed(root, "diff").map((block) => block.children.map((row) => [row.className, row.textContent]));
 
 describe("the changes of a thread", () => {
-	it("draws the change a permission question asks to approve as a diff of its lines, only for the question whose title is the change's own", async () => {
+	it("draws the change a permission question asks to approve as a diff of its lines, only for the question marked with the change's identifier", async () => {
 		const p = await page();
-		const { dialog, lines } = permissionQuestion("edit", { path: "src/a.ts", edits: [{ oldText: "un\ndeux\ntrois", newText: "un\nDEUX\u202e\ntrois" }, { oldText: "x", newText: "y\nz" }] });
+		const { base, dialog, lines } = permissionQuestion("edit", { path: "src/a.ts", edits: [{ oldText: "un\ndeux\ntrois", newText: "un\nDEUX\u202e\ntrois" }, { oldText: "x", newText: "y\nz" }] });
 		p.snapshot([dialog], [], { ...NO_STATE, change: lines });
 		const question = p.element("question");
 		assert.deepEqual(tagged(question, "h3").map((heading) => heading.textContent), ["Autorisation requise — Edits a file\n  edit src/a.ts"]);
@@ -2422,8 +2432,9 @@ describe("the changes of a thread", () => {
 		assert.equal(p.element("status").children.length, 0);
 		// Another question, one a model writes in the shape of a change included, is its text: each
 		// is put as ask_user puts it (the model's labels, then the free answer), while the change
-		// stays published.
-		for (const title of [`${dialog.title} `, `${dialog.title.slice(0, -1)}`, "Autorisation requise — Edits a file\n  edit src/a.ts\n\n- deux\n+ DEUX", dialog.title.toUpperCase()]) {
+		// stays published. The question's own text without the mark, or marked with another
+		// identifier, is another question.
+		for (const title of [`${dialog.title} `, `${dialog.title.slice(0, -1)}`, "Autorisation requise — Edits a file\n  edit src/a.ts\n\n- deux\n+ DEUX", dialog.title.toUpperCase(), base, `${base}\n\n${changeMark(changeId())}`, `${dialog.title}\n\n${changeMark(changeId())}`]) {
 			p.event({ type: "dialogs", dialogs: [{ id: `ask-${title.length}`, method: "select", title, options: ["Autoriser une fois", "Autre réponse…"] }] });
 			assert.deepEqual([tagged(question, "h3").map((heading) => heading.textContent), rowsUnder(question)], [[text.visibleText(title)], []], title);
 		}
@@ -2501,7 +2512,7 @@ describe("the changes of a thread", () => {
 			const p = await page();
 			// Short lines: the change and its title stay under the characters a change is published within.
 			const lines = Array.from({ length: count }, (_, index) => String(index % 10)).join("\n");
-			const { dialog, lines: published } = permissionQuestion("edit", { path: "big.txt", edits: [{ oldText: "", newText: lines }] }, `Autorisation requise — Edits a file\n  edit big.txt\n\n- \n+ ${lines}`);
+			const { base, dialog, lines: published } = permissionQuestion("edit", { path: "big.txt", edits: [{ oldText: "", newText: lines }] }, `Autorisation requise — Edits a file\n  edit big.txt\n\n- \n+ ${lines}`);
 			const made = p.made.length;
 			p.snapshot([dialog], [], { ...NO_STATE, change: published });
 			const question = p.element("question");
@@ -2509,7 +2520,8 @@ describe("the changes of a thread", () => {
 			assert.equal(drawn, count + 1 <= MAX_DIFF_ROWS ? count + 1 : 0, String(count));
 			assert.ok(p.made.length - made <= MAX_DIFF_ROWS + 32, `${p.made.length - made} elements for ${count} lines`);
 			if (count + 1 > MAX_DIFF_ROWS) {
-				assert.equal(tagged(question, "h3")[0].textContent, dialog.title);
+				// Its text, without the mark that binds it to the change.
+				assert.equal(tagged(question, "h3")[0].textContent, base);
 				assert.match(classed(question, "note")[0].textContent, /trop long pour être présenté ligne à ligne/);
 			}
 		}

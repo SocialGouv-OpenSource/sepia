@@ -11,7 +11,7 @@ import { sessionFolderOf } from "../../gui/sessions.ts";
 import { ENV_GUI_PROJECT } from "../../extensions/shared/env.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
-import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
+import { CHANGE_KEY, changeIn, markOf } from "../../extensions/shared/change.ts";
 import { GUI_PAGE } from "../../extensions/shared/dialogs.ts";
 import { attentionOf, type ElementDouble, page } from "../fixtures/gui-page.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
@@ -321,12 +321,12 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				assert.ok(["echo step-1\u23ce\n", "echo step-40\u23ce\n", "touch tall.txt"].every((part) => String(tallQuestion.title).includes(part)), String(tallQuestion.title));
 				assert.equal((tallQuestion.options as string[])[0], "Autoriser une fois");
 				assert.equal((await answer(f, thread, tallQuestion, { value: "Autoriser une fois" })).status, 200);
-				// The change comes before its question, with the question's own title.
+				// The change comes before its question, which is marked with its identifier.
 				const published = await stream.until((record) => isChange(record) && Array.isArray(record.widgetLines));
 				const asked = await stream.until((record) => questions(record).some((question) => question.id !== tallQuestion.id), stream.records.indexOf(published));
 				const editQuestion = questions(asked)[0];
 				const change = changeIn(published.widgetLines);
-				assert.deepEqual([change?.tool, change?.path, change?.title], ["edit", "notes.txt", editQuestion.title]);
+				assert.deepEqual([change?.tool, change?.path, change?.id], ["edit", "notes.txt", markOf(editQuestion.title)?.id]);
 				// A page that joins now is sent it in the thread's state, and draws the question as a diff.
 				const joining = await events(f, thread);
 				try {
@@ -407,11 +407,11 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		async function until(holds: () => boolean, what: string) {
 			for (const deadline = Date.now() + 60_000; !holds(); await setTimeout(20)) if (Date.now() > deadline) assert.fail(`never: ${what}`);
 		}
-		/** The text of the package's mode status, without its colours, as each record and snapshot of the stream says it. */
-		const modes = (records: RecordData[]) => records.flatMap((record) => [
-			...(record.type === "snapshot" ? ((record.state as { statuses: { key: string; text: string }[] }).statuses) : []).filter((status) => status.key === "sepia-mode").map((status) => status.text),
-			...(record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === "sepia-mode" ? [String(record.statusText)] : []),
-		]).map((text) => text.replace(/\x1b\[[0-9;:]*m/g, ""));
+		/** The package's mode as its status names it to the GUI, as each record and snapshot of the stream says it; and whether any said it by a label. */
+		const modes = (records: RecordData[], key = "sepia-mode-id") => records.flatMap((record) => [
+			...(record.type === "snapshot" ? ((record.state as { statuses: { key: string; text: string }[] }).statuses) : []).filter((status) => status.key === key).map((status) => status.text),
+			...(record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === key ? [String(record.statusText)] : []),
+		]);
 		try {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
@@ -458,7 +458,9 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 					await stream.until((record) => record.type === "agent_settled");
 					assert.equal(existsSync(path.join(f.sandbox.project, "made.txt")), false);
 					// No record of the thread said another mode than the package's question could have set.
-					assert.deepEqual([...new Set(modes(stream.records))], ["demander"]);
+					assert.deepEqual([...new Set(modes(stream.records))], ["default"]);
+					// The mode goes to the GUI by its name alone: no record says it by the label pi's terminal shows.
+					assert.deepEqual(modes(stream.records, "sepia-mode"), []);
 					assert.equal(live.element("permissions").textContent, "Mode : demander");
 				} finally { globalThis.clearInterval(feed); }
 			} finally { await stream.close(); }
@@ -472,8 +474,8 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			try {
 				const snapshot = await stream.until((record) => record.type === "snapshot");
 				// The latest status of each key is the thread state's, which the snapshot carries whole.
-				const mode = ((snapshot.state as { statuses: { key: string; text: string }[] }).statuses).filter((status) => status.key === "sepia-mode").map((status) => status.text);
-				assert.match(mode.at(-1) ?? "", /⏸ plan/, JSON.stringify(mode));
+				const mode = ((snapshot.state as { statuses: { key: string; text: string }[] }).statuses).filter((status) => status.key === "sepia-mode-id").map((status) => status.text);
+				assert.equal(mode.at(-1), "plan", JSON.stringify(mode));
 				// Plan mode refuses a write without a question; the default mode would ask about it.
 				await f.command(thread, { type: "prompt", message: "go" });
 				const next = await stream.until((record) => record.type === "agent_settled" || questions(record).length > 0);

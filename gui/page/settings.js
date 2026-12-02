@@ -2,7 +2,8 @@
 // level, the context it uses, the tokens and the cost pi counted, and the compaction of its
 // conversation.
 //
-// The mode is the package's own status, and a click on it opens the package's question (askMode
+// The mode is the package's own status, which names it (`sepia-mode-id`: one of MODE_NAMES' keys),
+// and which the page says in its own words; a click on it opens the package's question (askMode
 // of threads.js): no command of the page sets it. The model and the thinking level are what pi
 // last said of its session, as the thread's state holds it: pi says no change of them over RPC,
 // so the server asks it again after a change, at the end of a run and of a compaction, and when a
@@ -18,6 +19,8 @@ import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { putText } from "/text.js";
 
+/** What the page calls each permission mode of the package, by the name its status gives (MODES of engine.ts). */
+export const MODE_NAMES = Object.freeze({ default: "demander", acceptEdits: "⏵⏵ éditions acceptées", plan: "⏸ plan", auto: "⏵⏵ auto", bypass: "⏵⏵ sans contrôle" });
 /** What the page calls each of pi's thinking levels. */
 export const LEVELS = Object.freeze({ off: "désactivée", minimal: "minimale", low: "faible", medium: "moyenne", high: "élevée", xhigh: "très élevée", max: "maximale" });
 /** What the compaction panel says before the user compacts. */
@@ -61,8 +64,8 @@ function labelled(element, label, value) {
 	element.replaceChildren(make("span", {}, `${label} : `), make("strong", {}, value));
 }
 
-/** The mode the package's status says, without its colours, or none. */
-export function modeIs(text) { labelled($("permissions"), "Mode", typeof text === "string" && text.trim() ? text : "inconnu"); }
+/** The mode the package's status names, in the page's words; unknown for none or a name the page does not know. */
+export function modeIs(name) { labelled($("permissions"), "Mode", typeof name === "string" && Object.hasOwn(MODE_NAMES, name) ? MODE_NAMES[name] : "inconnu"); }
 
 /** The context gauge: the share of the model's window the conversation takes, or unknown; the window's tokens are the atelier's. */
 function gaugeOf(usage) {

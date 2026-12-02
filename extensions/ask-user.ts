@@ -10,7 +10,11 @@ import { ask } from "./shared/dialogs.ts";
 import { printable, visible } from "./shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-const OTHER = "Autre réponse…";
+/**
+ * The labels ask_user adds to the model's options. What the user reads, never what a choice is
+ * known by: the answer is read back by its place in the list.
+ */
+export const ASK_USER_LABELS = { other: "Autre réponse…", freeText: " (saisie libre)" };
 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
@@ -46,12 +50,13 @@ export default function (pi: ExtensionAPI) {
 			const answer = await ask(ctx, async (ui): Promise<string | undefined> => {
 				if (options.length === 0) return ui.input(title);
 				const labels = options.map((option) => visible(option.description ? `${option.label} — ${option.description}` : option.label));
-				// The choice of a free answer is told from the model's options by its text: it takes one none of them has.
-				let other = OTHER;
-				while (labels.includes(other)) other = `${other} (saisie libre)`;
-				const choice = await ui.select(title, [...labels, other]);
-				const index = choice === undefined ? -1 : labels.indexOf(choice);
-				return index >= 0 ? options[index].label : choice === other ? ui.input(title) : undefined;
+				// The choice of a free answer comes after the model's options, and is known by that
+				// place. It reads unlike any of them, so that the user tells it apart.
+				let other = ASK_USER_LABELS.other;
+				while (labels.includes(other) && ASK_USER_LABELS.freeText !== "") other = `${other}${ASK_USER_LABELS.freeText}`;
+				const place = await ui.choose(title, [...labels, other]);
+				if (place === undefined) return undefined;
+				return place < options.length ? options[place].label : ui.input(title);
 			});
 			if (!answer?.trim()) {
 				return { content: [{ type: "text", text: "The user dismissed the question without answering." }], details: { answered: false } };

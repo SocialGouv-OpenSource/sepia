@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
-import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
+import { CHANGE_KEY, changeIn, markOf } from "../../extensions/shared/change.ts";
 import { ENV_GUI_HOST } from "../../extensions/shared/env.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, REPO_ROOT } from "../pi-under-test.ts";
 
@@ -515,7 +515,8 @@ describe("a pi the GUI's server marks as its own, or one an agent starts from su
 	});
 
 	it("is given the change it is asked about beside the question, the call as pi prepared it, and the change is taken away once answered: the edit allowed is made, the write refused is not", async () => {
-		const run = await runSession({
+		// A thread of the GUI's server, to which alone a change is published.
+		const sandbox = createSandbox({
 			script: { lead: [
 				// A pair beside the list: pi runs it too, and so the question and the change carry it.
 				{ tool: "edit", args: { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }], oldText: "gamma", newText: "PAYLOAD" } },
@@ -523,16 +524,25 @@ describe("a pi the GUI's server marks as its own, or one an agent starts from su
 				say("done"),
 			] },
 			files: { "notes.txt": "alpha\ngamma\n" },
-			answer: (request) => (request.title.includes("notes.txt") ? "Autoriser une fois" : "Refuser"),
 		});
+		sandbox.env[ENV_GUI_HOST] = "1";
+		const session = new Session(sandbox, (request) => (request.title.includes("notes.txt") ? "Autoriser une fois" : "Refuser"));
+		let transcript: Awaited<ReturnType<Session["prompt"]>>;
+		try {
+			transcript = await session.prompt("go");
+		} finally {
+			await session.close();
+		}
+		const run = { ...transcript, sandbox };
 		assert.equal(run.dialogs.length, 2);
 		const changes = run.widgets.filter((widget) => widget.key === CHANGE_KEY);
 		assert.deepEqual(changes.map((widget) => [widget.lines === undefined, widget.answered]), [[false, 0], [true, 1], [false, 1], [true, 2]]);
 		const [edit, , write] = changes.map((widget) => changeIn(widget.lines));
-		assert.deepEqual(edit && { ...edit, title: "", head: "", foot: "" }, { tool: "edit", path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }, { oldText: "gamma", newText: "PAYLOAD" }], title: "", head: "", foot: "" });
-		assert.deepEqual(write && { ...write, title: "", head: "", foot: "" }, { tool: "write", path: "refused.txt", content: "non\n", title: "", head: "", foot: "" });
-		// Each change is its own question's: the same title.
-		assert.deepEqual([edit?.title, write?.title], run.dialogs.map((dialog) => dialog.title));
+		assert.deepEqual(edit && { ...edit, id: "", head: "", foot: "" }, { tool: "edit", path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }, { oldText: "gamma", newText: "PAYLOAD" }], id: "", head: "", foot: "" });
+		assert.deepEqual(write && { ...write, id: "", head: "", foot: "" }, { tool: "write", path: "refused.txt", content: "non\n", id: "", head: "", foot: "" });
+		// Each change is its own question's: the question is marked with its identifier, another one each.
+		assert.deepEqual(run.dialogs.map((dialog) => markOf(dialog.title)?.id), [edit?.id, write?.id]);
+		assert.notEqual(edit?.id, write?.id);
 		assert.equal(readFileSync(path.join(run.sandbox.project, "notes.txt"), "utf8"), "beta\nPAYLOAD\n");
 		assert.equal(existsSync(path.join(run.sandbox.project, "refused.txt")), false);
 	});

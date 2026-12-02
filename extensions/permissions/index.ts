@@ -17,6 +17,7 @@
  * to the parent session over RPC.
  */
 
+import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,9 +38,9 @@ import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
 import { dataRootOf, runtimeFolderOf } from "../shared/data-root.ts";
 import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
-import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
+import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isGuiPage, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
-import { CHANGE_KEY, publishedChange, replacementsOf } from "../shared/change.ts";
+import { CHANGE_KEY, changeMark, publishedChange, replacementsOf } from "../shared/change.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
 import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
@@ -92,6 +93,8 @@ const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: "livrées ave
 
 const MODE_ENTRY = "sepia-permission-mode";
 const STATUS_KEY = "sepia-mode";
+/** The status that carries the mode by its name (a value of MODES) to the GUI's page, which draws it in the user's language. */
+export const MODE_ID_KEY = "sepia-mode-id";
 const PLAN_TOOL = "exit_plan_mode";
 
 /** Harness tools that talk to the user, the task list or other agents: never a permission question. */
@@ -113,6 +116,7 @@ const INTERNAL_TOOLS = new Set([
 /** Modes reachable with the cycle shortcut. Bypass needs an explicit choice. */
 const CYCLE: Mode[] = ["default", "acceptEdits", "plan", "auto"];
 
+/** What pi's terminal shows of each mode in its footer. Over RPC to the GUI's page the mode goes by its name (MODE_ID_KEY). */
 const MODE_LABELS: Record<Mode, string> = {
 	default: "demander",
 	acceptEdits: "⏵⏵ éditions acceptées",
@@ -121,7 +125,24 @@ const MODE_LABELS: Record<Mode, string> = {
 	bypass: "⏵⏵ sans contrôle",
 };
 
-const MODE_CHOICES: Record<Mode, string> = {
+/**
+ * The labels of the dialogs of this extension: what the user reads, never what a choice is
+ * known by. Each choice is read back by its place in its list.
+ */
+export const PERMISSION_LABELS = {
+	allowOnce: "Autoriser une fois",
+	deny: "Refuser",
+	denyWithFeedback: "Refuser et dire pourquoi",
+	alwaysForSession: (rule: string): string => `Toujours autoriser ${rule} — cette session`,
+	alwaysSaved: (rule: string): string => `Toujours autoriser ${rule} — enregistrer`,
+	/** What a choice calls a rule too wide to be repeated in it. */
+	proposedRule: "la règle proposée",
+	/** The approvals of a plan, the one that asks the most afterwards first, and the way back to planning. */
+	approvals: { default: "Approuver — demander à chaque action", acceptEdits: "Approuver — accepter les éditions", auto: "Approuver — continuer en mode auto" } as Record<"default" | "acceptEdits" | "auto", string>,
+	keepPlanning: "Continuer à planifier",
+};
+
+export const MODE_CHOICES: Record<Mode, string> = {
 	default: "default — demander avant chaque édition ou commande qui modifie",
 	acceptEdits: "acceptEdits — éditions du projet sans question, le reste demandé",
 	plan: "plan — lecture seule jusqu'à validation du plan",
@@ -176,14 +197,8 @@ const BASH_OUTPUT_FILE = /^pi-bash-[0-9a-f]+\.log$/;
 const SUBAGENT_READ_ONLY_PROMPT =
 	"Permission mode: read-only. Calls that edit files or change state are refused. Work with read-only tools and commands, and give your findings in your final message.";
 
-const ALLOW_ONCE = "Autoriser une fois";
-const DENY = "Refuser";
-const DENY_WITH_FEEDBACK = "Refuser et dire pourquoi";
-const alwaysForSession = (rule: string) => `Toujours autoriser ${rule} — cette session`;
-const alwaysSaved = (rule: string) => `Toujours autoriser ${rule} — enregistrer`;
 /** A rule wider than this is shown in the text of the dialog, not repeated in its choices, which must stay on screen. */
 const RULE_LABEL_COLUMNS = 60;
-const PROPOSED_RULE = "la règle proposée";
 
 /**
  * What an edit or a write would put in the file. Every replacement an edit runs: the ones of
@@ -890,6 +905,11 @@ export default function (pi: ExtensionAPI) {
 
 	function showMode(ctx: ExtensionContext): void {
 		if (!ctx.hasUI) return;
+		// The GUI's page is told the mode by its name and says it itself; it reads no label.
+		if (isGuiPage(ctx.mode)) {
+			ctx.ui.setStatus(MODE_ID_KEY, mode);
+			return;
+		}
 		const color = mode === "bypass" ? "error" : mode === "default" ? "dim" : "accent";
 		ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg(color, MODE_LABELS[mode]));
 	}
@@ -1120,35 +1140,39 @@ export default function (pi: ExtensionAPI) {
 		const asked = change === "" ? `Autorisation requise — ${visible(reason)}\n\n  ${what}${proposed}` : `${head}\n\n${change.slice(1)}${proposed}`;
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
-		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
+		const labels = PERMISSION_LABELS;
+		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: labels.allowOnce, action: "once" }];
 		if (rule !== undefined) {
-			const named = wide ? PROPOSED_RULE : rule;
-			options.push({ label: alwaysForSession(named), action: "session" });
-			if (!sessionOnly) options.push({ label: alwaysSaved(named), action: "save" });
+			const named = wide ? labels.proposedRule : rule;
+			options.push({ label: labels.alwaysForSession(named), action: "session" });
+			if (!sessionOnly) options.push({ label: labels.alwaysSaved(named), action: "save" });
 		}
-		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
-		// Over RPC the change goes beside the question as well, for a program that draws it as a
-		// change: with the title of the dialog that offers to allow, and away once it is answered.
+		options.push({ label: labels.deny, action: "deny" }, { label: labels.denyWithFeedback, action: "feedback" });
+		// Over RPC to the GUI's page the change goes beside the question as well, for the page to
+		// draw it as a change: bound to the dialog that offers to allow, and away once it is answered.
 		// A subagent's question goes whole to its caller, which relays the question alone.
 		let published = false;
-		const shows = change === "" || ctx.mode !== "rpc" || isSubagent() ? undefined : (title: string): void => {
-			const line = publishedChange(call.toolName, call.input, { title, head: printable(head), foot: printable(proposed) });
-			if (line === undefined) return;
+		const shows = change === "" || !isGuiPage(ctx.mode) || isSubagent() ? undefined : (): string | undefined => {
+			// The question and its change are bound by an identifier drawn for this question alone, which the title of the dialog that offers to allow ends with.
+			const id = randomUUID();
+			const line = publishedChange(call.toolName, call.input, { id, head: printable(head), foot: printable(proposed) });
+			if (line === undefined) return undefined;
 			ctx.ui.setWidget(CHANGE_KEY, [line]);
 			published = true;
+			return changeMark(id);
 		};
-		let choice: string | undefined;
+		let place: number | undefined;
 		try {
 			// A refusal ends the question from any page of it; only the last page offers to allow.
-			choice = await ui.select(
+			place = await ui.choose(
 				asked,
 				options.map((option) => option.label),
-				{ stops: [DENY, DENY_WITH_FEEDBACK], shows },
+				{ stops: [options.length - 2, options.length - 1], shows },
 			);
 		} finally {
 			if (published) ctx.ui.setWidget(CHANGE_KEY, undefined);
 		}
-		const action = options.find((option) => option.label === choice)?.action;
+		const action = place === undefined ? undefined : options[place].action;
 
 		if (action === "once") return undefined;
 		if (suggestedRule && (action === "session" || action === "save")) {
@@ -1165,7 +1189,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			return undefined;
 		}
-		return refusal(ui, choice === undefined ? "dismissed" : action === "feedback" ? "feedback" : "deny");
+		return refusal(ui, action === undefined ? "dismissed" : action === "feedback" ? "feedback" : "deny");
 	}
 
 	function classifierInput(ctx: ExtensionContext, call: ToolCall, toolCallId: string): ClassifierInput {
@@ -1416,12 +1440,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (!ctx.hasUI) throw new Error("Approving a plan needs an interactive session; none is attached.");
 			// The option under the cursor is the one that asks the most afterwards.
-			const approvals: [string, Mode][] = [
-				["Approuver — demander à chaque action", "default"],
-				["Approuver — accepter les éditions", "acceptEdits"],
-				["Approuver — continuer en mode auto", "auto"],
-			];
-			const keepPlanning = "Continuer à planifier";
+			const approvals = ["default", "acceptEdits", "auto"] as const;
 			// pi's terminal interface draws the plan above the dialog. Anywhere else the dialog
 			// carries it, so that what is approved has been read.
 			// The question and the feedback that may follow it are one turn: no other question
@@ -1430,14 +1449,16 @@ export default function (pi: ExtensionAPI) {
 				// pi's own terminal has drawn the plan with the call, unless the plan acts on the terminal.
 				const drawn = isPiTerminal(screenFacts(ctx.mode)) && !actsOnScreen(params.plan);
 				const question = drawn ? "Plan prêt. Que fait-on ?" : `Plan prêt. Que fait-on ?\n\n  ${visible(params.plan)}`;
-				const choice = await ui.select(question, [...approvals.map(([label]) => label), keepPlanning], { stops: [keepPlanning] });
-				const chosen = approvals.find(([label]) => label === choice);
+				const labels = PERMISSION_LABELS;
+				// Planning goes on from the last place, which ends the question from any page of it.
+				const place = await ui.choose(question, [...approvals.map((next) => labels.approvals[next]), labels.keepPlanning], { stops: [approvals.length] });
+				const chosen = place === undefined || place >= approvals.length ? undefined : approvals[place];
 				return { approved: chosen, feedback: chosen ? undefined : await ui.input("Que faut-il revoir dans le plan ?") };
 			});
 			if (approved) {
-				setMode(approved[1], ctx);
+				setMode(approved, ctx);
 				return {
-					content: [{ type: "text", text: `The user approved the plan. Permission mode is now ${approved[1]}. Implement the plan.` }],
+					content: [{ type: "text", text: `The user approved the plan. Permission mode is now ${approved}. Implement the plan.` }],
 					details: undefined,
 				};
 			}
@@ -1458,8 +1479,8 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	async function pickMode(ui: Dialogs): Promise<Mode | undefined> {
-		const choice = await ui.select(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
-		return MODES.find((name) => MODE_CHOICES[name] === choice);
+		const place = await ui.choose(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
+		return place === undefined ? undefined : MODES[place];
 	}
 
 	/** The rules in force, each under where it comes from: a file, this package, this session. */

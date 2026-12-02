@@ -32,16 +32,24 @@ const DISCOVERY_TIMEOUT_MS = 15_000;
 /** The largest models.json read. */
 const LARGEST_MODELS_FILE = 4 << 20;
 
-const API_CHOICES: [label: string, api: string][] = [
-	["openai-completions — Chat Completions (OpenAI, LiteLLM, vLLM, Ollama, LM Studio…)", "openai-completions"],
-	["openai-responses — API Responses d'OpenAI", "openai-responses"],
-	["anthropic-messages — API Messages d'Anthropic", "anthropic-messages"],
-	["google-generative-ai — API Gemini", "google-generative-ai"],
-];
+/** The protocols an endpoint may speak, in the order they are offered. */
+const APIS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const;
+/** Where an endpoint's key comes from, in the order offered. */
+const KEY_SOURCES = ["env", "login", "none"] as const;
 
-const KEY_ENV = "Variable d'environnement (recommandé)";
-const KEY_LOGIN = "Clé saisie plus tard avec /login";
-const KEY_NONE = "Aucune clé (serveur local)";
+/**
+ * The labels of the choices of /provider add: what the user reads, never what a choice is known
+ * by. Each choice is read back by its place in its list.
+ */
+export const PROVIDER_LABELS = {
+	apis: {
+		"openai-completions": "openai-completions — Chat Completions (OpenAI, LiteLLM, vLLM, Ollama, LM Studio…)",
+		"openai-responses": "openai-responses — API Responses d'OpenAI",
+		"anthropic-messages": "anthropic-messages — API Messages d'Anthropic",
+		"google-generative-ai": "google-generative-ai — API Gemini",
+	} as Record<(typeof APIS)[number], string>,
+	keys: { env: "Variable d'environnement (recommandé)", login: "Clé saisie plus tard avec /login", none: "Aucune clé (serveur local)" } as Record<(typeof KEY_SOURCES)[number], string>,
+};
 
 interface ModelsFile {
 	$schema?: string;
@@ -205,9 +213,9 @@ export default function (pi: ExtensionAPI) {
 				const count = available.filter((model) => model.provider === name).length;
 				return `${name} — ${count} modèle${count > 1 ? "s" : ""}${name === ctx.model?.provider ? " (actuel)" : ""}`;
 			});
-			const choice = await ui.select("Provider", labels);
-			if (choice === undefined) return;
-			provider = providers[labels.indexOf(choice)];
+			const place = await ui.choose("Provider", labels);
+			if (place === undefined) return;
+			provider = providers[place];
 		} else if (!providers.includes(provider)) {
 			notify(ctx, `Provider inconnu ou sans identifiants. Disponibles : ${providers.join(", ")}`, "error");
 			return;
@@ -225,9 +233,9 @@ export default function (pi: ExtensionAPI) {
 				const current = candidate.provider === ctx.model?.provider && candidate.id === ctx.model?.id ? " (actuel)" : "";
 				return `${candidate.id}${name}${current}`;
 			});
-			const choice = await ui.select(`Modèle de ${provider}`, labels);
-			if (choice === undefined) return;
-			model = models[labels.indexOf(choice)];
+			const place = await ui.choose(`Modèle de ${provider}`, labels);
+			if (place === undefined) return;
+			model = models[place];
 		}
 		if (await pi.setModel(model)) notify(ctx, `Modèle actif : ${model.provider}/${model.id}`, "info");
 		else notify(ctx, `Impossible d'activer ${model.provider}/${model.id} : identifiants manquants.`, "error");
@@ -265,14 +273,15 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
-		const apiChoice = await ui.select("Protocole de l'endpoint", API_CHOICES.map(([label]) => label));
-		const api = API_CHOICES.find(([label]) => label === apiChoice)?.[1];
-		if (!api) return;
+		const apiPlace = await ui.choose("Protocole de l'endpoint", APIS.map((name) => PROVIDER_LABELS.apis[name]));
+		if (apiPlace === undefined) return;
+		const api = APIS[apiPlace];
 
-		const keyChoice = await ui.select("D'où vient la clé d'API ?", [KEY_ENV, KEY_LOGIN, KEY_NONE]);
-		if (keyChoice === undefined) return;
+		const keyPlace = await ui.choose("D'où vient la clé d'API ?", KEY_SOURCES.map((source) => PROVIDER_LABELS.keys[source]));
+		if (keyPlace === undefined) return;
+		const keyChoice = KEY_SOURCES[keyPlace];
 		let keyVariable: string | undefined;
-		if (keyChoice === KEY_ENV) {
+		if (keyChoice === "env") {
 			// An identifier may start with a digit, the name of a variable may not.
 			const suggested = `${/^\d/.test(id) ? "_" : ""}${id.toUpperCase().replace(/-/g, "_")}_API_KEY`;
 			keyVariable = (await ui.input("Nom de la variable d'environnement", suggested))?.trim() || suggested;
@@ -310,13 +319,13 @@ export default function (pi: ExtensionAPI) {
 			name,
 			baseUrl,
 			api,
-			...(keyVariable ? { apiKey: `$${keyVariable}` } : keyChoice === KEY_NONE ? { apiKey: "none" } : {}),
+			...(keyVariable ? { apiKey: `$${keyVariable}` } : keyChoice === "none" ? { apiKey: "none" } : {}),
 			models: modelIds.map((modelId) => ({ id: modelId, reasoning, input: images ? ["text", "image"] : ["text"], contextWindow })),
 		};
 		writeModelsFile(file, { ...content, providers: { ...content.providers, [id]: provider } });
 
 		const next =
-			keyChoice === KEY_LOGIN
+			keyChoice === "login"
 				? `Lance /login ${id} pour enregistrer la clé.`
 				: keyVariable && !process.env[keyVariable]
 					? `Exporte ${keyVariable} avant de lancer pi : la variable est vide dans ce processus.`

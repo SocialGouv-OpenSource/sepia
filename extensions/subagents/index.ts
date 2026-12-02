@@ -369,10 +369,8 @@ export default function (pi: ExtensionAPI) {
 			switch (request.method) {
 				case "select": {
 					// The child gets back the option it sent, found by its place in the list.
-					const labels = request.options.map((option, index) => `${visible(option)}${request.options.findIndex((other) => visible(other) === visible(option)) === index ? "" : ` (${index + 1})`}`);
-					const chosen = await ui.select(titled(request.title), labels, options);
-					const index = chosen === undefined ? -1 : labels.indexOf(chosen);
-					return index === -1 ? cancelled : { type: "extension_ui_response", id: request.id, value: request.options[index] };
+					const place = await ui.choose(titled(request.title), request.options.map(visible), options);
+					return place === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value: request.options[place] };
 				}
 				case "confirm":
 					return { type: "extension_ui_response", id: request.id, confirmed: await ui.confirm(titled(request.title), printable(request.message), options) };

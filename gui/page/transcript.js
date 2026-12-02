@@ -29,8 +29,8 @@ import { messageBlocks, putText, withoutColours } from "/text.js";
 const LABELS = { user: "Vous", assistant: "Assistant", toolResult: "Résultat de l’outil", custom: "Information" };
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
 const CUSTOM = Object.freeze({ "sepia-agent-result": "Rapport d’un agent en arrière-plan", "sepia-team-message": "Message d’un agent" });
-/** The package's mode, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
-const MODE = "setStatus:sepia-mode";
+/** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
+const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
 /** Each kind of pi's queue, by when pi delivers its messages. */
 const QUEUED = { steering: "part après le tour en cours", followUp: "part à la fin de l’exécution" };

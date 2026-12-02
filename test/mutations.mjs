@@ -9,6 +9,7 @@ import { mutations as packageMutations } from "./mutations-l9b-package.mjs";
 import { guiMutations } from "./mutations-gui.mjs";
 import { reviewMutations } from "./mutations-review.mjs";
 import { languageMutations } from "./mutations-language.mjs";
+import { mutations as lotU0Idsext } from "./mutations-u0-idsext.mjs";
 
 /** Defects planted for the guards of the second review round, kept as data: each `find` is exact text. */
 const hardeningMutations = JSON.parse(readFileSync(new URL("./mutations-hardening.json", import.meta.url), "utf8"));
@@ -38,6 +39,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...guiMutations,
+	...lotU0Idsext,
 	...desktopMutations,
 	...packageMutations,
 	...languageMutations,

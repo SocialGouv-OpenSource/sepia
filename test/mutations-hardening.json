@@ -774,7 +774,7 @@
 	{
 		"name": "a question that was closed is reported as a refusal by the user",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn refusal(ui, choice === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
+		"find": "\t\treturn refusal(ui, action === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
 		"replace": "\t\treturn refusal(ui, action === \"feedback\" ? \"feedback\" : \"deny\");",
 		"expect": "tells the model that a question was closed, not that the user refused",
 		"tests": [
@@ -1687,8 +1687,8 @@
 	{
 		"name": "a choice that stops a question on a page of it is no answer",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tif (\"stopped\" in shown) return stopLabels ? asGiven(shown.stopped) : undefined;",
-		"replace": "\t\t\tif (\"stopped\" in shown) return undefined;",
+		"find": "\t\tif (\"stopped\" in shown) return stopLabels ? placeOf(shown.stopped) : undefined;",
+		"replace": "\t\tif (\"stopped\" in shown) return undefined;",
 		"expect": "end the question at the choice that stops it, on whatever page"
 	},
 	{
@@ -2215,8 +2215,8 @@
 	{
 		"name": "the choices of a dialog reach the screen as they were given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tconst spelled = options.map(oneItem);",
-		"replace": "\t\t\tconst spelled = [...options];",
+		"find": "\t\tconst spelled = options.map(oneItem);",
+		"replace": "\t\tconst spelled = [...options];",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{
@@ -2982,7 +2982,7 @@
 	{
 		"name": "the free answer takes the name of a choice of the model",
 		"file": "extensions/ask-user.ts",
-		"find": "\t\t\t\twhile (labels.includes(other)) other = `${other} (saisie libre)`;\n",
+		"find": "\t\t\t\twhile (labels.includes(other) && ASK_USER_LABELS.freeText !== \"\") other = `${other}${ASK_USER_LABELS.freeText}`;\n",
 		"replace": "",
 		"expect": "keeps a free answer apart from the model's own choices, whatever they are called"
 	},

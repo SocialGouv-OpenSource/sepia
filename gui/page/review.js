@@ -3,10 +3,11 @@
 // edits and writes.
 //
 // The permission extension publishes the change it asks about beside its question, over RPC, as
-// a widget of a key no model writes, with the title of the question (extensions/shared/change.ts,
-// read here at the URL the server serves it at). The page draws a diff for the question whose
-// title is that title, and any other question as its text: one a model writes in the shape of a
-// change is never drawn as one. A change of more than MAX_DIFF_ROWS lines is drawn as the
+// a widget of a key no model writes, with an identifier drawn for that question alone, which the
+// question's title ends with (extensions/shared/change.ts, read here at the URL the server serves
+// it at). The page draws a diff for the question marked with that identifier, without its mark,
+// and any other question as its text: one a model writes in the shape of a change, or with a mark
+// of its own, is never drawn as one. A change of more than MAX_DIFF_ROWS lines is drawn as the
 // question's text, which holds it whole: nothing is approved that was not on screen.
 //
 // The changes of the session come from what pi says of each edit it ran, the diff it computed on
@@ -18,7 +19,7 @@
 // records a snapshot left out, may have held a change: the view says so rather than stay
 // silent. The block of a diff is made once, and held while its change is drawn in the view
 // alone.
-import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
+import { CHANGE_KEY, changeIn, markOf } from "../../extensions/shared/change.ts";
 import { grouped, headOf, MAX_CHANGES, MAX_DIFF_ROWS, MAX_CALL_FILES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS } from "/bounds.js";
 import { changesAre } from "/atelier.js";
 import { $, make, set } from "/dom.js";
@@ -35,6 +36,12 @@ export function isChange(record) { return record?.method === "setWidget" && reco
 
 /** The change published beside the question, from the lines of its widget or the thread's state; anything else, or nothing, is none. */
 export function changeIs(lines) { change = changeIn(lines); }
+
+/** The title of a question without its mark, when the change published is this question's own (the same identifier); none otherwise. */
+function ownTitle(request) {
+	const marked = markOf(request?.title);
+	return change !== undefined && marked !== undefined && marked.id === change.id ? marked.title : undefined;
+}
 
 /** The rows of one replacement: the lines both texts begin and end with as they are, the others taken out then put in. */
 function replaced({ oldText, newText }) {
@@ -57,7 +64,7 @@ function replaced({ oldText, newText }) {
  * when no change is published for it.
  */
 export function changeDelta(request) {
-	if (change === undefined || change.title !== request?.title) return undefined;
+	if (ownTitle(request) === undefined) return undefined;
 	const parts = change.tool === "edit" ? change.edits.map(replaced) : [change.content.split("\n").map((text) => ["add", text])];
 	let plus = 0;
 	let minus = 0;
@@ -77,13 +84,14 @@ function linesOf(text) {
 }
 
 /**
- * What a question says: when the change published is this question's own (the same title), the
- * reason and the call, the change as a diff of its lines, and a rule offered in full; otherwise,
- * or for a change of more than MAX_DIFF_ROWS lines, its text.
+ * What a question says: when the change published is this question's own (the same identifier),
+ * the reason and the call, the change as a diff of its lines, and a rule offered in full;
+ * otherwise its text, and for a change of more than MAX_DIFF_ROWS lines its text without its mark.
  */
 export function questionText(request) {
-	const title = make("h3", {}, request.title);
-	if (change === undefined || change.title !== request.title) return [title];
+	const own = ownTitle(request);
+	if (own === undefined) return [make("h3", {}, request.title)];
+	const title = make("h3", {}, own);
 	// A write's content is all new: pi's write gives no diff, and the page reads no file.
 	const parts = change.tool === "edit" ? change.edits.map(replaced) : [change.content.split("\n").map((text) => ["add", text])];
 	const rows = parts.reduce((sum, part) => sum + part.length, 0);

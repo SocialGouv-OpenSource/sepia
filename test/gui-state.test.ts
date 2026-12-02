@@ -36,7 +36,7 @@ describe("the state the GUI holds of a thread", () => {
 	});
 	it("holds the change published beside the question apart from the widgets, whole or not at all, at several sizes, and lets it go when it is taken away or the child ends", () => {
 		// ASCII alone, which the line carries as it is: a character beyond is written out (test/dialogs-and-state.test.ts).
-		const asked = { title: "Autorisation requise - x", head: "Autorisation requise", foot: "" };
+		const asked = { id: "0f1e2d3c-4b5a-4968-8776-655443322110", head: "Autorisation requise", foot: "" };
 		const line = (length: number) => JSON.stringify({ tool: "write", path: "a.txt", content: "c".repeat(length), ...asked });
 		const room = MAX_CHANGE - line(0).length;
 		const published = publishedChange("write", { path: "a.txt", content: "c".repeat(room) }, asked)!;
@@ -86,7 +86,7 @@ describe("the state the GUI holds of a thread", () => {
 			// The calls that hold their output last are agent calls, each with twice the rows a card shows, every text at twice its bound.
 			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })),
 			// The change published beside a question, at its bound, every character one JSON writes out.
-			widget(CHANGE_KEY, [publishedChange("write", { path: "a", content: "\x01".repeat(MAX_CHANGE / 6 - 100) }, { title: "t", head: "h", foot: "" })]));
+			widget(CHANGE_KEY, [publishedChange("write", { path: "a", content: "\x01".repeat(MAX_CHANGE / 6 - 100) }, { id: "0f1e2d3c-4b5a-4968-8776-655443322110", head: "h", foot: "" })]));
 		assert.ok((most.change?.[0].length ?? 0) > MAX_CHANGE - 1000, "the change is held at its bound");
 		assert.ok((most.calls as Snapshot["calls"]).filter((held) => held.agents?.rows.length === MAX_AGENT_ROWS).length === MAX_TAILS);
 		assert.ok(Buffer.byteLength(JSON.stringify(most)) < 3_000_000, String(Buffer.byteLength(JSON.stringify(most))));

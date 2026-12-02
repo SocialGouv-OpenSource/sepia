@@ -13,7 +13,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../../gui/server.ts";
 import { CSP } from "../../gui/security.ts";
-import { CHANGE_KEY, publishedChange } from "../../extensions/shared/change.ts";
+import { CHANGE_KEY, changeMark, publishedChange } from "../../extensions/shared/change.ts";
 
 export const now = Date.now();
 const min = 60_000;
@@ -32,9 +32,10 @@ const editArgs = { path: "gui/page/dom.js", edits: [
 	{ oldText: "// The images of a message: each its canvas, shown at its size (images.js).", newText: "// The images of a message: each its canvas, shown smaller than it is drawn (images.js)." },
 	{ oldText: "\tconst element = document.createElement(tag);", newText: "\t// An element of an icon is made in the namespace of SVG.\n\tconst element = OF_AN_ICON.has(tag) ? document.createElementNS(SVG, tag) : document.createElement(tag);" },
 ] };
-const title = "Autorisation requise — Modifie un fichier du projet\n  edit gui/page/dom.js\n\n(la modification)";
+const id = "0f1e2d3c-4b5a-4968-8776-655443322110";
+const title = `Autorisation requise — Modifie un fichier du projet\n  edit gui/page/dom.js\n\n(la modification)\n\n${changeMark(id)}`;
 const head = "Autorisation requise — Modifie un fichier du projet\n  edit gui/page/dom.js";
-const change = publishedChange("edit", editArgs, { title, head, foot: "" })!;
+const change = publishedChange("edit", editArgs, { id, head, foot: "" })!;
 const permission = { id: "q1", method: "select", title, options: ["Autoriser une fois", "Toujours autoriser edit(gui/page/**) — cette session", "Toujours autoriser edit(gui/page/**) — enregistrer", "Refuser", "Refuser et dire pourquoi"] };
 const second = { id: "q2", method: "select", title: "reviewer-b demande : faut-il garder la colonne « clé » ?", options: ["Oui", "Non"] };
 const runs = [
@@ -86,7 +87,7 @@ const events = [
 	{ type: "extension_ui_request", id: "w", method: "setWidget", widgetKey: CHANGE_KEY, widgetLines: [change] },
 ];
 const state = {
-	statuses: [{ key: "sepia-mode", text: "default" }],
+	statuses: [{ key: "sepia-mode-id", text: "default" }],
 	widgets: [{ key: "sepia-todo", lines: ["☑ Lire cards.js et les enregistrements imbriqués de pi", "☑ Écrire le test des cartes par type", "▶ Table KINDS et kindOf() dans cards.js", "☐ Icônes : icon() et la table fermée de dom.js", "☐ Mutations des gardes, puis la suite GUI"] }],
 	change: [change], running: true, compacting: false,
 	calls: [

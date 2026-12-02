@@ -177,7 +177,7 @@ describe("the page the GUI server serves", () => {
 			const imported = await served(new URL(specifier, `${gui.origin}/review.js`));
 			assert.doesNotMatch(imported, /^import /m, `${specifier} imports nothing`);
 			const page = await import(`data:text/javascript,${encodeURIComponent(imported)}`) as { changeIn(lines: unknown): unknown; CHANGE_KEY: string };
-			const asked = { title: "t", head: "h", foot: "f" };
+			const asked = { id: "0f1e2d3c-4b5a-4968-8776-655443322110", head: "h", foot: "f" };
 			for (const lines of [[publishedChange("edit", { path: "a", edits: [{ oldText: "x", newText: "y" }] }, asked)], [publishedChange("write", { path: "a", content: "c" }, asked)], ["{"], [JSON.stringify({ tool: "edit", path: "a", edits: [null], ...asked })], undefined]) {
 				assert.deepEqual(page.changeIn(lines), changeIn(lines), JSON.stringify(lines));
 			}

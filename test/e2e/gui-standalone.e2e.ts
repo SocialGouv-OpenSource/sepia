@@ -214,7 +214,10 @@ describe("the carried GUI server and its independently verified children", { ski
 		try {
 			const thread = await gui.newThread(); const stream = await gui.events(thread);
 			try {
-				assert.match(JSON.stringify(await stream.until((r) => r.type === "snapshot")), /⏸ plan/);
+				// The mode reaches the GUI by its name alone (sepia-mode-id), never by the label pi's terminal shows.
+				const statuses = ((await stream.until((r) => r.type === "snapshot")).state as { statuses: { key: string; text: string }[] }).statuses;
+				assert.deepEqual(statuses.filter((status) => status.key === "sepia-mode-id").map((status) => status.text), ["plan"]);
+				assert.deepEqual(statuses.filter((status) => status.key === "sepia-mode"), []);
 				for (const command of [{ type: "bash", command: "touch planned.txt" }, { type: "prompt", message: "/mode acceptEdits" }, { type: "prompt", message: "/permissions acceptEdits" }, { type: "prompt", message: "/reload" }]) assert.equal((await gui.api("command", { thread, command })).status, 403);
 				await gui.command(thread, { type: "prompt", message: "go" }); await stream.until((r) => r.type === "agent_settled" || dialogs(r).length > 0);
 				assert.equal(existsSync(path.join(f.sandbox.project, "planned.txt")), false); assert.ok(!stream.records.some((r) => dialogs(r).length));

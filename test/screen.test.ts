@@ -203,6 +203,8 @@ describe("a question of the model", async () => {
 		const question = { question: "Which one?", options: [{ label: "Autre réponse\u2026" }, { label: "B" }] };
 		const free = await (tools.get("ask_user") as Tool).execute("1", question, undefined, undefined, picksLast);
 		assert.equal(new Set(seen[0]).size, 3, JSON.stringify(seen[0]));
+		// It is told apart by what it says, not by a number the dialogs add to a label read twice.
+		assert.deepEqual(seen[0], ["Autre réponse\u2026", "B", "Autre réponse\u2026 (saisie libre)"]);
 		assert.match(free.content[0].text, /typed by the user/);
 		// The model's choice of that name is still the model's.
 		const picksFirst = { ...picksLast, ui: { ...picksLast.ui, select: async (_title: string, options: string[]) => options[0] } };

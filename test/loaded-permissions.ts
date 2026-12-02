@@ -20,6 +20,12 @@ export interface Loaded {
 	seen: ({ widget: string; lines: string[] | undefined } | { select: string })[];
 	/** The commands the extension registered, by name. */
 	commands: Map<string, (args: string, ctx: unknown) => unknown>;
+	/** The tools the extension registered, by name. */
+	tools: Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>;
+	/** The statuses set, in order: a key and its text, none where it was taken away. */
+	statuses: { key: string; text: string | undefined }[];
+	/** The module this instance was loaded from: its exports are this instance's own. */
+	module: Record<string, unknown>;
 	ctx: () => unknown;
 }
 
@@ -48,14 +54,18 @@ let loads = 0;
  * A fresh instance of the extension, started in `project` in the mode given. Every question is
  * refused, unless `answer` chooses. `from` is the root of the package the extension is loaded
  * from, this checkout unless another copy is named: what the extension finds of itself
- * (`import.meta.url`) is that copy. `screen` is the mode pi runs in (RPC unless told).
+ * (`import.meta.url`) is that copy. `screen` is the mode pi runs in (RPC unless told). A text
+ * asked for is `typed`, none unless told.
  */
-export async function load(project: string, mode: string, { from, answer, screen = "rpc" }: { from?: string; answer?: (title: string, options: string[]) => string; screen?: string } = {}): Promise<Loaded> {
+export async function load(project: string, mode: string, { from, answer, screen = "rpc", typed }: { from?: string; answer?: (title: string, options: string[]) => string; screen?: string; typed?: string } = {}): Promise<Loaded> {
 	const entry = from === undefined ? new URL("../extensions/permissions/index.ts", import.meta.url).href : pathToFileURL(path.join(from, "extensions", "permissions", "index.ts")).href;
 	// The extension keeps its state in its closure: each load is a module of its own.
-	const { default: permissions } = (await import(`${entry}?load=${loads++}`)) as { default: (pi: unknown) => void };
+	const module = (await import(`${entry}?load=${loads++}`)) as { default: (pi: unknown) => void } & Record<string, unknown>;
+	const permissions = module.default;
 	const handlers = new Map<string, Handler>();
 	const commands = new Map<string, (args: string, ctx: unknown) => unknown>();
+	const tools: Loaded["tools"] = new Map();
+	const statuses: Loaded["statuses"] = [];
 	const entries: unknown[] = [];
 	const pi = new Proxy(
 		{},
@@ -63,6 +73,7 @@ export async function load(project: string, mode: string, { from, answer, screen
 			get: (_target, name) => {
 				if (name === "on") return (event: string, handler: Handler) => handlers.set(event, handler);
 				if (name === "registerCommand") return (command: string, options: { handler: (args: string, ctx: unknown) => unknown }) => commands.set(command, options.handler);
+				if (name === "registerTool") return (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) => tools.set(tool.name, tool);
 				if (name === "appendEntry") return (customType: string, data: unknown) => entries.push({ type: "custom", customType, data });
 				if (name === "getAllTools" || name === "getActiveTools") return () => [];
 				// What pi lists: each command with the file of the extension that registered it.
@@ -81,7 +92,7 @@ export async function load(project: string, mode: string, { from, answer, screen
 	const ui = {
 		theme,
 		notify: (text: string) => shown.push(text),
-		setStatus: () => undefined,
+		setStatus: (key: string, text: string | undefined) => { statuses.push({ key, text }); },
 		setWidget: (widget: string, lines: string[] | undefined) => { seen.push({ widget, lines }); },
 		select: async (title: string, options: string[]) => {
 			dialogs.push({ title, options });
@@ -89,13 +100,13 @@ export async function load(project: string, mode: string, { from, answer, screen
 			return answer?.(title, options) ?? "Refuser";
 		},
 		confirm: none,
-		input: none,
+		input: async () => typed,
 		editor: none,
 	};
 	const sessionManager = { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => entries };
 	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: screen, isProjectTrusted: () => false, sessionManager });
 	await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx());
-	return { handlers, shown, dialogs, seen, commands, ctx };
+	return { handlers, shown, dialogs, seen, commands, tools, statuses, module, ctx };
 }
 
 /** One call through the extension: whether a question was put, and the reason of a refusal. */
