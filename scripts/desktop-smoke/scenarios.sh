@@ -403,18 +403,16 @@ drag_onto() {
 # file manager gives a file and a browser a link) and dropped at x,y.
 drag_uri() {
 	"$SMOKE_TOOLS/dragsource" "$1" 0 380 > "$R/dragsource.log" 2>&1 &
-	local source=$! s
-	within 5000 source_up || { log "no drag source"; kill "$source" 2>/dev/null; return 1; }
-	s=$(xdotool search --onlyvisible --name '^source$' | head -1)
-	local X Y WIDTH HEIGHT WINDOW SCREEN
-	eval "$(settled "$s")"
+	local source=$! X Y WIDTH HEIGHT WINDOW SCREEN placed
+	placed=$(source_placed) || { end_source "$source"; return 1; }
+	eval "$placed"
 	# A first drag of the source, onto the screen's empty ground, where no window takes it: the
 	# first drag of a session is not always offered to the window it ends on.
 	if [ ! -e "$R/warmed" ]; then drag_from "$X" "$Y" 1430 890; touch "$R/warmed"; fi
 	drag_from "$X" "$Y" "$2" "$3"
 	log "dragged $1 onto $2,$3"
 	sleep 2
-	kill "$source" 2>/dev/null
+	end_source "$source"
 }
 # drag_from <x> <y> <to-x> <to-y>: the pointer pressed on the source at x,y, moved in steps, let go.
 drag_from() {
@@ -429,6 +427,21 @@ drag_from() {
 	sleep 0.5
 }
 source_up() { xdotool search --onlyvisible --name '^source$' > /dev/null 2>&1; }
+source_gone() { ! source_up; }
+# source_placed: the geometry of the drag source's window, once it is up and placed, as `geometry`
+# gives it; nothing and a failure when no window of it is found.
+source_placed() {
+	local s placed
+	within 5000 source_up && s=$(xdotool search --onlyvisible --name '^source$' | head -1) && [ -n "$s" ] && placed=$(settled "$s") && [ -n "$placed" ] \
+		|| { log "no drag source"; return 1; }
+	echo "$placed"
+}
+# end_source <pid>: the drag source ended and its window gone from the screen, so that the next
+# gesture finds its own source and not this one.
+end_source() {
+	kill "$1" 2>/dev/null; wait "$1" 2>/dev/null
+	within 5000 source_gone || log "a drag source's window stays on screen"
+}
 # view_drawn <shot> <window> <scheme>: the desktop's view of a state is drawn in the window.
 view_drawn() {
 	local X Y WIDTH HEIGHT WINDOW SCREEN
@@ -808,11 +821,9 @@ s22() {
 # on the screen's ground outside the window (the user changes their mind).
 drag_over_and_out() {
 	"$SMOKE_TOOLS/dragsource" "$1" 0 380 > "$R/dragsource.log" 2>&1 &
-	local source=$! s step
-	within 5000 source_up || { log "no drag source"; kill "$source" 2>/dev/null; return 1; }
-	s=$(xdotool search --onlyvisible --name '^source$' | head -1)
-	local X Y WIDTH HEIGHT WINDOW SCREEN
-	eval "$(settled "$s")"
+	local source=$! step X Y WIDTH HEIGHT WINDOW SCREEN placed
+	placed=$(source_placed) || { end_source "$source"; return 1; }
+	eval "$placed"
 	xdotool mousemove --sync $((X + 30)) $((Y + 30)); sleep 0.3
 	xdotool mousedown 1; sleep 0.4
 	for step in 1 2 3 4 5 6 7 8; do xdotool mousemove --sync $(( X + 30 + ($2 - X - 30) * step / 8 )) $(( Y + 30 + ($3 - Y - 30) * step / 8 )); sleep 0.12; done
@@ -822,7 +833,7 @@ drag_over_and_out() {
 	xdotool mouseup 1
 	sleep 0.6
 	log "dragged $1 over $2,$3 and let go outside"
-	kill "$source" 2>/dev/null
+	end_source "$source"
 }
 
 s23() {
