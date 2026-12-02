@@ -152,9 +152,12 @@ export class Session {
 	private settled: (() => void) | undefined;
 	private settleCount = 0;
 	private exit: string | undefined;
+	/** How long a run may take to settle: a real model's sessions are given longer than the scripted ones. */
+	private readonly settleMs: number;
 
 	/** `saved` keeps the session in a file under the sandbox agent directory, so that a later process can continue it. */
-	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean } = {}) {
+	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean; settleMs?: number } = {}) {
+		this.settleMs = options.settleMs ?? SETTLE_TIMEOUT_MS;
 		const pi = piStart(["--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs]);
 		const structured = new Map<string, unknown>();
 		this.process = new AgentProcess({
@@ -207,11 +210,11 @@ export class Session {
 	/** Wait until the session has settled `count` more times: once per run it starts. */
 	private async waitForSettles(count: number): Promise<void> {
 		const target = this.settleCount + count;
-		const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+		const deadline = Date.now() + this.settleMs;
 		while (this.settleCount < target) {
 			if (this.exit) throw new Error(this.exit);
 			const remaining = deadline - Date.now();
-			if (remaining <= 0) throw new Error(`The session did not settle within ${SETTLE_TIMEOUT_MS} ms.\n${JSON.stringify(this.transcript, null, 1)}\n${this.process.stderr}`);
+			if (remaining <= 0) throw new Error(`The session did not settle within ${this.settleMs} ms.\n${JSON.stringify(this.transcript, null, 1)}\n${this.process.stderr}`);
 			await new Promise<void>((resolve) => {
 				const timer = setTimeout(resolve, Math.min(remaining, 250));
 				this.settled = () => {
@@ -237,7 +240,7 @@ export class Session {
 
 	/** Poll until `predicate` holds, for effects that arrive between runs. */
 	async until(predicate: (transcript: Transcript) => boolean, what: string): Promise<Transcript> {
-		const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+		const deadline = Date.now() + this.settleMs;
 		while (!predicate(this.transcript)) {
 			if (this.exit) throw new Error(this.exit);
 			if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.\n${JSON.stringify(this.transcript, null, 1)}\n${this.process.stderr}`);

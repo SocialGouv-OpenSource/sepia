@@ -2986,6 +2986,12 @@ Run for it: `task deb` and `task test:deb` with both binaries built, the 27 muta
 `scripts/deb.mjs` and `debian/control` (seven new, `deb-name` of `test/mutations-l9b-package.mjs`),
 the stale check, types. Not run: the gate (the package's files alone).
 
+Then `task test:real` on `197a51b` (OpenCode Go, `glm-5.3` and `kimi-k3`): the seven scenarios held,
+two of them past the 60 s the scripted sessions are given: auto mode once (35 s on its second run),
+and the browser agent through Playwright every time (94 to 105 s). A real model's sessions are given
+180 s since (`settleMs` of the harness's `Session`, `SEPIA_E2E_TIMEOUT_MS` still overriding); the
+scripted ones keep their 60 s.
+
 Known and still open:
 - The built-in denies on the interface's folders follow the session's environment only: a desktop
   started with another `XDG_RUNTIME_DIR` or `XDG_DATA_HOME` keeps its files where they do not look,

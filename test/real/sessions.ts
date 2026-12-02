@@ -21,6 +21,8 @@ import { REPO_ROOT } from "../pi-under-test.ts";
 const MODEL = process.env.REAL_MODEL ?? "opencode-go/glm-5.3";
 /** Another model the same credentials reach, for the switch in a session. */
 const OTHER_MODEL = process.env.REAL_OTHER_MODEL ?? "opencode-go/kimi-k3";
+/** A real model takes longer than the scripted one: the browser agent's session took 105 s on 2026-12-02, past the 60 s of the scripted ones. */
+const SETTLE_MS = Number(process.env.SEPIA_E2E_TIMEOUT_MS) || 180_000;
 
 const ALLOW_ONCE = "Autoriser une fois";
 const DENY = "Refuser";
@@ -50,7 +52,7 @@ const short = (text: string, most = 220) => text.replace(/\s+/g, " ").slice(0, m
 async function run(name: string, options: { files?: Record<string, string>; args?: string[]; prompts: string[]; answer?: (dialog: Dialog) => string | boolean | undefined; checks: (seen: { transcript: Awaited<ReturnType<InstanceType<typeof Session>["prompt"]>>; project: string }) => [string, boolean][] }): Promise<boolean> {
 	const box = sandbox(options.files);
 	const answer = options.answer ?? ((dialog: Dialog) => (dialog.options?.includes(ALLOW_ONCE) ? ALLOW_ONCE : undefined));
-	const session = new Session(box, answer, ["--model", MODEL, ...(options.args ?? [])]);
+	const session = new Session(box, answer, ["--model", MODEL, ...(options.args ?? [])], { settleMs: SETTLE_MS });
 	const started = Date.now();
 	let ok = true;
 	console.log(`\n=== ${name} (${MODEL}${options.args ? `, ${options.args.join(" ")}` : ""})`);
