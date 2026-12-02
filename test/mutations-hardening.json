@@ -2222,8 +2222,8 @@
 	{
 		"name": "two choices of a dialog may read the same",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "(spelled.indexOf(label) === index ? label : `${label} (${index + 1})`)",
-		"replace": "label",
+		"find": "while (taken.has(distinct) || readsAsNextPage(distinct))",
+		"replace": "while (readsAsNextPage(distinct))",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{

@@ -15,7 +15,7 @@ import { locate } from "../extensions/permissions/paths.ts";
 import { findMatchingRule, markedToolNames, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
 import { textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { CHANGE_KEY, type Change, changeIn, changeMark, MAX_CHANGE, markOf, publishedChange } from "../extensions/shared/change.ts";
-import { ask, GUI_PAGE } from "../extensions/shared/dialogs.ts";
+import { ask, distinctLabels, GUI_PAGE } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, MODE_FILE, showing } from "../extensions/shared/state.ts";
 import { actsOnScreen, CONTINUES, DEFAULT_PAGE, dialogPages, displayWidth, editable, pageFor, pages, scrolledPages, visible } from "../extensions/shared/visible.ts";
 import { DialogQueue, MAX_PENDING_BYTES, type RecordData } from "../gui/dialogs.ts";
@@ -500,6 +500,23 @@ describe("the dialogs a conversation is given", () => {
 		assert.deepEqual([paged.asked[2].options, paged.place], [CHOICES, 1]);
 		const stopped = await told(undefined, ["Refuser"]);
 		assert.deepEqual([stopped.seen, stopped.asked.length, stopped.place], [[], 1, 1]);
+	});
+
+	it("give each choice a label no other choice reads, nor the choice to go on, whatever the labels already end with", async () => {
+		// A label that already ends as another's disambiguation would be taken for it: appending once is not enough.
+		for (const [given, shown] of [
+			[["Refuser", "Refuser (3)", "Refuser"], ["Refuser", "Refuser (3)", "Refuser (3) (3)"]],
+			[["Refuser (4)", "Refuser", "Save", "Refuser (4)", "Explain"], ["Refuser (4)", "Refuser", "Save", "Refuser (4) (4)", "Explain"]],
+			[["a — b (3)", "a — b", "a — b"], ["a — b (3)", "a — b", "a — b (3) (3)"]],
+			[["Suite (page 2/2)", "Oui"], ["Suite (page 2/2) (1)", "Oui"]],
+		] as const) {
+			assert.deepEqual(distinctLabels([...given]), shown, given.join(" | "));
+			assert.equal(new Set(distinctLabels([...given])).size, given.length, given.join(" | "));
+			for (let place = 0; place < given.length; place++) {
+				const { ctx } = session([shown[place]]);
+				assert.equal(await ask(ctx, (ui) => ui.choose("Une question", [...given])), place, `${given.join(" | ")} @ ${place}`);
+			}
+		}
 	});
 
 	it("read a choice back by its place, whatever its label reads: labels that read the same are each their own answer", async () => {

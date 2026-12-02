@@ -48,6 +48,24 @@ export interface Dialogs {
 }
 
 const nextPage = (page: number, of: number): string => `Suite (page ${page}/${of})`;
+/** Whether a label reads as the choice to go on to the next page of a question. */
+const readsAsNextPage = (label: string): boolean => /^Suite \(page \d+\/\d+\)$/.test(label);
+
+/**
+ * The labels of a list of choices, each one item and no two alike, none reading as the choice to go on to a next
+ * page: the answer is read back by its place, through its label. A label seen before, or one that reads as going on,
+ * gets its place appended, again until it is unique: `["Non", "Non (3)", "Non"]` gives `["Non", "Non (3)",
+ * "Non (3) (3)"]`, where appending once would make the third the second.
+ */
+export function distinctLabels(spelled: readonly string[]): string[] {
+	const taken = new Set<string>();
+	return spelled.map((label, index) => {
+		let distinct = label;
+		while (taken.has(distinct) || readsAsNextPage(distinct)) distinct = `${distinct} (${index + 1})`;
+		taken.add(distinct);
+		return distinct;
+	});
+}
 const CANCEL = "Annuler";
 /** The choices of pi's confirm. */
 const YES_NO = ["Yes", "No"];
@@ -101,7 +119,7 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 		const { stops, shows, ...rest } = opts ?? {};
 		// Each choice is one item and no two read the same: the answer is read back by its place.
 		const spelled = options.map(oneItem);
-		const labels = spelled.map((label, index) => (spelled.indexOf(label) === index ? label : `${label} (${index + 1})`));
+		const labels = distinctLabels(spelled);
 		const placeOf = (label: string | undefined): number | undefined => {
 			const index = label === undefined ? -1 : labels.indexOf(label);
 			return index === -1 ? undefined : index;
