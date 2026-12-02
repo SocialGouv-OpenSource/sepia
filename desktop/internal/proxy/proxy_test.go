@@ -49,7 +49,7 @@ const serverPolicy = "default-src 'none'; script-src 'self'"
 
 func newFakeServer(t *testing.T, key string) *fakeServer {
 	t.Helper()
-	fake := &fakeServer{document: "<!doctype html>\n<html lang=\"fr\">\n<head></head><body>page</body></html>\n", status: 200, streams: map[string]int{}, key: key}
+	fake := &fakeServer{document: "<!doctype html>\n<html data-theme-anchor lang=\"fr\">\n<head></head><body>page</body></html>\n", status: 200, streams: map[string]int{}, key: key}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(fake.Close)
 	return fake
@@ -383,7 +383,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	}
 	p.Ready(fake.URL, serverKey)
 	ready := ask(p, "GET", "/", "", nil)
-	if ready.Code != 200 || strings.Count(ready.Body.String(), `<html lang="fr" data-theme="dark">`) != 1 || strings.Count(ready.Body.String(), "<html") != 1 {
+	if ready.Code != 200 || strings.Count(ready.Body.String(), `<html data-theme="dark" lang="fr">`) != 1 || strings.Count(ready.Body.String(), "<html") != 1 {
 		t.Errorf("ready: %d %s", ready.Code, ready.Body)
 	}
 	if ready.Header().Get("Content-Security-Policy") != serverPolicy {
@@ -396,13 +396,13 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	if again := ask(p, "GET", "/", "", nil); !strings.Contains(again.Body.String(), `data-theme="light"`) {
 		t.Errorf("the theme kept is not the next document's: %s", again.Body)
 	}
-	for name, document := range map[string]string{"no anchor": "<html><body>x</body></html>", "two anchors": "<html lang=\"fr\"><html lang=\"fr\">", "a document too long": "<html lang=\"fr\">" + strings.Repeat("x", MostDocument)} {
+	for name, document := range map[string]string{"no anchor": "<html><body>x</body></html>", "the language alone": "<html lang=\"fr\"><body>x</body></html>", "the anchor after the language": "<html lang=\"fr\" data-theme-anchor><body>x</body></html>", "two anchors": "<html data-theme-anchor lang=\"fr\"><html data-theme-anchor lang=\"fr\">", "a document too long": "<html data-theme-anchor lang=\"fr\">" + strings.Repeat("x", MostDocument)} {
 		fake.document = document
 		if answer := view(name); answer.Code != 502 || !strings.Contains(answer.Body.String(), "forme attendue") {
 			t.Errorf("%s: %d %s", name, answer.Code, answer.Body)
 		}
 	}
-	fake.document, fake.status = "<html lang=\"fr\">", 404
+	fake.document, fake.status = "<html data-theme-anchor lang=\"fr\">", 404
 	if answer := view("a 404 of the server"); answer.Code != 502 {
 		t.Errorf("a 404 of the server is %d", answer.Code)
 	}
@@ -423,7 +423,7 @@ func TestTheRealDocumentIsThemedOnce(t *testing.T) {
 	p, fake := readyProxy(t)
 	fake.document = string(index)
 	answer := ask(p, "GET", "/", "", nil)
-	if answer.Code != 200 || answer.Body.String() != strings.Replace(string(index), Anchor, `<html lang="fr" data-theme="dark">`, 1) {
+	if answer.Code != 200 || answer.Body.String() != strings.Replace(string(index), Anchor, `<html data-theme="dark"`, 1) {
 		t.Errorf("the page's document answers %d: %.300s", answer.Code, answer.Body)
 	}
 }

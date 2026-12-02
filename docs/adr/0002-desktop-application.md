@@ -194,31 +194,31 @@ What shapes the options:
   quitté) » (`carrier/launch.go:669-712`, `:773-798`).
 - **The proxy** (`desktop/internal/proxy/proxy.go`; `sepia-l9b.md:444-494`). The AssetServer has
   `Assets: nil` and the proxy as its `Handler` (`desktop/main.go:176`). Host must be `wails`;
-  `Origin` absent or exactly `wails://wails` (`:310-321`). A path other than `/` that ends in `/` or
-  `/index.html`, the paths into which Wails injects its runtime, is refused (`:322-327`). The routes
+  `Origin` absent or exactly `wails://wails` (`:312-323`). A path other than `/` that ends in `/` or
+  `/index.html`, the paths into which Wails injects its runtime, is refused (`:324-329`). The routes
   are a closed list in `routes.json` (32 page files, `/desktop.js` among them, by GET; 17 API routes
-  by POST with the page's token, `:348-364`), held by `test/desktop-routes.test.ts` to the server's
+  by POST with the page's token, `:350-366`), held by `test/desktop-routes.test.ts` to the server's
   `PAGE` and `ROUTES` with two exceptions: `/api/key`, answered by the proxy and never forwarded,
   and `/api/threads`, which the page never asks for (`test/desktop-routes.test.ts:17-18`). The route
-  is the cleaned path, so `/api/key` is answered under every spelling (`:328-331`). A forwarded
+  is the cleaned path, so `/api/key` is answered under every spelling (`:330-333`). A forwarded
   request is rebuilt: the cleaned route on the server's origin, the query dropped, `Content-Type` and
   `Accept` alone of the page's headers, the server's own Origin and, on the API, its key set
-  (`:505-508`, `:560-573`). The client (`desktop/internal/loopback/loopback.go`), which the trade of
+  (`:507-510`, `:562-575`). The client (`desktop/internal/loopback/loopback.go`), which the trade of
   the server's code and D2's snapshot use too, takes no proxy of the environment and follows no
   redirect: net/http keeps the key and the Origin on a redirect to any address, and sends the body
   again (the code of a trade) on a 307 or 308. None of the
   server's routes redirects, so a 3xx is answered to the page as a 502 « Le serveur de l'interface a
   répondu par une redirection. », never with its `Location`, and on `/` as the 502 view
-  (`proxy.go:583-588`). An answer without the server's `Content-Security-Policy`, which its handler
+  (`proxy.go:585-590`). An answer without the server's `Content-Security-Policy`, which its handler
   sets before anything else, is made by node's own parser before any handler (431 for headers past
   its bound, 400, 408, with no header but `Connection: close`) or by a process that is not the
   server: the proxy answers a refusal of its own, its six headers and « Le serveur de l'interface a
   refusé la requête (statut N). », with that status when it is an error and 502 otherwise, and on `/`
-  the 502 view (`:430-436`, `:405-408`, `:589-598`).
+  the 502 view (`:432-438`, `:407-410`, `:591-600`).
   - **The page's body is read whole before the server is asked**, within `mostBody` of `routes.json`
     (10 205 952 bytes, three times `COMMAND_BODY_LIMIT` since the server counts that limit in UTF-16
     units, `test/desktop-routes.test.ts:40`): past it 413 « Requête trop volumineuse. », a read error
-    400 « Requête illisible. » (`proxy.go:517-533`). A transport handed the page's body still reads it
+    400 « Requête illisible. » (`proxy.go:519-535`). A transport handed the page's body still reads it
     for its end while the answer streams, and closes the connection the answer comes on when the host
     has closed that body meanwhile (net/http's server does at the answer's first write): a stress test
     lost the current page's stream 19 times in 900 runs that way, and none in 2400 once the body was
@@ -230,14 +230,15 @@ What shapes the options:
   - **States.** Before the server is ready (starting) and once it has ended (ended), `/` is a
     script-free view of the desktop's own (« sepia démarre… », `views/starting.html:12`; « L’interface
     s’est arrêtée. La fenêtre vous demande s’il faut la relancer. », `views/ended.html:12`), under
-    `default-src 'none'; style-src 'self'; frame-ancestors 'none'` (`proxy.go:100`, `:289-308`). Once
-    ready it is the server's document, read whole within 1 MiB and 30 s, with `<html lang="fr">`
-    rewritten exactly once to carry `data-theme`, the server's own headers kept (`:379-428`); a
+    `default-src 'none'; style-src 'self'; frame-ancestors 'none'` (`proxy.go:102`, `:291-310`). Once
+    ready it is the server's document, read whole within 1 MiB and 30 s, with its root's own
+    attribute `data-theme-anchor` (first on `<html`, whatever the document's `lang`) standing exactly
+    once and replaced by `data-theme`, the server's own headers kept (`:381-430`); a
     document of another shape is a 502 view (« La page de l’interface n’a pas la forme attendue :
     fermez sepia et rouvrez-le. », `views/broken.html:12`). `/` is never a 404, since Wails puts its
     own page in the place of a 404 there (`pkg/assetserver/assetserver.go:174-175`). The server's
     origin and key are installed at each entry into ready, and dropped with the page's token and its
-    streams at ended (`proxy.go:166-197`).
+    streams at ended (`proxy.go:168-199`).
   - **One page at a time, one stream of each kind per page.** `Code()` gives a code only while ready,
     one outstanding at a time (`:233-244`); a page that trades it gets a token of the proxy's own, never
     the server's key, and the page before loses its token and its streams (`:457-503`); a code already
@@ -317,7 +318,7 @@ What shapes the options:
   then renamed (`:141-190`). The data root itself may be a symbolic link, followed as the carrier
   follows it for its stores, what it leads to judged a private folder (`instance.DataRootFolder`, which
   the launcher's `last-project` goes through too). The proxy writes the theme into the document
-  (`proxy.go:206-215`, `:281-287`). The browser's cookie is unchanged.
+  (`proxy.go:208-217`, `:283-289`). The browser's cookie is unchanged.
 - **Who yields (Jo, D1).** A desktop started while another interface holds the lock first asks the
   holder a bare `window`, whose answer alone says who holds it: « ok » is a desktop, which raises its
   window, is then handed the folders of the command line, and this one opens none

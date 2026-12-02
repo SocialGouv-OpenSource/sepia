@@ -258,7 +258,7 @@ func handler(log *logger, probe []byte, queue *commands, own string, target *url
 				planted = bytes.Replace(body, []byte("</head>"), []byte(Inline+"</head>"), 1)
 				// A document whose anchor is not there: the desktop's proxy answers its 502 view.
 				if _, err := os.Stat(broken); err == nil {
-					planted = bytes.Replace(planted, []byte(`<html lang="fr">`), []byte(`<html lang="fr" class="smoke-broken">`), 1)
+					planted = bytes.Replace(planted, []byte(`<html data-theme-anchor`), []byte(`<html class="smoke-broken"`), 1)
 				}
 			case "/desktop.js":
 				planted = append(append(defective(body, "/desktop.js"), '\n'), probe...)

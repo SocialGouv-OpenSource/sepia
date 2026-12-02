@@ -966,9 +966,10 @@ token of the page's own (the server's key never reaches the page), and `/api/thr
 never asks for; and it holds `mostBody`, the bytes of a body the proxy reads whole before it forwards
 it, to three times `COMMAND_BODY_LIMIT` (the server counts that bound in UTF-16 units). A route added
 to `PAGE` or `ROUTES` that the page reaches joins `routes.json`. The document `/` is the server's,
-read whole within 1 MiB with `<html lang="fr">` given the kept theme as `data-theme` once (the anchor
-`index.html` must keep), or one of the proxy's views (« sepia démarre… » before the server is ready,
-the ended view, a 502 view for a document of another shape). A page's second `/api/events` or
+read whole within 1 MiB with `<html data-theme-anchor` given the kept theme as `data-theme` once (the
+anchor `index.html` must keep, first on its root whatever its `lang`), or one of the proxy's views
+(« sepia démarre… » before the server is ready, the ended view, a 502 view for a document of another
+shape). A page's second `/api/events` or
 `/api/attention` ends the one before: Wails never cancels a request the page left. Every request of the
 desktop to the server (the proxy's, the trade of its code, D2's snapshot) goes through one client,
 `desktop/internal/loopback`, which takes no proxy of the environment and follows no redirect, since

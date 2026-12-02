@@ -86,8 +86,10 @@ const (
 	StyleRoute = "/sepia-desktop.css"
 )
 
-// Anchor is the start of the document (gui/page/index.html) the theme is written into, once.
-const Anchor = `<html lang="fr">`
+// Anchor is the start of the root of a document (gui/page/index.html and the views) the theme is
+// written in the place of, once: an attribute of its own, first on the tag, so that the document's
+// language, or any other attribute of its root, plays no part.
+const Anchor = `<html data-theme-anchor`
 
 const (
 	// MostDocument bounds the server's document the proxy reads whole: the server reads its own
@@ -283,7 +285,7 @@ func themed(document []byte, theme string) ([]byte, bool) {
 	if bytes.Count(document, []byte(Anchor)) != 1 {
 		return nil, false
 	}
-	return bytes.Replace(document, []byte(Anchor), []byte(`<html lang="fr" data-theme="`+theme+`">`), 1), true
+	return bytes.Replace(document, []byte(Anchor), []byte(`<html data-theme="`+theme+`"`), 1), true
 }
 
 // view answers one of the desktop's own views: text/html, no script, never a 404 (Wails puts its

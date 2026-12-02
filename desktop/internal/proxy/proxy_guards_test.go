@@ -336,7 +336,7 @@ func redirecting(t *testing.T, status int) (string, *atomic.Int32) {
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		heard.Add(1)
 		w.Header().Set("Content-Security-Policy", serverPolicy)
-		io.WriteString(w, `<html lang="fr">another server's page`)
+		io.WriteString(w, `<html data-theme-anchor lang="fr">another server's page`)
 	}))
 	t.Cleanup(other.Close)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -425,7 +425,7 @@ func TestAnAnswerNoHandlerOfTheServerMadeIsTheProxysOwn(t *testing.T) {
 			hasOwnHeaders(t, name+": "+what, call, "default-src 'none'; frame-ancestors 'none'")
 		}
 	}
-	document := "<!doctype html>\n<html lang=\"fr\"><body>page</body></html>\n"
+	document := "<!doctype html>\n<html data-theme-anchor lang=\"fr\"><body>page</body></html>\n"
 	p := New("system")
 	if err := p.Ready(rawServer(t, fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(document), document)), serverKey); err != nil {
 		t.Fatal(err)
