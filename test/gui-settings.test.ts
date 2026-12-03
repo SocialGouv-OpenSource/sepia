@@ -805,10 +805,11 @@ describe("the order of the user's choices", () => {
 		assert.equal(shown(p).open, false);
 	});
 
-	it("keep what the user wrote in a thread gone elsewhere and did not send, its text and its images, in the composer, which takes input and sends nothing; a new session's draft takes it unless it holds its own", async () => {
+	it("keep what the user wrote in a thread gone elsewhere, its text and its images, in the composer, which takes input, sends nothing and gives it to no other draft; a send not taken yet is said as one that may not have reached the thread", async () => {
 		const attention = new Feed();
-		const { p } = await settingsPage({ attention });
-		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true }), entry("t2", "Fil 2")], folders: contract.folders });
+		const command = held({ status: 200, body: {} });
+		const { p } = await settingsPage({ attention, answer: (url, body) => (url === "/api/command" && body.thread === "t2" ? command.answer : undefined) });
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true }), entry("t2", "Fil 2"), entry("t3", "Fil 3"), entry("t4", "Fil 4")], folders: contract.folders });
 		await until(() => bodies(p, "/api/events").length === 1 && !p.element("message").disabled);
 		write(p, "pas encore envoyé");
 		p.element("composer").onpaste!({ clipboardData: { files: [{ name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
@@ -821,22 +822,112 @@ describe("the order of the user's choices", () => {
 		press(p, { key: "Escape", code: "Escape", target: p.element("message") });
 		await settled();
 		assert.deepEqual([commands(p), text(p.element("error"))], [[], FR["threads.goneKept"]]);
-		// What is written there stays with it, and a new session's draft takes it.
-		write(p, "pas encore envoyé, ni perdu");
+		// A new session's draft is its own: what the thread gone left is let go, never carried there.
+		write(p, "pas encore envoyé, ni repris");
 		p.element("new").onclick!();
 		await until(() => !p.element("folder-control").hidden);
-		assert.deepEqual([p.element("message").value, tagged(p.element("images"), "canvas").length], ["pas encore envoyé, ni perdu", 1]);
-		// A draft that holds its own text keeps it.
-		write(p, "mon brouillon");
+		assert.deepEqual([p.element("message").value, tagged(p.element("images"), "canvas").length], ["", 0]);
+		// A send to a thread not taken yet when the thread goes: it may have reached it, and it is not offered to any other draft.
 		p.threadRow(0).onclick!();
 		await until(() => bodies(p, "/api/events").length === 2 && !p.element("message").disabled);
-		write(p, "écrit dans Fil 2");
+		write(p, "déjà parti");
+		enter(p);
+		await until(() => commands(p).length === 1);
 		attention.push({ type: "gone", id: "t2" });
 		await settled();
-		assert.equal(p.element("message").value, "écrit dans Fil 2");
+		assert.deepEqual([p.element("message").value, text(p.element("connection"))], ["déjà parti", FR["threads.goneSending"]]);
+		assert.doesNotMatch(String(FR["threads.goneSending"]), /pas été envoyé/);
+		assert.doesNotMatch(String(EN["threads.goneSending"]), /not sent/);
+		enter(p);
+		await settled();
+		assert.equal(text(p.element("error")), FR["threads.goneSending"]);
+		command.release();
+		await settled();
 		p.element("new").onclick!();
 		await until(() => !p.element("folder-control").hidden);
-		assert.equal(p.element("message").value, "mon brouillon");
+		assert.equal(p.element("message").value, "");
+		enter(p);
+		await settled();
+		assert.deepEqual(commands(p), [{ thread: "t2", command: { type: "prompt", message: "déjà parti" } }]);
+		// Selecting another thread lets it go too.
+		p.threadRow(0).onclick!();
+		await until(() => bodies(p, "/api/events").length === 3 && !p.element("message").disabled);
+		write(p, "écrit dans Fil 3");
+		attention.push({ type: "gone", id: "t3" });
+		await settled();
+		assert.equal(p.element("message").value, "écrit dans Fil 3");
+		p.threadRow(0).onclick!();
+		await until(() => bodies(p, "/api/events").length === 4 && !p.element("message").disabled);
+		assert.equal(p.element("message").value, "");
+	});
+
+	it("bind a draft's first send to the draft it started from: a new session's draft opened meanwhile is another, empty, and the late answer takes nothing out of it, whatever it holds; a thread that could not be made gives its draft back to an empty one", async () => {
+		const making = held({ status: 200, body: contract.answers.made });
+		const { p } = await settingsPage({ answer: (url) => (url === "/api/new" ? making.answer : undefined) });
+		await until(() => !p.element("folder-control").hidden);
+		write(p, "même texte");
+		p.element("composer").onpaste!({ clipboardData: { files: [{ name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
+		await until(() => tagged(p.element("images"), "canvas").length === 1);
+		enter(p);
+		await until(() => bodies(p, "/api/new").length === 1);
+		p.element("new").onclick!();
+		await until(() => !p.element("folder-control").hidden);
+		assert.deepEqual([p.element("message").value, tagged(p.element("images"), "canvas").length], ["", 0]);
+		write(p, "même texte");
+		p.element("composer").onpaste!({ clipboardData: { files: [{ name: "autre.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
+		await until(() => tagged(p.element("images"), "canvas").length === 1);
+		making.release();
+		await until(() => commands(p).length === 1);
+		await settled();
+		const [sent] = commands(p);
+		assert.deepEqual([sent.thread, sent.command.message, sent.command.images.length], ["t7", "même texte", 1]);
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value, tagged(p.element("images"), "canvas").length], [[], false, "même texte", 1]);
+		// /api/new refused while an empty new draft is on screen: the draft sent comes back there.
+		const refused = held({ status: 500, body: { code: "server.error" } });
+		const { p: failed } = await settingsPage({ answer: (url) => (url === "/api/new" ? refused.answer : undefined) });
+		await until(() => !failed.element("folder-control").hidden);
+		write(failed, "à reprendre");
+		enter(failed);
+		await until(() => bodies(failed, "/api/new").length === 1);
+		failed.element("new").onclick!();
+		await until(() => !failed.element("folder-control").hidden);
+		assert.equal(failed.element("message").value, "");
+		refused.release();
+		await settled(); await settled();
+		assert.equal(failed.element("message").value, "à reprendre");
+		// It is the new session's draft again: opened anew, it is still there.
+		failed.element("new").onclick!();
+		await until(() => !failed.element("folder-control").hidden);
+		assert.equal(failed.element("message").value, "à reprendre");
+		// With text of its own, the new draft keeps it: the draft sent is not put over it.
+		const again = held({ status: 500, body: { code: "server.error" } });
+		const { p: kept } = await settingsPage({ answer: (url) => (url === "/api/new" ? again.answer : undefined) });
+		await until(() => !kept.element("folder-control").hidden);
+		write(kept, "envoi refusé");
+		enter(kept);
+		await until(() => bodies(kept, "/api/new").length === 1);
+		kept.element("new").onclick!();
+		await until(() => !kept.element("folder-control").hidden);
+		write(kept, "le mien");
+		again.release();
+		await settled(); await settled();
+		assert.equal(kept.element("message").value, "le mien");
+	});
+
+	it("leave a notification clicked before its thread is listed waiting through a file dropped on the composer that it refuses: no image taken is no choice", async () => {
+		for (const dropped of [{ name: "note.txt", type: "text/plain", size: 2 }, { name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }]) {
+			const late = new Feed();
+			const { p, app } = await settingsPage({ window: true, attention: late });
+			app.emit("sepia:fil", "n");
+			late.push({ type: "snapshot", threads: [], folders: contract.folders });
+			await until(() => !p.element("folder-control").hidden);
+			p.element("composer").ondrop!({ dataTransfer: { types: ["Files"], files: [dropped] }, preventDefault() {}, stopPropagation() {} });
+			await settled();
+			late.push({ type: "thread", thread: entry("n", "Fil 3") });
+			await settled();
+			// Refused, the click stands and its thread is shown; taken, the image is a writing that drops it.
+			assert.deepEqual(bodies(p, "/api/events"), dropped.type === "text/plain" ? [{ thread: "n" }] : [], dropped.name);
+		}
 	});
 
 	it("give the focus back only to an element that can take it: not a composer a thread gone disabled, nor one hidden or in an inert part of the page", async () => {

@@ -90,9 +90,8 @@ function attended(record) {
  * followed, the line under the bar says so, and the page shows what it shows with nothing selected
  * — its title, an empty transcript, no control of a thread — rather than a draft, so that nothing
  * takes the composer or the focus from under the user, and the line stays to say why. What the
- * user wrote there and did not send stays in the composer, its text and its images (`leftBehind`
- * of composer.js): the field takes input, so that it can be selected and copied, nothing sends it,
- * and the next new session's draft takes it.
+ * composer held there stays in it, its text and its images (`leftBehind` of composer.js): the field
+ * takes input, so that it can be selected and copied; nothing sends it, and no other draft takes it.
  */
 function goneFromTheServer() {
 	const id = selected;
@@ -103,9 +102,9 @@ function goneFromTheServer() {
 	clearPreview(); clearTranscript(); drawQueue(queueOf(undefined));
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); runningIs(false);
 	settingsFor(undefined); enabled(false); closePaths();
-	if (kept) set($("message"), "disabled", false);
+	if (kept !== undefined) set($("message"), "disabled", false);
 	putText($("heading"), t("html.heading")); putText($("where"), "");
-	connectionSays(() => t(kept ? "threads.goneKept" : "threads.goneElsewhere"));
+	connectionSays(() => t(kept ?? "threads.goneElsewhere"));
 	currentIs(undefined);
 }
 

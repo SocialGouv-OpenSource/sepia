@@ -33,9 +33,11 @@ import { isShortcut } from "/keys.js";
 export const DRAFT = "draft";
 /**
  * The id the composer writes to once the thread on screen is gone from the server while the user
- * had written there and not sent it (`leftBehind`): no thread holds it, nothing sends it.
+ * had written there (`leftBehind`): no thread holds it, nothing sends it, and no other draft takes it.
  */
 export const LEFT = "left";
+/** What the line under the bar says of what a thread gone left in the composer (a key of the catalogs), which Entrée says too. */
+let leftSays;
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export let KEYS;
@@ -68,6 +70,11 @@ const sent = new Map();
  * « Mettre en file ».
  */
 const sending = new Set();
+/**
+ * The draft whose first send is making its thread, bound to it: a new session's draft opened
+ * meanwhile is another draft (`composeFor`), which that send never touches.
+ */
+let starting;
 let thread;
 let running = false;
 
@@ -98,12 +105,12 @@ function showImages() {
 /**
  * The composer now writes to `id`, and shows its draft. The draft of the thread before is kept
  * already: every change of the composer's text keeps it (`typed`, `keepDraft`). What a thread gone
- * left behind (`LEFT`) goes to a new session's draft that holds nothing yet, and is let go otherwise.
+ * left behind (`LEFT`) is let go. A new session's draft opened while the draft before is in its
+ * first send is a draft of its own, empty.
  */
 export function composeFor(id) {
-	const left = thread === LEFT ? drafts.get(LEFT) : undefined;
 	drafts.delete(LEFT);
-	if (left !== undefined && id === DRAFT && isEmpty(draftOf(DRAFT))) drafts.set(DRAFT, left);
+	if (id === DRAFT && drafts.get(DRAFT) === starting) drafts.delete(DRAFT);
 	thread = id;
 	running = false;
 	forgetPaths();
@@ -123,23 +130,25 @@ export function forget(id) {
 const isEmpty = (draft) => draft.text === "" && draft.images.length === 0 && draft.preparing === 0;
 
 /**
- * A thread on screen gone from the server: like `forget`, but what the user wrote there and did not
- * send — its text, its images — stays in the composer (`LEFT`), to be selected and copied, or taken
- * by the next new session's draft (`composeFor`). Whether something stayed.
+ * A thread on screen gone from the server: like `forget`, but what the composer holds there — its
+ * text, its images — stays in it (`LEFT`), to be selected and copied; nothing sends it, and no other
+ * draft takes it. What the line under the bar says of it (a key of the catalogs), or undefined when
+ * nothing stayed: a send to the thread not taken yet may not have reached it, and is not said unsent.
  */
 export function leftBehind(id) {
 	const draft = drafts.get(id);
 	drafts.delete(id);
 	sent.delete(id);
-	if (thread !== id) return false;
-	if (draft === undefined || isEmpty(draft)) { composeFor(undefined); return false; }
+	if (thread !== id) return undefined;
+	if (draft === undefined || isEmpty(draft)) { composeFor(undefined); return undefined; }
+	leftSays = sending.has(id) ? "threads.goneSending" : "threads.goneKept";
 	drafts.set(LEFT, draft);
 	thread = LEFT;
 	running = false;
 	forgetPaths();
 	showImages();
 	showKeys();
-	return true;
+	return leftSays;
 }
 
 /** Whether a run goes in the selected thread, as its records say. */
@@ -230,7 +239,7 @@ export function send(behavior) {
 		if (images.length > 0) throw new Error(t("composer.textWithImage"));
 		return;
 	}
-	if (id === LEFT) throw new Error(t("threads.goneKept"));
+	if (id === LEFT) throw new Error(t(leftSays));
 	if (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);
 	if (id === DRAFT) { void firstSend(message, images).catch(error); return; }
 	const command = promptOf(message, images);
@@ -252,42 +261,44 @@ export function send(behavior) {
 /**
  * The first send of a draft: its thread made in the folder chosen, then selected, the draft its own
  * (what the user wrote in it meanwhile included), then the same prompt sent to it. Nothing is made
- * on the server before. The send is a choice of the user's (threads.js): where a later one was made
- * while the thread was being made (a session opened, a notification clicked), the thread is not
- * selected — it is listed, the prompt is sent to it all the same, and what the draft holds besides
- * the text and the images sent stays the draft's.
+ * on the server before. The send is bound to the draft it started from (`starting`): that draft,
+ * and no other, becomes the thread's, and the text and the images sent leave it alone once pi took
+ * them; a new session's draft opened meanwhile is never touched. The send is a choice of the
+ * user's (threads.js): where a later one was made while the thread was being made (a session
+ * opened, a notification clicked), the thread is not selected — it is listed, the prompt is sent to
+ * it all the same, and what its draft holds besides is found there. A thread that could not be made
+ * gives its draft back to the new session, where no other draft holds anything.
  */
 async function firstSend(message, images) {
 	const chosen = draftChoice();
 	if (chosen === null) throw new Error(t("composer.chooseFolder"));
 	const choice = choose();
+	const draft = draftOf(DRAFT);
 	set($("send"), "disabled", true);
 	sending.add(DRAFT);
+	starting = draft;
 	connectionSays(() => STARTING);
 	let made;
 	try { made = await startThread(chosen.choice); } catch (cause) {
+		if (drafts.get(DRAFT) !== draft && isEmpty(draftOf(DRAFT))) {
+			drafts.set(DRAFT, draft);
+			if (thread === DRAFT) { $("message").value = draft.text; showImages(); }
+		}
 		if (thread === DRAFT) connectionSays(() => DRAFT_LINE);
 		// The home folder, or another the server asks about, waits for the user's word in the folder's popover.
 		if (cause?.status === 428 && typeof chosen.choice.path === "string") askConfirmation(chosen, cause.said ?? cause.message);
 		throw cause;
-	} finally { sending.delete(DRAFT); if (thread === DRAFT) set($("send"), "disabled", false); }
+	} finally { starting = undefined; sending.delete(DRAFT); if (thread === DRAFT) set($("send"), "disabled", false); }
 	// The thread made holds the draft's text until pi took it: a send to it meanwhile would send it again.
 	sending.add(made.id);
 	try {
-		if (stands(choice, true)) {
-			// The draft on screen, as the composer holds it: the text sent and what was written since.
-			const draft = draftOf(DRAFT);
-			draft.text = $("message").value;
-			drafts.set(made.id, draft);
-			drafts.delete(DRAFT);
-			await select(made.id, drawn(made.name), choice, true);
-		} else {
-			drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
-			const draft = draftOf(DRAFT);
-			if (draft.text === message) draft.text = "";
-			draft.images = draft.images.filter((image) => !images.includes(image));
-			if (thread === DRAFT) { $("message").value = draft.text; showImages(); connectionSays(() => DRAFT_LINE); }
-		}
+		drafts.set(made.id, draft);
+		const shown = drafts.get(DRAFT) === draft;
+		if (shown) drafts.delete(DRAFT);
+		// The draft on screen, as the composer holds it: the text sent and what was written since.
+		if (shown && thread === DRAFT) draft.text = $("message").value;
+		if (stands(choice, true)) await select(made.id, drawn(made.name), choice, true);
+		else if (shown && thread === DRAFT) { $("message").value = draftOf(DRAFT).text; showImages(); connectionSays(() => DRAFT_LINE); }
 		await api("command", { thread: made.id, command: promptOf(message, images) });
 	} finally { sending.delete(made.id); }
 	sent.set(made.id, message);
@@ -368,11 +379,11 @@ export function onKey(event) {
 async function add(files, ignored = 0) {
 	const id = thread;
 	if (id === undefined) return;
-	// Images brought to the composer are a writing in it, as text typed is.
-	writing();
 	const draft = draftOf(id);
 	const images = files.filter(isImage);
 	const taken = images.slice(0, Math.max(0, MAX_IMAGES - draft.images.length - draft.preparing));
+	// Images the composer takes are a writing in it, as text typed is; what it refuses is none.
+	if (taken.length > 0) writing();
 	const said = [];
 	const notImages = files.length - images.length + ignored;
 	if (notImages > 0) said.push(t("composer.notImages", { count: notImages }));

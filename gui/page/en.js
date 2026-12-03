@@ -692,7 +692,8 @@ export const EN = Object.freeze({
 	"threads.draftLine": "New session: nothing is made before the first send.",
 	"threads.ended": "Thread ended.",
 	"threads.goneElsewhere": "This thread was ended elsewhere: it is no longer followed.",
-	"threads.goneKept": "This thread was ended elsewhere: what you wrote in it was not sent and stays in the field, to be copied; a new session takes it.",
+	"threads.goneKept": "This thread was ended elsewhere: what you wrote in it stays in the field, to be copied; it is sent nowhere.",
+	"threads.goneSending": "This thread was ended elsewhere while a message was going to it, which may not have reached it: what is in the field stays there, to be copied; it is sent nowhere.",
 	// The review of changes (review.js).
 	"review.tooLong": "Change of {count} lines, too long to be shown line by line: it is whole in the question's text.",
 	"review.written": {"one":"Content written, {count} line:","other":"Content written, {count} lines:"},

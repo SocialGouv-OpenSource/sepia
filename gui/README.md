@@ -850,15 +850,20 @@ The order of the user's choices (`choose`, `writing`, `stands` of `threads.js`).
 the page shows takes a number when it starts: a click (a row, the rail, a result, « Nouvelle
 session »), a key (Alt+Maj+↓ ↑, F2, Ctrl+N), a notification clicked, a draft's first send, which makes
 a thread; and writing in the composer — text typed, an image pasted, dropped or brought by the window
-— is a choice too, of what it shows. A choice is applied (`select`, `openDraft`, every caller goes
+that the composer takes — is a choice too, of what it shows (a file it refuses, no image taken, is
+none). A choice is applied (`select`, `openDraft`, every caller goes
 through them) only while no later one was made, so that a choice that completes late or one the page
 keeps never overrides a later choice of the user's. A saved session whose `/api/open` answers after
 another choice is opened as a thread of its own, listed in the panel, not shown (F2 on it renames
 nothing then). The thread a draft's first send makes (`/api/new`) is shown with the draft — what the
 user wrote in it while it was made included, which stays once the prompt is sent — unless a later
 choice was made meanwhile (a session opened, a notification clicked): it is then listed, not shown,
-the prompt is sent to it all the same, and the draft keeps what it holds besides the text and the
-images sent. The page's own choices as it opens (the waiting session, the draft) are applied only
+the prompt is sent to it all the same, and what the draft held besides the text and the images sent
+is found in that thread's composer. A draft's first send is bound to the draft it started from
+(`starting` of `composer.js`): that draft becomes the thread's, and only from it are the text and the
+images sent taken once pi took them; a new session's draft opened while it is being made is another
+draft, empty, which the send never touches, whatever it holds. Where `/api/new` fails, the draft sent
+comes back to the new session's draft if that one holds nothing; else it is lost, the error said. The page's own choices as it opens (the waiting session, the draft) are applied only
 while the user chose nothing but notifications.
 
 A notification clicked whose thread the attention stream does not list yet (`notificationClicked`)
@@ -876,14 +881,16 @@ the page made and the stream has not listed yet is not taken for gone) — is no
 stream is stopped, the line under the bar says « Ce fil a été terminé ailleurs : il n’est plus
 suivi. » (`threads.goneElsewhere`), and the page shows what it shows with nothing selected (its own
 title, an empty transcript, no control of a thread), rather than a draft: nothing takes the composer
-or the focus from under the user, and the line stays to say why. What the user wrote there and did
-not send — its text, its images — stays in the composer (`leftBehind` of `composer.js`), whose field
-then takes input so that the text can be selected and copied (Ctrl+A, Ctrl+C) and an image removed;
-nothing sends it (Entrée says why, Échap interrupts nothing), the line says « Ce fil a été terminé
-ailleurs : ce que vous y aviez écrit n’a pas été envoyé et reste dans le champ, à copier ; une
-nouvelle session le reprend. » (`threads.goneKept`), and the next new session's draft opened from
-there takes it, unless that draft holds text or images of its own; selecting another thread lets it
-go.
+or the focus from under the user, and the line stays to say why. What the composer held there — its
+text, its images — stays in it (`leftBehind` of `composer.js`), whose field then takes input so that
+the text can be selected and copied (Ctrl+A, Ctrl+C) and an image removed; nothing sends it (Entrée
+says why, Échap interrupts nothing), and the page never carries it into another draft or thread: a
+new session's draft opened from there is empty, and selecting another thread lets it go. The line
+says « Ce fil a été terminé ailleurs : ce que vous y aviez écrit reste dans le champ, à copier ; il
+n’est envoyé nulle part. » (`threads.goneKept`); where a send to that thread had not been answered
+yet, the text may have reached it, and the line says so rather than « not sent »: « Ce fil a été
+terminé ailleurs pendant qu’un message partait vers lui, qui ne l’a peut-être pas atteint : ce qui
+est dans le champ y reste, à copier ; il n’est envoyé nulle part. » (`threads.goneSending`).
 
 ## Providers: the management channel (chantier UX, lot U3-0b)
 
