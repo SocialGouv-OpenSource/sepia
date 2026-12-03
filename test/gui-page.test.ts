@@ -981,7 +981,8 @@ async function composing(state: unknown = NO_STATE, command: (body: { command: R
 	return p;
 }
 /** The commands the page sent, in order. */
-const commands = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.fetch?.url === "/api/command" ? [JSON.parse(JSON.stringify(step.fetch.body))] : []));
+/** The commands the page sent, but the name it gave each send (`send`), a new one each time. */
+const commands = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => { if (step.fetch?.url !== "/api/command") return []; const { send: _send, ...command } = JSON.parse(JSON.stringify(step.fetch.body)); return [command]; });
 const answers = (p: Awaited<ReturnType<typeof page>>) => p.seen.filter((step) => step.fetch?.url === "/api/answer");
 /** The canvases of the composer, by the size they are drawn at. */
 const canvases = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("images"), "canvas").map((canvas) => [Number(canvas.attributes.get("width")), Number(canvas.attributes.get("height"))]);

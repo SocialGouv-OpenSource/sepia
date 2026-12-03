@@ -12,8 +12,9 @@
  * session's title) comes as it was written.
  */
 
-/** A shape: a type name, a literal, a union of shapes, an array of one shape, or an object with exactly its keys. */
+/** A shape: a type name, a literal, a union of shapes, an array of one shape, or an object with exactly its keys; `any`, a value another check holds (pi's answer to a command, which `answerOf` shapes). */
 export type Shape =
+	| "any"
 	| "string"
 	| "number"
 	| "boolean"
@@ -43,6 +44,7 @@ function checkParams(value: unknown, at: string): string[] {
 
 /** What does not match a shape, each difference with its place; nothing when it matches. */
 export function check(shape: Shape, value: unknown, at = "$"): string[] {
+	if (shape === "any") return [];
 	if (shape === "params") return checkParams(value, at);
 	if (shape === "said") return check({ object: { code: "string", params: "params" } }, value, at);
 	if (typeof shape === "string") {
@@ -163,8 +165,24 @@ export const THREADS_REFRESHED: Shape = { object: { refreshed: "number", unrefre
 export const PROVIDER_SAVED: Shape = { object: { revision: "string", replaced: "boolean", warnings: { array: "said" }, threads: THREADS_REFRESHED } };
 /** `/api/providers/remove` `{ id, revision, credential? }`. */
 export const PROVIDER_REMOVED: Shape = { object: { revision: "string", threads: THREADS_REFRESHED } };
-/** A refusal of any route, with its status: the code of what it says and the code's parameters. */
-export const ERROR: Shape = { object: { error: "string", params: "params" } };
+/**
+ * How far a command (`/api/command`) or a new thread (`/api/new`) went, as the server says it:
+ * `refused` before pi's input was written (no thread kept), `answered` once pi's response was read,
+ * `unknown` written to pi with no response read. Said by every answer of `/api/command` and every
+ * refusal of both (lot u2a-send, F1).
+ */
+export const STAGE: Shape = { oneOf: [{ literal: "refused" }, { literal: "answered" }, { literal: "unknown" }] };
+/**
+ * A refusal of any route, with its status: the code of what it says and the code's parameters;
+ * `delivery`, of a command or a new thread, how far it went.
+ */
+export const ERROR: Shape = { object: { error: "string", params: "params", delivery: STAGE }, optional: ["delivery"] };
+/**
+ * `/api/command` `{ thread, command, send? }`: pi's answer as `answerOf` keeps it (none for a
+ * prompt) and how far the command went. `send`, 16 to 64 characters of base64url the page made,
+ * names a send: named again, it is answered as the first was and never written to pi twice.
+ */
+export const COMMANDED: Shape = { object: { data: "any", delivery: STAGE }, optional: ["data"] };
 
 const minute = 60_000;
 const at = Date.UTC(2026, 10, 25, 14, 0, 0);
@@ -239,6 +257,8 @@ export const answers = {
 	measuredKept: { files: 0, bytes: 0, bounded: false, kept: true },
 	deleted: { files: 3, bytes: 18_432, kept: false },
 	error: { error: "removal.stopped", params: { reason: { code: "removal.whyEnding", params: {} }, left: { code: "removal.leftPartial", params: { name: "notes", where: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA" } } } },
+	commanded: { delivery: "answered" },
+	refusedCommand: { error: "pi.late", params: {}, delivery: "unknown" },
 	made: { id: "t7", name: { code: "thread.name", params: { number: 7 } }, permissionCommand: "permissions", folder: "private", session: null },
 	about: { sepia: "0.1.0", pi: "1.5.2", license: "MIT" },
 	providers: {

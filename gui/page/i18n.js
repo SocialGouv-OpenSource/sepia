@@ -79,6 +79,7 @@ export const OF_THE_HTML = Object.freeze([
 	["proposals", "html.proposals", "aria-label"],
 	["migration", "html.migration", "aria-label"],
 	["firstrun", "html.firstrun", "aria-label"],
+	["aside", "html.aside", "aria-label"],
 	["triage", "html.triage", "aria-label"],
 	["pinned", "html.pinned", "aria-label"],
 	["groups", "html.groups", "aria-label"],

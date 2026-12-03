@@ -7,7 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { ENV_GUI_HOST, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
 import { readRegularBytes, readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
-import { ThreadChild, type Launch } from "./child.ts";
+import { stageOf, ThreadChild, type Delivery, type Launch, type Stage } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
@@ -176,7 +176,19 @@ interface Thread {
 	listedTitle?: string;
 	/** What the attention streams were last sent of the thread, as JSON. */
 	attention?: string;
+	/**
+	 * The sends the pages named (`send` of `/api/command`), the latest MAX_SENDS, each with its answer:
+	 * a send named again is answered from here, never written to pi a second time.
+	 */
+	sends: Map<string, Promise<Commanded>>;
 }
+
+/** What a page's command was answered: its status and its body, and whether a send named so may be written again. */
+type Commanded = { status: number; body: Record<string, unknown>; again: boolean };
+/** The name a page gives a send: 16 to 64 characters of base64url. */
+const SEND_ID = /^[A-Za-z0-9_-]{16,64}$/;
+/** How many named sends a thread keeps the answer of: a send named again past them is written again. */
+export const MAX_SENDS = 64;
 
 function clearPreview(thread: Thread): void {
 	clearTimeout(thread.previewTimer);
@@ -252,8 +264,9 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 }
 
 /** A refusal, as the page reads it: its status, its code and the code's parameters (`ERROR` of the contract), which the page draws. */
-function refuse(response: ServerResponse, error: GuiError): void {
-	json(response, error.status, { error: error.said.code, params: error.said.params });
+/** A refusal; `stage`, for a command or a new thread, how far what was asked went (`Stage` of child.ts). */
+function refuse(response: ServerResponse, error: GuiError, stage?: Stage): void {
+	json(response, error.status, { error: error.said.code, params: error.said.params, ...(stage === undefined ? {} : { delivery: stage }) });
 }
 
 /**
@@ -587,9 +600,38 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let count = 0;
 	/** The requests read whole that act on the threads, until they are answered: a server that stops answers each before it closes the connections. */
 	const acting = new Set<Promise<void>>();
+	/**
+	 * A page's command, answered with how far it went (`delivery`, `Stage` of child.ts): `refused`
+	 * before pi's input was written, `answered` once pi's response was read, `unknown` written and
+	 * not answered. Never throws: every way it fails is an answer.
+	 */
+	const commanded = async (thread: Thread, command: unknown): Promise<Commanded> => {
+		const delivery: Delivery = { written: false, answered: false };
+		try {
+			const fork = object(command) && command.type === "fork";
+			if (fork && forking.has(thread)) throw new GuiError(409, "fork.already");
+			if (fork) { forking.add(thread); thread.forkKept = []; }
+			try {
+				const sent = thread.child.forksSent;
+				let answer: unknown;
+				try { answer = await thread.child.command(command, delivery); } finally { if (thread.child.forksSent !== sent) await followFork(thread); }
+				// pi says no change of its model, of its thinking level, nor of the session's name over RPC: the state asks again.
+				if (object(command) && ["set_model", "set_thinking_level", "set_session_name"].includes(String(command.type))) refresh(thread, () => { active(thread); noticed(thread); });
+				// pi's response was read: an answer is always one.
+				return { status: 200, body: { data: answer, delivery: "answered" }, again: false };
+			} finally { if (fork) { forking.delete(thread); thread.forkKept = undefined; } }
+		} catch (error) {
+			const stage = stageOf(delivery);
+			// What fails while the server stops fails because it stops: the children it waited for are the ones it ended.
+			const refusal = ending ? new GuiError(503, STOPPING) : error instanceof GuiError ? error : new GuiError(500, "server.error");
+			// Refused before pi read it, or refused by pi: nothing was taken, and the same send may be written again.
+			return { status: refusal.status, body: { error: refusal.said.code, params: refusal.said.params, delivery: stage }, again: stage !== "unknown" };
+		}
+	};
 	// Node looks for requests past their time once in this many milliseconds: 30 000 unless told.
 	const server = createServer({ connectionsCheckingInterval: 1_000 }, async (request, response) => {
 		let answered: (() => void) | undefined;
+		const route = request.url ?? "";
 		response.setHeader("Content-Security-Policy", CSP);
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
@@ -597,7 +639,6 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
 		response.setHeader("X-Frame-Options", "DENY");
 		try {
-			const route = request.url ?? "";
 			const api = route.startsWith("/api/");
 			if (!allowedRequest(request, origin, route === "/api/key" ? undefined : key, api)) throw new GuiError(403, "request.denied");
 			if (ending) throw new GuiError(503, STOPPING);
@@ -816,7 +857,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { id: randomUUID(), number: ++count, name: `Fil ${count}`, folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { id: randomUUID(), number: ++count, name: `Fil ${count}`, folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -931,17 +972,19 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				return;
 			}
 			if (route === "/api/command") {
-				const fork = object(data.command) && data.command.type === "fork";
-				if (fork && forking.has(thread)) throw new GuiError(409, "fork.already");
-				if (fork) { forking.add(thread); thread.forkKept = []; }
-				try {
-					const sent = thread.child.forksSent;
-					let answer: unknown;
-					try { answer = await thread.child.command(data.command); } finally { if (thread.child.forksSent !== sent) await followFork(thread); }
-					// pi says no change of its model, of its thinking level, nor of the session's name over RPC: the state asks again.
-					if (object(data.command) && ["set_model", "set_thinking_level", "set_session_name"].includes(String(data.command.type))) refresh(thread, () => { active(thread); noticed(thread); });
-					json(response, 200, { data: answer }); return;
-				} finally { if (fork) { forking.delete(thread); thread.forkKept = undefined; } }
+				// A send the page names is answered once: named again, it gets the answer of the first,
+				// awaited while that one is under way, and is never written to pi a second time.
+				const named = data.send;
+				if (named !== undefined && (typeof named !== "string" || !SEND_ID.test(named))) throw new GuiError(400, ERRORS.badRequest);
+				const before = named === undefined ? undefined : thread.sends.get(named);
+				const answer = before ?? commanded(thread, data.command);
+				if (named !== undefined && before === undefined) {
+					thread.sends.set(named, answer);
+					while (thread.sends.size > MAX_SENDS) thread.sends.delete(thread.sends.keys().next().value!);
+					void answer.then((done) => { if (done.again && thread.sends.get(named) === answer) thread.sends.delete(named); });
+				}
+				const { status, body } = await answer;
+				json(response, status, body); return;
 			}
 			if (route === "/api/answer") { thread.child.dialogs.answer(data.response); active(thread); noticed(thread); json(response, 200, {}); return; }
 			if (route === "/api/end") {
@@ -955,8 +998,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		} catch (error) {
 			if (response.headersSent || response.destroyed) { response.destroy(); return; }
 			// What fails while the server stops fails because it stops: the children it waited for are the ones it ended.
-			if (ending && answered !== undefined) { refuse(response, new GuiError(503, STOPPING)); return; }
-			refuse(response, error instanceof GuiError ? error : new GuiError(500, "server.error"));
+			// A command or a thread refused here went nowhere: nothing of it was written to a pi.
+			const stage = route === "/api/command" || route === "/api/new" ? "refused" : undefined;
+			if (ending && answered !== undefined) { refuse(response, new GuiError(503, STOPPING), stage); return; }
+			refuse(response, error instanceof GuiError ? error : new GuiError(500, "server.error"), stage);
 		} finally { answered?.(); }
 	});
 	server.requestTimeout = 30_000;

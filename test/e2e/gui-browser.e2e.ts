@@ -913,7 +913,7 @@ describe("the panel of sessions across folders in a real browser", { timeout: 30
 			await browser.evaluate(`window.made = []; const fetched = window.fetch; window.fetch = async (url, init) => { if (String(url).endsWith("/api/new")) { window.made.push(init.body); await new Promise((resolve) => setTimeout(resolve, 1500)); } return fetched(url, init); }; true`);
 			await browser.evaluate(`document.getElementById("message").value = "go"; true`);
 			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Enter" }));
-			await browser.until(`window.made.length === 1 && document.getElementById("connection").textContent === "La session se crée : le message part dès qu’elle existe."`);
+			await browser.until(`window.made.length === 1 && document.getElementById("send-state").textContent === "La session se crée : le message part dès qu’elle existe."`);
 			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Enter" }));
 			await browser.evaluate(`document.getElementById("composer").requestSubmit(); true`);
 			await browser.until(`document.getElementById("error").textContent === "La session se crée : le message part dès qu’elle existe."`);

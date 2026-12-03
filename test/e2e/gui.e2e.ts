@@ -258,7 +258,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
 				const refused = await f.api("command", { thread, command: { type: "prompt", message: "faux", images: [{ type: "image", data, mimeType: "image/jpeg" }] } });
-				assert.deepEqual([refused.status, await refused.json()], [400, { error: "image.notOfType", params: {} }]);
+				assert.deepEqual([refused.status, await refused.json()], [400, { error: "image.notOfType", params: {}, delivery: "refused" }]);
 				const other = png(2, 2).toString("base64");
 				await f.command(thread, { type: "prompt", message: "regarde", images: [{ type: "image", data, mimeType: "image/png" }, { type: "image", data: other, mimeType: "image/png" }] });
 				const reply = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant");
@@ -617,7 +617,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		try {
 			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
-			assert.deepEqual(await response.json(), { error: "pi.noPermissions", params: {} });
+			assert.deepEqual(await response.json(), { error: "pi.noPermissions", params: {}, delivery: "refused" });
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
 			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
 			await reaped(f.pids);
@@ -632,7 +632,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		try {
 			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
-			assert.deepEqual(await response.json(), { error: "pi.unprovenStopped", params: {} });
+			assert.deepEqual(await response.json(), { error: "pi.unprovenStopped", params: {}, delivery: "refused" });
 			// What pi said of it went to the server's console, under the thread, and not to the page.
 			assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [[`[Fil 1] Error: Unknown option: ${UNKNOWN_FLAG}`]]);
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });

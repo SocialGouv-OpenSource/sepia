@@ -27,12 +27,11 @@ const CSS = "gui/page/style.css";
 
 export const mutations = [
 	// A send waits for the one before it to the same thread (F1).
-	{ name: "L9-A R-page a send goes while the one before it waits", file: COMPOSER, find: "\tif (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);\n", replace: "", expect: ONE_THREAD, tests: panelTests },
-	{ name: "L9-A R-page a send goes while the one before it waits, in a browser", file: COMPOSER, find: "\tif (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);\n", replace: "", expect: BROWSER_DRAFT, tests: browser },
-	{ name: "L9-A R-page a draft's first send does not hold the draft", file: COMPOSER, find: "\tsending.add(DRAFT);\n", replace: "", expect: ONE_THREAD, tests: panelTests },
-	{ name: "L9-A R-page the thread a draft made does not hold its text", file: COMPOSER, find: "\tsending.add(made.id);\n", replace: "", expect: ONE_THREAD, tests: panelTests },
-	{ name: "L9-A R-page a thread's send does not hold it", file: COMPOSER, find: "\tset($(\"send\"), \"disabled\", true);\n\tsending.add(id);\n", replace: "\tset($(\"send\"), \"disabled\", true);\n", expect: ONE_SEND, tests: panelTests },
-	{ name: "L9-A R-page a draft being made says nothing", file: COMPOSER, find: "\tconnectionSays(() => STARTING);\n", replace: "", expect: ONE_THREAD, tests: panelTests },
+	{ name: "L9-A R-page a send goes while the one before it waits", file: COMPOSER, find: "\tif (draft.send !== undefined) throw new Error(draft.send.stage === \"making\" ? STARTING : SENDING);\n", replace: "", expect: ONE_THREAD, tests: panelTests },
+	{ name: "L9-A R-page a send goes while the one before it waits, in a browser", file: COMPOSER, find: "\tif (draft.send !== undefined) throw new Error(draft.send.stage === \"making\" ? STARTING : SENDING);\n", replace: "", expect: BROWSER_DRAFT, tests: browser },
+	{ name: "L9-A R-page a draft's first send does not hold the draft", file: COMPOSER, find: "\tdraft.send = sending;\n", replace: "", expect: ONE_THREAD, tests: panelTests },
+	{ name: "L9-A R-page a thread's send does not hold it", file: COMPOSER, find: "\tdraft.send = sending;\n", replace: "", expect: ONE_SEND, tests: panelTests },
+	{ name: "L9-A R-page a draft being made says nothing", file: COMPOSER, find: "if (send.stage === \"making\") return send.late ? t(\"composer.startLate\", { seconds: secondsOf(send) }) : STARTING;", replace: "if (send.stage === \"making\") return send.late ? t(\"composer.startLate\", { seconds: secondsOf(send) }) : \"\";", expect: ONE_THREAD, tests: panelTests },
 	// A draft starts in the folder it was given (F2).
 	{ name: "L9-A R-page a folder the page does not know becomes another", file: LISTING, find: "\tif (typeof folder === \"string\" && folder !== \"\") return { choice: { folder }, get label() { return UNKNOWN_FOLDER; }, where: null, get works() { return UNKNOWN_DRAFT; } };\n", replace: "", expect: MODEL_DRAFT, tests: modelTests },
 	{ name: "L9-A R-page the « + » of an unknown folder drafts elsewhere", file: LISTING, find: "\tif (typeof folder === \"string\" && folder !== \"\") return { choice: { folder }, get label() { return UNKNOWN_FOLDER; }, where: null, get works() { return UNKNOWN_DRAFT; } };\n", replace: "", expect: GIVEN, tests: panelTests },
@@ -57,7 +56,7 @@ export const mutations = [
 	{ name: "L9-A R-page the server's question is an error", file: PANEL, find: "\t\tif (cause?.status !== 428) throw cause;\n", replace: "\t\tthrow cause;\n", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page a proposal is not asked about", file: PANEL, find: "\treturn askedFirst(`p:${id}`, sent, () => answerProposal(id, true, true));", replace: "\treturn sent();", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page the old folders are not asked about", file: PANEL, find: "\treturn askedFirst(\"migration\", sent, () => answerMigration({ ...what, confirmed: true }));", replace: "\treturn sent();", expect: HOME, tests: panelTests },
-	{ name: "L9-A R-page the starting folder is not asked about", file: COMPOSER, find: "\t\tif (cause?.status === 428 && typeof chosen.choice.path === \"string\") askConfirmation(chosen, cause.said ?? cause.message);\n", replace: "", expect: HOME, tests: panelTests },
+	{ name: "L9-A R-page the starting folder is not asked about", file: COMPOSER, find: "\t\tif (cause?.status === 428 && typeof chosen.choice.path === \"string\" && draft === onScreen) askConfirmation(chosen, cause.said ?? cause.message);\n", replace: "", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page a question outlives the proposal it was asked about", file: PANEL, find: "\tif (asked428 !== null && !askedDrawn) asked428 = null;\n", replace: "", expect: ASKED_GOES, tests: panelTests },
 	// A deletion that keeps the private folder says so, before and after (lot R-server's `kept`).
 	{ name: "L9-A R-page a deletion that keeps the folder asks with the counts", file: PANEL, find: "(measured?.kept === true ? DELETE_KEPT : t(", replace: "(false ? DELETE_KEPT : t(", expect: KEPT, tests: panelTests },

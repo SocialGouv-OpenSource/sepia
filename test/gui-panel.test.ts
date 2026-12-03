@@ -8,6 +8,8 @@ import { type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts
 
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** A command as the page sent it, but the name it gave its send (`send`), a new one each time. */
+const unnamed = ({ send: _send, ...command }: Record<string, unknown>) => command;
 async function until(holds: () => boolean): Promise<void> {
 	for (const deadline = Date.now() + 5000; !holds(); await new Promise((resolve) => setTimeout(resolve, 5))) if (Date.now() > deadline) assert.fail("the page never got there");
 }
@@ -339,7 +341,7 @@ describe("the panel of sessions across folders", () => {
 		p.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(p, "/api/command").length === 1);
 		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA" }]);
-		assert.deepEqual(bodies(p, "/api/command"), [{ thread: "t7", command: { type: "prompt", message: "Bonjour" } }]);
+		assert.deepEqual(bodies(p, "/api/command").map(unnamed), [{ thread: "t7", command: { type: "prompt", message: "Bonjour" } }]);
 		assert.equal(bodies(p, "/api/events").at(-1)!.thread, "t7");
 		assert.equal(p.element("folder-control").hidden, true);
 		await until(() => p.element("message").value === "");
@@ -570,7 +572,8 @@ describe("the panel and the composer, held to what the user did last", () => {
 		p.element("message").value = "Commit et pousse la branche";
 		enter(p);
 		await until(() => bodies(p, "/api/new").length === 1);
-		assert.equal(p.element("connection").textContent, "La session se crée : le message part dès qu’elle existe.");
+		// The composer says it, under its field: the line under the bar says the connection.
+		assert.equal(p.element("send-state").textContent, "La session se crée : le message part dès qu’elle existe.");
 		// Enter again, « Envoyer » and « Mettre en file » while the thread is made: no second thread.
 		enter(p);
 		await settled();
@@ -587,7 +590,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		prompt.release();
 		await until(() => p.element("message").value === "");
 		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA" }]);
-		assert.deepEqual(bodies(p, "/api/command"), [{ thread: "t7", command: { type: "prompt", message: "Commit et pousse la branche" } }]);
+		assert.deepEqual(bodies(p, "/api/command").map(unnamed), [{ thread: "t7", command: { type: "prompt", message: "Commit et pousse la branche" } }]);
 		// Once taken, a send goes again.
 		p.element("message").value = "Et la suite";
 		enter(p);

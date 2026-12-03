@@ -255,7 +255,7 @@ describe("a provider saved or removed from the GUI", () => {
 			assert.equal((removed.body.threads as { refreshed: number }).refreshed, 1);
 			assert.deepEqual(JSON.parse(readFileSync(path.join(agent, "models.json"), "utf8")).providers, {});
 			// The refresh command is the server's: a page cannot send it.
-			assert.deepEqual(await api("command", { thread: threads[0], command: { type: "prompt", message: "/sepia-models" } }), { status: 403, body: { error: "prompt.slash", params: {} } });
+			assert.deepEqual(await api("command", { thread: threads[0], command: { type: "prompt", message: "/sepia-models" } }), { status: 403, body: { error: "prompt.slash", params: {}, delivery: "refused" } });
 			assert.deepEqual(logged.filter((line) => line.includes("MARK-refresh")), []);
 		} finally { console.error = original; await gui.close(); }
 	});

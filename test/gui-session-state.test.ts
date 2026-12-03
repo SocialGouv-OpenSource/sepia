@@ -181,7 +181,7 @@ describe("what the GUI's server asks pi of its session", () => {
 			await g.command(id, { type: "prompt", message: "start" });
 			await live.until((record) => record.type === "agent_start");
 			const refused = await g.post("command", { thread: id, command: { type: "compact" } });
-			assert.deepEqual([refused.status, await refused.json()], [409, { error: COMPACT_DURING_A_RUN, params: {} }]);
+			assert.deepEqual([refused.status, await refused.json()], [409, { error: COMPACT_DURING_A_RUN, params: {}, delivery: "refused" }]);
 			await g.command(id, { type: "prompt", message: "settle" });
 			await live.until((record) => record.type === "agent_settled");
 			assert.deepEqual(await g.command(id, { type: "compact", customInstructions: "garde tout" }), { tokensBefore: 100, estimatedTokensAfter: 10 });

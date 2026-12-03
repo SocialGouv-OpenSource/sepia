@@ -53,13 +53,24 @@ export function refreshCommandOf(commands: readonly { name: string; path: string
 	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
 }
 
+/**
+ * How far a page's command went: written to pi or not, and answered by pi or not. A command is
+ * `refused` until it is written to pi's input, `answered` once pi's response to it was read (a
+ * refusal of pi's included), and `unknown` when it was written and no response of pi's was read (pi
+ * late, ended, its response past what a thread reads): pi may have taken it.
+ */
+export type Delivery = { written: boolean; answered: boolean };
+/** What the page is told of how far a command went. */
+export type Stage = "refused" | "answered" | "unknown";
+export const stageOf = (delivery: Delivery): Stage => (!delivery.written ? "refused" : delivery.answered ? "answered" : "unknown");
+
 export function forkWithAgents(names: readonly string[]): GuiError {
 	return new GuiError(409, "fork.withAgents", { names: names.map((name) => printable(name)) });
 }
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
-	private pending = new Map<string, { type: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+	private pending = new Map<string, { type: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; delivery?: Delivery }>();
 	private sequence = 0;
 	private ready = false;
 	private stopping?: Promise<void>;
@@ -166,8 +177,11 @@ export class ThreadChild {
 		this.emit({ type: "child_exit", code: this.exitCode, signal: this.exitSignal });
 	}
 
-	private write(record: RecordData): void {
-		if (!this.exited && !this.child.stdin.destroyed) this.child.stdin.write(`${JSON.stringify(record)}\n`);
+	/** Writes a record to pi's input; whether it was written. */
+	private write(record: RecordData): boolean {
+		if (this.exited || this.child.stdin.destroyed) return false;
+		this.child.stdin.write(`${JSON.stringify(record)}\n`);
+		return true;
 	}
 
 	private record(record: RecordData): void {
@@ -177,6 +191,7 @@ export class ThreadChild {
 			const waiter = this.pending.get(id);
 			if (!waiter) return;
 			this.pending.delete(id); clearTimeout(waiter.timer);
+			if (waiter.delivery !== undefined) waiter.delivery.answered = true;
 			if (record.success === true) waiter.resolve(record.data);
 			else waiter.reject(typeof record.error === "string" ? new GuiError(400, "pi.refused", { detail: record.error }) : new GuiError(400, "pi.refusedPlain"));
 		} else if (record.type === "extension_error" && this.refreshCommand !== undefined && record.extensionPath === `command:${this.refreshCommand}`) {
@@ -204,8 +219,8 @@ export class ThreadChild {
 		this.emit({ type: "record_skipped", recordType: kind, length, ...(refused ? { refused: true } : {}) });
 	}
 
-	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be. */
-	private request(command: RecordData, limit = this.requestMs, kind = String(command.type)): Promise<unknown> {
+	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be; `delivery` says how far it went. */
+	private request(command: RecordData, limit = this.requestMs, kind = String(command.type), delivery?: Delivery): Promise<unknown> {
 		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "thread.ended"));
 		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "thread.tooManyCommands"));
 		const id = `gui-${++this.sequence}`;
@@ -224,7 +239,10 @@ export class ThreadChild {
 				reject(new GuiError(504, "pi.silent"));
 				void this.stop();
 			};
-			this.pending.set(id, { type: kind, resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
+			this.pending.set(id, { type: kind, resolve, reject, timer: setTimeout(expire, limit), delivery });
+			// An input pi no longer reads takes nothing: the command is refused, never left to wait for an answer that cannot come.
+			if (!this.write({ ...command, id })) { clearTimeout(this.pending.get(id)?.timer); this.pending.delete(id); reject(new GuiError(410, "thread.ended")); return; }
+			if (delivery !== undefined) delivery.written = true;
 			if (command.type === "fork") this.forksSent++;
 		});
 	}
@@ -259,9 +277,10 @@ export class ThreadChild {
 	 * question waits: pi interrupts the run before it compacts. A fork is refused during a run,
 	 * a compaction, while a question waits and while agents may be at work in the background, as
 	 * the thread's state follows them, then once more when pi says it streams or compacts (a
-	 * prompt's preflight compacts before its run starts).
+	 * prompt's preflight compacts before its run starts). `delivery` follows the command itself, never
+	 * the state a fork asks first: written once it is on pi's input, answered once pi's response is read.
 	 */
-	async command(value: unknown): Promise<unknown> {
+	async command(value: unknown, delivery?: Delivery): Promise<unknown> {
 		const command = forwardedCommand(value, this.permissionCommand);
 		if (!this.ready) throw new GuiError(409, "thread.unchecked");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
@@ -277,7 +296,7 @@ export class ThreadChild {
 		}
 		if (command.type === "abort") this.dialogs.cancelAll();
 		const type = String(command.type);
-		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.commandMs));
+		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.commandMs, type, delivery));
 	}
 
 	/**

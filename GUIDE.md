@@ -2352,10 +2352,30 @@ ligne « Nouvelle session — brouillon, pas encore envoyée » se met en tête 
 barre dit « <dossier> › Nouvelle session », et la ligne en dessous « Travaillera dans ~/… » ou
 « Travaillera dans un dossier privé, créé à l’envoi ». Rien n'est créé sur le serveur avant le
 premier envoi : c'est lui qui crée le fil, dans le dossier choisi, puis envoie le message et ses
-images. Pendant que le fil se crée, la ligne sous la barre dit « La session se crée : le message part
-dès qu’elle existe. », et un autre envoi est refusé avec ce même texte : Entrée ou « Envoyer » de
-nouveau ne crée pas un second fil. Dans un fil aussi, un message n'est envoyé qu'une fois tant que pi
-ne l'a pas pris (« Un envoi est en cours dans ce fil : attendez qu’il soit parti. »).
+images. Pendant que le fil se crée, la ligne sous la zone de saisie dit « La session se crée : le
+message part dès qu’elle existe. », et un autre envoi du même brouillon est refusé avec ce même texte :
+Entrée ou « Envoyer » de nouveau ne crée pas un second fil. Dans un fil aussi, un message n'est envoyé
+qu'une fois tant que pi ne l'a pas pris (« Un envoi est en cours dans ce fil : attendez qu’il soit
+parti. »). Une nouvelle session ouverte pendant ce temps est un autre brouillon, qui part tout de suite.
+
+Une fois le message pris par pi, son texte quitte la zone de saisie — sauf si vous l'avez modifié
+entre-temps : la ligne dit alors « Message parti. Le champ a changé pendant l’envoi : son texte est
+resté tel quel. » —, et les images envoyées la quittent. Un envoi refusé (« Pas envoyé : … ») laisse
+tout en place. Un envoi resté sans réponse (« Peut-être parti : … ») aussi : regardez la conversation ;
+renvoyer ce même texte ne l'écrit pas une seconde fois, le serveur reconnaît l'envoi. Au-delà de
+10 s, la ligne dit depuis combien de temps l'envoi attend ; la page cesse d'attendre au-delà de 90 s
+pour créer le fil et de 75 s pour le message (le temps ne court pas pendant qu'une question du fil
+attend votre réponse).
+
+Ce que vous ne retrouveriez pas autrement s'affiche au-dessus de la zone de saisie, dans « Envois en
+suspens » : le message d'un fil dont l'envoi tarde ou n'a pas abouti (« Ouvrir »), un brouillon de
+nouvelle session qui part encore, n'a pas pu créer son fil ou a été mis de côté (« Reprendre » le
+rouvre et met de côté le brouillon qu'il remplace : rien n'est effacé), ce que vous aviez écrit dans un
+fil terminé ailleurs ou par « Terminer » (à copier, ses images visibles, jamais envoyé). « Copier »
+copie le texte ; « Retirer », une fois l'envoi fini, l'ôte de la liste (le message d'un fil reste dans
+son fil). Huit envois en suspens au plus : au-delà, un envoi est refusé en disant pourquoi, et rien
+n'est jamais retiré à votre place. La liste vit avec la page : la recharger la perd, comme les
+brouillons.
 
 Le bouton « Dossier : … », au début de la rangée sous la zone de saisie, ouvre le choix du dossier
 (Ctrl+O, ou Alt+O si le navigateur garde Ctrl+O) : un champ « Filtrer, ou taper un chemin : ~/… »,

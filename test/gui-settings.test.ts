@@ -51,7 +51,8 @@ function release(p: Page, fields: Record<string, unknown>) {
 	p.window("keyup", event);
 	return event;
 }
-const commands = (p: Page) => bodies(p, "/api/command");
+/** The commands the page sent, but the name it gave each send (`send`), a new one each time. */
+const commands = (p: Page) => bodies(p, "/api/command").map(({ send: _send, ...command }) => command);
 
 type Options = { threads?: unknown[]; window?: boolean; attention?: Feed; folders?: () => Answer | Promise<Answer>; answer?: (url: string, body: Record<string, unknown>) => Answer | Promise<Answer> | undefined; languages?: string[] };
 
@@ -849,7 +850,7 @@ describe("the order of the user's choices", () => {
 		enter(p);
 		await settled();
 		assert.deepEqual(commands(p), [{ thread: "t2", command: { type: "prompt", message: "déjà parti" } }]);
-		// Selecting another thread lets it go too.
+		// Selecting another thread carries it there no more than a new session: it is kept apart (gui-sending.test.ts).
 		p.threadRow(0).onclick!();
 		await until(() => bodies(p, "/api/events").length === 3 && !p.element("message").disabled);
 		write(p, "écrit dans Fil 3");
@@ -861,7 +862,7 @@ describe("the order of the user's choices", () => {
 		assert.equal(p.element("message").value, "");
 	});
 
-	it("bind a draft's first send to the draft it started from: a new session's draft opened meanwhile is another, empty, and the late answer takes nothing out of it, whatever it holds; a thread that could not be made gives its draft back to an empty one", async () => {
+	it("bind a draft's first send to the draft it started from: a new session's draft opened meanwhile is another, empty, and the late answer takes nothing out of it, whatever it holds; a thread that could not be made puts its draft over neither an empty draft nor one that holds text", async () => {
 		const making = held({ status: 200, body: contract.answers.made });
 		const { p } = await settingsPage({ answer: (url) => (url === "/api/new" ? making.answer : undefined) });
 		await until(() => !p.element("folder-control").hidden);
@@ -894,11 +895,9 @@ describe("the order of the user's choices", () => {
 		assert.equal(failed.element("message").value, "");
 		refused.release();
 		await settled(); await settled();
-		assert.equal(failed.element("message").value, "à reprendre");
-		// It is the new session's draft again: opened anew, it is still there.
-		failed.element("new").onclick!();
-		await until(() => !failed.element("folder-control").hidden);
-		assert.equal(failed.element("message").value, "à reprendre");
+		// The draft sent is kept apart (gui-sending.test.ts): the empty draft on screen is not written over.
+		assert.equal(failed.element("message").value, "");
+		assert.match(text(failed.element("aside")), /à reprendre/);
 		// With text of its own, the new draft keeps it: the draft sent is not put over it.
 		const again = held({ status: 500, body: { code: "server.error" } });
 		const { p: kept } = await settingsPage({ answer: (url) => (url === "/api/new" ? again.answer : undefined) });

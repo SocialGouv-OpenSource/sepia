@@ -432,6 +432,13 @@ details { margin: 0; } summary { cursor: pointer; }
 /* One column as wide as the composer: a long name in the folder's control is cut, it does not widen the column. */
 .composer { border: 1px solid var(--edge); border-radius: 12px; background: var(--bg-card); padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .composer:focus-within { border-color: var(--accent); }
+/* The drafts kept apart (composer.js `aside`), above the field: shown only when it holds one. */
+#aside { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+#aside .note { margin: 0; }
+#aside .sends { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; max-height: 12em; overflow: auto; }
+#aside .send .first { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#aside .actions { display: flex; flex-wrap: wrap; align-items: center; }
+#send-state { margin: 0; } #send-state:empty { display: none; }
 .ta { position: relative; }
 textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--edge); border-radius: 8px; font: inherit; padding: 7px 10px; }
 textarea { resize: vertical; }

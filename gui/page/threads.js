@@ -10,7 +10,7 @@ import { queueOf } from "/bounds.js";
 import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
-import { composeFor, DRAFT, forget, leftBehind, putDraft, runningIs } from "/composer.js";
+import { composeFor, DRAFT, leftBehind, putDraft, retellSends, runningIs, sayLeft, threadGone } from "/composer.js";
 import { changeCame, dialogs, drawQuestionAnew, forgetQuestion } from "/dialogs.js";
 import { onNotificationClicked, onScreen } from "/desktop.js";
 import { $, focusedNowhere, make, set } from "/dom.js";
@@ -26,7 +26,7 @@ import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, dr
 /** How often what time changes is said again (how long a run and a command have gone, how long a command has been silent), in milliseconds. */
 export const RETOLD = 15_000;
 // Time changes words alone: nothing moves on its own. A timer of a page's double does not keep its test running.
-setInterval(() => { tick(); retell(); }, RETOLD)?.unref?.();
+setInterval(() => { tick(); retell(); retellSends(); }, RETOLD)?.unref?.();
 
 /** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
 const SLICE = 50;
@@ -70,7 +70,11 @@ function attended(record) {
 		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
 		for (const thread of threads.values()) noticed(before.get(thread.id), thread);
 		// A snapshot is every thread of the server: one the page was told of and that it no longer lists is gone, a gone record lost while the stream was cut.
-		if (before.has(selected) && !threads.has(selected)) goneFromTheServer();
+		// A thread the page made and the stream has not listed yet is none of them.
+		for (const [id, entry] of before) {
+			if (threads.has(id)) continue;
+			if (id === selected) goneFromTheServer(entry); else threadGone(id, entry);
+		}
 		clickedListed();
 		looked();
 	} else if (record.type === "thread") {
@@ -79,9 +83,11 @@ function attended(record) {
 		noticed(before, record.thread);
 		clickedListed();
 	} else if (record.type === "gone") {
+		const entry = threads.get(record.id);
 		threads.delete(record.id);
 		if (record.id === clicked?.id) clicked = undefined;
-		if (record.id === selected) goneFromTheServer();
+		// Every thread's draft follows its thread: the one on screen stays there, the others are kept apart (composer.js).
+		if (record.id === selected) goneFromTheServer(entry); else threadGone(record.id, entry);
 	}
 }
 
@@ -93,18 +99,19 @@ function attended(record) {
  * composer held there stays in it, its text and its images (`leftBehind` of composer.js): the field
  * takes input, so that it can be selected and copied; nothing sends it, and no other draft takes it.
  */
-function goneFromTheServer() {
+function goneFromTheServer(entry) {
 	const id = selected;
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	selected = undefined; selectedName = "";
-	const kept = leftBehind(id); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
+	const kept = leftBehind(id, entry); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
 	clearPreview(); clearTranscript(); drawQueue(queueOf(undefined));
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); runningIs(false);
 	settingsFor(undefined); enabled(false); closePaths();
-	if (kept !== undefined) set($("message"), "disabled", false);
+	if (kept) set($("message"), "disabled", false);
 	putText($("heading"), t("html.heading")); putText($("where"), "");
-	connectionSays(() => t(kept ?? "threads.goneElsewhere"));
+	// What the composer keeps says the line, and says it again as a send to the thread settles.
+	if (kept) sayLeft(); else connectionSays(() => t("threads.goneElsewhere"));
 	currentIs(undefined);
 }
 
@@ -143,6 +150,28 @@ export function writing() {
 }
 
 /**
+ * Images the composer is making ready, not yet a writing: a choice is not applied meanwhile, and a
+ * notification clicked whose thread is listed meanwhile waits (`clickedListed`).
+ */
+let provisional = 0;
+/**
+ * A gesture that brings images to the composer (a paste, a drop, the window's): a writing once one
+ * of them joins the draft. What it returns settles it — `true`, an image joined: the writing is made;
+ * `false`, none did: no choice was made, and a notification clicked before it stands again.
+ */
+export function provisionalWriting() {
+	provisional++;
+	let settled = false;
+	return (taken) => {
+		if (settled) return;
+		settled = true;
+		provisional--;
+		if (taken) writing();
+		clickedListed();
+	};
+}
+
+/**
  * Whether a choice may still be applied: the page's own while the user chose nothing but
  * notifications; the user's while no later choice was made. A draft's first send (`continuing`)
  * stands also when the user only wrote in the composer since — in that draft, which no later choice
@@ -150,7 +179,7 @@ export function writing() {
  */
 export function stands(choice, continuing = false) {
 	if (choice === BY_THE_PAGE) return clicksAlone;
-	return choice === choices || (continuing && choice === moved);
+	return (choice === choices && provisional === 0) || (continuing && choice === moved);
 }
 
 /**
@@ -175,6 +204,8 @@ onNotificationClicked(notificationClicked);
 function clickedListed() {
 	const thread = clicked === undefined ? undefined : threads.get(clicked.id);
 	if (thread === undefined) return;
+	// Images being made ready may be no writing: the click waits for them, while no other choice was made.
+	if (provisional > 0 && clicked.choice === choices) return;
 	const { choice } = clicked;
 	clicked = undefined;
 	select(thread.id, nameOf(thread), choice).catch(error);
@@ -208,10 +239,35 @@ export async function openAtStart(opening) {
 export function followAttention() {
 	void (async () => {
 		for (;;) {
-			try { await records(await api("attention"), undefined, attended); } catch (cause) { error(cause); }
+			try { await records(await api("attention"), undefined, (record) => { heardAt = Date.now(); attended(record); }); } catch (cause) { error(cause); }
+			heardAt = undefined;
 			await new Promise((resolve) => setTimeout(resolve, 1500));
 		}
 	})();
+}
+
+/** When the attention stream last said anything, while it is open; undefined while it is cut. */
+let heardAt;
+/** How long the attention stream may stay silent and still be believed (`believed`, in milliseconds): the server writes a heartbeat every 15 s. */
+export const ATTENTION_TIMES = { believed: 40_000 };
+/**
+ * Whether a question of the thread waits for the user, as an attention stream that is open and was
+ * heard lately says it: a stream cut, or silent past BELIEVED_MS, says nothing of it.
+ */
+export function waitsOnAQuestion(id) {
+	// Cut, the stream was heard at no time: `Date.now() - undefined` is no number, believed by no bound.
+	return Date.now() - heardAt <= ATTENTION_TIMES.believed && threads.get(id)?.input === true;
+}
+
+/** The thread as the attention stream last said it, if it lists it. */
+export function entryOf(id) { return threads.get(id); }
+
+/** Selects a thread the attention stream lists, a choice of the user's; whether it was. */
+export function openThread(id) {
+	const thread = threads.get(id);
+	if (thread === undefined) return false;
+	select(id, nameOf(thread)).catch(error);
+	return true;
 }
 
 /** Draws the first question of a queue of the selected thread, answered on that thread; the task list makes way for it. */
@@ -415,14 +471,15 @@ export let DRAFT_LINE;
 onLanguage(() => { DRAFT_LINE = t("threads.draftLine"); });
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
-export async function startThread(choice) {
-	return (await api("new", choice)).json();
+export async function startThread(choice, signal) {
+	return (await api("new", choice, signal)).json();
 }
 
 export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
-	forget(id);
+	// The user ended it: its draft is kept apart as a thread gone's, never sent (composer.js).
+	threadGone(id, threads.get(id));
 	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); connectionSays(() => t("threads.ended")); currentIs(undefined); }
 }
 

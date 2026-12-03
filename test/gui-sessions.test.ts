@@ -846,7 +846,7 @@ describe("the threads of the GUI and their sessions", () => {
 		try {
 			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
-			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 400, body: { error: "pi.refused", params: { detail: "Invalid entry ID for forking" } } });
+			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 400, body: { error: "pi.refused", params: { detail: "Invalid entry ID for forking" }, delivery: "answered" } });
 			const page = await s.stream(String(thread.id));
 			const snapshot = await page.until((record) => record.type === "snapshot");
 			assert.deepEqual(snapshot.events, []);
@@ -886,7 +886,7 @@ describe("the threads of the GUI and their sessions", () => {
 			await page.until((record) => record.type === "snapshot");
 			const from = page.records.length;
 			const forked = await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
-			assert.deepEqual(forked, { status: 400, body: { error: "pi.refused", params: { detail: "fork failed late" } } });
+			assert.deepEqual(forked, { status: 400, body: { error: "pi.refused", params: { detail: "fork failed late" }, delivery: "answered" } });
 			const drawn = await page.until((record) => record.type === "snapshot", from);
 			assert.deepEqual((drawn.events as Entry[]).map((record) => record.type === "extension_ui_request" ? record.message : record.type === "session_history" ? record.type : (record.message as Entry).content), ["session_history", "avant le fork", "Permissions : le contrôle des actions n’a pas pu démarrer."]);
 			assert.deepEqual((await s.listed()).sessions.find((session) => session.title === "avant le fork")?.thread?.id, thread.id);
@@ -904,15 +904,15 @@ describe("the threads of the GUI and their sessions", () => {
 			const fork = () => command({ type: "fork", entryId: "u1" });
 			await command({ type: "prompt", message: "compacting" });
 			await page.until((record) => record.type === "compaction_start");
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {} } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {}, delivery: "refused" } });
 			await command({ type: "prompt", message: "compacted" });
 			await page.until((record) => record.type === "compaction_end");
 			// pi says it compacts, or streams, before the thread saw it start: a prompt's preflight compacts before its run starts.
 			await command({ type: "prompt", message: "said-compacting" });
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {} } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {}, delivery: "refused" } });
 			await command({ type: "prompt", message: "said-done" });
 			await command({ type: "prompt", message: "streaming" });
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_RUN, params: {} } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_RUN, params: {}, delivery: "refused" } });
 			await command({ type: "prompt", message: "still" });
 			assert.equal((await fork()).status, 200);
 			await page.close();
@@ -1403,7 +1403,7 @@ describe("the threads of the GUI across folders", () => {
 			for (const folder of ["f_AAAAAAAAAAAAAAAAAAAAAA", 7]) assert.equal((await post("new", { folder })).status, 404, String(folder));
 			// The home folder is asked about first.
 			const home = await post("new", { path: "~" });
-			assert.deepEqual([home.status, home.body], [428, { error: "folder.home", params: { home: p.root } }]);
+			assert.deepEqual([home.status, home.body], [428, { error: "folder.home", params: { home: p.root }, delivery: "refused" }]);
 		} finally { await gui.close(); }
 	});
 });

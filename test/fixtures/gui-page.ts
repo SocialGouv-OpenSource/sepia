@@ -30,7 +30,7 @@
  * listeners when the tab comes on screen or leaves it (`visibilitychange`).
  *
  * An image is a file double that says its size and its dimensions (`ImageFile`): the page's
- * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`. A
+ * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`, once its `decoded` promise, if any, settles. A
  * canvas encodes what it holds as a blob of its type that starts with that type's bytes, of the
  * size `encode` gives for its dimensions, its type and its quality.
  *
@@ -87,7 +87,7 @@ registerHooks({
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string; reload(): void }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string; reload(): void }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string; signal?: AbortSignal }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
 
 /**
  * Where the page is drawn: the scheme of its address (`http:` unless told), what its window holds
@@ -163,7 +163,7 @@ export class Feed {
 /** An attribute the page set, or took away (`false`), on an element of a tag. */
 export type AttributeSet = { tag: string; name: string; value: string | boolean };
 /** A file the page is pasted or dropped: its type, its bytes, and the dimensions it decodes to. */
-export type ImageFile = { name: string; type: string; size: number; width: number; height: number; unreadable?: true };
+export type ImageFile = { name: string; type: string; size: number; width: number; height: number; unreadable?: true; decoded?: Promise<void> };
 /** The bytes a canvas of these dimensions encodes to, as `type` at `quality`. */
 export type Encode = (width: number, height: number, type: string, quality: number | undefined) => number;
 /** What a canvas was asked to encode, in order: its dimensions, the type and the quality. */
@@ -409,13 +409,20 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 			if (!answer) throw new Error("No request is needed to render a snapshot");
 			const sent = JSON.parse(init.body);
 			seen.push({ fetch: { url, headers: init.headers, body: sent } });
-			const { status, body } = await answer(url, sent);
+			// A request the page aborts fails as a browser's does, whatever the answer the test holds.
+			const signal = init.signal;
+			const aborted = () => new DOMException("The operation was aborted.", "AbortError");
+			if (signal?.aborted) throw aborted();
+			const given = Promise.resolve(answer(url, sent));
+			const { status, body } = signal === undefined ? await given : await Promise.race([given, new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(aborted()), { once: true }))]);
 			const stream = body instanceof Feed ? body.stream : typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
 			return { ok: status === 200, status, json: async () => body, body: stream };
 		},
 		addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) ?? []), listener]); },
 		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } }, ...(where.languages === "absent" ? {} : { languages: Object.freeze([...(where.languages ?? ["fr-FR", "fr"])]) }) },
 		async createImageBitmap(file) {
+			// A file the test holds is decoded once the test lets it go.
+			if (!(file instanceof Blob) && file.decoded !== undefined) await file.decoded;
 			// A file the window gave of a gesture is a real File, which decodes to 16 × 12.
 			if (file instanceof Blob) return { width: 16, height: 12, close() {} };
 			if (file.unreadable) throw new Error("The source image could not be decoded.");

@@ -16,6 +16,9 @@ onLanguage(() => { NO_KEY = t(IN_THE_WINDOW ? "api.noKeyWindow" : "api.noKey"); 
 export let REFUSED;
 onLanguage(() => { REFUSED = t("api.refused"); });
 
+/** How far a command or a new thread went, as the server says it of a refusal: before pi was written to, answered by pi, or written and not answered. */
+export const STAGES = Object.freeze(["refused", "answered", "unknown"]);
+
 /**
  * The error a refusal throws: what the server or the desktop's proxy says, drawn in the page's
  * words (said.js), with its status (428: a question the user answers first) and its code beside it.
@@ -29,6 +32,8 @@ async function refused(response) {
 	refusal.code = text?.code;
 	// What the server said, as it said it: a part of the page that keeps it draws it again in another language.
 	refusal.said = text;
+	// How far a command or a new thread went, as the server says it (`refused`, `answered`, `unknown`); none from anyone else.
+	if (STAGES.includes(body?.delivery)) refusal.delivery = body.delivery;
 	return refusal;
 }
 

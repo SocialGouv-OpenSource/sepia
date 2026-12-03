@@ -183,16 +183,17 @@ describe("the bounds of the GUI's server", () => {
 			assert.equal((await g.post("command", body(plain, BODY_LIMIT))).status, 200);
 			await until("MARK plain ");
 			const over = await g.post("command", body({ ...plain, message: "over" }, BODY_LIMIT + 1));
-			assert.deepEqual([over.status, await over.json()], [413, { error: "request.tooLarge", params: {} }]);
+			assert.deepEqual([over.status, await over.json()], [413, { error: "request.tooLarge", params: {}, delivery: "refused" }]);
 			// The most images a message carries, IMAGES_BASE64 characters of them, beside what any request holds.
 			const images = Array.from({ length: MAX_IMAGES }, () => ({ type: "image", data: pngOf((IMAGES_BASE64 / MAX_IMAGES / 4) * 3), mimeType: "image/png" }));
 			assert.equal((await g.post("command", body({ type: "prompt", message: "images", images }, COMMAND_BODY_LIMIT))).status, 200);
 			await until("MARK images ");
 			assert.match(read, new RegExp(`MARK images ${Array(MAX_IMAGES).fill(`image/png:${IMAGES_BASE64 / MAX_IMAGES}`).join(",")}`));
 			const beyond = await g.post("command", body({ type: "prompt", message: "beyond", images }, COMMAND_BODY_LIMIT + 1));
-			assert.deepEqual([beyond.status, await beyond.json()], [413, { error: "request.tooLarge", params: {} }]);
+			assert.deepEqual([beyond.status, await beyond.json()], [413, { error: "request.tooLarge", params: {}, delivery: "refused" }]);
 			// The room of images is a command's: no other route takes a body past BODY_LIMIT.
 			const elsewhere = await g.post("threads", body({ type: "prompt", message: "x", images }, COMMAND_BODY_LIMIT));
+			// A route that is no command nor a new thread says nothing of how far it went.
 			assert.deepEqual([elsewhere.status, await elsewhere.json()], [413, { error: "request.tooLarge", params: {} }]);
 			await reader.cancel();
 			assert.doesNotMatch(read, /MARK (over|beyond)/);
@@ -239,7 +240,7 @@ describe("the bounds of the GUI's server", () => {
 				{ type: "message_end", message: { role: "toolResult", toolCallId: "c", toolName: "read", content: [weighed(under)] } },
 				{ type: "record_skipped", recordType: "message_end", length: JSON.stringify(records[4]).length },
 			]);
-			assert.deepEqual(JSON.parse(answer), { data: { messages: [{ role: "user", content: [weighed(8000)] }] } });
+			assert.deepEqual(JSON.parse(answer), { data: { messages: [{ role: "user", content: [weighed(8000)] }] }, delivery: "answered" });
 			assert.deepEqual((JSON.parse(snapshot.split("\n")[0]).events as Record<string, unknown>[]).slice(0, 3), [live[0], live[3], live[4]]);
 		} finally { await g.close(); }
 	});
@@ -263,7 +264,7 @@ describe("the bounds of the GUI's server", () => {
 			const statuses = answers.map((answer) => answer.status).sort();
 			assert.deepEqual(statuses, [...Array(16).fill(201), 429]);
 			const refused = answers.find((answer) => answer.status === 429)!;
-			assert.deepEqual(await refused.json(), { error: "threads.tooMany", params: { max: 16 } });
+			assert.deepEqual(await refused.json(), { error: "threads.tooMany", params: { max: 16 }, delivery: "refused" });
 			const made = await Promise.all(answers.filter((answer) => answer.status === 201).map((answer) => answer.json() as Promise<{ id: string }>));
 			assert.equal((await g.post("end", JSON.stringify({ thread: made[0].id }))).status, 200);
 			assert.equal((await g.post("new", g.fresh)).status, 201);
@@ -599,7 +600,7 @@ describe("a GUI server that stops", () => {
 		const started = g.post("new", g.fresh).then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
 		await until(() => starts.count === 1, "the thread's child is started");
 		await g.close();
-		assert.deepEqual(await started, { status: 503, body: { error: "server.stopping", params: {} } });
+		assert.deepEqual(await started, { status: 503, body: { error: "server.stopping", params: {}, delivery: "refused" } });
 	});
 
 	it("answers a command in flight with 503 before it closes the connections", async (t) => {
@@ -611,7 +612,8 @@ describe("a GUI server that stops", () => {
 		const commanded = g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } })).then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
 		await until(() => logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-prompt")), "the prompt reached the child");
 		await g.close();
-		assert.deepEqual(await commanded, { status: 503, body: { error: "server.stopping", params: {} } });
+		// Written to pi and not answered before the server stopped: pi may have taken it.
+		assert.deepEqual(await commanded, { status: 503, body: { error: "server.stopping", params: {}, delivery: "unknown" } });
 	});
 
 	it("runs no command whose body arrives once it stops, and answers it 503", async (t) => {

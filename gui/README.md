@@ -31,7 +31,14 @@ served as files. All other API requests are POST with JSON (`Content-Type` exact
 `application/json`, at most 256 000 characters, `BODY_LIMIT`; a command that carries images at
 most `COMMAND_BODY_LIMIT`, that and the 3 MiB of base64 of a message's images and 256 characters
 of their other fields, on `/api/command` alone), the exact Origin and Host, and the header
-key. POST also makes browsers supply Origin for the streaming fetch. The
+key. How far a command went is said by every answer of `/api/command` and every refusal of it and of
+`/api/new` (`delivery`, `Stage` of `child.ts`): `refused` before pi's input was written (a new thread
+refused keeps nothing), `answered` once pi's response to it was read (its refusal included), `unknown`
+written and not answered (pi late, ended, or the server stopping meanwhile). A `send` of `/api/command`
+(16 to 64 base64url characters, made by the page) names a send: the thread keeps the answers of its
+latest 64 (`MAX_SENDS`), and a send named again gets the first one's answer, awaited while it goes, and
+is never written to pi twice; one that was refused, or that pi refused, is forgotten, and named again is
+written again. POST also makes browsers supply Origin for the streaming fetch. The
 server sends newline-delimited JSON, with a snapshot before live events and a heartbeat.
 No CORS permission is granted. The CSP permits scripts, styles and connections only from
 this origin; all content from pi uses text sinks, including dialog titles and choices.
@@ -139,7 +146,33 @@ stands when it comes, so that a message sent as a run ends is not lost. Escape s
 unless a question waits: interrupting cancels every pending question, and no key of the composer
 answers one (the page says so, and the Interrupt button still interrupts). No question takes the
 focus. Up on an empty composer gives back the last text the thread took; each thread keeps its own
-draft, with its images, and its own last text. pi's queue is shown read only from `queue_update`
+draft, with its images, and its own last text.
+
+Sending (`composer.js`, lot u2a-send). Each draft is an object — a thread's, the new session's, or a
+thread gone's — with a revision of its text that every edit of its text moves (typed, a mention written,
+a text an extension or a fork puts there, Up), whatever the text then says; its images are told apart by
+identity. A send is bound to its draft and to that revision, one at a time a draft (Enter while it goes
+says why); several drafts may each have one under way, a new session's first send included. Each send
+has a name the page makes (16 random bytes, `send` of `/api/command`). What it came to is read from how
+far the server says it went (`delivery`, below), never from a status or a text: taken — the images sent
+leave the draft, and its text when the text was not edited since (else the composer says the field
+changed meanwhile and leaves it); refused before pi read it, or refused by pi — not sent, nothing taken
+out; written with no answer, no answer from the server, or none in the page's time — maybe sent, nothing
+taken out, and the same text sent again goes under the same name, which the server answers without
+writing it twice. The line under the field (`#send-state`) says a first send making its thread, a send
+waiting past 10 s (`SEND_TIMES.late`, with its seconds), and what the last one came to; a failure on
+screen is said on the error line too. Each step has its bound in the page (`SEND_TIMES.making` 90 s for
+`/api/new`, `.command` 75 s for the prompt, past the server's own 60 s), after which the page stops
+waiting and says so; the bound of a prompt does not run while the attention stream, open and heard in
+the last 40 s (`ATTENTION_TIMES.believed`), says the thread's question waits. A draft the user could not
+otherwise find is kept apart on the strip « Envois en suspens » above the field (`#aside`, shown only
+when it holds one, the page's life, in memory): a thread's draft whose send is late or did not end well
+(« Ouvrir », « Retirer » takes it off the strip and leaves it in its thread), a new session's draft
+whose first send goes on, did not make its thread, or was set aside (« Reprendre » makes it the new
+session's draft again and sets the one it replaces aside, nothing cleared), a thread gone's (its text to
+copy, its images drawn to be seen and taken out, never sent); « Retirer » once no send of it goes.
+`OPEN_SENDS` (8) bounds the drafts under way or kept apart together: past it a send is refused, saying
+why, and nothing is ever dropped. pi's queue is shown read only from `queue_update`
 (the thread state holds the last one, so a page that joins draws it): its texts for after the turn
 and for the end of the run, 16 of each kind (`QUEUE_TEXTS`) cut at 2048 characters
 (`QUEUE_TEXT`), the others counted. It is never changed from the page: pi's queue also holds what
@@ -851,7 +884,9 @@ the page shows takes a number when it starts: a click (a row, the rail, a result
 session »), a key (Alt+Maj+↓ ↑, F2, Ctrl+N), a notification clicked, a draft's first send, which makes
 a thread; and writing in the composer — text typed, an image pasted, dropped or brought by the window
 that the composer takes — is a choice too, of what it shows (a file it refuses, no image taken, is
-none). A choice is applied (`select`, `openDraft`, every caller goes
+none): the images of a gesture are a writing once one of them joins the draft; while they are read no
+choice stands and a notification clicked whose thread is listed meanwhile waits, then is selected if
+none joined (`provisionalWriting`). A choice is applied (`select`, `openDraft`, every caller goes
 through them) only while no later one was made, so that a choice that completes late or one the page
 keeps never overrides a later choice of the user's. A saved session whose `/api/open` answers after
 another choice is opened as a thread of its own, listed in the panel, not shown (F2 on it renames
@@ -859,11 +894,12 @@ nothing then). The thread a draft's first send makes (`/api/new`) is shown with 
 user wrote in it while it was made included, which stays once the prompt is sent — unless a later
 choice was made meanwhile (a session opened, a notification clicked): it is then listed, not shown,
 the prompt is sent to it all the same, and what the draft held besides the text and the images sent
-is found in that thread's composer. A draft's first send is bound to the draft it started from
-(`starting` of `composer.js`): that draft becomes the thread's, and only from it are the text and the
-images sent taken once pi took them; a new session's draft opened while it is being made is another
-draft, empty, which the send never touches, whatever it holds. Where `/api/new` fails, the draft sent
-comes back to the new session's draft if that one holds nothing; else it is lost, the error said. The page's own choices as it opens (the waiting session, the draft) are applied only
+is found in that thread's composer. A draft's first send is bound to the draft it started from: that
+draft becomes the thread's, and only from it are the text and the images sent taken once pi took them;
+a new session's draft opened while it is being made is another draft, empty, which the send never
+touches, whatever it holds, and the one being sent is kept apart on the strip. Where `/api/new` fails,
+no prompt was sent: the draft stays the new session's when nothing took its place, else it stays on the
+strip (« Reprendre »), never over another draft. The page's own choices as it opens (the waiting session, the draft) are applied only
 while the user chose nothing but notifications.
 
 A notification clicked whose thread the attention stream does not list yet (`notificationClicked`)
@@ -885,10 +921,15 @@ or the focus from under the user, and the line stays to say why. What the compos
 text, its images — stays in it (`leftBehind` of `composer.js`), whose field then takes input so that
 the text can be selected and copied (Ctrl+A, Ctrl+C) and an image removed; nothing sends it (Entrée
 says why, Échap interrupts nothing), and the page never carries it into another draft or thread: a
-new session's draft opened from there is empty, and selecting another thread lets it go. The line
+new session's draft opened from there is empty, and selecting another thread keeps it on the strip, not in that thread. The line
 says « Ce fil a été terminé ailleurs : ce que vous y aviez écrit reste dans le champ, à copier ; il
-n’est envoyé nulle part. » (`threads.goneKept`); where a send to that thread had not been answered
-yet, the text may have reached it, and the line says so rather than « not sent »: « Ce fil a été
+n’est envoyé nulle part, et reste dans « Envois en suspens » si vous quittez cet écran. »
+(`threads.goneKept`); a send to that thread under way still settles there — taken, its text leaves the
+field when it was not edited since — and the line is said again as it does. Leaving that screen keeps the
+draft on the strip; the draft of a thread gone off screen (its `gone` record, a snapshot that no longer
+lists it) or ended here with « Terminer » is kept there too when it holds anything. Where a send to that
+thread had not been answered yet, or came back with no answer, the text may have reached it, and the
+line says so rather than « not sent »: « Ce fil a été
 terminé ailleurs pendant qu’un message partait vers lui, qui ne l’a peut-être pas atteint : ce qui
 est dans le champ y reste, à copier ; il n’est envoyé nulle part. » (`threads.goneSending`).
 

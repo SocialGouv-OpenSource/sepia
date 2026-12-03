@@ -200,7 +200,7 @@ describe("the attention stream of the GUI's server", () => {
 		try {
 			const page = await attention(g);
 			const refused = await g.post("new", { path: g.where });
-			assert.deepEqual([refused.status, await refused.json()], [502, { error: "pi.noPermissions", params: {} }]);
+			assert.deepEqual([refused.status, await refused.json()], [502, { error: "pi.noPermissions", params: {}, delivery: "refused" }]);
 			const id = await g.made();
 			await page.until(says(entry(id, 2)));
 			assert.deepEqual(page.seen, [{ type: "snapshot", threads: [] }, { type: "thread", thread: entry(id, 2) }]);
