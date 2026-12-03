@@ -3,7 +3,8 @@
 // Language, Notifications (in a browser alone: the window's are the application's), Keyboard
 // shortcuts (read from the table keys.js answers by) and About (the versions, the licence, where
 // the notices of the works sepia carries are). The focus goes into it as it opens, goes round its
-// controls while it is open (Tab), and goes back to what held it once it closes; Échap, its close
+// controls while it is open (Tab), and goes back to what held it once it closes (to the composer,
+// or the search, where that element was drawn anew meanwhile); Échap, its close
 // button and a click on its backdrop close it. Behind it the page is inert: no click, no focus,
 // no reader reaches it, whatever the page draws meanwhile (a thread opened, a question asked), and
 // no key of the page acts there (keys.js). A change of language draws it anew where it stands:
@@ -67,7 +68,11 @@ export function openSettings() {
 	$(`tab-${tab}`).focus();
 }
 
-/** Closes the settings: the page behind them takes input again, and the focus goes back where it was. */
+/**
+ * Closes the settings: the page behind them takes input again, and the focus goes back where it
+ * was — or, where the page drew that element anew meanwhile (a row of the panel the attention
+ * stream redrew) or nothing held it, to the composer when it takes input, else to the search.
+ */
 export function closeSettings() {
 	if (!open) return;
 	open = false;
@@ -75,7 +80,9 @@ export function closeSettings() {
 	for (const id of BEHIND) set($(id), "inert", false);
 	const back = before;
 	before = null;
-	back?.focus?.();
+	if (back?.isConnected === true) back.focus?.();
+	else if (!$("message").disabled) $("message").focus();
+	else $("search").focus();
 }
 
 /** The elements Tab goes round, in their order: the close button, the tab shown, its panel's controls that take the focus. */

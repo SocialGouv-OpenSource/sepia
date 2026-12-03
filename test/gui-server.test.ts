@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -363,8 +363,22 @@ describe("the About tab's route", () => {
 		const bare = path.join(place, "bare");
 		mkdirSync(bare);
 		writeFileSync(path.join(bare, "package.json"), JSON.stringify({ version: 3, license: "" }));
+		// A manifest that is a link to a file outside says nothing; a `node_modules` that is a link leads to pi as it leads node.
+		const outside = path.join(place, "outside.json");
+		writeFileSync(outside, JSON.stringify({ version: "outside", license: "outside" }));
+		const modules = path.join(place, "modules");
+		mkdirSync(path.join(modules, "@earendil-works", "pi-coding-agent"), { recursive: true });
+		writeFileSync(path.join(modules, "@earendil-works", "pi-coding-agent", "package.json"), JSON.stringify({ version: "1.2.3" }));
+		const linked = path.join(place, "linked");
+		mkdirSync(linked);
+		symlinkSync(outside, path.join(linked, "package.json"));
+		symlinkSync(modules, path.join(linked, "node_modules"));
+		const piLinked = path.join(place, "pi-linked");
+		mkdirSync(path.join(piLinked, "node_modules", "@earendil-works", "pi-coding-agent"), { recursive: true });
+		writeFileSync(path.join(piLinked, "package.json"), JSON.stringify({ version: "4.5.6", license: "ISC" }));
+		symlinkSync(outside, path.join(piLinked, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"));
 		const answers: unknown[] = [];
-		for (const packageRoot of [REPO_ROOT, own, bare]) {
+		for (const packageRoot of [REPO_ROOT, own, bare, linked, piLinked]) {
 			const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot, launch: () => ({ program: process.execPath, args: ["-e", ""] }) });
 			try {
 				const ask = async (data: unknown) => {
@@ -383,6 +397,8 @@ describe("the About tab's route", () => {
 			{ sepia: manifest.version, pi: pi.version, license: manifest.license },
 			{ sepia: "7.8.9", pi: null, license: "MIT" },
 			{ sepia: null, pi: null, license: null },
+			{ sepia: null, pi: "1.2.3", license: null },
+			{ sepia: "4.5.6", pi: null, license: "ISC" },
 		]);
 	});
 });

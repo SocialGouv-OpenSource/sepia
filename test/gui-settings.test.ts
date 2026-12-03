@@ -36,6 +36,23 @@ function key(p: Page, fields: Record<string, unknown>) {
 	return event;
 }
 
+/**
+ * A key pressed as a browser hands it on: the window hears it first, then, unless the page stopped
+ * it, the field it was pressed on (the composer's own handler).
+ */
+function press(p: Page, fields: Record<string, unknown>) {
+	const event = key(p, fields);
+	if (!event.stopped && event.target === p.element("message")) (p.element("message").onkeydown as unknown as (event: unknown) => void)(event);
+	return event;
+}
+/** A key released, as the window hears it: whether the page stopped it. */
+function release(p: Page, fields: Record<string, unknown>) {
+	const event = { key: "", code: "", target: undefined as unknown, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...fields };
+	p.window("keyup", event);
+	return event;
+}
+const commands = (p: Page) => bodies(p, "/api/command");
+
 type Options = { threads?: unknown[]; window?: boolean; attention?: Feed; folders?: () => Answer | Promise<Answer>; answer?: (url: string, body: Record<string, unknown>) => Answer | Promise<Answer> | undefined; languages?: string[] };
 
 /**
@@ -308,6 +325,112 @@ describe("the settings of the page", () => {
 		assert.deepEqual([text(p.element("settings-title")), text(p.element("tab-language")), text(p.element("tab-shortcuts")), text(p.element("settings-close")), p.element("settings-tabs").getAttribute("aria-label")], ["Settings", "Language", "Keyboard shortcuts", "Close", "Sections of the settings"]);
 		assert.equal(text(p.element("gear-label")), "Settings");
 	});
+
+	it("leave nothing to a key held as they close: its repeated presses do nothing until it is released — Échap does not interrupt the run, Entrée on « Fermer » sends nothing — a press anew acts, and a window that loses the focus forgets the keys held", async () => {
+		const { p } = await settingsPage({ threads: [entry("t1", "Fil 1")] });
+		p.threadRow(0).onclick!();
+		await until(() => bodies(p, "/api/events").length === 1);
+		await settled();
+		p.event({ type: "agent_start" });
+		p.element("message").focus();
+		// Échap held: it closes them, and its repeats reach the composer, which would interrupt the run.
+		press(p, { key: ",", code: "Comma", ctrlKey: true, target: p.element("message") });
+		await settled();
+		assert.equal(shown(p).open, true);
+		assert.equal(press(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") }).stopped, true);
+		await settled();
+		assert.deepEqual([shown(p).open, focusedNow(p) === p.element("message")], [false, true]);
+		for (let repeat = 0; repeat < 3; repeat++) {
+			const held = press(p, { key: "Escape", code: "Escape", repeat: true, target: p.element("message") });
+			assert.deepEqual([held.prevented, held.stopped], [true, true]);
+		}
+		await settled();
+		assert.deepEqual(commands(p), []);
+		// Pressed anew, though its release was not heard, it is the user's, and interrupts; its release then goes on.
+		assert.equal(press(p, { key: "Escape", code: "Escape", target: p.element("message") }).stopped, false);
+		await until(() => commands(p).length === 1);
+		assert.deepEqual(commands(p), [{ thread: "t1", command: { type: "abort" } }]);
+		assert.equal(release(p, { key: "Escape", code: "Escape", target: p.element("message") }).stopped, false);
+		p.event({ type: "agent_settled" });
+		// Entrée held on the close button: the browser activates the button, which closes them; its repeats would send the text.
+		p.element("message").value = "ne pas envoyer";
+		press(p, { key: ",", code: "Comma", ctrlKey: true, target: p.element("message") });
+		await settled();
+		p.element("settings-close").focus();
+		const enter = press(p, { key: "Enter", code: "Enter", target: p.element("settings-close") });
+		assert.equal(enter.stopped, false, "the button's own Entrée goes on to it");
+		p.element("settings-close").onclick!();
+		await settled();
+		assert.deepEqual([shown(p).open, focusedNow(p) === p.element("message")], [false, true]);
+		assert.equal(press(p, { key: "Enter", code: "Enter", repeat: true, target: p.element("message") }).stopped, true);
+		await settled();
+		assert.deepEqual([commands(p).length, p.element("message").value], [1, "ne pas envoyer"]);
+		// Released, its release is taken too, and the key is forgotten: what comes of it next is the page's.
+		const enterUp = release(p, { key: "Enter", code: "Enter", target: p.element("message") });
+		assert.deepEqual([enterUp.prevented, enterUp.stopped], [true, true]);
+		assert.equal(press(p, { key: "Enter", code: "Enter", repeat: true, target: p.element("message") }).stopped, false);
+		await until(() => commands(p).length === 2);
+		// A key released while they are open goes on to their control (a button activated by Espace on its release).
+		press(p, { key: ",", code: "Comma", ctrlKey: true, target: p.element("message") });
+		await settled();
+		assert.equal(press(p, { key: " ", code: "Space", target: p.element("settings-close") }).stopped, false);
+		const space = release(p, { key: " ", code: "Space", target: p.element("settings-close") });
+		assert.deepEqual([space.prevented, space.stopped], [false, false]);
+		// A click on their backdrop with a key held closes them as well: the key's repeats do nothing.
+		p.element("message").value = "encore";
+		assert.equal(press(p, { key: "Enter", code: "Enter", target: p.element("tab-appearance") }).stopped, false);
+		backdropClick(p, p.element("settings-modal"));
+		await settled();
+		assert.equal(press(p, { key: "Enter", code: "Enter", repeat: true, target: p.element("message") }).stopped, true);
+		await settled();
+		assert.deepEqual([commands(p).length, p.element("message").value], [2, "encore"]);
+		// The window loses the focus: no key is known to be held any more, and a repeat is the page's again.
+		p.window("blur", {});
+		assert.equal(press(p, { key: "Enter", code: "Enter", repeat: true, target: p.element("message") }).stopped, false);
+		await until(() => commands(p).length === 3);
+		// A key never pressed while they were open is the page's, held or not.
+		assert.equal(press(p, { key: "a", code: "KeyA", repeat: true, target: p.element("message") }).stopped, false);
+	});
+
+	it("give the focus back to the element that held it, or, where the page drew it anew while they were open, to the composer when it takes input, else to the search", async () => {
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		const thread = entry("t1", "Fil 1");
+		attention.push({ type: "snapshot", threads: [thread], folders: contract.folders });
+		await until(() => !p.element("folder-control").hidden);
+		// Nothing selected: the composer takes no input once the draft is left.
+		p.element("message").disabled = true;
+		const row = p.threadRow(0);
+		row.focus();
+		key(p, { key: ",", code: "Comma", ctrlKey: true, target: row });
+		await settled();
+		assert.equal(shown(p).open, true);
+		attention.push({ type: "snapshot", threads: [thread], folders: contract.folders });
+		await settled();
+		assert.notEqual(p.threadRow(0), row, "the row was drawn anew");
+		key(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") });
+		await settled();
+		assert.ok(focusedNow(p) === p.element("search"), "the search has the focus");
+		// The composer takes input: it gets the focus.
+		p.element("message").disabled = false;
+		const again = p.threadRow(0);
+		again.focus();
+		key(p, { key: ",", code: "Comma", ctrlKey: true, target: again });
+		await settled();
+		attention.push({ type: "snapshot", threads: [thread], folders: contract.folders });
+		await settled();
+		key(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") });
+		await settled();
+		assert.ok(focusedNow(p) === p.element("message"), "the composer has the focus");
+		// A row the page did not draw anew gets it back.
+		const kept = p.threadRow(0);
+		kept.focus();
+		key(p, { key: ",", code: "Comma", ctrlKey: true, target: kept });
+		await settled();
+		key(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") });
+		await settled();
+		assert.ok(focusedNow(p) === kept, "the row has the focus back");
+	});
 });
 
 describe("the page as it opens", () => {
@@ -387,6 +510,106 @@ describe("the page as it opens", () => {
 		searching.push({ type: "snapshot", threads: [], folders: contract.folders });
 		await until(() => !search.element("folder-control").hidden);
 		assert.ok(focusedNow(search) === search.element("search"), "the search kept the focus");
+	});
+
+	it("keeps the latest notification clicked until its thread is listed, then selects it over what the page opened by itself; a choice of the user's, or the thread gone, drops it", async () => {
+		// Clicked before the first look, listed after it: the waiting session the opening shows gives way.
+		const late = new Feed();
+		const { p, app } = await settingsPage({ window: true, attention: late });
+		app.emit("sepia:fil", "n");
+		late.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await until(() => bodies(p, "/api/events").length === 1);
+		late.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await until(() => bodies(p, "/api/events").length === 2);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "w" }, { thread: "n" }]);
+		// The opening's draft gives way the same; a second click replaces the first.
+		const two = new Feed();
+		const { p: drafted, app: window } = await settingsPage({ window: true, attention: two });
+		window.emit("sepia:fil", "first");
+		window.emit("sepia:fil", "second");
+		two.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !drafted.element("folder-control").hidden);
+		two.push({ type: "thread", thread: entry("first", "Fil 4") });
+		await settled();
+		assert.deepEqual(bodies(drafted, "/api/events"), []);
+		two.push({ type: "thread", thread: entry("second", "Fil 5") });
+		await until(() => bodies(drafted, "/api/events").length === 1);
+		assert.deepEqual([bodies(drafted, "/api/events"), drafted.element("folder-control").hidden], [[{ thread: "second" }], true]);
+		// After the opening, a click on a thread not listed yet waits; the user then opens another: the click is dropped.
+		window.emit("sepia:fil", "third");
+		drafted.threadRow(0).onclick!();
+		await until(() => bodies(drafted, "/api/events").length === 2);
+		two.push({ type: "thread", thread: entry("third", "Fil 6") });
+		await settled();
+		assert.deepEqual(bodies(drafted, "/api/events").at(-1), { thread: "first" });
+		// A new session opened by the user drops it as well.
+		window.emit("sepia:fil", "fifth");
+		drafted.element("new").onclick!();
+		await until(() => !drafted.element("folder-control").hidden);
+		two.push({ type: "thread", thread: entry("fifth", "Fil 9") });
+		await settled();
+		assert.deepEqual([bodies(drafted, "/api/events").length, drafted.element("folder-control").hidden], [2, false]);
+		// A click whose thread the stream says is gone waits no more.
+		window.emit("sepia:fil", "fourth");
+		two.push({ type: "gone", id: "fourth" });
+		two.push({ type: "thread", thread: entry("fourth", "Fil 7") });
+		await settled();
+		assert.equal(bodies(drafted, "/api/events").length, 2);
+	});
+
+	it("selects a thread from a click on the browser's notification of it, the page's window brought forward", async () => {
+		const attention = new Feed();
+		const p = await page("#code", (url) => {
+			if (url === "/api/key") return { status: 200, body: { key: "k" } };
+			if (url === "/api/attention") return { status: 200, body: attention };
+			if (url === "/api/folders") return { status: 200, body: contract.folders };
+			if (url === "/api/sessions") return { status: 200, body: contract.sessions };
+			if (url === "/api/events") return { status: 200, body: EMPTY_THREAD };
+			return { status: 200, body: {} };
+		}, undefined, { permission: "granted" }, cookieJar(), { languages: ["fr-FR"] });
+		attention.push({ type: "snapshot", threads: [entry("t1", "Fil 1", { working: true })], folders: contract.folders });
+		await until(() => !p.element("folder-control").hidden);
+		attention.push({ type: "thread", thread: entry("t1", "Fil 1", { input: true, working: true }) });
+		await until(() => p.notifications.length === 1);
+		assert.equal(typeof p.notifications[0].onclick, "function", "a click on the notification is heard");
+		p.notifications[0].onclick!();
+		await until(() => bodies(p, "/api/events").length === 1);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1" }]);
+	});
+
+	it("stops following a thread the attention stream says is gone, says why, and shows what it shows with nothing selected", async () => {
+		const attention = new Feed();
+		const stream = new Feed();
+		const { p } = await settingsPage({ attention, answer: (url, body) => (url === "/api/events" && body.thread === "w" ? { status: 200, body: stream } : undefined) });
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 4", { input: true }), entry("t2", "Fil 2")], folders: contract.folders });
+		await until(() => bodies(p, "/api/events").length === 1);
+		await settled();
+		assert.equal(text(p.element("heading")).includes("Fil 4"), true);
+		attention.push({ type: "gone", id: "w" });
+		await settled();
+		const nothingShown = (on: Page) => [text(on.element("heading")), text(on.element("connection")), on.element("message").disabled, on.element("folder-control").hidden];
+		assert.deepEqual(nothingShown(p), ["Conversations", FR["threads.goneElsewhere"], true, true]);
+		// Its stream is no longer followed: what it still says draws nothing.
+		stream.push({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false });
+		await settled();
+		assert.deepEqual(nothingShown(p), ["Conversations", FR["threads.goneElsewhere"], true, true]);
+		// Any thread on screen, opened by the user; and a gone record lost while the stream was cut: the next snapshot does not list it.
+		p.threadRow(0).onclick!();
+		await until(() => bodies(p, "/api/events").length === 2);
+		await settled();
+		attention.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await settled();
+		assert.deepEqual(nothingShown(p), ["Conversations", FR["threads.goneElsewhere"], true, true]);
+		// A thread the page opened that the stream has not listed yet is not taken for gone by a snapshot that does not list it.
+		const quiet = new Feed();
+		const { p: opened } = await settingsPage({ attention: quiet });
+		await until(() => tagged(opened.element("groups"), "button").some((button) => button.className.includes("saved")), "the saved sessions listed");
+		tagged(opened.element("groups"), "button").find((button) => button.className.includes("saved"))!.onclick!();
+		await until(() => bodies(opened, "/api/events").length === 1);
+		quiet.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await settled(); await settled();
+		// It stays on screen: no draft takes its place, and it takes input.
+		assert.deepEqual([bodies(opened, "/api/events").length, opened.element("folder-control").hidden, opened.element("message").disabled], [1, true, false]);
 	});
 
 	it("opens once: a snapshot again, after a cut of the attention stream, changes nothing of what is shown", async () => {

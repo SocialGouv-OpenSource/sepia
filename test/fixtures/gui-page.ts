@@ -205,15 +205,23 @@ export class ElementDouble {
 	constructor(records: Records, localName: string) { this.records = records; this.localName = localName; }
 	get tagName(): string { return this.localName.toUpperCase(); }
 	get textContent(): string { return this.text + this.children.map((child) => child.textContent).join(""); }
-	set textContent(value: string) { this.text = String(value ?? ""); this.children = []; }
+	set textContent(value: string) { this.text = String(value ?? ""); this.release(this.children); this.children = []; }
 	set innerHTML(_value: string) { throw new Error("HTML sink: innerHTML"); }
 	set outerHTML(_value: string) { throw new Error("HTML sink: outerHTML"); }
 	insertAdjacentHTML(): never { throw new Error("HTML sink: insertAdjacentHTML"); }
 	setHTMLUnsafe(): never { throw new Error("HTML sink: setHTMLUnsafe"); }
 	append(...children: ElementDouble[]): void { this.adopt(children); this.children.push(...children); }
 	prepend(...children: ElementDouble[]): void { this.adopt(children); this.children.unshift(...children); }
-	replaceChildren(...children: ElementDouble[]): void { this.adopt(children); this.text = ""; this.children = children; }
+	replaceChildren(...children: ElementDouble[]): void { this.release(this.children.filter((child) => !children.includes(child))); this.adopt(children); this.text = ""; this.children = children; }
 	private adopt(children: ElementDouble[]): void { for (const child of children) if (child instanceof ElementDouble) child.parentElement = this; }
+	/** Children taken out of this element stand in none any more, as a browser takes them out of the document. */
+	private release(children: ElementDouble[]): void { for (const child of children) if (child instanceof ElementDouble && child.parentElement === this) child.parentElement = null; }
+	/** Whether the element stands in the document: its parents lead to the `<html>` of index.html. */
+	get isConnected(): boolean {
+		let node: ElementDouble = this;
+		while (node.parentElement !== null) node = node.parentElement;
+		return node.localName === "html";
+	}
 	/** The link this element stands in, itself included: the one selector the page asks for. */
 	closest(selector: string): ElementDouble | null {
 		if (selector !== "a[href]") throw new Error(`The double finds no element by ${selector}`);
@@ -391,6 +399,8 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	if (where.go !== undefined) window.go = where.go;
 	if (where.runtime !== undefined) window.runtime = where.runtime;
 	const browser = notifications === "absent" ? undefined : { ...notifications };
+	/** The browser's notifications the page made, in order: a test clicks one by its `onclick`. */
+	const notificationsMade: { onclick: (() => void) | null }[] = [];
 	environments.set(instance, {
 		document,
 		location,
@@ -420,7 +430,9 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 				browser.permission = browser.answer ?? "granted";
 				return browser.permission;
 			}
-			constructor(title: string, options: unknown) { touched.push("new"); seen.push({ notified: { title, options: JSON.parse(JSON.stringify(options)) } }); }
+			/** What the page runs when the user clicks the notification. */
+			onclick: (() => void) | null = null;
+			constructor(title: string, options: unknown) { touched.push("new"); seen.push({ notified: { title, options: JSON.parse(JSON.stringify(options)) } }); notificationsMade.push(this); }
 		},
 	});
 	await import(moduleOf("app.js", instance));
@@ -432,6 +444,8 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 		seen, ...records, dom, jar, drawnHeld: () => review.drawnHeld(),
 		/** Each use the page made of the browser's notifications, in order. */
 		touched,
+		/** The browser's notifications the page made, in order. */
+		notifications: notificationsMade,
 		/** The page's root, the `<html>` element. */
 		root: document.documentElement,
 		/** What node resolved for the modules of this page, as they were linked. */

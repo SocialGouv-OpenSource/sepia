@@ -156,6 +156,9 @@ export function quit() {
 	BOUND.runtime.Quit();
 }
 
+/** Brings the page's window forward, as a click on a browser's notification of a thread asks: this module alone names the window. */
+export function bringForward() { window.focus?.(); }
+
 /** Hands `opened` what the application gives with each notification the user clicked: the id of its thread, which `opened` looks for among the threads the server listed. */
 export function onNotificationClicked(opened) {
 	if (!DESKTOP) return;

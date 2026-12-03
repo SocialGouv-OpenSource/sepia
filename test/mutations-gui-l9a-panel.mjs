@@ -74,7 +74,7 @@ export const mutations = [
 	{ name: "L9-A a refused path is not said", file: FOLDER, find: "\t\tsaid = cause.said ?? cause.message ?? String(cause);\n", replace: "\t\tsaid = \"\";\n", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A a typed path's late answer is taken", file: FOLDER, find: "\t\tif (mine !== asking) return;\n\t\t// The server's question for the home folder, drawn in the page's words.", replace: "\t\t// The server's question for the home folder, drawn in the page's words.", expect: RACE, tests: panelTests },
 	// The keys (F15).
-	{ name: "L9-A a key of the panel goes on to the page", file: KEYSJS, find: "\tevent.preventDefault();\n\tevent.stopPropagation();\n", replace: "\tevent.preventDefault();\n", expect: KEYS, tests: panelTests },
+	{ name: "L9-A a key of the panel goes on to the page", file: KEYSJS, find: "\tevent.preventDefault();\n\tevent.stopPropagation();\n\taction(run)();", replace: "\tevent.preventDefault();\n\taction(run)();", expect: KEYS, tests: panelTests },
 	{ name: "L9-A F2 is the panel's anywhere", file: KEYSJS, find: "matches: (event, key, item) => item !== undefined && plain(event) && key === \"F2\"", replace: "matches: (event, key, item) => plain(event) && key === \"F2\"", expect: KEYS, tests: panelTests },
 	{ name: "L9-A Échap in the popover goes on to the composer", file: KEYSJS, find: "\tif (popoverOpen()) return closePopover;\n", replace: "", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A Échap in the composer closes the panel's menu", file: KEYSJS, find: "if (event.target !== $(\"message\") && closeOpen())", replace: "if (closeOpen())", expect: KEYS, tests: panelTests },

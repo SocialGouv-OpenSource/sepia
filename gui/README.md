@@ -275,7 +275,9 @@ otherwise, then ` · ` and its folder's label when that label shows as itself an
 at most (`NOTIFIED_LABEL`), « un dossier » otherwise; its text one of three fixed sentences, its tag
 the thread's id (a later notification of the thread takes the place of the one before, whichever page
 made it); a thread the page is told of for the first time, by a snapshot or a change, notifies
-nothing. The page asks the browser for the permission on a click of « Activer les notifications »
+nothing. A click on such a notification brings the page's window forward and selects its thread,
+as a click on the desktop application's does (`notificationClicked` of `threads.js`, below, « The
+opening »). The page asks the browser for the permission on a click of « Activer les notifications »
 alone, never as it opens, and says on that button what the browser answered; the button stands in
 the Notifications tab of the settings, which the desktop application's window does not have. The title of the tab
 says nothing new. `/api/threads` stays, for other clients.
@@ -782,7 +784,10 @@ list, the window's absent tab passed over), a click shows one; the settings open
 shown last. As they open the focus goes to the tab shown; Tab and Maj+Tab go round the close button,
 the tab shown and its panel's controls that take the focus (a panel with none, or whose button is
 disabled, is a stop of its own), from wherever the focus is; Échap, the close button and a click on
-the backdrop itself close them, and the focus goes back to the element that held it. While they are
+the backdrop itself close them, and the focus goes back to the element that held it — where the page
+drew that element anew meanwhile (a row of the panel the attention stream redrew: it is no longer in
+the document), or where nothing held it, to the composer when it takes input, else to the search, so
+that the focus never falls on nothing. While they are
 open the three columns of the page are `inert` (`set(…, "inert")`: `aside` and `main` take it in
 `dom.js`'s table), so that no click, focus or reader reaches the page behind, whatever the page draws
 there meanwhile (a thread opened, a question asked, a draft whose field would take the focus). A
@@ -797,12 +802,25 @@ hears every key first: Ctrl+Q of the window still quits (asking first when a ses
 closes them and does nothing else (no run is interrupted), Tab and the arrows are theirs, and any
 other shortcut of the page — Ctrl+N, Ctrl+K, Ctrl+O, Alt+N, Alt+O, Alt+Maj+↓ ↑, F2, Maj+F10, Ctrl+,
 — is taken and acts on nothing; a key pressed on an element behind them (the composer's ↑ or Entrée)
-is taken too. A key of their own controls (Espace on a theme) goes on to it.
+is taken too. A key of their own controls (Espace on a theme) goes on to it. A key held as they close
+— Échap, Entrée on « Fermer » (the button's own activation closes them), any key held while a click
+on their backdrop closes them — repeats its press once the focus is back in the page: every key whose
+press the window heard while they were open (by its place, `event.code`, else its value) has its
+repeated presses (`event.repeat`) taken and dropped once they are closed, and its release too, until
+it is released; a press anew of it is the user's, and a window that loses the focus forgets every key
+held (`heldFromTheSettings` of `keys.js`). Since the window hears every key first and stops the ones
+it takes, that holds for every listener of the page: the composer, the panel's tree, its search, the
+folder's popover. A key released while they are open goes on to their control (Espace activates a
+button on its release).
 
 About asks `/api/about` once, when its tab is first shown with the page's key: the version and the
 licence of this package's `package.json` and the version of pi's own manifest
 (`node_modules/@earendil-works/pi-coding-agent/package.json` under the package root), each `null`
-where it cannot be read, said « inconnue » / « unknown ». A route of its own rather than a field of
+where it cannot be read, said « inconnue » / « unknown ». Each manifest is the regular file that
+stands under its name, never one a link there leads to (`readRegularBytes(…, { follow: false })`: a
+`package.json` that is a link is `null`); the folders on the way are followed as node follows them to
+find a package (a `node_modules` that is a link, as in a work tree of this repository, a store of
+linked packages). A route of its own rather than a field of
 another answer: the versions belong to no folder nor key, are read only when asked, and the key's
 trade is the desktop proxy's own in the window. It joins `ROUTES`, the contract
 (`ABOUT` of `test/fixtures/gui-l9a-api.ts`) and the proxy's `routes.json`. The tab also says where the
@@ -813,7 +831,7 @@ attention stream, nor when a page that already has its key is given another addr
 knows the folders and has had its first look at the threads (the attention stream's first snapshot),
 and only when nothing is shown yet, the page opens: a session the user opened meanwhile (a row of the
 panel, a result of the search) stays on screen, and so does a notification's thread the user clicked
-in the window (one clicked before the stream listed its thread is kept until it does); else the first
+(in the window or in the browser) when the stream lists it; else the first
 session of « À traiter » whose question waits is opened, so that its question is seen (the bar's pill
 says it) rather than hidden behind a draft; else a new session's draft (`openingDraft` of `panel.js`)
 in the folder the rule gives (`draftOf`: the folder the interface was started for, else the one used
@@ -823,6 +841,22 @@ only where no element holds it: a search typed during the start keeps it, and th
 during it, keep theirs and their tab. The page keeps no selection across a reload (a browser's reload
 loses the key; the window's asks the application for a code again and opens anew). The quick
 switcher's Entrée opens the first session found, never the draft's own row.
+
+A notification clicked whose thread the attention stream does not list yet (`notificationClicked`)
+is kept, the latest click replacing an earlier one, until a snapshot or a `thread` record lists its
+thread, which is then selected — before the page's first look or after it alike, and over what the
+page opened by itself in the meantime (the waiting session or the draft of the opening, which leaves
+it waiting): the page opens as above meanwhile, rather than on nothing, since a thread the server no
+longer lists may never be listed. A choice of the user's (a session selected, a draft opened) drops
+it, and so does a `gone` record of its thread.
+
+A thread on screen that the attention stream says is gone — its `gone` record, or a snapshot that no
+longer lists a thread the page was told of (a `gone` record lost while the stream was cut; a thread
+the page made and the stream has not listed yet is not taken for gone) — is no longer followed: its
+stream is stopped, the line under the bar says « Ce fil a été terminé ailleurs : il n’est plus
+suivi. » (`threads.goneElsewhere`), and the page shows what it shows with nothing selected (its own
+title, an empty transcript, no control of a thread), rather than a draft: nothing takes the composer
+or the focus from under the user, and the line stays to say why.
 
 ## Across folders (wave L9-A)
 

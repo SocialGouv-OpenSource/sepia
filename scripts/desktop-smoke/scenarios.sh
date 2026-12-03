@@ -975,7 +975,8 @@ s24() {
 s25() {
 	# (25) The settings in the window: Ctrl+, opens them, the focus on their first tab. While they are
 	# open, the page's Ctrl+N and Ctrl+K act on nothing behind them (a thread on screen: no draft
-	# opens), nor its Ctrl+O (a draft on screen: no choice of its folder opens); Ctrl+Q, the
+	# opens), nor its Ctrl+O (a draft on screen: no choice of its folder opens); Entrée held on their
+	# close button closes them and its repeats send nothing of the draft behind them; Ctrl+Q, the
 	# window's, still quits.
 	ready_wrapped one || { fail "the page is ready in the window"; return; }
 	local r w
@@ -1004,6 +1005,27 @@ s25() {
 	xdotool key ctrl+o; log "ctrl+o under the settings"
 	sleep 1
 	fact "an open modal takes Ctrl+O: no choice of the draft's folder opens" equal "$(json "$(probe '{"do":"text","sel":"#folder-popover"}')" .hidden)" true
+	# A key held as they close: the display repeats a held key (a letter held in the composer), then
+	# Entrée held on « Fermer » closes them and its repeats, the focus back in the composer, send
+	# nothing. Red with `if (repeatedFromTheSettings(event)) return;` taken out of gui/page/keys.js.
+	xdotool key Escape; log "escape"
+	fact "Échap closes the settings over the draft" within 5000 settings_closed
+	fact "the draft's composer takes the focus" within 5000 composer_ready
+	xdotool keydown x; sleep 1.5; xdotool keyup x; log "x held 1.5 s"
+	local held
+	held=$(json "$(probe '{"do":"value","sel":"#message"}')" .value)
+	fact "the display repeats a held key: the composer holds more than one x" more "$(( ${#held} - 2 ))" 1
+	xdotool key ctrl+comma
+	fact "Ctrl+, opens the settings over the draft again" within 5000 settings_open
+	xdotool key shift+Tab; log "shift+tab"
+	fact "Maj+Tab from their tab reaches « Fermer »" equal "$(json "$(probe '{"do":"report"}')" .active)" '"settings-close"'
+	xdotool keydown Return; sleep 1.5; xdotool keyup Return; log "return held 1.5 s on the close button"
+	fact "Entrée held on « Fermer » closes the settings" within 5000 settings_closed
+	sleep 1
+	fact "its repeats send nothing: the composer keeps the draft's text" equal "$(json "$(probe '{"do":"value","sel":"#message"}')" .value)" "$held"
+	fact "its repeats send nothing: the draft is still on screen" a_draft
+	xdotool key ctrl+comma
+	fact "Ctrl+, opens the settings once more" within 5000 settings_open
 	xdotool key ctrl+q; log "ctrl+q under the settings"
 	fact "an open modal does not take Ctrl+Q: the window quits with 0" ends_with one 20000 0
 }

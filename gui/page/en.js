@@ -658,6 +658,7 @@ export const EN = Object.freeze({
 	"threads.willWorkIn": "Will work in ",
 	"threads.draftLine": "New session: nothing is made before the first send.",
 	"threads.ended": "Thread ended.",
+	"threads.goneElsewhere": "This thread was ended elsewhere: it is no longer followed.",
 	// The review of changes (review.js).
 	"review.tooLong": "Change of {count} lines, too long to be shown line by line: it is whole in the question's text.",
 	"review.written": {"one":"Content written, {count} line:","other":"Content written, {count} lines:"},

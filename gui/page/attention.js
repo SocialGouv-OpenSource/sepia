@@ -9,7 +9,7 @@
 // and notifies.
 import { onLanguage, onLanguageChange, said, t } from "/i18n.js";
 import { error } from "/controls.js";
-import { DESKTOP, notifyApp } from "/desktop.js";
+import { bringForward, DESKTOP, notifyApp } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
 import { showsAsItself } from "/text.js";
 import { stateOf, wordsOf } from "/triage.js";
@@ -73,15 +73,18 @@ export function labelNotified(label) {
 
 /**
  * A notification of the browser, once the user let the page notify, or of the desktop
- * application: the thread's name, its folder's label and a fixed text.
+ * application: the thread's name, its folder's label and a fixed text. A click on the browser's
+ * brings the page's window forward and hands `opened` its thread's id, as the application hands
+ * the window's (desktop.js).
  */
-export function notify(entry, notice, label) {
+export function notify(entry, notice, label, opened) {
 	const name = serversName(entry.name) ? said({ code: "thread.name", params: { number: entry.name.params.number } }) : t("attention.aThread");
 	const title = `sepia · ${name} · ${labelNotified(label)}`;
 	// The tag puts it in the place of the thread's notification before, whichever page made it.
 	if (DESKTOP) { notifyApp(SERVER_ID.test(String(entry.id)) ? `sepia-${entry.id}` : "sepia", title, NOTICES[notice]).catch(error); return; }
 	if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-	new Notification(title, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
+	const notification = new Notification(title, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
+	notification.onclick = () => { bringForward(); opened?.(entry.id); };
 }
 
 /** Says on its button whether the page may notify; the button asks the browser while it has not answered. */

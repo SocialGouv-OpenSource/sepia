@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
 import { ENV_GUI_HOST, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
-import { readRegularFile, textOfRegularFile } from "../extensions/shared/regular-file.ts";
+import { readRegularBytes, readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
@@ -98,10 +98,16 @@ const LARGEST_MANIFEST = 256 * 1024;
 /** pi's npm package, whose manifest says the version of the pi a thread runs. */
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
-/** A text field of a manifest as it says it, or null where the manifest cannot be read or says none. */
+/**
+ * A text field of a manifest as it says it, or null where the manifest cannot be read or says none.
+ * The manifest is the regular file that stands under its name, never one a link there leads to: an
+ * install writes no link in the place of a manifest. The folders on the way are followed, as node
+ * follows them to find a package (a linked `node_modules`, a store of linked packages).
+ */
 function manifestField(file: string, field: string): string | null {
-	const text = textOfRegularFile(file, LARGEST_MANIFEST);
-	if (text === undefined) return null;
+	const read = readRegularBytes(file, LARGEST_MANIFEST, { follow: false });
+	if (!("bytes" in read)) return null;
+	const text = read.bytes.toString("utf8");
 	let manifest: unknown;
 	try { manifest = JSON.parse(text); } catch { return null; }
 	const value = object(manifest) ? manifest[field] : undefined;
@@ -111,7 +117,7 @@ function manifestField(file: string, field: string): string | null {
 /**
  * What the About tab of the settings says (`/api/about`): the version and the licence this
  * package's manifest gives, and the version of the pi its threads run, read from pi's own
- * manifest where node finds it from the package; null where one cannot be read.
+ * manifest where node finds it from the package; null where one cannot be read, or is a link.
  */
 export function aboutThePackage(root: string): { sepia: string | null; pi: string | null; license: string | null } {
 	return {

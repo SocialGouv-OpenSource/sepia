@@ -580,6 +580,21 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			assert.equal(await browser.evaluate(`document.activeElement.id`), "tab-about");
 			await browser.evaluate(keyOn("document.activeElement", { key: "Escape" }));
 			await browser.until(`document.getElementById("settings-modal").hidden && document.activeElement.id === "message" && !document.getElementById("main").inert`);
+			// A key held as they close: Échap's repeated presses are taken once they are closed, and so is its release.
+			/** Whether a key event of `type` dispatched on the composer reaches it: the window takes and stops what it drops. */
+			const reaches = (type: string, init: Record<string, unknown>) => `(() => { const field = document.getElementById("message"); let reached = false; const heard = () => { reached = true; }; field.addEventListener(${JSON.stringify(type)}, heard); field.dispatchEvent(new KeyboardEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, ...${JSON.stringify(init)} })); field.removeEventListener(${JSON.stringify(type)}, heard); return reached; })()`;
+			assert.equal(await browser.evaluate(reaches("keydown", { key: "Escape", repeat: true })), false);
+			assert.equal(await browser.evaluate(reaches("keyup", { key: "Escape" })), false);
+			assert.equal(await browser.evaluate(reaches("keydown", { key: "Escape", repeat: true })), true, "released, the key is the page's again");
+			// Entrée pressed on « Fermer », whose activation closes them: its repeats send nothing of the draft.
+			await browser.evaluate(`document.getElementById("message").value = "ne pas envoyer"; true`);
+			await browser.evaluate(keyOn(`document.getElementById("message")`, { key: ",", ctrlKey: true }));
+			await browser.until(`!document.getElementById("settings-modal").hidden`);
+			assert.equal(await browser.evaluate(`(() => { const close = document.getElementById("settings-close"); close.focus(); const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }); close.dispatchEvent(event); close.click(); return event.defaultPrevented; })()`), false);
+			await browser.until(`document.getElementById("settings-modal").hidden && document.activeElement.id === "message"`);
+			assert.equal(await browser.evaluate(reaches("keydown", { key: "Enter", repeat: true })), false);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "ne pas envoyer");
 		} finally { await browser.close(); await gui.close(); }
 	});
 

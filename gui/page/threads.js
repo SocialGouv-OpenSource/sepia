@@ -1,6 +1,7 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
-// of records and what the page does with each record. In the desktop application's window, a
-// notification clicked selects its thread.
+// of records and what the page does with each record. A notification clicked — the browser's or
+// the desktop application's — selects its thread, at once where the attention stream lists it,
+// else once it does; a thread the stream says is gone is no longer followed.
 import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
@@ -53,7 +54,7 @@ async function records(response, signal, each) {
 /** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen, its window focused in the application. */
 function noticed(before, thread) {
 	const notice = noticeOf(before, thread);
-	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));
+	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder), notificationClicked);
 }
 
 /**
@@ -67,45 +68,88 @@ function attended(record) {
 		const before = threads;
 		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
 		for (const thread of threads.values()) noticed(before.get(thread.id), thread);
+		// A snapshot is every thread of the server: one the page was told of and that it no longer lists is gone, a gone record lost while the stream was cut.
+		if (before.has(selected) && !threads.has(selected)) goneFromTheServer();
+		clickedListed();
 		looked();
 	} else if (record.type === "thread") {
 		const before = threads.get(record.thread.id);
 		threads.set(record.thread.id, record.thread);
 		noticed(before, record.thread);
-	} else if (record.type === "gone") threads.delete(record.id);
+		clickedListed();
+	} else if (record.type === "gone") {
+		threads.delete(record.id);
+		if (record.id === clicked) clicked = undefined;
+		if (record.id === selected) goneFromTheServer();
+	}
+}
+
+/**
+ * The thread on screen is gone from the server (ended from another page): it is no longer
+ * followed, the line under the bar says so, and the page shows what it shows with nothing selected
+ * — its title, an empty transcript, no control of a thread — rather than a draft, so that nothing
+ * takes the composer or the focus from under the user, and the line stays to say why.
+ */
+function goneFromTheServer() {
+	const id = selected;
+	controller?.abort(); controller = undefined;
+	stopDrawing();
+	selected = undefined; selectedName = "";
+	forget(id); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
+	clearPreview(); clearTranscript(); drawQueue(queueOf(undefined));
+	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); runningIs(false);
+	settingsFor(undefined); enabled(false); closePaths();
+	putText($("heading"), t("html.heading")); putText($("where"), "");
+	connectionSays(() => t("threads.goneElsewhere"));
+	currentIs(undefined);
 }
 
 /** Settles at the first snapshot of the attention stream: the page's first look at the threads. */
 let looked;
 const firstLook = new Promise((resolve) => { looked = resolve; });
-/** A notification clicked before that first look, by its thread: brought forward once the stream lists it. */
-let clickedEarly;
+/**
+ * The thread of the latest notification clicked that the attention stream did not list yet: selected
+ * once a snapshot or a thread record lists it, before and after the page's first look alike. A
+ * notification clicked later replaces it; a choice of the user's (`select`, `openDraft`) and the
+ * stream saying the thread is gone drop it; the page's own choice as it opens does not.
+ */
+let clicked;
+/** True while the page chooses by itself what it shows as it opens: that choice leaves a clicked notification waiting. */
+let choosingByItself = false;
 
-// A notification the user clicked in the application brings its thread forward, while the server
-// still lists it; one clicked before the page's first look at the threads waits for it.
-onNotificationClicked((id) => {
+/** A notification clicked, the browser's or the application's: its thread brought forward, now or once the stream lists it. */
+export function notificationClicked(id) {
 	const thread = threads.get(id);
-	if (thread !== undefined) select(id, nameOf(thread)).catch(error);
-	else clickedEarly = id;
-});
+	if (thread === undefined) { clicked = id; return; }
+	select(id, nameOf(thread)).catch(error);
+}
+onNotificationClicked(notificationClicked);
+
+/** The thread of a notification clicked earlier, selected once the stream lists it. */
+function clickedListed() {
+	const thread = clicked === undefined ? undefined : threads.get(clicked);
+	if (thread !== undefined) select(thread.id, nameOf(thread)).catch(error);
+}
 
 /**
  * What the page shows as it opens, once it knows the folders and has had its first look at the
  * threads, and only when nothing is shown yet: a choice made meanwhile (a session clicked in the
- * panel, one the search found, a notification clicked) stands. A notification clicked before that
- * look brings its thread; else the first session of « À traiter » whose question waits, so that the
- * question is seen; else a new session's draft in the folder the rule gives (draftOf of
- * listing.js), which `opening` opens. The draft takes the focus only where nothing holds it: a
- * search typed meanwhile, or the settings open, keep it.
+ * panel, one the search found, a notification clicked whose thread is listed) stands. Else the
+ * first session of « À traiter » whose question waits, so that the question is seen; else a new
+ * session's draft in the folder the rule gives (draftOf of listing.js), which `opening` opens. A
+ * notification clicked whose thread is not listed yet still waits for it, and wins over that
+ * choice once the stream lists it. The draft takes the focus only where nothing holds it: a search
+ * typed meanwhile, or the settings open, keep it.
  */
 export async function openAtStart(opening) {
 	await firstLook;
 	if (selected !== undefined) return;
-	const clicked = clickedEarly === undefined ? undefined : threads.get(clickedEarly);
-	if (clicked !== undefined) return select(clicked.id, nameOf(clicked));
-	const waiting = triageRows().map((row) => threads.get(row.id)).find((thread) => thread?.input === true);
-	if (waiting !== undefined) return select(waiting.id, nameOf(waiting));
-	opening(focusedNowhere());
+	choosingByItself = true;
+	try {
+		const waiting = triageRows().map((row) => threads.get(row.id)).find((thread) => thread?.input === true);
+		if (waiting !== undefined) return select(waiting.id, nameOf(waiting));
+		opening(focusedNowhere());
+	} finally { choosingByItself = false; }
 }
 
 /**
@@ -226,6 +270,7 @@ function apply(record) {
 
 /** Selects a thread and follows its stream, reconnecting to a snapshot until another is selected. */
 export async function select(id, name) {
+	if (!choosingByItself) clicked = undefined;
 	controller?.abort();
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
@@ -298,6 +343,7 @@ export function draftShown(draft) {
  * folder control is shown.
  */
 export function openDraft(draft, firstRun = false, focus = true) {
+	if (!choosingByItself) clicked = undefined;
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));

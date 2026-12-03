@@ -12,7 +12,8 @@
 // shares, Ctrl+N is a new session too and Ctrl+Q quits the application (desktop.js). While the
 // settings are open, no key of the page acts behind them: Échap closes them and does nothing
 // else, Tab goes round their controls, the arrows move between their tabs, and Ctrl+Q alone still
-// quits the window. The letter of a shortcut is the character its key gives; the place of the key
+// quits the window; a key held as they close does nothing once they are closed, until it is released.
+// The letter of a shortcut is the character its key gives; the place of the key
 // counts only where the key gives no character of ASCII (with Alt, only where it names none). A
 // key that is not one of these goes on to the page as it came.
 import { action } from "/controls.js";
@@ -136,8 +137,41 @@ function whileTheSettings(event) {
 	return { keep: true };
 }
 
+/**
+ * The keys pressed while the settings were open, each by its place (by its value where the
+ * browser gives no place), until it is released: a key held while they close — Échap, Entrée on
+ * their close button, whatever closes them meanwhile (a click on their backdrop, Ctrl+Q's question)
+ * — repeats its press, and those repeated presses reach no element of the page behind them.
+ */
+const heldFromTheSettings = new Set();
+/** A key's place, or its value where the browser gives no place. */
+const heldKeyOf = (event) => (typeof event.code === "string" && event.code !== "" ? event.code : String(event.key));
+
+/**
+ * Whether a key heard by the window is the repeated press of a key held since the settings were
+ * open, once they are closed: taken and stopped, it does nothing. A press anew of such a key is
+ * the user's, and goes on.
+ */
+function repeatedFromTheSettings(event) {
+	const held = heldKeyOf(event);
+	if (settingsOpen()) { heldFromTheSettings.add(held); return false; }
+	if (!heldFromTheSettings.has(held)) return false;
+	if (event.repeat !== true) { heldFromTheSettings.delete(held); return false; }
+	event.preventDefault();
+	event.stopPropagation();
+	return true;
+}
+
+/** A key released: once the settings are closed, its release does nothing either when it was pressed while they were open. */
+export function onWindowKeyUp(event) {
+	if (!heldFromTheSettings.delete(heldKeyOf(event)) || settingsOpen()) return;
+	event.preventDefault();
+	event.stopPropagation();
+}
+
 /** A key heard by the window before any element: taken, stopped and run, or left to the page. */
 export function onWindowKey(event) {
+	if (repeatedFromTheSettings(event)) return;
 	if (event.isComposing || event.keyCode === 229) return;
 	let run;
 	if (settingsOpen()) {
@@ -151,5 +185,9 @@ export function onWindowKey(event) {
 	action(run)();
 }
 
-/** The window hears the keys of the panel first. */
-export function listenKeys() { addEventListener("keydown", onWindowKey, true); }
+/** The window hears the keys of the panel first, and their releases; a window that loses the focus forgets which keys are held. */
+export function listenKeys() {
+	addEventListener("keydown", onWindowKey, true);
+	addEventListener("keyup", onWindowKeyUp, true);
+	addEventListener("blur", () => heldFromTheSettings.clear());
+}

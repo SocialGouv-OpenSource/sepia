@@ -657,6 +657,7 @@ export const FR = Object.freeze({
 	"threads.willWorkIn": "Travaillera dans ",
 	"threads.draftLine": "Nouvelle session : rien n’est créé avant le premier envoi.",
 	"threads.ended": "Fil terminé.",
+	"threads.goneElsewhere": "Ce fil a été terminé ailleurs : il n’est plus suivi.",
 	// The review of changes (review.js).
 	"review.tooLong": "Changement de {count} lignes, trop long pour être présenté ligne à ligne : il figure en entier dans le texte de la question.",
 	"review.written": {"one":"Contenu écrit, {count} ligne :","other":"Contenu écrit, {count} lignes :"},
