@@ -4233,9 +4233,9 @@
 	},
 	{
 		"name": "the file of the models is parsed without what pi takes off it",
-		"file": "extensions/providers.ts",
-		"find": "\tconst parsed: unknown = parsedAsPi(read.text, true);",
-		"replace": "\tconst parsed: unknown = JSON.parse(read.text);",
+		"file": "extensions/shared/provider-store.ts",
+		"find": "\t\tparsed = parsedAsPi(text, true);",
+		"replace": "\t\tparsed = JSON.parse(text);",
 		"expect": "reads the file of the models as pi reads it, and does not write over its comments",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -4243,9 +4243,9 @@
 	},
 	{
 		"name": "the comments of the file of the models are written over",
-		"file": "extensions/providers.ts",
-		"find": "\treturn { content: parsed as ModelsFile, comments: holdsJsonComments(read.text) };",
-		"replace": "\treturn { content: parsed as ModelsFile, comments: false };",
+		"file": "extensions/shared/provider-store.ts",
+		"find": "return { content: parsed as ModelsFile, comments: holdsJsonComments(text), revision: revisionOf(bytes) };",
+		"replace": "return { content: parsed as ModelsFile, comments: false, revision: revisionOf(bytes) };",
 		"expect": "reads the file of the models as pi reads it, and does not write over its comments",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6119,9 +6119,9 @@
 	},
 	{
 		"name": "a key of letters, digits and underscores is taken for the name of a variable",
-		"file": "extensions/providers.ts",
-		"find": "const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;",
-		"replace": "const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;",
+		"file": "extensions/shared/provider-store.ts",
+		"find": "export const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;",
+		"replace": "export const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;",
 		"expect": "add takes no key where the name of its variable is asked",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6989,7 +6989,7 @@
 	},
 	{
 		"name": "an address with user information is taken for an endpoint",
-		"file": "extensions/providers.ts",
+		"file": "extensions/shared/provider-store.ts",
 		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
 		"replace": "return !address.includes(\"?\") && !address.includes(\"#\");",
 		"expect": "add takes no address that carries a key",
@@ -6999,7 +6999,7 @@
 	},
 	{
 		"name": "an address with a query is taken for an endpoint",
-		"file": "extensions/providers.ts",
+		"file": "extensions/shared/provider-store.ts",
 		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
 		"replace": "return url.username === \"\" && url.password === \"\" && !address.includes(\"#\");",
 		"expect": "add takes no address that carries a key",
@@ -7009,7 +7009,7 @@
 	},
 	{
 		"name": "an address with a fragment is taken for an endpoint",
-		"file": "extensions/providers.ts",
+		"file": "extensions/shared/provider-store.ts",
 		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
 		"replace": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\");",
 		"expect": "add takes no address that carries a key",

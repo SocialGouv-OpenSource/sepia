@@ -197,7 +197,7 @@ pitfalls already paid for.
 | `extensions/permissions/` | modes, rules, the analysis of a shell line, the decision engine, the classifier |
 | `extensions/subagents/` | the agent tools, the RPC runner, the team mailbox |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, the web tools, the offline switch |
-| `extensions/shared/` | dialogs, modes, state shared between the extensions, the one reader of a file |
+| `extensions/shared/` | dialogs, modes, state shared between the extensions, the one reader of a file; the one writer of a provider (`provider-store.ts`: models.json and auth.json under pi's lock, `pi-lock.ts`), the profiles' file (`profiles.ts`) and the default classifier of each provider (`classifier-defaults.ts`) |
 | `agents/`, `prompts/`, `skills/` | the built-in agent definitions, `/explore` and `/review`, the skill that lets the agent change this configuration with you |
 | `config/` | the defaults `task apply` merges into the agent directory; `AGENTS.md` is pi's instructions |
 | `scripts/` | the merge, the mutation runner, the egress check, the temporary directory of a test run, the payload and the package, the desktop's smoke |

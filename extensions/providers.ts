@@ -19,21 +19,12 @@
  * is written here: the message of the failure itself quotes the address, the key or the reply.
  */
 
-import { writeFileSync } from "node:fs";
-import * as path from "node:path";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
-import { holdsJsonComments, parsedAsPi } from "./permissions/json-file.ts";
-import { readRegularFile } from "./shared/regular-file.ts";
+import { APIS, isPlainEndpoint, modelsFileOf, type ModelsRead, type Refusal, readModels, removeProvider as removeStored, saveProvider, VARIABLE_NAME } from "./shared/provider-store.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-const SCHEMA = "https://pi.dev/schemas/models.schema.json";
 const DISCOVERY_TIMEOUT_MS = 15_000;
-/** The largest models.json read. */
-const LARGEST_MODELS_FILE = 4 << 20;
-
-/** The protocols an endpoint may speak, in the order they are offered. */
-const APIS = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"] as const;
 /** Where an endpoint's key comes from, in the order offered. */
 const KEY_SOURCES = ["env", "login", "none"] as const;
 
@@ -51,22 +42,6 @@ export const PROVIDER_LABELS = {
 	keys: { env: "Variable d'environnement (recommandé)", login: "Clé saisie plus tard avec /login", none: "Aucune clé (serveur local)" } as Record<(typeof KEY_SOURCES)[number], string>,
 };
 
-interface ModelsFile {
-	$schema?: string;
-	providers?: Record<string, Record<string, unknown>>;
-	[key: string]: unknown;
-}
-
-/**
- * The name of an environment variable as they are written: capitals, digits and `_`. A key
- * typed in the place of the name is refused as soon as it holds a small letter or a dash.
- */
-const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
-
-function modelsFilePath(): string {
-	return path.join(getAgentDir(), "models.json");
-}
-
 /**
  * The message of an error without the text it quotes. A JSON parser quotes the characters
  * around the place it stops at (`Unexpected token 's', ..."apiKey": sk-…"... is not valid
@@ -78,36 +53,28 @@ function withoutQuotedText(error: unknown): string {
 	return quote === -1 ? message : `${message.slice(0, quote)} (not valid JSON)`;
 }
 
-/**
- * The file of the models as pi reads it: a mark at its start, `//` comments and a comma before
- * a closing bracket are no error. `comments` says that writing the value back would lose some.
- */
-function readModelsFile(file: string): { content: ModelsFile; comments: boolean } {
-	const read = readRegularFile(file, LARGEST_MODELS_FILE);
-	if ("missing" in read) return { content: {}, comments: false };
-	if (!("text" in read)) throw new Error(`${file}: ${read.detail}`);
-	const parsed: unknown = parsedAsPi(read.text, true);
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${file}: expected a JSON object`);
-	return { content: parsed as ModelsFile, comments: holdsJsonComments(read.text) };
-}
+/** Said of a models.json that cannot be read: what the reader says of it is a fixed code, and the file may hold a key. */
+const UNREADABLE = "models.json illisible (pas un fichier régulier de 4 Mio au plus, ou pas un objet JSON tel que pi le lit) : rien n'a été modifié.";
 
 /** Said instead of writing a file whose comments the writing would lose. */
 const KEEPS_ITS_COMMENTS = "models.json contient des commentaires, que sa réécriture effacerait : rien n'a été modifié. Retire-les, ou modifie le fichier à la main.";
 
-function writeModelsFile(file: string, content: ModelsFile): void {
-	writeFileSync(file, `${JSON.stringify({ $schema: SCHEMA, ...content }, null, 2)}\n`, "utf8");
-}
-
-/**
- * Whether a base address is one to keep: a whole http or https address with nothing but a
- * host and a path. User information, a query or a fragment is where an address carries a
- * key, and the address is written to models.json and named when the endpoint fails.
- */
-function isPlainEndpoint(address: string): boolean {
-	if (!URL.canParse(address)) return false;
-	const url = new URL(address);
-	if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-	return url.username === "" && url.password === "" && !address.includes("?") && !address.includes("#");
+/** What a refusal of the writer is said as: nothing of the file nor of an exception is quoted. */
+function notWritten(refusal: Refusal): string {
+	switch (refusal) {
+		case "conflict":
+			return "models.json a changé pendant la saisie : rien n'a été écrit, pour ne pas effacer ce changement. Relance la commande.";
+		case "comments":
+			return KEEPS_ITS_COMMENTS;
+		case "unreadable":
+			return UNREADABLE;
+		case "locked":
+			return "models.json est en cours d'écriture par un autre programme depuis 30 s : rien n'a été écrit. Relance la commande.";
+		case "unknownProvider":
+			return "Ce provider n'est plus défini dans models.json : rien n'a été modifié.";
+		default:
+			return "Écriture de models.json impossible : rien n'a été modifié.";
+	}
 }
 
 /** An address as a message names it: where it leads and its path, without what it may carry beside them. */
@@ -241,20 +208,25 @@ export default function (pi: ExtensionAPI) {
 		else notify(ctx, `Impossible d'activer ${model.provider}/${model.id} : identifiants manquants.`, "error");
 	}
 
-	async function addProvider(ctx: ExtensionCommandContext, ui: Dialogs): Promise<void> {
-		const file = modelsFilePath();
-		let content: ModelsFile;
-		try {
-			const read = readModelsFile(file);
-			if (read.comments) {
-				notify(ctx, KEEPS_ITS_COMMENTS, "error");
-				return;
-			}
-			content = read.content;
-		} catch (error) {
-			notify(ctx, `models.json illisible, rien n'a été modifié : ${withoutQuotedText(error)}`, "error");
-			return;
+	/** models.json as it stands, or undefined once what keeps it from being written is said. */
+	function modelsToChange(ctx: ExtensionCommandContext): ModelsRead | undefined {
+		const read = readModels(getAgentDir());
+		if ("refused" in read) {
+			notify(ctx, UNREADABLE, "error");
+			return undefined;
 		}
+		if (read.comments) {
+			notify(ctx, KEEPS_ITS_COMMENTS, "error");
+			return undefined;
+		}
+		return read;
+	}
+
+	async function addProvider(ctx: ExtensionCommandContext, ui: Dialogs): Promise<void> {
+		const file = modelsFileOf(getAgentDir());
+		// Read for the question « replace? » and for the revision the write is held to: what is written is built, under the lock, from the file as it stands then.
+		const read = modelsToChange(ctx);
+		if (read === undefined) return;
 
 		const id = (await ui.input("Identifiant du provider (minuscules, chiffres, tirets)", "mon-endpoint"))?.trim();
 		if (!id) return;
@@ -262,7 +234,7 @@ export default function (pi: ExtensionAPI) {
 			notify(ctx, "Identifiant invalide : minuscules, chiffres et tirets seulement, sans tiret au début.", "error");
 			return;
 		}
-		if (content.providers?.[id] && !(await ui.confirm(`Remplacer « ${id} » ?`, `${file} définit déjà ce provider.`))) return;
+		if (read.content.providers?.[id] && !(await ui.confirm(`Remplacer « ${id} » ?`, `${file} définit déjà ce provider.`))) return;
 
 		const name = (await ui.input("Nom affiché", id))?.trim() || id;
 		const baseUrl = (await ui.input("URL de base de l'API", "https://api.example.com/v1"))?.trim();
@@ -315,14 +287,21 @@ export default function (pi: ExtensionAPI) {
 		const reasoning = await ui.confirm("Raisonnement", "Ces modèles acceptent-ils un niveau de réflexion (thinking) ?");
 		const images = await ui.confirm("Images", "Ces modèles acceptent-ils des images en entrée ?");
 
-		const provider: Record<string, unknown> = {
-			name,
-			baseUrl,
-			api,
-			...(keyVariable ? { apiKey: `$${keyVariable}` } : keyChoice === "none" ? { apiKey: "none" } : {}),
-			models: modelIds.map((modelId) => ({ id: modelId, reasoning, input: images ? ["text", "image"] : ["text"], contextWindow })),
-		};
-		writeModelsFile(file, { ...content, providers: { ...content.providers, [id]: provider } });
+		const saved = await saveProvider(getAgentDir(), {
+			id,
+			expected: read.revision,
+			definition: {
+				name,
+				baseUrl,
+				api,
+				key: keyVariable ? { env: keyVariable } : keyChoice === "none" ? "none" : "stored",
+				models: modelIds.map((modelId) => ({ id: modelId, reasoning, images, contextWindow })),
+			},
+		});
+		if (!saved.ok) {
+			notify(ctx, "refused" in saved ? notWritten(saved.refused) : notWritten("writeFailed"), "error");
+			return;
+		}
 
 		const next =
 			keyChoice === "login"
@@ -334,20 +313,10 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	async function removeProvider(ctx: ExtensionCommandContext, ui: Dialogs, requested: string): Promise<void> {
-		const file = modelsFilePath();
-		let content: ModelsFile;
-		try {
-			const read = readModelsFile(file);
-			if (read.comments) {
-				notify(ctx, KEEPS_ITS_COMMENTS, "error");
-				return;
-			}
-			content = read.content;
-		} catch (error) {
-			notify(ctx, `models.json illisible, rien n'a été modifié : ${withoutQuotedText(error)}`, "error");
-			return;
-		}
-		const ids = Object.keys(content.providers ?? {});
+		const file = modelsFileOf(getAgentDir());
+		const read = modelsToChange(ctx);
+		if (read === undefined) return;
+		const ids = Object.keys(read.content.providers ?? {});
 		if (ids.length === 0) {
 			notify(ctx, `Aucun provider custom dans ${file}.`, "info");
 			return;
@@ -359,8 +328,11 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		if (!(await ui.confirm(`Supprimer « ${id} » ?`, `Sa définition sera retirée de ${file}.`))) return;
-		const { [id]: _removed, ...rest } = content.providers ?? {};
-		writeModelsFile(file, { ...content, providers: rest });
+		const removed = await removeStored(getAgentDir(), { id, expected: read.revision });
+		if (!removed.ok) {
+			notify(ctx, notWritten(removed.refused), "error");
+			return;
+		}
 		notify(ctx, `Provider « ${id} » supprimé.`, "info");
 	}
 
@@ -370,12 +342,9 @@ export default function (pi: ExtensionAPI) {
 			const count = available.filter((model) => model.provider === provider).length;
 			return `  ${provider} — ${count} modèle${count > 1 ? "s" : ""}`;
 		});
-		let custom: string[] = [];
-		try {
-			custom = Object.keys(readModelsFile(modelsFilePath()).content.providers ?? {});
-		} catch (error) {
-			lines.push(`  (models.json illisible : ${withoutQuotedText(error)})`);
-		}
+		const read = readModels(getAgentDir());
+		const custom = "refused" in read ? [] : Object.keys(read.content.providers ?? {});
+		if ("refused" in read) lines.push("  (models.json illisible)");
 		notify(ctx, 
 			[
 				`Modèle actif : ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "aucun"}`,

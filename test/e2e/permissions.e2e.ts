@@ -127,6 +127,20 @@ describe("deny rules, plan and bypass", () => {
 		assert.match(run.toolResults[2].text, /Denied by rule bash\(pi auth:\*\)/);
 	});
 
+	it("deny the other coding tools' logins to the agent whatever the configuration, even in bypass mode", async () => {
+		const stores = ["home/.claude/.credentials.json", "home/.codex/auth.json", "home/.local/share/opencode/opencode.db", "home/.kimi-code/credentials/kimi-code.json", "home/.zcode/v2/credentials.json"];
+		const run = await runSession({
+			script: { lead: [...stores.flatMap((file) => [{ tool: "read", args: { path: file } }, bash(`cat ${file}`)]), { tool: "read", args: { path: "home/.codex/config.toml" } }, say("done")] },
+			permissions: { allow: ["read(**)", "bash(*)"] },
+			files: { ...Object.fromEntries(stores.map((file) => [file, "store-secret\n"])), "home/.codex/config.toml": "model = \"x\"\n" },
+			args: ["--permission-mode", "bypass"],
+		});
+		assert.equal(run.dialogs.length, 0);
+		assert.deepEqual(run.toolResults.map((result) => result.isError), [...stores.flatMap(() => [true, true]), false]);
+		for (const result of run.toolResults.slice(0, -1)) assert.match(result.text, /Denied by rule read\(\/\*\*\//);
+		assert.ok(!run.toolResults.some((result) => result.text.includes("store-secret")));
+	});
+
 	it("plan mode refuses every change and still reads", async () => {
 		const run = await runSession({
 			script: { lead: [{ tool: "write", args: { path: "plan.txt", content: "x" } }, bash("touch plan2.txt"), bash("ls"), say("done")] },

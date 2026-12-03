@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { parsedAsPi } from "../../extensions/permissions/json-file.ts";
 import { createSandbox, type DialogAnswer, Session } from "./harness.ts";
 
 /** A stand-in for an OpenAI-compatible endpoint: it only lists models, and records the key it was sent. */
@@ -49,7 +50,8 @@ function wizard(answers: { id: string; url: string; keySource: string; variable?
 }
 
 function modelsFile(agentDir: string): { providers: Record<string, { apiKey?: string; baseUrl: string; api: string; name: string; models: unknown[] }> } {
-	return JSON.parse(readFileSync(path.join(agentDir, "models.json"), "utf8"));
+	// As pi reads it: a mark at its start and a comma before a closing bracket are kept by the writer.
+	return parsedAsPi(readFileSync(path.join(agentDir, "models.json"), "utf8"), true) as ReturnType<typeof modelsFile>;
 }
 
 describe("/provider", () => {
@@ -361,6 +363,8 @@ describe("/provider", () => {
 		try {
 			await first.prompt("/provider remove drop");
 			assert.deepEqual(Object.keys(modelsFile(marked.agentDir).providers), ["keep"]);
+			// Only the provider removed changes: the mark and the comma before the closing bracket stay.
+			assert.equal(readFileSync(path.join(marked.agentDir, "models.json"), "utf8"), `\ufeff${JSON.stringify({ providers: { keep: providers.keep } }).replace(/}$/, ",}")}`);
 		} finally {
 			await first.close();
 		}

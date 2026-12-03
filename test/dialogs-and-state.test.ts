@@ -933,6 +933,37 @@ describe("a choice of the package's dialogs, under labels a translation may give
 	});
 });
 
+describe("/provider add, while the file of the models changes", () => {
+	it("writes nothing over a change made to models.json during its questions, and says so", async () => {
+		const { default: providers } = await import("../extensions/providers.ts");
+		let handler: ((args: string, ctx: unknown) => Promise<unknown>) | undefined;
+		providers(new Proxy({}, { get: (_target, name) => (name === "registerCommand" ? (_name: string, options: { handler: typeof handler }) => { handler = options.handler; } : () => undefined) }) as never);
+		const before = process.env.PI_CODING_AGENT_DIR;
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-providers-"));
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		const file = path.join(agentDir, "models.json");
+		writeFileSync(file, '{"providers": {}}');
+		const meanwhile = '{"providers": {"theirs": {"baseUrl": "http://t/v1", "api": "openai-completions", "models": [{"id": "t"}]}}}';
+		try {
+			const shown: string[] = [];
+			const inputs: Record<string, string> = { "Identifiant du provider (minuscules, chiffres, tirets)": "local", "Nom affiché": "Local", "URL de base de l'API": "http://127.0.0.1:1/v1", "Fenêtre de contexte en tokens": "1000" };
+			const ui = {
+				select: async (_title: string, options: string[]) => options[2],
+				input: async (title: string) => inputs[title],
+				// Another writer changes the file while the user picks the models.
+				editor: async () => { writeFileSync(file, meanwhile); return "model-a"; },
+				confirm: async () => false,
+				notify: (message: string) => { shown.push(message); },
+			};
+			await handler!("add", { hasUI: true, ui, mode: "rpc", sessionManager: {} });
+			assert.equal(readFileSync(file, "utf8"), meanwhile);
+			assert.ok(shown.some((message) => message.startsWith("models.json a changé pendant la saisie")), JSON.stringify(shown));
+		} finally {
+			if (before === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = before;
+		}
+	});
+});
+
 describe("the mode a session shows", () => {
 	it("goes to the GUI's page by its name, and to pi's terminal and any other program by its label", async () => {
 		const shown = async (mark: string | undefined, screen: string) => marked(mark, async () => {

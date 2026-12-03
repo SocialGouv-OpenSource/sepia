@@ -132,6 +132,23 @@ avant une accolade fermante). S'il contient des commentaires, `/provider add` et
 `/provider remove` ne le réécrivent pas, pour ne pas les effacer : ils le disent, et le
 fichier est à modifier à la main.
 
+Seul le provider ajouté, remplacé ou supprimé change dans le fichier : les autres, leur ordre,
+leur indentation et le reste du fichier restent octet pour octet. L'écriture se fait sous le
+verrou que pi pose sur ses fichiers (un dossier `models.json.lock` à côté du fichier), en
+remplaçant le fichier d'un coup (un lien `models.json` reste un lien, sa cible est remplacée,
+en mode 0600). Si `models.json` a changé pendant que tu répondais aux questions (modifié à la
+main, ou par une autre session), rien n'est écrit : la commande le dit, et il suffit de la
+relancer.
+
+Quand une clé est enregistrée par sepia (ce que fera l'assistant de l'interface), elle va dans
+`auth.json`, écrite comme pi l'écrit (même verrou, mode 0600 à la création), comme clé
+littérale : pi remplace `$VAR` et `${VAR}` dans une clé stockée et exécute une clé qui commence
+par `!`, alors sepia l'échappe (`$` doublé, `!` initial écrit `$!`) et pi la relit telle que tu
+l'as saisie. Une clé qui contient `sk-ant-oat` (un jeton d'abonnement Claude) destinée à une
+autre adresse que celle d'Anthropic est signalée : pi l'envoie là-bas en se présentant comme
+Claude Code. Si la clé ne peut pas être écrite après la définition, la définition est remise
+comme elle était ; une clé n'est jamais laissée sans son provider.
+
 ## Modes de permission
 
 Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) passe au suivant ;
@@ -899,6 +916,24 @@ Les secrets usuels sont en `deny` d'origine : `.env`, clés privées, kubeconfig
 `~/.config/gcloud`, `~/.docker/config.json`, `~/.azure`). Ajoute les tiens : la liste ne
 devine pas les noms de tes propres fichiers de secrets. Les identifiants de pi (`auth.json`, `pi auth …`) sont interdits à l'agent en dur,
 quelle que soit la configuration.
+
+Les identifiants des autres outils de code aussi, en lecture, dans tous les modes, `bypass`
+compris : `~/.claude/.credentials.json` (Claude Code), `~/.codex/auth.json` (Codex),
+`~/.local/share/opencode/auth.json` et `opencode*.db*` (OpenCode, sa base et ses fichiers
+`-wal`/`-shm`), `~/.kimi-code/credentials/` (Kimi Code), `~/.kimi/config.toml` (l'ancien Kimi
+CLI) et `~/.zcode/v2/credentials.json` (ZCode). Chacun est refusé par son nom où qu'il soit, et
+là où la variable de l'outil le déplace, lue dans l'environnement de pi au démarrage de la
+session : `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME` et `OPENCODE_DB`, `KIMI_CODE_HOME`,
+`KIMI_SHARE_DIR`, `ZCODE_DATA_BASE_DIR` et `ZCODE_CREDENTIALS_FILE`. Une valeur qui n'est pas un
+chemin absolu n'est pas suivie, ni une variable exportée seulement dans un shell dont la
+session n'hérite pas (un bureau lancé hors de ce shell ne la voit pas). Les autres fichiers de
+ces outils (leurs réglages) ne sont pas concernés.
+
+Le fichier des profils, `<dossier d'agent>/sepia/profiles.json` (le fournisseur, le modèle, le
+niveau de réflexion et le classifieur que prend chaque nouvelle session d'un profil), ses
+brouillons et son verrou ne sont écrits par aucune ligne ni aucun outil d'un agent, dans aucun
+mode : des règles intégrées le refusent, pour ce dossier d'agent par son chemin et pour tout
+autre par le nom (`/**/sepia/profiles.json`), comme `gui-folders.json`.
 
 Sont en `ask` d'origine, donc te reviennent même en mode auto : `git push`, `sudo`, et toute
 commande qui lance un agent avec des permissions plus larges (`--permission-mode`,

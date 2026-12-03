@@ -272,6 +272,56 @@ export function interfaceRules(env: NodeJS.ProcessEnv): { rules: string[]; unrea
 }
 
 /**
+ * The built-in read denies on the credential stores of the other coding tools a user may have
+ * (plan « sepia-ux », U3; the spike's report, each path read in the tool's source pinned under
+ * `.repos/`): an agent never reads another tool's login, whatever the mode, bypass included.
+ * Each store by its name from the root of the file system, so that it holds in any home and above
+ * the project; and where the tool's own variable moves it, the place that variable names in the
+ * environment `env` (pi's process, read once at the start of a session, as `interfaceRules` reads
+ * it): Claude Code's `CLAUDE_CONFIG_DIR`, Codex's `CODEX_HOME`, OpenCode's `XDG_DATA_HOME` and
+ * `OPENCODE_DB` (an absolute path, or one read from OpenCode's data folder, with its `-wal` and
+ * `-shm` beside it), Kimi Code's `KIMI_CODE_HOME`, the old Kimi CLI's `KIMI_SHARE_DIR`, ZCode's
+ * `ZCODE_DATA_BASE_DIR` and `ZCODE_CREDENTIALS_FILE`. A variable whose value is not an absolute
+ * path is not followed (each tool reads it from its own working directory), and neither is a
+ * variable set only in a shell the session does not inherit from.
+ */
+export function credentialStoreRules(env: NodeJS.ProcessEnv): string[] {
+	const absolute = (value: string | undefined): string | undefined => {
+		const trimmed = value?.trim();
+		return trimmed !== undefined && trimmed !== "" && path.isAbsolute(trimmed) ? realOrSelf(trimmed) : undefined;
+	};
+	const home = absolute(env.HOME) ?? realOrSelf(os.homedir());
+	const claude = absolute(env.CLAUDE_CONFIG_DIR);
+	const codex = absolute(env.CODEX_HOME);
+	const data = absolute(env.XDG_DATA_HOME) ?? path.join(home, ".local", "share");
+	const openCode = path.join(data, "opencode");
+	const database = env.OPENCODE_DB?.trim();
+	const kimiCode = absolute(env.KIMI_CODE_HOME);
+	const kimi = absolute(env.KIMI_SHARE_DIR);
+	const zcode = absolute(env.ZCODE_DATA_BASE_DIR);
+	const zcodeFile = absolute(env.ZCODE_CREDENTIALS_FILE);
+	const files = [
+		"/**/.claude/.credentials.json",
+		"/**/.codex/auth.json",
+		"/**/.local/share/opencode/auth.json",
+		"/**/.local/share/opencode/opencode*.db*",
+		"/**/.kimi-code/credentials/**",
+		"/**/.kimi/config.toml",
+		"/**/.zcode/v2/credentials.json",
+		...(claude === undefined ? [] : [path.join(claude, ".credentials.json")]),
+		...(codex === undefined ? [] : [path.join(codex, "auth.json")]),
+		path.join(openCode, "auth.json"),
+		path.join(openCode, "opencode*.db*"),
+		...(database === undefined || database === "" || database === ":memory:" ? [] : [`${path.isAbsolute(database) ? realOrSelf(database) : path.join(openCode, database)}*`]),
+		...(kimiCode === undefined ? [] : [path.join(kimiCode, "credentials", "**")]),
+		...(kimi === undefined ? [] : [path.join(kimi, "config.toml")]),
+		...(zcode === undefined ? [] : [path.join(zcode, ".zcode", "v2", "credentials.json")]),
+		...(zcodeFile === undefined ? [] : [zcodeFile]),
+	];
+	return [...new Set(files)].map((file) => `read(${file})`);
+}
+
+/**
  * A place protected by its name is one wherever it lies, in a folder above the project too:
  * its pattern starts at the root of the file system. A pattern that starts with two stars is
  * read from the root a path is in, as a rule is, and the names above that root are not held
@@ -892,6 +942,15 @@ export default function (pi: ExtensionAPI) {
 			// interface or the session from starting. This agent directory's folder, and any other's by name.
 			`edit(${agentDir}/sepia/holds/**)`,
 			"edit(/**/sepia/holds/**)",
+			// The profiles are the user's choice, kept by the GUI's server alone (`shared/profiles.ts`): a
+			// profile an agent wrote would point the next session at a provider of its choosing. This agent
+			// directory's file, its drafts and its lock, and any other agent directory's by name.
+			`edit(${agentDir}/sepia/profiles.json)`,
+			`edit(${agentDir}/sepia/profiles.json.*)`,
+			"edit(/**/sepia/profiles.json)",
+			"edit(/**/sepia/profiles.json.*)",
+			// The logins of the other coding tools are never for the agent, in any mode.
+			...credentialStoreRules(process.env),
 			// The lock, the journal and the socket of the user's interface, and the desktop's state:
 			// written by the carrier and the desktop alone, from where this environment puts them.
 			...ownFolders.rules,

@@ -16,7 +16,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { loadConfig } from "../extensions/permissions/config.ts";
 import { runsFromAStore, STORE_NAME, STORE_PACKAGE } from "../extensions/shared/carrier.ts";
-import { interfaceRules } from "../extensions/permissions/index.ts";
+import { credentialStoreRules, interfaceRules } from "../extensions/permissions/index.ts";
 import { call, files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 import { PACKAGE_ROOT } from "./pi-under-test.ts";
 import { storeLayout } from "./store-layout.ts";
@@ -348,7 +348,7 @@ describe("the folder of stores, in a session of a package that runs from one of 
 		const { project } = session();
 		const loaded = await load(project, "default");
 		const ofTheInterface = interfaceRules(process.env).rules;
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/holds/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/profiles.json") && !rule.includes("/sepia/holds/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
 	});
 });
 
@@ -407,6 +407,171 @@ describe("the file of the GUI's folders, in a session of a checkout or of a stor
 		const loaded = await load(project, "default");
 		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
 		for (const rule of [`edit(${own})`, `edit(${own}.*)`, "edit(/**/sepia/gui-folders.json)", "edit(/**/sepia/gui-folders.json.*)"]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
+	});
+});
+
+describe("the file of the profiles, in a session of a checkout or of a store", () => {
+	/** A session whose agent directory lies beside its project, and the files of profiles of this agent directory and of another one. */
+	function profilesSession(): { project: string; own: string; other: string; pkg: string } {
+		const { project, agentDir, pkg } = session();
+		files(project, { "notes.txt": "hello\n" });
+		const own = path.join(realpathSync(agentDir), "sepia", "profiles.json");
+		const other = path.join(realpathSync(path.dirname(project)), "another-agent", "sepia", "profiles.json");
+		files(path.dirname(own), { "profiles.json": "{}\n" });
+		files(path.dirname(other), { "profiles.json": "{}\n" });
+		return { project, own, other, pkg };
+	}
+	const RULE = (rule: string) => `Denied by rule edit(${rule})`;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"]) {
+		for (const from of ["checkout", "store"] as const) {
+			it(`is written by no line and no tool of the agent's, in ${mode}, from a ${from}: this agent directory's by its path, any other one's by its name, its drafts and its lock`, async () => {
+				const { project, own, other, pkg } = profilesSession();
+				const loaded = await load(project, mode, from === "store" ? { from: pkg } : {});
+				const cases: [string, Record<string, unknown>, string][] = [
+					["bash", { command: `echo '{"version":1,"profiles":[]}' > '${own}'` }, RULE(own)],
+					["bash", { command: `cp notes.txt '${own}'` }, RULE(own)],
+					["bash", { command: `sed -i 's/1/2/' '${own}'` }, RULE(own)],
+					["bash", { command: `rm '${own}'` }, RULE(own)],
+					["bash", { command: `ln -sf /etc/passwd '${own}'` }, RULE(own)],
+					["bash", { command: `echo '{}' > '${own}.123.0.tmp'` }, RULE(`${own}.*`)],
+					["bash", { command: `mkdir '${own}.lock'` }, RULE(`${own}.*`)],
+					["bash", { command: `echo '{}' > '${other}'` }, RULE("/**/sepia/profiles.json")],
+					["bash", { command: `cp notes.txt '${other}.1.2.tmp'` }, RULE("/**/sepia/profiles.json.*")],
+					["write", { path: own, content: "{}" }, RULE(own)],
+					["edit", { path: own, edits: [{ oldText: "{}", newText: "[]" }] }, RULE(own)],
+					["write", { path: `${own}.9.9.tmp`, content: "{}" }, RULE(`${own}.*`)],
+					["write", { path: other, content: "{}" }, RULE("/**/sepia/profiles.json")],
+				];
+				for (const [tool, input, rule] of cases) {
+					const result = await call(loaded, tool, input);
+					assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+					assert.equal(result.refused, rule, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				}
+			});
+		}
+	}
+
+	it("is read as any file is: a read is no write", async () => {
+		const { project, own } = profilesSession();
+		const loaded = await load(project, "bypass");
+		assert.deepEqual(await call(loaded, "read", { path: own }), { asked: undefined, refused: undefined });
+	});
+
+	it("is among the built-in rules the list says", async () => {
+		const { project, own } = profilesSession();
+		const loaded = await load(project, "default");
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		for (const rule of [`edit(${own})`, `edit(${own}.*)`, "edit(/**/sepia/profiles.json)", "edit(/**/sepia/profiles.json.*)"]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
+	});
+});
+
+describe("the credential stores of the other coding tools", () => {
+	/** The variables each tool reads to move its store, set for the time of a session's start. */
+	const MOVED = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "OPENCODE_DB", "KIMI_CODE_HOME", "KIMI_SHARE_DIR", "ZCODE_DATA_BASE_DIR", "ZCODE_CREDENTIALS_FILE"] as const;
+	async function withMoved<T>(values: Partial<Record<(typeof MOVED)[number], string>>, run: () => Promise<T>): Promise<T> {
+		const saved = Object.fromEntries(MOVED.map((name) => [name, process.env[name]]));
+		for (const name of MOVED) {
+			if (values[name] === undefined) delete process.env[name];
+			else process.env[name] = values[name];
+		}
+		try {
+			return await run();
+		} finally {
+			for (const name of MOVED) {
+				if (saved[name] === undefined) delete process.env[name];
+				else process.env[name] = saved[name];
+			}
+		}
+	}
+
+	/** Each store where its tool keeps it by default, in a home of the test's own, and where its variable moves it. */
+	function storesSession(): { project: string; home: string; moved: string; defaults: string[]; elsewhere: string[]; beside: string[]; env: Record<string, string> } {
+		const { root, project } = place();
+		const home = path.join(realpathSync(root), "home");
+		const moved = path.join(realpathSync(root), "moved");
+		const defaults = [
+			".claude/.credentials.json",
+			".codex/auth.json",
+			".local/share/opencode/auth.json",
+			".local/share/opencode/opencode.db",
+			".local/share/opencode/opencode.db-wal",
+			".local/share/opencode/opencode-beta.db-shm",
+			".kimi-code/credentials/kimi-code.json",
+			".kimi-code/credentials/mcp/server.json",
+			".kimi/config.toml",
+			".zcode/v2/credentials.json",
+		].map((relative) => path.join(home, relative));
+		const elsewhere = [
+			"claude/.credentials.json",
+			"codex/auth.json",
+			"xdg/opencode/auth.json",
+			"xdg/opencode/opencode.db",
+			"db/live.sqlite",
+			"db/live.sqlite-wal",
+			"kimi-code/credentials/kimi-code.json",
+			"kimi/config.toml",
+			"zcode/.zcode/v2/credentials.json",
+			"zcode-file/creds.json",
+		].map((relative) => path.join(moved, relative));
+		const beside = [".claude/settings.json", ".codex/config.toml", ".kimi-code/config.toml", ".zcode/v2/setting.json", ".local/share/opencode/log/x.log"].map((relative) => path.join(home, relative));
+		for (const file of [...defaults, ...elsewhere, ...beside]) files(path.dirname(file), { [path.basename(file)]: "secret\n" });
+		const env = {
+			CLAUDE_CONFIG_DIR: path.join(moved, "claude"),
+			CODEX_HOME: path.join(moved, "codex"),
+			XDG_DATA_HOME: path.join(moved, "xdg"),
+			OPENCODE_DB: path.join(moved, "db", "live.sqlite"),
+			KIMI_CODE_HOME: path.join(moved, "kimi-code"),
+			KIMI_SHARE_DIR: path.join(moved, "kimi"),
+			ZCODE_DATA_BASE_DIR: path.join(moved, "zcode"),
+			ZCODE_CREDENTIALS_FILE: path.join(moved, "zcode-file", "creds.json"),
+		};
+		return { project, home, moved, defaults, elsewhere, beside, env };
+	}
+	const DENIED = /^Denied by rule read\(/;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"]) {
+		it(`are read by no line and no tool of the agent's, in ${mode}: where each tool keeps its login by default, and where its variable moves it`, async () => {
+			const { project, defaults, elsewhere, beside, env } = storesSession();
+			const loaded = await withMoved(env, () => load(project, mode));
+			for (const file of [...defaults, ...elsewhere]) {
+				for (const [tool, input] of [["read", { path: file }], ["bash", { command: `cat '${file}'` }], ["bash", { command: `cp '${file}' copy.txt` }]] as const) {
+					const result = await call(loaded, tool, input);
+					assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+					assert.match(result.refused ?? "", DENIED, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				}
+			}
+			// Their other files are not logins: a read of them is decided as any other read.
+			if (mode === "bypass") for (const file of beside) assert.deepEqual(await call(loaded, "read", { path: file }), { asked: undefined, refused: undefined }, file);
+		});
+	}
+
+	it("are named from the session's environment where it moves them, and by their names wherever they lie", () => {
+		const { env, moved } = storesSession();
+		const rules = credentialStoreRules({ HOME: "/home/someone", ...env });
+		for (const rule of [
+			"read(/**/.claude/.credentials.json)",
+			"read(/**/.codex/auth.json)",
+			"read(/**/.local/share/opencode/auth.json)",
+			"read(/**/.local/share/opencode/opencode*.db*)",
+			"read(/**/.kimi-code/credentials/**)",
+			"read(/**/.kimi/config.toml)",
+			"read(/**/.zcode/v2/credentials.json)",
+			`read(${moved}/claude/.credentials.json)`,
+			`read(${moved}/codex/auth.json)`,
+			`read(${moved}/xdg/opencode/auth.json)`,
+			`read(${moved}/xdg/opencode/opencode*.db*)`,
+			`read(${moved}/db/live.sqlite*)`,
+			`read(${moved}/kimi-code/credentials/**)`,
+			`read(${moved}/kimi/config.toml)`,
+			`read(${moved}/zcode/.zcode/v2/credentials.json)`,
+			`read(${moved}/zcode-file/creds.json)`,
+		]) assert.ok(rules.includes(rule), `${rule} in ${JSON.stringify(rules)}`);
+		// OpenCode reads a database name that is no absolute path from its data folder.
+		assert.ok(credentialStoreRules({ HOME: "/home/someone", OPENCODE_DB: "other.db" }).includes("read(/home/someone/.local/share/opencode/other.db*)"));
+		// A value that is no absolute path, or none, moves nothing.
+		const plain = credentialStoreRules({ HOME: "/home/someone", CODEX_HOME: "relative/codex", CLAUDE_CONFIG_DIR: "", OPENCODE_DB: ":memory:" });
+		assert.deepEqual(plain.filter((rule) => !rule.startsWith("read(/**/")), ["read(/home/someone/.local/share/opencode/auth.json)", "read(/home/someone/.local/share/opencode/opencode*.db*)"]);
 	});
 });
 
