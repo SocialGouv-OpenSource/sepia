@@ -2598,8 +2598,8 @@ export const mutations = [
 	{
 		name: "instructions of a store that cannot be read are not said",
 		file: permissions,
-		find: `		if (ctx.hasUI) notify(ctx, message, "warning");`,
-		replace: "		void message;",
+		find: "\t\tif (ctx.hasUI) notify(ctx, message, \"warning\");\n\t\telse console.error(`sepia permissions: ${message}`);",
+		replace: "\t\tvoid message;",
 		expect: "goes on without the instructions when they cannot be read, and says so",
 	},
 	// Part B, step 4, its re-review: a reload never runs on a store that changed.
