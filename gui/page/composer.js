@@ -26,11 +26,16 @@ import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mention
 import { editableText, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
-import { DRAFT_LINE, select, startThread } from "/threads.js";
+import { choose, DRAFT_LINE, select, stands, startThread, writing } from "/threads.js";
 import { isShortcut } from "/keys.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
 export const DRAFT = "draft";
+/**
+ * The id the composer writes to once the thread on screen is gone from the server while the user
+ * had written there and not sent it (`leftBehind`): no thread holds it, nothing sends it.
+ */
+export const LEFT = "left";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export let KEYS;
@@ -92,9 +97,13 @@ function showImages() {
 
 /**
  * The composer now writes to `id`, and shows its draft. The draft of the thread before is kept
- * already: every change of the composer's text keeps it (`typed`, `keepDraft`).
+ * already: every change of the composer's text keeps it (`typed`, `keepDraft`). What a thread gone
+ * left behind (`LEFT`) goes to a new session's draft that holds nothing yet, and is let go otherwise.
  */
 export function composeFor(id) {
+	const left = thread === LEFT ? drafts.get(LEFT) : undefined;
+	drafts.delete(LEFT);
+	if (left !== undefined && id === DRAFT && isEmpty(draftOf(DRAFT))) drafts.set(DRAFT, left);
 	thread = id;
 	running = false;
 	forgetPaths();
@@ -108,6 +117,29 @@ export function forget(id) {
 	drafts.delete(id);
 	sent.delete(id);
 	if (thread === id) composeFor(undefined);
+}
+
+/** Whether a draft holds nothing: no text, no image, none being made. */
+const isEmpty = (draft) => draft.text === "" && draft.images.length === 0 && draft.preparing === 0;
+
+/**
+ * A thread on screen gone from the server: like `forget`, but what the user wrote there and did not
+ * send — its text, its images — stays in the composer (`LEFT`), to be selected and copied, or taken
+ * by the next new session's draft (`composeFor`). Whether something stayed.
+ */
+export function leftBehind(id) {
+	const draft = drafts.get(id);
+	drafts.delete(id);
+	sent.delete(id);
+	if (thread !== id) return false;
+	if (draft === undefined || isEmpty(draft)) { composeFor(undefined); return false; }
+	drafts.set(LEFT, draft);
+	thread = LEFT;
+	running = false;
+	forgetPaths();
+	showImages();
+	showKeys();
+	return true;
 }
 
 /** Whether a run goes in the selected thread, as its records say. */
@@ -156,8 +188,9 @@ function write(name, { start, end }) {
 /** The composer's text is the draft of the selected thread. */
 function keep() { if (thread !== undefined) draftOf(thread).text = $("message").value; }
 
-/** The draft of the selected thread, kept as it is typed; an `@` being typed offers the paths seen. */
+/** The draft of the selected thread, kept as it is typed, a choice of the user's (threads.js); an `@` being typed offers the paths seen. */
 export function typed() {
+	writing();
 	keep();
 	follow(true);
 }
@@ -197,6 +230,7 @@ export function send(behavior) {
 		if (images.length > 0) throw new Error(t("composer.textWithImage"));
 		return;
 	}
+	if (id === LEFT) throw new Error(t("threads.goneKept"));
 	if (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);
 	if (id === DRAFT) { void firstSend(message, images).catch(error); return; }
 	const command = promptOf(message, images);
@@ -216,12 +250,17 @@ export function send(behavior) {
 }
 
 /**
- * The first send of a draft: its thread made in the folder chosen, then selected, the draft's text
- * and images its own, then the same prompt sent to it. Nothing is made on the server before.
+ * The first send of a draft: its thread made in the folder chosen, then selected, the draft its own
+ * (what the user wrote in it meanwhile included), then the same prompt sent to it. Nothing is made
+ * on the server before. The send is a choice of the user's (threads.js): where a later one was made
+ * while the thread was being made (a session opened, a notification clicked), the thread is not
+ * selected — it is listed, the prompt is sent to it all the same, and what the draft holds besides
+ * the text and the images sent stays the draft's.
  */
 async function firstSend(message, images) {
 	const chosen = draftChoice();
 	if (chosen === null) throw new Error(t("composer.chooseFolder"));
+	const choice = choose();
 	set($("send"), "disabled", true);
 	sending.add(DRAFT);
 	connectionSays(() => STARTING);
@@ -235,9 +274,20 @@ async function firstSend(message, images) {
 	// The thread made holds the draft's text until pi took it: a send to it meanwhile would send it again.
 	sending.add(made.id);
 	try {
-		drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
-		drafts.delete(DRAFT);
-		await select(made.id, drawn(made.name));
+		if (stands(choice, true)) {
+			// The draft on screen, as the composer holds it: the text sent and what was written since.
+			const draft = draftOf(DRAFT);
+			draft.text = $("message").value;
+			drafts.set(made.id, draft);
+			drafts.delete(DRAFT);
+			await select(made.id, drawn(made.name), choice, true);
+		} else {
+			drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
+			const draft = draftOf(DRAFT);
+			if (draft.text === message) draft.text = "";
+			draft.images = draft.images.filter((image) => !images.includes(image));
+			if (thread === DRAFT) { $("message").value = draft.text; showImages(); connectionSays(() => DRAFT_LINE); }
+		}
 		await api("command", { thread: made.id, command: promptOf(message, images) });
 	} finally { sending.delete(made.id); }
 	sent.set(made.id, message);
@@ -259,8 +309,8 @@ export function submitted(submit) {
 	action(() => send("steer"))();
 }
 
-/** Interrupts the run of the selected thread; a draft has none. */
-export function abortRun() { return thread === DRAFT ? undefined : api("command", { thread, command: { type: "abort" } }); }
+/** Interrupts the run of the selected thread; a draft has none, nor what a thread gone left behind. */
+export function abortRun() { return thread === DRAFT || thread === LEFT ? undefined : api("command", { thread, command: { type: "abort" } }); }
 
 /**
  * A key of the list of paths, while one is drawn; whether the key was the list's. A key acts on
@@ -318,6 +368,8 @@ export function onKey(event) {
 async function add(files, ignored = 0) {
 	const id = thread;
 	if (id === undefined) return;
+	// Images brought to the composer are a writing in it, as text typed is.
+	writing();
 	const draft = draftOf(id);
 	const images = files.filter(isImage);
 	const taken = images.slice(0, Math.max(0, MAX_IMAGES - draft.images.length - draft.preparing));

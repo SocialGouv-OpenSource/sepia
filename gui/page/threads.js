@@ -1,7 +1,8 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record. A notification clicked — the browser's or
 // the desktop application's — selects its thread, at once where the attention stream lists it,
-// else once it does; a thread the stream says is gone is no longer followed.
+// else once it does; a thread the stream says is gone is no longer followed. Every choice of what
+// the page shows is applied in the order the user made it (`choose`, `stands`).
 import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
@@ -9,7 +10,7 @@ import { queueOf } from "/bounds.js";
 import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
-import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
+import { composeFor, DRAFT, forget, leftBehind, putDraft, runningIs } from "/composer.js";
 import { changeCame, dialogs, drawQuestionAnew, forgetQuestion } from "/dialogs.js";
 import { onNotificationClicked, onScreen } from "/desktop.js";
 import { $, focusedNowhere, make, set } from "/dom.js";
@@ -79,7 +80,7 @@ function attended(record) {
 		clickedListed();
 	} else if (record.type === "gone") {
 		threads.delete(record.id);
-		if (record.id === clicked) clicked = undefined;
+		if (record.id === clicked?.id) clicked = undefined;
 		if (record.id === selected) goneFromTheServer();
 	}
 }
@@ -88,19 +89,23 @@ function attended(record) {
  * The thread on screen is gone from the server (ended from another page): it is no longer
  * followed, the line under the bar says so, and the page shows what it shows with nothing selected
  * — its title, an empty transcript, no control of a thread — rather than a draft, so that nothing
- * takes the composer or the focus from under the user, and the line stays to say why.
+ * takes the composer or the focus from under the user, and the line stays to say why. What the
+ * user wrote there and did not send stays in the composer, its text and its images (`leftBehind`
+ * of composer.js): the field takes input, so that it can be selected and copied, nothing sends it,
+ * and the next new session's draft takes it.
  */
 function goneFromTheServer() {
 	const id = selected;
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	selected = undefined; selectedName = "";
-	forget(id); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
+	const kept = leftBehind(id); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
 	clearPreview(); clearTranscript(); drawQueue(queueOf(undefined));
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); runningIs(false);
 	settingsFor(undefined); enabled(false); closePaths();
+	if (kept) set($("message"), "disabled", false);
 	putText($("heading"), t("html.heading")); putText($("where"), "");
-	connectionSays(() => t("threads.goneElsewhere"));
+	connectionSays(() => t(kept ? "threads.goneKept" : "threads.goneElsewhere"));
 	currentIs(undefined);
 }
 
@@ -108,48 +113,92 @@ function goneFromTheServer() {
 let looked;
 const firstLook = new Promise((resolve) => { looked = resolve; });
 /**
- * The thread of the latest notification clicked that the attention stream did not list yet: selected
- * once a snapshot or a thread record lists it, before and after the page's first look alike. A
- * notification clicked later replaces it; a choice of the user's (`select`, `openDraft`) and the
- * stream saying the thread is gone drop it; the page's own choice as it opens does not.
+ * The order of the user's choices of what the page shows. Every choice takes a number when it
+ * starts — a click, a key, a notification clicked, a draft's first send, which makes a thread — and
+ * writing in the composer (its text, its images) is a choice too, of what it shows. A choice is
+ * applied (`select`, `openDraft`) only while no later one was made: a choice that completes late
+ * (a saved session `/api/open` opens, the thread a draft's first send makes) or one the page keeps
+ * (a notification clicked before its thread is listed) never overrides a later choice of the
+ * user's. The page's own choice as it opens (`BY_THE_PAGE`) is applied only while the user chose
+ * nothing but notifications.
+ */
+let choices = 0;
+/** The number of the latest choice that was not a writing in the composer. */
+let moved = 0;
+/** Whether every choice of the user so far was a notification clicked. */
+let clicksAlone = true;
+/** The page's own choice of what it shows as it opens. */
+export const BY_THE_PAGE = "page";
+
+/** A choice of the user's starts: its number. `notification` when it is a notification clicked. */
+export function choose(notification = false) {
+	choices++;
+	moved = choices;
+	if (!notification) clicksAlone = false;
+	return choices;
+}
+
+/** The user writes in the composer: a choice of what it shows, later than every choice before. */
+export function writing() {
+	choices++;
+}
+
+/**
+ * Whether a choice may still be applied: the page's own while the user chose nothing but
+ * notifications; the user's while no later choice was made. A draft's first send (`continuing`)
+ * stands also when the user only wrote in the composer since — in that draft, which no later choice
+ * took off the screen: the thread it makes is that draft's.
+ */
+export function stands(choice, continuing = false) {
+	if (choice === BY_THE_PAGE) return clicksAlone;
+	return choice === choices || (continuing && choice === moved);
+}
+
+/**
+ * The latest notification clicked whose thread the attention stream did not list yet, with the
+ * number of its choice: its thread is selected once a snapshot or a thread record lists it, unless
+ * a later choice was made meanwhile (another click, a session opened, a draft opened, a writing in
+ * the composer), which drops it; the stream saying the thread is gone drops it too.
  */
 let clicked;
-/** True while the page chooses by itself what it shows as it opens: that choice leaves a clicked notification waiting. */
-let choosingByItself = false;
 
 /** A notification clicked, the browser's or the application's: its thread brought forward, now or once the stream lists it. */
 export function notificationClicked(id) {
+	const choice = choose(true);
 	const thread = threads.get(id);
-	if (thread === undefined) { clicked = id; return; }
-	select(id, nameOf(thread)).catch(error);
+	if (thread === undefined) { clicked = { id, choice }; return; }
+	clicked = undefined;
+	select(id, nameOf(thread), choice).catch(error);
 }
 onNotificationClicked(notificationClicked);
 
-/** The thread of a notification clicked earlier, selected once the stream lists it. */
+/** The thread of a notification clicked earlier, once the stream lists it: selected, unless a later choice was made. */
 function clickedListed() {
-	const thread = clicked === undefined ? undefined : threads.get(clicked);
-	if (thread !== undefined) select(thread.id, nameOf(thread)).catch(error);
+	const thread = clicked === undefined ? undefined : threads.get(clicked.id);
+	if (thread === undefined) return;
+	const { choice } = clicked;
+	clicked = undefined;
+	select(thread.id, nameOf(thread), choice).catch(error);
 }
 
 /**
  * What the page shows as it opens, once it knows the folders and has had its first look at the
- * threads, and only when nothing is shown yet: a choice made meanwhile (a session clicked in the
- * panel, one the search found, a notification clicked whose thread is listed) stands. Else the
+ * threads, and only when nothing is shown yet and the user chose nothing but notifications: a
+ * choice made meanwhile (a session clicked in the panel, one the search found, even one whose
+ * `/api/open` has not answered yet, a notification clicked whose thread is listed) stands. Else the
  * first session of « À traiter » whose question waits, so that the question is seen; else a new
  * session's draft in the folder the rule gives (draftOf of listing.js), which `opening` opens. A
  * notification clicked whose thread is not listed yet still waits for it, and wins over that
- * choice once the stream lists it. The draft takes the focus only where nothing holds it: a search
- * typed meanwhile, or the settings open, keep it.
+ * choice once the stream lists it, unless the user wrote in the composer meanwhile. The draft
+ * takes the focus only where nothing holds it: a search typed meanwhile, or the settings open,
+ * keep it.
  */
 export async function openAtStart(opening) {
 	await firstLook;
 	if (selected !== undefined) return;
-	choosingByItself = true;
-	try {
-		const waiting = triageRows().map((row) => threads.get(row.id)).find((thread) => thread?.input === true);
-		if (waiting !== undefined) return select(waiting.id, nameOf(waiting));
-		opening(focusedNowhere());
-	} finally { choosingByItself = false; }
+	const waiting = triageRows().map((row) => threads.get(row.id)).find((thread) => thread?.input === true);
+	if (waiting !== undefined) return select(waiting.id, nameOf(waiting), BY_THE_PAGE);
+	opening(focusedNowhere());
 }
 
 /**
@@ -268,9 +317,13 @@ function apply(record) {
 	if (record.method === "setStatus" || record.method === "setWidget") takeStatus(record);
 }
 
-/** Selects a thread and follows its stream, reconnecting to a snapshot until another is selected. */
-export async function select(id, name) {
-	if (!choosingByItself) clicked = undefined;
+/**
+ * Selects a thread and follows its stream, reconnecting to a snapshot until another is selected:
+ * the choice `choice` (a new one by default, the user's choice made now), refused when a later
+ * choice was made (`stands`). Whether it was applied.
+ */
+export async function select(id, name, choice = choose(), continuing = false) {
+	if (!stands(choice, continuing)) return false;
 	controller?.abort();
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
@@ -278,6 +331,7 @@ export async function select(id, name) {
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
 	follow(id);
+	return true;
 }
 
 /** Follows a thread's stream, reconnecting to a snapshot, until another thread is followed. */
@@ -340,10 +394,11 @@ export function draftShown(draft) {
 /**
  * A new session's draft, in a folder: no thread is made on the server before its first send
  * (`startThread`). The thread before stops being followed, the composer writes the draft, and its
- * folder control is shown.
+ * folder control is shown. The choice `choice` (a new one by default), refused when a later choice
+ * was made; whether it was applied.
  */
-export function openDraft(draft, firstRun = false, focus = true) {
-	if (!choosingByItself) clicked = undefined;
+export function openDraft(draft, firstRun = false, focus = true, choice = choose()) {
+	if (!stands(choice)) return false;
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
@@ -353,6 +408,7 @@ export function openDraft(draft, firstRun = false, focus = true) {
 	connectionSays(() => DRAFT_LINE);
 	draftIs(draft, firstRun); draftShown(draft); currentIs(DRAFT);
 	if (focus) $("message").focus();
+	return true;
 }
 
 /** What the line under the bar says of a draft. */

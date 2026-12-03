@@ -13,7 +13,7 @@ import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { refreshSessions } from "/panel.js";
 import { closePicker, keepPicker, openPicker, rowThread, sessionName } from "/settings.js";
-import { select } from "/threads.js";
+import { choose, select } from "/threads.js";
 
 /** What the fork's choice says before the user picks a message. */
 export let FORK_NOTE;
@@ -24,15 +24,18 @@ onLanguage(() => { RENAME_NOTE = t("sessions.renameNote"); });
 
 const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 
-/** Opens a saved session: the thread that holds it, or a thread of its own. */
+/**
+ * Opens a saved session: the thread that holds it, or a thread of its own. The choice is the
+ * user's from the click (threads.js): where a later one was made before the server answered, the
+ * thread opened is listed and not shown. Whether it was shown.
+ */
 export async function openSession(session) {
-	if (typeof session.thread?.id === "string") {
-		await select(session.thread.id, said(session.thread.name));
-		return;
-	}
+	const choice = choose();
+	if (typeof session.thread?.id === "string") return select(session.thread.id, said(session.thread.name), choice);
 	const thread = await (await api("open", { handle: session.handle })).json();
-	await select(thread.id, said(thread.name));
+	const shown = await select(thread.id, said(thread.name), choice);
 	await refreshSessions();
+	return shown;
 }
 
 /** The panel that renames the selected thread's session. */

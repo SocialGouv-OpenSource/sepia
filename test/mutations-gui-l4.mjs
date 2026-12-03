@@ -111,7 +111,7 @@ export const mutations = [
 	{ name: "L4 a fork's history reaches the pages before its snapshot", file: server, find: "\t\tthread.clients.clear();\n", replace: "", expect: FORK, tests: unit },
 	{ name: "L4 a fork keeps the records of the session before", file: server, find: "\t\tthread.events = [];\n", replace: "", expect: FORK_E2E, tests: e2e },
 	// The page.
-	{ name: "L4 the page opens a session a live thread holds", file: "gui/page/sessions.js", find: "if (typeof session.thread?.id === \"string\") {", replace: "if (false) {", expect: LISTED, tests: page },
+	{ name: "L4 the page opens a session a live thread holds", file: "gui/page/sessions.js", find: "if (typeof session.thread?.id === \"string\") return select(", replace: "if (false) return select(", expect: LISTED, tests: page },
 	{ name: "L4 the page lists no session once it has its key", file: "gui/page/app.js", find: "\t\tvoid beginPanel().catch(error);\n", replace: "", expect: LISTED, tests: page },
 	{ name: "L4 the page searches at each key", file: "gui/page/panel.js", find: "\tclearTimeout(searching);\n\tsearching = setTimeout(", replace: "\tsearching = setTimeout(", expect: "searches the titles once the typing pauses, and says when no session holds the search, or that there is none", tests: page },
 	{ name: "L4 the page lists the messages a fork may start from the first first", file: "gui/page/sessions.js", find: "[...messages].reverse().map(", replace: "[...messages].map(", expect: FORKED_PAGE, tests: page },

@@ -32,6 +32,8 @@ const CONTROLS = Object.freeze({
 });
 
 let open = false;
+/** How many times the settings were opened: each opening by its number. */
+let openings = 0;
 /** The tab shown, kept from one opening to the next. */
 let tab = "appearance";
 /** The element that held the focus when the settings opened: it gets it back as they close. */
@@ -41,6 +43,9 @@ let versions;
 
 /** Whether the settings are open. */
 export function settingsOpen() { return open; }
+
+/** The number of the opening of the settings while they are open, nothing while they are closed: a key held from an earlier opening is told from one of this one (keys.js). */
+export function settingsOpening() { return open ? openings : undefined; }
 
 /** The tab shown. */
 export function settingsTab() { return tab; }
@@ -62,6 +67,7 @@ export function openSettings() {
 	if (open) return;
 	before = focused();
 	open = true;
+	openings++;
 	showTab(tab);
 	set($("settings-modal"), "hidden", false);
 	for (const id of BEHIND) set($(id), "inert", true);
@@ -69,9 +75,20 @@ export function openSettings() {
 }
 
 /**
+ * Whether an element can take the focus: it stands in the document, is not disabled, and neither
+ * it nor a parent is inert or hidden.
+ */
+function takesFocus(element) {
+	if (element?.isConnected !== true || element.disabled === true) return false;
+	for (let node = element; node !== null && node !== undefined; node = node.parentElement) if (node.hasAttribute?.("inert") || node.hasAttribute?.("hidden")) return false;
+	return true;
+}
+
+/**
  * Closes the settings: the page behind them takes input again, and the focus goes back where it
- * was — or, where the page drew that element anew meanwhile (a row of the panel the attention
- * stream redrew) or nothing held it, to the composer when it takes input, else to the search.
+ * was — or, where that element can no longer take it (the page drew it anew meanwhile, a row of the
+ * panel the attention stream redrew; a thread gone disabled it) or nothing held it, to the composer
+ * when it can take it, else to the search.
  */
 export function closeSettings() {
 	if (!open) return;
@@ -80,8 +97,8 @@ export function closeSettings() {
 	for (const id of BEHIND) set($(id), "inert", false);
 	const back = before;
 	before = null;
-	if (back?.isConnected === true) back.focus?.();
-	else if (!$("message").disabled) $("message").focus();
+	if (takesFocus(back)) back.focus?.();
+	else if (takesFocus($("message"))) $("message").focus();
 	else $("search").focus();
 }
 

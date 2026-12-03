@@ -623,3 +623,254 @@ describe("the page as it opens", () => {
 		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value], [[], false, "brouillon"]);
 	});
 });
+
+describe("the order of the user's choices", () => {
+	/** A request the test lets go when it says so: what the page does meanwhile is what is held. */
+	function held(value: Answer) {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		return { answer: gate.then(() => value), release };
+	}
+	/** Text written in the composer, as the browser hands it: its value, then the input event. */
+	const write = (p: Page, value: string) => { p.element("message").value = value; p.element("message").oninput!(); };
+	const enter = (p: Page) => press(p, { key: "Enter", code: "Enter", target: p.element("message") });
+	const saved = (p: Page) => tagged(p.element("groups"), "button").find((button) => button.className.includes("saved"));
+	const OPENED = { status: 200, body: { ...contract.answers.made, id: "opened", name: named("Fil 8") } };
+
+	it("drop a notification clicked before its thread is listed once the user writes in what the page opened meanwhile: the opening's draft, its waiting session, an image brought", async () => {
+		// The opening's draft: what the user writes there is sent as a new session, never to the thread clicked.
+		const late = new Feed();
+		const { p, app } = await settingsPage({ window: true, attention: late, answer: (url) => (url === "/api/new" ? { status: 200, body: contract.answers.made } : undefined) });
+		app.emit("sepia:fil", "n");
+		late.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !p.element("folder-control").hidden);
+		write(p, "une nouvelle session");
+		late.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await settled();
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value], [[], false, "une nouvelle session"]);
+		enter(p);
+		await until(() => commands(p).length === 1);
+		assert.deepEqual([bodies(p, "/api/new").length, commands(p)], [1, [{ thread: "t7", command: { type: "prompt", message: "une nouvelle session" } }]]);
+		// The opening's waiting session: an answer written there keeps it on screen.
+		const second = new Feed();
+		const { p: waiting, app: window } = await settingsPage({ window: true, attention: second });
+		window.emit("sepia:fil", "n");
+		second.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await until(() => bodies(waiting, "/api/events").length === 1 && !waiting.element("message").disabled);
+		write(waiting, "ma réponse");
+		second.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await settled();
+		assert.deepEqual([bodies(waiting, "/api/events"), waiting.element("message").value], [[{ thread: "w" }], "ma réponse"]);
+		// An image pasted in the draft is a writing too.
+		const third = new Feed();
+		const { p: pasted, app: other } = await settingsPage({ window: true, attention: third });
+		other.emit("sepia:fil", "n");
+		third.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !pasted.element("folder-control").hidden);
+		pasted.element("composer").onpaste!({ clipboardData: { files: [{ name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
+		third.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await settled();
+		assert.deepEqual([bodies(pasted, "/api/events"), pasted.element("folder-control").hidden], [[], false]);
+	});
+
+	it("never let a saved session the server opens late take the screen from a later choice: a notification clicked, a session selected; nor the opening, while it is being opened", async () => {
+		// A notification clicked while /api/open is held: the session opened is listed, not shown, and the thread clicked comes once listed.
+		const opening = held(OPENED);
+		const late = new Feed();
+		const { p, app } = await settingsPage({ window: true, attention: late, answer: (url) => (url === "/api/open" ? opening.answer : undefined) });
+		late.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => saved(p) !== undefined && !p.element("folder-control").hidden);
+		saved(p)!.onclick!();
+		await until(() => bodies(p, "/api/open").length === 1);
+		app.emit("sepia:fil", "n");
+		opening.release();
+		await until(() => bodies(p, "/api/sessions").length >= 2);
+		await settled();
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[], false]);
+		late.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await until(() => bodies(p, "/api/events").length === 1);
+		write(p, "pour le fil cliqué");
+		enter(p);
+		await until(() => commands(p).length === 1);
+		assert.deepEqual([bodies(p, "/api/events"), commands(p)], [[{ thread: "n" }], [{ thread: "n", command: { type: "prompt", message: "pour le fil cliqué" } }]]);
+		// A session selected in the panel while /api/open is held keeps the screen.
+		const again = held(OPENED);
+		const { p: row } = await settingsPage({ threads: [entry("t1", "Fil 1")], answer: (url) => (url === "/api/open" ? again.answer : undefined) });
+		await until(() => saved(row) !== undefined && !row.element("folder-control").hidden);
+		saved(row)!.onclick!();
+		await until(() => bodies(row, "/api/open").length === 1);
+		row.threadRow(0).onclick!();
+		await until(() => bodies(row, "/api/events").length === 1);
+		again.release();
+		await until(() => bodies(row, "/api/sessions").length >= 2);
+		await settled();
+		assert.deepEqual(bodies(row, "/api/events"), [{ thread: "t1" }]);
+		// F2 on a saved session opens it to rename it: opened late, after another choice, nothing is renamed.
+		const renaming = held(OPENED);
+		const { p: renamed } = await settingsPage({ threads: [entry("t1", "Fil 1")], answer: (url) => (url === "/api/open" ? renaming.answer : undefined) });
+		await until(() => saved(renamed) !== undefined && !renamed.element("folder-control").hidden);
+		key(renamed, { key: "F2", code: "F2", target: saved(renamed) });
+		await until(() => bodies(renamed, "/api/open").length === 1);
+		renamed.threadRow(0).onclick!();
+		await until(() => bodies(renamed, "/api/events").length === 1);
+		renaming.release();
+		await until(() => bodies(renamed, "/api/sessions").length >= 2);
+		await settled();
+		assert.deepEqual([bodies(renamed, "/api/events"), renamed.element("picker").hidden], [[{ thread: "t1" }], true]);
+		// A saved session clicked during the start, its /api/open held: the opening shows neither the waiting session nor a draft.
+		const start = held(OPENED);
+		const quiet = new Feed();
+		const { p: early } = await settingsPage({ attention: quiet, answer: (url) => (url === "/api/open" ? start.answer : undefined) });
+		await until(() => saved(early) !== undefined);
+		saved(early)!.onclick!();
+		await until(() => bodies(early, "/api/open").length === 1);
+		quiet.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await settled(); await settled();
+		assert.deepEqual([bodies(early, "/api/events"), early.element("folder-control").hidden], [[], true]);
+		start.release();
+		await until(() => bodies(early, "/api/events").length === 1);
+		assert.deepEqual(bodies(early, "/api/events"), [{ thread: "opened" }]);
+		// The same with nothing waiting: no draft is opened over the session being opened.
+		const later = held(OPENED);
+		const still = new Feed();
+		const { p: drafted } = await settingsPage({ attention: still, answer: (url) => (url === "/api/open" ? later.answer : undefined) });
+		await until(() => saved(drafted) !== undefined);
+		saved(drafted)!.onclick!();
+		await until(() => bodies(drafted, "/api/open").length === 1);
+		still.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await settled(); await settled();
+		assert.deepEqual([bodies(drafted, "/api/events"), drafted.element("folder-control").hidden], [[], true]);
+		later.release();
+		await until(() => bodies(drafted, "/api/events").length === 1);
+	});
+
+	it("leave the thread a draft's first send makes off the screen when a later choice was made while it was made, the prompt sent to it all the same; and show it with what the user wrote in the draft meanwhile", async () => {
+		const making = held({ status: 200, body: contract.answers.made });
+		const late = new Feed();
+		const { p, app } = await settingsPage({ window: true, attention: late, answer: (url) => (url === "/api/new" ? making.answer : undefined) });
+		late.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !p.element("folder-control").hidden);
+		write(p, "commence la session");
+		p.element("composer").onpaste!({ clipboardData: { files: [{ name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
+		await until(() => tagged(p.element("images"), "canvas").length === 1);
+		enter(p);
+		await until(() => bodies(p, "/api/new").length === 1);
+		app.emit("sepia:fil", "n");
+		making.release();
+		await until(() => commands(p).length === 1);
+		await settled();
+		// Listed by the stream, not shown: the draft stays, the text and the image sent taken out of it.
+		const [sent] = commands(p);
+		assert.deepEqual([sent.thread, sent.command.message, sent.command.images.length], ["t7", "commence la session", 1]);
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value, tagged(p.element("images"), "canvas").length], [[], false, "", 0]);
+		late.push({ type: "thread", thread: entry("n", "Fil 3") });
+		await until(() => bodies(p, "/api/events").length === 1);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n" }]);
+		// Written in the draft while its thread is made: the thread is the draft's, shown with that text, which stays once the prompt is sent.
+		const slow = held({ status: 200, body: contract.answers.made });
+		const { p: writing } = await settingsPage({ answer: (url) => (url === "/api/new" ? slow.answer : undefined) });
+		await until(() => !writing.element("folder-control").hidden);
+		write(writing, "premier message");
+		enter(writing);
+		await until(() => bodies(writing, "/api/new").length === 1);
+		write(writing, "premier message, et la suite");
+		slow.release();
+		await until(() => commands(writing).length === 1);
+		await settled();
+		assert.deepEqual([bodies(writing, "/api/events"), commands(writing), writing.element("message").value], [[{ thread: "t7" }], [{ thread: "t7", command: { type: "prompt", message: "premier message" } }], "premier message, et la suite"]);
+	});
+
+	it("keep the repeats of a key held from an earlier opening of the settings dropped once they are open again, its release too, until a press anew", async () => {
+		const { p } = await settingsPage();
+		await until(() => !p.element("folder-control").hidden);
+		p.element("gear").onclick!();
+		await settled();
+		assert.equal(press(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") }).stopped, true);
+		await settled();
+		assert.equal(shown(p).open, false);
+		// Échap still held, the gear clicked: the settings open again, and the key's repeats close nothing.
+		p.element("gear").onclick!();
+		await settled();
+		for (let repeat = 0; repeat < 3; repeat++) {
+			const event = press(p, { key: "Escape", code: "Escape", repeat: true, target: p.element("tab-appearance") });
+			assert.deepEqual([event.prevented, event.stopped], [true, true]);
+		}
+		await settled();
+		assert.equal(shown(p).open, true);
+		const up = release(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") });
+		assert.deepEqual([up.prevented, up.stopped, shown(p).open], [true, true, true]);
+		// Pressed anew, it is the user's: it closes them.
+		press(p, { key: "Escape", code: "Escape", target: p.element("tab-appearance") });
+		await settled();
+		assert.equal(shown(p).open, false);
+	});
+
+	it("keep what the user wrote in a thread gone elsewhere and did not send, its text and its images, in the composer, which takes input and sends nothing; a new session's draft takes it unless it holds its own", async () => {
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true }), entry("t2", "Fil 2")], folders: contract.folders });
+		await until(() => bodies(p, "/api/events").length === 1 && !p.element("message").disabled);
+		write(p, "pas encore envoyé");
+		p.element("composer").onpaste!({ clipboardData: { files: [{ name: "vue.png", type: "image/png", size: 1000, width: 30, height: 20 }] }, preventDefault() {} });
+		await until(() => tagged(p.element("images"), "canvas").length === 1);
+		attention.push({ type: "gone", id: "w" });
+		await settled();
+		assert.deepEqual([p.element("message").value, p.element("message").disabled, p.element("send").disabled, text(p.element("connection")), tagged(p.element("images"), "canvas").length], ["pas encore envoyé", false, true, FR["threads.goneKept"], 1]);
+		// Neither Entrée nor Échap sends anything: no thread holds it.
+		enter(p);
+		press(p, { key: "Escape", code: "Escape", target: p.element("message") });
+		await settled();
+		assert.deepEqual([commands(p), text(p.element("error"))], [[], FR["threads.goneKept"]]);
+		// What is written there stays with it, and a new session's draft takes it.
+		write(p, "pas encore envoyé, ni perdu");
+		p.element("new").onclick!();
+		await until(() => !p.element("folder-control").hidden);
+		assert.deepEqual([p.element("message").value, tagged(p.element("images"), "canvas").length], ["pas encore envoyé, ni perdu", 1]);
+		// A draft that holds its own text keeps it.
+		write(p, "mon brouillon");
+		p.threadRow(0).onclick!();
+		await until(() => bodies(p, "/api/events").length === 2 && !p.element("message").disabled);
+		write(p, "écrit dans Fil 2");
+		attention.push({ type: "gone", id: "t2" });
+		await settled();
+		assert.equal(p.element("message").value, "écrit dans Fil 2");
+		p.element("new").onclick!();
+		await until(() => !p.element("folder-control").hidden);
+		assert.equal(p.element("message").value, "mon brouillon");
+	});
+
+	it("give the focus back only to an element that can take it: not a composer a thread gone disabled, nor one hidden or in an inert part of the page", async () => {
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await until(() => bodies(p, "/api/events").length === 1 && !p.element("message").disabled);
+		p.element("message").focus();
+		p.element("gear").onclick!();
+		await settled();
+		attention.push({ type: "gone", id: "w" });
+		await settled();
+		assert.equal(p.element("message").disabled, true);
+		p.element("settings-close").onclick!();
+		await settled();
+		assert.ok(focusedNow(p) === p.element("search"), "the search has the focus");
+		// The draft's folder control hidden while they were open: the composer, which takes input, gets it.
+		p.element("new").onclick!();
+		await until(() => !p.element("folder-control").hidden);
+		p.element("folder-control").focus();
+		p.element("gear").onclick!();
+		await settled();
+		p.element("folder-control").hidden = true;
+		p.element("settings-close").onclick!();
+		await settled();
+		assert.ok(focusedNow(p) === p.element("message"), "the composer has the focus");
+		// The composer in an inert part of the page: the search gets it.
+		p.element("folder-control").hidden = false;
+		p.element("message").focus();
+		p.element("gear").onclick!();
+		await settled();
+		p.element("composer").toggleAttribute("inert", true);
+		p.element("settings-close").onclick!();
+		await settled();
+		assert.ok(focusedNow(p) === p.element("search"), "the search has the focus");
+	});
+});

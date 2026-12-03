@@ -22,7 +22,7 @@ import { privateLabel } from "/triage.js";
 import { markOf } from "/attention.js";
 import { closeSheet, toggleSheet } from "/atelier.js";
 import { openSession, renameSession } from "/sessions.js";
-import { openDraft, select } from "/threads.js";
+import { BY_THE_PAGE, openDraft, select } from "/threads.js";
 import { DRAFT } from "/composer.js";
 import { NEW_KEY } from "/desktop.js";
 
@@ -170,7 +170,7 @@ export function newSession(folder) {
  */
 export function openingDraft(focus) {
 	opensAtStart = true;
-	openDraft(draftOf(followed.folders, null), model?.firstRun === true, focus);
+	openDraft(draftOf(followed.folders, null), model?.firstRun === true, focus, BY_THE_PAGE);
 }
 
 /** The page's first look, once it has its key: the folders, then the sessions. */
@@ -253,7 +253,7 @@ async function change(id, what) {
 	draw();
 }
 
-/** Opens a row: its live thread, or its saved session. */
+/** Opens a row: its live thread, or its saved session; whether it was opened (a later choice of the user's refuses a late one). */
 function openRow(row) {
 	if (row.draft) return undefined;
 	return row.live ? select(row.thread, row.name) : openSession(row.saved ?? { handle: row.session });
@@ -467,7 +467,8 @@ function deletion() {
 /** F2 on a session: its thread's rename, the session opened first when no thread holds it. */
 async function renameRow(row) {
 	menu = null;
-	if (!row.live) await openRow(row);
+	// The session opened late, after another choice of the user's, is not on screen: nothing is renamed.
+	if (!row.live) { if (!(await openRow(row))) return; }
 	else if (current !== row.thread) await select(row.thread, row.name);
 	renameSession();
 }

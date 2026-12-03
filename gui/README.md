@@ -784,10 +784,11 @@ list, the window's absent tab passed over), a click shows one; the settings open
 shown last. As they open the focus goes to the tab shown; Tab and Maj+Tab go round the close button,
 the tab shown and its panel's controls that take the focus (a panel with none, or whose button is
 disabled, is a stop of its own), from wherever the focus is; Échap, the close button and a click on
-the backdrop itself close them, and the focus goes back to the element that held it — where the page
-drew that element anew meanwhile (a row of the panel the attention stream redrew: it is no longer in
-the document), or where nothing held it, to the composer when it takes input, else to the search, so
-that the focus never falls on nothing. While they are
+the backdrop itself close them, and the focus goes back to the element that held it when it can
+still take it — in the document, not disabled, neither it nor a parent inert or hidden; where it
+cannot (the page drew it anew meanwhile, a row of the panel the attention stream redrew; a thread gone
+disabled the composer that held it), or where nothing held it, to the composer when it can take it,
+else to the search, so that the focus never falls on nothing. While they are
 open the three columns of the page are `inert` (`set(…, "inert")`: `aside` and `main` take it in
 `dom.js`'s table), so that no click, focus or reader reaches the page behind, whatever the page draws
 there meanwhile (a thread opened, a question asked, a draft whose field would take the focus). A
@@ -807,8 +808,10 @@ is taken too. A key of their own controls (Espace on a theme) goes on to it. A k
 on their backdrop closes them — repeats its press once the focus is back in the page: every key whose
 press the window heard while they were open (by its place, `event.code`, else its value) has its
 repeated presses (`event.repeat`) taken and dropped once they are closed, and its release too, until
-it is released; a press anew of it is the user's, and a window that loses the focus forgets every key
-held (`heldFromTheSettings` of `keys.js`). Since the window hears every key first and stops the ones
+it is released — and so once they are open again before it is released (each key is kept with the
+opening it was pressed in, `settingsOpening` of `settings-modal.js`: Échap held, the gear clicked, its
+repeats do not close them again); a press anew of it is the user's, and a window that loses the focus
+forgets every key held (`heldFromTheSettings` of `keys.js`). Since the window hears every key first and stops the ones
 it takes, that holds for every listener of the page: the composer, the panel's tree, its search, the
 folder's popover. A key released while they are open goes on to their control (Espace activates a
 button on its release).
@@ -829,9 +832,10 @@ notices of the works sepia carries are (`/usr/share/doc/sepia-code/copyright`, `
 The opening (`openAtStart` of `threads.js`). At its first load only — not at a reconnection of the
 attention stream, nor when a page that already has its key is given another address — once the page
 knows the folders and has had its first look at the threads (the attention stream's first snapshot),
-and only when nothing is shown yet, the page opens: a session the user opened meanwhile (a row of the
-panel, a result of the search) stays on screen, and so does a notification's thread the user clicked
-(in the window or in the browser) when the stream lists it; else the first
+and only when nothing is shown yet and the user chose nothing but notifications, the page opens: a
+session the user opened meanwhile (a row of the panel, a result of the search, even one whose
+`/api/open` has not answered yet) stays on screen, and so does a notification's thread the user
+clicked (in the window or in the browser) when the stream lists it; else the first
 session of « À traiter » whose question waits is opened, so that its question is seen (the bar's pill
 says it) rather than hidden behind a draft; else a new session's draft (`openingDraft` of `panel.js`)
 in the folder the rule gives (`draftOf`: the folder the interface was started for, else the one used
@@ -842,13 +846,29 @@ during it, keep theirs and their tab. The page keeps no selection across a reloa
 loses the key; the window's asks the application for a code again and opens anew). The quick
 switcher's Entrée opens the first session found, never the draft's own row.
 
+The order of the user's choices (`choose`, `writing`, `stands` of `threads.js`). Every choice of what
+the page shows takes a number when it starts: a click (a row, the rail, a result, « Nouvelle
+session »), a key (Alt+Maj+↓ ↑, F2, Ctrl+N), a notification clicked, a draft's first send, which makes
+a thread; and writing in the composer — text typed, an image pasted, dropped or brought by the window
+— is a choice too, of what it shows. A choice is applied (`select`, `openDraft`, every caller goes
+through them) only while no later one was made, so that a choice that completes late or one the page
+keeps never overrides a later choice of the user's. A saved session whose `/api/open` answers after
+another choice is opened as a thread of its own, listed in the panel, not shown (F2 on it renames
+nothing then). The thread a draft's first send makes (`/api/new`) is shown with the draft — what the
+user wrote in it while it was made included, which stays once the prompt is sent — unless a later
+choice was made meanwhile (a session opened, a notification clicked): it is then listed, not shown,
+the prompt is sent to it all the same, and the draft keeps what it holds besides the text and the
+images sent. The page's own choices as it opens (the waiting session, the draft) are applied only
+while the user chose nothing but notifications.
+
 A notification clicked whose thread the attention stream does not list yet (`notificationClicked`)
-is kept, the latest click replacing an earlier one, until a snapshot or a `thread` record lists its
-thread, which is then selected — before the page's first look or after it alike, and over what the
-page opened by itself in the meantime (the waiting session or the draft of the opening, which leaves
-it waiting): the page opens as above meanwhile, rather than on nothing, since a thread the server no
-longer lists may never be listed. A choice of the user's (a session selected, a draft opened) drops
-it, and so does a `gone` record of its thread.
+is kept with its number, the latest click replacing an earlier one, until a snapshot or a `thread`
+record lists its thread, which is then selected unless a later choice was made — before the page's
+first look or after it alike, and over what the page opened by itself in the meantime (the waiting
+session or the draft of the opening, which take no number): the page opens as above meanwhile, rather
+than on nothing, since a thread the server no longer lists may never be listed. A choice of the
+user's made after the click (a session selected, a draft opened, a writing in the composer — in the
+opening's draft or waiting session too) drops it, and so does a `gone` record of its thread.
 
 A thread on screen that the attention stream says is gone — its `gone` record, or a snapshot that no
 longer lists a thread the page was told of (a `gone` record lost while the stream was cut; a thread
@@ -856,7 +876,14 @@ the page made and the stream has not listed yet is not taken for gone) — is no
 stream is stopped, the line under the bar says « Ce fil a été terminé ailleurs : il n’est plus
 suivi. » (`threads.goneElsewhere`), and the page shows what it shows with nothing selected (its own
 title, an empty transcript, no control of a thread), rather than a draft: nothing takes the composer
-or the focus from under the user, and the line stays to say why.
+or the focus from under the user, and the line stays to say why. What the user wrote there and did
+not send — its text, its images — stays in the composer (`leftBehind` of `composer.js`), whose field
+then takes input so that the text can be selected and copied (Ctrl+A, Ctrl+C) and an image removed;
+nothing sends it (Entrée says why, Échap interrupts nothing), the line says « Ce fil a été terminé
+ailleurs : ce que vous y aviez écrit n’a pas été envoyé et reste dans le champ, à copier ; une
+nouvelle session le reprend. » (`threads.goneKept`), and the next new session's draft opened from
+there takes it, unless that draft holds text or images of its own; selecting another thread lets it
+go.
 
 ## Providers: the management channel (chantier UX, lot U3-0b)
 
