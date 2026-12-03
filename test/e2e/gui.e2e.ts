@@ -467,6 +467,49 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		} finally { await f.gui.close(); }
 	});
 
+	it("has a live thread's pi read its models again after a provider is saved or removed from the page, its key in auth.json alone, never in a stream, an answer or a session file", async () => {
+		const CANARY = "sk-canary-e2e-5d1f0b7a9c3e2d4f6a8b";
+		const f = await fixture({ script: { lead: [{ echo: "Réponse : " }] } });
+		const answered: string[] = [];
+		const asked = async (route: string, data: unknown = {}) => {
+			const response = await f.api(route, data); const text = await response.text(); answered.push(text);
+			assert.equal(response.status, 200, `${route}: ${text}`); return JSON.parse(text) as RecordData;
+		};
+		const models = async (thread: string) => (((await f.command(thread, { type: "get_available_models" })).data as RecordData).models as { provider: string; id: string }[]).map((model) => `${model.provider}/${model.id}`);
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				assert.equal((await models(thread)).includes("local-llm/small"), false);
+				const { handle } = await asked("providers/credential", { key: CANARY });
+				const { revision } = await asked("providers");
+				const saved = await asked("providers/save", { id: "local-llm", revision, handle, definition: { name: "Local", baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", key: "stored", models: [{ id: "small", contextWindow: 32_000, reasoning: false, images: false }] } });
+				assert.deepEqual(saved.threads, { refreshed: 1, unrefreshed: [] });
+				// Read again by the thread's pi, with its key from auth.json: the model is one the picker offers and pi takes.
+				assert.ok((await models(thread)).includes("local-llm/small"));
+				assert.deepEqual((await f.command(thread, { type: "set_model", provider: "local-llm", modelId: "small" })).data, { provider: "local-llm", id: "small", name: "small", reasoning: false });
+				await f.command(thread, { type: "set_model", provider: "fake", modelId: "main" });
+				await f.command(thread, { type: "prompt", message: "Bonjour" });
+				await stream.until((record) => record.type === "agent_settled");
+				const removed = await asked("providers/remove", { id: "local-llm", revision: saved.revision, credential: true });
+				assert.deepEqual(removed.threads, { refreshed: 1, unrefreshed: [] });
+				assert.equal((await models(thread)).includes("local-llm/small"), false);
+				// The canary was in auth.json, and is in nothing else: no answer, no record of the stream, no file of the agent directory or the project.
+				const files: string[] = [];
+				const walk = (folder: string): void => {
+					for (const entry of readdirSync(folder, { withFileTypes: true })) {
+						const full = path.join(folder, entry.name);
+						if (entry.isDirectory()) walk(full);
+						else if (entry.isFile() && entry.name !== "auth.json") files.push(readFileSync(full, "utf8"));
+					}
+				};
+				walk(f.sandbox.agentDir); walk(f.sandbox.project);
+				const everything = [...answered, JSON.stringify(stream.records), ...files].join("\n");
+				assert.ok(!everything.includes(CANARY.slice(4, 20)), "a part of the canary");
+				assert.ok(files.some((text) => text.includes("Réponse : Bonjour")), "the session file was read");
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
 	it("starts a thread in the mode the user's configuration gives, as a terminal session does", async () => {
 		const f = await fixture({ permissions: { defaultMode: "plan" }, script: { lead: [{ tool: "bash", args: { command: "touch planned.txt" } }, { text: "done" }] } });
 		try {

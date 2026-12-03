@@ -142,6 +142,27 @@ export const ATTENTION_RECORD: Shape = {
 export const EVENTS_SNAPSHOT_GAINS: Shape = { object: { folder: { object: { id: GROUP_ID, label: "string", path: "string", private: "boolean" }, optional: ["label"] }, session: maybe("string"), title: maybe("string") } };
 /** What `/api/about` answers, for the About tab of the settings: the versions of sepia and of its pi, and sepia's licence, each null where it cannot be read. */
 export const ABOUT: Shape = { object: { sepia: maybe("string"), pi: maybe("string"), license: maybe("string") } };
+/**
+ * The management of providers (lot U3-0b, `gui/providers.ts`): no route but `/api/providers/credential`
+ * takes a key, and no answer holds one. A provider of models.json is listed with where its key comes
+ * from (a variable by its name at most) and whether auth.json holds one (`stored`, null where auth.json
+ * cannot be read); a model with what the file states of it, null where it states nothing, its cost too
+ * (unknown, never zero). `revision` is models.json's, which a save or a removal hands back.
+ */
+const LISTED_MODEL: Shape = { object: { id: "string", contextWindow: maybe("number"), reasoning: maybe("boolean"), images: maybe("boolean"), cost: maybe({ object: { input: maybe("number"), output: maybe("number"), cacheRead: maybe("number"), cacheWrite: maybe("number") } }) } };
+const CUSTOM_PROVIDER: Shape = { object: { id: "string", name: "string", baseUrl: maybe("string"), api: maybe("string"), key: { oneOf: [{ literal: "env" }, { literal: "stored" }, { literal: "none" }, { literal: "other" }] }, variable: maybe("string"), stored: maybe("boolean"), models: { array: LISTED_MODEL }, hidden: "number" } };
+/** `/api/providers` `{}`. */
+export const PROVIDERS: Shape = { object: { revision: maybe("string"), readable: "boolean", comments: "boolean", custom: { array: CUSTOM_PROVIDER }, hidden: "number", builtin: { array: { object: { id: "string", stored: maybe("boolean"), custom: "boolean" } } }, defaults: { object: { contextWindow: "number", reasoning: "boolean", images: "boolean" } } } };
+/** `/api/providers/credential` `{ key }`: an opaque handle, when it is forgotten, and the uses it serves. */
+export const CREDENTIAL_HELD: Shape = { object: { handle: "string", expires: "number", uses: "number" } };
+/** `/api/providers/discover` `{ baseUrl, api, handle?, keyInClear? }`: the models listed, null where the endpoint says nothing, and what was not given. */
+export const DISCOVERED: Shape = { object: { models: { array: { object: { id: "string", contextWindow: maybe("number"), reasoning: maybe("boolean"), images: maybe("boolean") } } }, hidden: "number", withheld: "number", tooLong: "number" } };
+/** What a save or a removal says of the live threads: how many read their models again, and each that did not, with why. */
+export const THREADS_REFRESHED: Shape = { object: { refreshed: "number", unrefreshed: { array: { object: { id: "string", name: "said", why: "said" } } } } };
+/** `/api/providers/save` `{ id, revision, definition?, handle?, keyInClear? }`. */
+export const PROVIDER_SAVED: Shape = { object: { revision: "string", replaced: "boolean", warnings: { array: "said" }, threads: THREADS_REFRESHED } };
+/** `/api/providers/remove` `{ id, revision, credential? }`. */
+export const PROVIDER_REMOVED: Shape = { object: { revision: "string", threads: THREADS_REFRESHED } };
 /** A refusal of any route, with its status: the code of what it says and the code's parameters. */
 export const ERROR: Shape = { object: { error: "string", params: "params" } };
 
@@ -220,5 +241,18 @@ export const answers = {
 	error: { error: "removal.stopped", params: { reason: { code: "removal.whyEnding", params: {} }, left: { code: "removal.leftPartial", params: { name: "notes", where: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA" } } } },
 	made: { id: "t7", name: { code: "thread.name", params: { number: 7 } }, permissionCommand: "permissions", folder: "private", session: null },
 	about: { sepia: "0.1.0", pi: "1.5.2", license: "MIT" },
+	providers: {
+		revision: "sha256:0f3a",
+		readable: true,
+		comments: false,
+		custom: [{ id: "litellm", name: "LiteLLM du labo", baseUrl: "http://192.168.1.20:4000/v1", api: "openai-completions", key: "stored", variable: null, stored: true, models: [{ id: "claude-sonnet", contextWindow: 200_000, reasoning: true, images: true, cost: null }], hidden: 0 }],
+		hidden: 0,
+		builtin: [{ id: "anthropic", stored: false, custom: false }, { id: "zai", stored: true, custom: false }],
+		defaults: { contextWindow: 128_000, reasoning: false, images: false },
+	},
+	credential: { handle: "nJq3w2zjYb5h0g5o8yJdC5mZ1A2s7Kq4", expires: at + 10 * minute, uses: 8 },
+	discovered: { models: [{ id: "claude-sonnet", contextWindow: 200_000, reasoning: null, images: null }, { id: "gpt-6-luna", contextWindow: null, reasoning: true, images: true }], hidden: 0, withheld: 1, tooLong: 0 },
+	providerSaved: { revision: "sha256:9c1e", replaced: false, warnings: [], threads: { refreshed: 1, unrefreshed: [{ id: "t3", name: { code: "thread.name", params: { number: 3 } }, why: { code: "models.refreshLate", params: {} } }] } },
+	providerRemoved: { revision: "sha256:77aa", threads: { refreshed: 2, unrefreshed: [] } },
 	eventsSnapshot: { folder: { id: "private", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
 } as const;

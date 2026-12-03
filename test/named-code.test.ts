@@ -411,13 +411,15 @@ describe("a start in a project that holds what cannot be read", () => {
 		// Besides the one reader: the reply of a classifier, a line a subagent sends, the name and the value of each
 		// leading member of a record too long to read (the shared reader of pi's records), a file of a team's own, and in
 		// the permission code a text of this package's own making and the grants a caller hands a subagent, and the
-		// line of a change the permission extension itself wrote for the GUI (change.ts, its own making, bounded).
+		// line of a change the permission extension itself wrote for the GUI (change.ts, its own making, bounded), and the
+		// answer of the endpoint a discovery of models asks (discovery.ts: a body bounded in bytes, never quoted back).
 		// Each is counted: one more parse in a file that has some is looked at as one in a file that had none.
 		assert.deepEqual(parses, {
 			"extensions/permissions/classifier-prompt.ts": 1,
 			"extensions/permissions/index.ts": 2,
 			"extensions/permissions/json-file.ts": 1,
 			"extensions/shared/change.ts": 1,
+			"extensions/shared/discovery.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/subagents/runner.ts": 1,
 			"extensions/subagents/team.ts": 1,

@@ -11,6 +11,7 @@ import { reviewMutations } from "./mutations-review.mjs";
 import { languageMutations } from "./mutations-language.mjs";
 import { mutations as lotU0Idsext } from "./mutations-u0-idsext.mjs";
 import { mutations as lotU30a } from "./mutations-u3-0a.mjs";
+import { mutations as lotU30b } from "./mutations-u3-0b.mjs";
 
 /** Defects planted for the guards of the second review round, kept as data: each `find` is exact text. */
 const hardeningMutations = JSON.parse(readFileSync(new URL("./mutations-hardening.json", import.meta.url), "utf8"));
@@ -42,6 +43,7 @@ export const mutations = [
 	...guiMutations,
 	...lotU0Idsext,
 	...lotU30a,
+	...lotU30b,
 	...desktopMutations,
 	...packageMutations,
 	...languageMutations,

@@ -245,8 +245,9 @@ describe("the routes of the GUI server", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		assert.deepEqual([...ROUTES].sort(), [
 			"/api/about", "/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
-			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open", "/api/sessions", "/api/sessions/delete",
-			"/api/sessions/measure", "/api/sessions/pin", "/api/threads",
+			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open",
+			"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/remove", "/api/providers/save",
+			"/api/sessions", "/api/sessions/delete", "/api/sessions/measure", "/api/sessions/pin", "/api/threads",
 		]);
 		const { compared, other } = routeUses(source);
 		// Every test of `route` is one of the forms read here: a route written another way is no route the census sees.

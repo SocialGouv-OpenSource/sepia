@@ -779,7 +779,7 @@ titled by its heading) over the page. Its tabs are a vertical list (`role=tablis
 `aria-selected="true"` and in the tab order): Appearance (the theme's three buttons), Language (the
 selector), Notifications (the button that asks the browser and says its answer; absent from the
 desktop application's window, whose notifications are the application's), Keyboard shortcuts and
-About. Providers & models comes with lot U3. ↑ ↓ Début Fin on a tab move between the tabs (round the
+About. Providers & models comes with lot U3 (its routes: below, lot U3-0b). ↑ ↓ Début Fin on a tab move between the tabs (round the
 list, the window's absent tab passed over), a click shows one; the settings open again on the tab
 shown last. As they open the focus goes to the tab shown; Tab and Maj+Tab go round the close button,
 the tab shown and its panel's controls that take the focus (a panel with none, or whose button is
@@ -857,6 +857,84 @@ stream is stopped, the line under the bar says « Ce fil a été terminé ailleu
 suivi. » (`threads.goneElsewhere`), and the page shows what it shows with nothing selected (its own
 title, an empty transcript, no control of a thread), rather than a draft: nothing takes the composer
 or the focus from under the user, and the line stays to say why.
+
+## Providers: the management channel (chantier UX, lot U3-0b)
+
+The server manages the agent directory's providers on five routes, which need no thread (a first
+provider is set up before any session), take the page's key, read their body by its exact fields
+(`BODY_LIMIT`) and say every refusal as a code (`gui/said.ts`). They are in `ROUTES`, the census of
+`test/gui-server.test.ts`, the contract (`PROVIDERS`, `CREDENTIAL_HELD`, `DISCOVERED`,
+`PROVIDER_SAVED`, `PROVIDER_REMOVED` of `test/fixtures/gui-l9a-api.ts`) and the proxy's
+`routes.json`. The page's wizard comes with lot U3-1.
+
+- `/api/providers` `{}`: what models.json defines (each provider's name, its address by its place,
+  its protocol, where its key comes from — `env` with the variable's name, `stored`, `none`, or
+  `other` for a literal key or a command, never shown — whether auth.json holds a key for it, and
+  each model with what the file states of it: its context, reasoning, images and cost, `null` where
+  the file states nothing, a cost unknown and never zero), pi's own providers (the ids of
+  `DEFAULT_CLASSIFIERS`, held to pi's catalog by its test) with whether auth.json holds a credential
+  for each (`null` where auth.json cannot be read; a key in the environment is not looked at), the
+  revision of models.json, and `defaults`, the capabilities said where the user states none
+  (pi's context of 128 000 tokens, no reasoning, no images).
+- `/api/providers/credential` `{ key }`: the only route that takes a key. It answers an opaque handle
+  (`Credentials` of `gui/providers.ts`); the key stays in the server's memory alone, for
+  `CREDENTIAL_MS` (10 min) and `CREDENTIAL_USES` (8) uses, `MOST_CREDENTIALS` (4) at once, and is
+  forgotten once a save took it (whatever the writer answered), once its time or uses are spent, and
+  when the server stops. A body of another route that holds a key is no body of its (400).
+- `/api/providers/discover` `{ baseUrl, api, handle?, keyInClear? }`: the models the endpoint lists
+  (`discoverModels` of `extensions/shared/discovery.ts`, the one discovery, `/provider add`'s too),
+  each with what the endpoint says of its context, reasoning and images (OpenAI's `data[].id`,
+  OpenRouter's and vLLM's fields, Gemini's `models[]`), `null` where it says nothing; at most
+  `MOST_MODELS` ids of `LONGEST_MODEL_ID` characters, the others counted (`hidden`, `tooLong`), and
+  an id that holds 12 characters of the key in a row withheld and counted (`withheld`): an endpoint
+  may echo what it is sent. 4 MiB and 15 s at most. A failure is a code with the endpoint by its
+  place (`discovery.status`, `.redirect` — where it leads only when that holds no part of the key —,
+  `.notJson`, `.unreachable` with the code of its cause, `.slow`, `.tooLarge`), never a word of the
+  answer.
+- `/api/providers/save` `{ id, revision, definition?, handle?, keyInClear? }`: through `saveProvider`,
+  against the revision the page read (`providers.conflict`, 409, when models.json changed since). A
+  definition states each model's context, reasoning and images (the page fills them from discovery or
+  from `defaults`); a handle alone stores a key for a provider pi knows or models.json defines. The
+  answer says the new revision, whether a provider was replaced, the writer's warnings (a
+  subscription token sent elsewhere than Anthropic), and the threads (below).
+- `/api/providers/remove` `{ id, revision, credential? }`: through `removeProvider`, its stored key
+  with it where `credential` says so.
+
+The destination (`extensions/shared/destination.ts`), one policy for discovery and for the address a
+save writes. The machine and the LAN are allowed on purpose (a local LiteLLM, an Ollama): 127/8,
+::1, 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7. Refused: link-local (169.254/16, where the
+clouds keep 169.254.169.254, and fe80::/10), the metadata addresses outside it (fd00:ec2::254,
+100.100.100.200), 0/8 and `::`, multicast, 240/4 and broadcast, 192.0.0/24, fec0::/10; an IPv6
+address that carries an IPv4 one (mapped, compatible, NAT64, 6to4, Teredo) is judged by it; IPv4 in
+decimal, octal or hexadecimal is read as the URL parser reads it. A name is resolved once, every
+address judged (one refused among them refuses it), and the request sent to the first (`pinnedRequest`:
+the connection's lookup answers that address, the name kept for Host and for TLS's server name): a
+name that changes its answer afterwards (DNS rebinding) is not resolved again. No redirect is
+followed. A key in clear (http) to an address beyond the machine and the LAN is refused with
+`destination.keyInClear` (428) until the body says `keyInClear: true`, which the page sends once the
+user confirmed; the same holds for a save whose definition takes a key, or a key alone for a provider
+whose address models.json holds. pi itself reaches a saved address later by its own resolution: the
+pinning holds for the server's requests, not for pi's.
+
+Secrets end to end. A key is in no answer, no refusal, no record of a stream, no line of the server's
+console and no file but auth.json; `test/gui-providers.test.ts` posts a canary key to an endpoint
+that echoes it in an error's body, in headers (a redirect's `Location` among them) and in model ids,
+and looks for any 12 of its characters in a row in every answer, both streams, the console and every
+file of the agent directory but auth.json; `test/e2e/gui.e2e.ts` does the same with a real pi, its
+session file included.
+
+The threads learn the change. After a save or a removal the server sends every live thread's pi this
+package's refresh command (`REFRESH_COMMAND`, `sepia-models`, registered by `extensions/providers.ts`)
+as a prompt of its own (`refreshModels` of `child.ts`, `REFRESH_MS` 10 s), never through
+`/api/command`, which refuses every slash but the permission command's. pi runs an extension command
+as soon as the prompt comes, during a run too, and answers it `handled` once the command returned; it
+writes a failure as an `extension_error` record before that answer. The command is sent only to a
+child whose proof listed it from this package's `extensions/providers.ts` (`refreshCommandOf`): pi
+would hand an unknown slash to the model. The answer's `threads` says how many read their models again
+and each that did not, with why (`models.refreshFailed`, `.refreshLate`, `.refreshNoCommand`,
+`.refreshEnded`): the page offers it a restart (U3-1). A thread that did read them has its state asked again. A thread whose child is still being proven
+when the change lands is not told: one that read models.json before it holds the old list until it
+is restarted.
 
 ## Across folders (wave L9-A)
 

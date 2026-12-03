@@ -22,9 +22,10 @@
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
 import { APIS, isPlainEndpoint, modelsFileOf, type ModelsRead, type Refusal, readModels, removeProvider as removeStored, saveProvider, VARIABLE_NAME } from "./shared/provider-store.ts";
+import { DISCOVERY_BYTES, DISCOVERY_MS, type DiscoveryFailure, discoverModels } from "./shared/discovery.ts";
+import { REFRESH_COMMAND } from "./shared/env.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-const DISCOVERY_TIMEOUT_MS = 15_000;
 /** Where an endpoint's key comes from, in the order offered. */
 const KEY_SOURCES = ["env", "login", "none"] as const;
 
@@ -77,77 +78,34 @@ function notWritten(refusal: Refusal): string {
 	}
 }
 
-/** An address as a message names it: where it leads and its path, without what it may carry beside them. */
-function placeOf(address: string): string {
-	const url = new URL(address);
-	return `${url.origin}${url.pathname}`;
-}
-
-/**
- * What kind of failure an error is: the code of its cause, or its name. Its message is not
- * said: fetch quotes there the address it was given and the value of a header it refuses, a
- * parser the text it stopped at.
- */
-function kindOf(error: unknown): string {
-	const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
-	if (typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code)) return code;
-	return error instanceof Error ? error.name : "erreur";
-}
-
-/** What went wrong with asking an endpoint for its models, in words written here: they name an address by its place alone, and quote nothing of the key or of the reply. */
-interface Failure {
-	failure: string;
-}
-
-/**
- * Ask the endpoint which models it serves. The key, when one is set, only goes into the
- * request, and the request only to the address that was typed: a redirect is not followed,
- * since fetch would send the `x-api-key` header on to wherever it leads. Every way this
- * fails is given back as a `Failure`.
- */
-async function discoverModels(baseUrl: string, api: string, keyVariable: string | undefined): Promise<string[] | Failure> {
-	const base = baseUrl.replace(/\/+$/, "");
-	const key = keyVariable ? process.env[keyVariable] : undefined;
-	const headers: Record<string, string> = { accept: "application/json" };
-	let url = `${base}/models`;
-	if (api === "anthropic-messages") {
-		url = `${base}/v1/models`;
-		headers["anthropic-version"] = "2023-06-01";
-		if (key) headers["x-api-key"] = key;
-	} else if (key) {
-		headers.authorization = `Bearer ${key}`;
+/** What is said of a discovery that gave no models: the endpoint by its place, never a word of the answer nor of an exception. */
+function failureSaid(found: DiscoveryFailure, keyVariable: string | undefined): string {
+	const { endpoint } = found;
+	switch (found.failure) {
+		case "unreachable":
+			return `${endpoint} est injoignable (${found.kind})`;
+		case "redirect":
+			return `${endpoint} redirige${found.location === null ? "" : ` vers ${found.location}`}, ce qui n'est pas suivi : corrige l'URL de base`;
+		case "status":
+			return `${endpoint} a répondu HTTP ${found.status}`;
+		case "notJson":
+			return `${endpoint} n'a pas répondu en JSON`;
+		case "badKey":
+			// The one value of the headers that is not written here is the key.
+			return `la valeur de ${keyVariable} ne peut pas être envoyée : elle contient un caractère qu'un en-tête n'accepte pas, un saut de ligne par exemple`;
+		case "forbidden":
+			return `${endpoint} mène à une adresse qu'aucun provider n'a (lien local, service de métadonnées d'un cloud, multidiffusion) : elle n'est pas interrogée`;
+		case "unresolved":
+			return `le nom d'hôte de ${endpoint} ne se résout pas`;
+		case "keyInClear":
+			return `${endpoint} est en http, hors de cette machine et du réseau local : la clé n'y est pas envoyée en clair`;
+		case "slow":
+			return `${endpoint} n'a pas répondu en ${DISCOVERY_MS / 1000} s`;
+		case "tooLarge":
+			return `${endpoint} a répondu plus de ${DISCOVERY_BYTES >> 20} Mio`;
+		default:
+			return "adresse invalide";
 	}
-	// The address asked names the endpoint in what follows: the base that was taken holds a host and a path and nothing else.
-	const endpoint = url;
-	try {
-		new Headers(headers);
-	} catch {
-		// The one value of these headers that is not written here is the key, and fetch quotes the value it refuses.
-		return { failure: `la valeur de ${keyVariable} ne peut pas être envoyée : elle contient un caractère qu'un en-tête n'accepte pas, un saut de ligne par exemple` };
-	}
-	let response: Response;
-	try {
-		response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
-	} catch (error) {
-		return { failure: `${endpoint} est injoignable (${kindOf(error)})` };
-	}
-	if (response.status >= 300 && response.status < 400) {
-		await response.body?.cancel();
-		const location = response.headers.get("location");
-		const target = location !== null && URL.canParse(location, url) ? ` vers ${placeOf(new URL(location, url).toString())}` : "";
-		return { failure: `${endpoint} redirige${target}, ce qui n'est pas suivi : corrige l'URL de base` };
-	}
-	if (!response.ok) return { failure: `${endpoint} a répondu HTTP ${response.status}` };
-	let payload: unknown;
-	try {
-		payload = await response.json();
-	} catch (error) {
-		return { failure: `${endpoint} n'a pas répondu en JSON (${kindOf(error)})` };
-	}
-	const listed = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null) : []);
-	const { data, models } = (typeof payload === "object" && payload !== null ? payload : {}) as { data?: unknown; models?: unknown };
-	const ids = [...listed(data).map((entry) => entry.id), ...listed(models).map((entry) => entry.name)];
-	return ids.filter((id): id is string => typeof id === "string" && id.length > 0).sort();
 }
 
 export default function (pi: ExtensionAPI) {
@@ -264,10 +222,12 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 
-		const found = await discoverModels(baseUrl, api, keyVariable);
-		const discovered = Array.isArray(found) ? found : [];
-		// What is said of a failure is what the discovery wrote of it.
-		if (!Array.isArray(found)) notify(ctx, `Découverte des modèles impossible (${found.failure}). Saisis-les à la main.`, "warning");
+		// The key, when one is set, goes into the one request, to the address judged and pinned (destination.ts).
+		const key = keyVariable ? process.env[keyVariable] : undefined;
+		const found = await discoverModels({ baseUrl, api, key: key || undefined });
+		const discovered = "failure" in found ? [] : found.models.map((model) => model.id);
+		// What is said of a failure is written here, from its kind.
+		if ("failure" in found) notify(ctx, `Découverte des modèles impossible (${failureSaid(found, keyVariable)}). Saisis-les à la main.`, "warning");
 		const edited = await ui.editor(
 			"Modèles à exposer : un identifiant par ligne (supprime ceux dont tu ne veux pas)",
 			discovered.join("\n"),
@@ -355,6 +315,19 @@ export default function (pi: ExtensionAPI) {
 			"info",
 		);
 	}
+
+	// The GUI's server sends this after it changed a provider (gui/server.ts): pi reads models.json
+	// and auth.json again, so that the thread's model picker holds the change. It runs as pi runs an
+	// extension command, and pi answers the prompt once it returns; a failure is a fixed text, which
+	// pi hands on as an `extension_error` record before that answer: what pi says of the file it
+	// could not read may quote it, and the file may hold a key.
+	pi.registerCommand(REFRESH_COMMAND, {
+		description: "Reads models.json and auth.json again (sepia's GUI sends it after a provider changed)",
+		handler: async (_args, ctx) => {
+			await ctx.modelRegistry.refresh({ allowNetwork: false });
+			if (ctx.modelRegistry.getError() !== undefined) throw new Error("models.json could not be read");
+		},
+	});
 
 	pi.registerCommand("provider", {
 		description: "Changer de provider et de modèle, ou gérer les endpoints custom (add, remove, list)",

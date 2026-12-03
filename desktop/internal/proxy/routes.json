@@ -58,7 +58,12 @@
 		"/api/events",
 		"/api/command",
 		"/api/answer",
-		"/api/end"
+		"/api/end",
+		"/api/providers",
+		"/api/providers/credential",
+		"/api/providers/discover",
+		"/api/providers/save",
+		"/api/providers/remove"
 	],
 	"mostBody": 10205952
 }

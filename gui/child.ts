@@ -1,9 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { isAbsolute } from "node:path";
+import { realpathSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { whenOutputEnds } from "../extensions/shared/child-output.ts";
 import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/record-reader.ts";
 import { printable } from "../extensions/shared/visible.ts";
+import { REFRESH_COMMAND } from "../extensions/shared/env.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
@@ -34,6 +36,23 @@ export const FORK_DURING_A_RUN = "fork.duringRun";
 export const FORK_DURING_A_QUESTION = "fork.duringQuestion";
 export const FORK_DURING_A_COMPACTION = "fork.duringCompaction";
 /** Why a fork is refused while agents of the thread may be at work in the background, which pi would stop: their names spelled out. */
+/** The milliseconds pi has to read its models again and say so. */
+export const REFRESH_MS = 10_000;
+/** Why a thread did not say it read its models again: what the server says of it beside a change of a provider. */
+export type Unrefreshed = "models.refreshNoCommand" | "models.refreshFailed" | "models.refreshLate" | "models.refreshEnded";
+
+/**
+ * The name pi gives this package's refresh command among the commands a child lists: the command
+ * of `extensions/providers.ts` of the package at `packageRoot`, by its real path; pi numbers one
+ * that two extensions register (`sepia-models:2`). Undefined where no such command is listed.
+ */
+export function refreshCommandOf(commands: readonly { name: string; path: string }[], packageRoot: string): string | undefined {
+	const real = (file: string): string => { try { return realpathSync(file); } catch { return file; } };
+	const own = real(join(packageRoot, "extensions", "providers.ts"));
+	const name = new RegExp(`^${REFRESH_COMMAND}(?::\\d+)?$`);
+	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
+}
+
 export function forkWithAgents(names: readonly string[]): GuiError {
 	return new GuiError(409, "fork.withAgents", { names: names.map((name) => printable(name)) });
 }
@@ -59,6 +78,11 @@ export class ThreadChild {
 	/** The forks written to pi: after one, whatever pi answered, the server asks which file pi holds. */
 	forksSent = 0;
 	permissionCommand = "permissions";
+	/** This package's command that has pi read its models again, once the proof found it (refreshCommandOf). */
+	refreshCommand: string | undefined;
+	/** The refresh under way, and whether pi said its command failed meanwhile (an `extension_error` of that command). */
+	private refreshing: Promise<Unrefreshed | undefined> | undefined;
+	private refreshFailed = false;
 	exited = false;
 	exitCode: number | null = null;
 	exitSignal: NodeJS.Signals | null = null;
@@ -155,6 +179,9 @@ export class ThreadChild {
 			this.pending.delete(id); clearTimeout(waiter.timer);
 			if (record.success === true) waiter.resolve(record.data);
 			else waiter.reject(typeof record.error === "string" ? new GuiError(400, "pi.refused", { detail: record.error }) : new GuiError(400, "pi.refusedPlain"));
+		} else if (record.type === "extension_error" && this.refreshCommand !== undefined && record.extensionPath === `command:${this.refreshCommand}`) {
+			// pi writes a command's failure before its answer to the prompt that ran it: never to a page, its text unread.
+			this.refreshFailed = true;
 		} else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
@@ -178,7 +205,7 @@ export class ThreadChild {
 	}
 
 	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be. */
-	private request(command: RecordData, limit = this.requestMs): Promise<unknown> {
+	private request(command: RecordData, limit = this.requestMs, kind = String(command.type)): Promise<unknown> {
 		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "thread.ended"));
 		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "thread.tooManyCommands"));
 		const id = `gui-${++this.sequence}`;
@@ -187,7 +214,8 @@ export class ThreadChild {
 				const waiter = this.pending.get(id);
 				if (!waiter) return;
 				// Choosing a mode can keep prompt() pending while the person reads its dialog.
-				if (this.ready && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, limit); return; }
+				// A refresh waits on no question: pi runs its command whatever the user reads.
+				if (this.ready && kind !== "refresh" && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, limit); return; }
 				this.pending.delete(id);
 				// Before its proof a silent child proved nothing, and goes. After it, pi may be at
 				// work before it answers (it compacts the conversation before a prompt runs): the
@@ -196,7 +224,7 @@ export class ThreadChild {
 				reject(new GuiError(504, "pi.silent"));
 				void this.stop();
 			};
-			this.pending.set(id, { type: String(command.type), resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
+			this.pending.set(id, { type: kind, resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
 			if (command.type === "fork") this.forksSent++;
 		});
 	}
@@ -219,6 +247,7 @@ export class ThreadChild {
 			const permissions = commands.find((command) => loadedPermissions([command], packageRoot));
 			if (!permissions) throw new GuiError(502, "pi.noPermissions");
 			this.permissionCommand = permissions.name;
+			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			if (this.exited || this.stopping) throw new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
@@ -249,6 +278,35 @@ export class ThreadChild {
 		if (command.type === "abort") this.dialogs.cancelAll();
 		const type = String(command.type);
 		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.commandMs));
+	}
+
+	/**
+	 * Has pi read models.json and auth.json again, after the server changed a provider: this
+	 * package's refresh command, sent as a prompt of the server's own (never a page's, whose slash
+	 * commands are refused), one at a time. pi runs an extension command as soon as the prompt
+	 * comes, during a run too, and answers it `handled` once the command returned; it writes the
+	 * command's failure as an `extension_error` record before that answer. Undefined once pi said it
+	 * read them; otherwise why not: no such command proven (it is never sent then, since pi would
+	 * hand an unknown slash to the model as a message), a failure or another answer, no answer within
+	 * REFRESH_MS, a thread that ended.
+	 */
+	refreshModels(limit = REFRESH_MS): Promise<Unrefreshed | undefined> {
+		const after = this.refreshing ?? Promise.resolve(undefined);
+		const run = after.then(async (): Promise<Unrefreshed | undefined> => {
+			if (this.closing) return "models.refreshEnded";
+			if (!this.ready || this.refreshCommand === undefined) return "models.refreshNoCommand";
+			this.refreshFailed = false;
+			let answer: unknown;
+			try {
+				answer = await this.request({ type: "prompt", message: `/${this.refreshCommand}` }, limit, "refresh");
+			} catch (error) {
+				return error instanceof GuiError && error.status === 504 ? "models.refreshLate" : this.closing ? "models.refreshEnded" : "models.refreshFailed";
+			}
+			return !this.refreshFailed && object(answer) && answer.disposition === "handled" ? undefined : "models.refreshFailed";
+		});
+		this.refreshing = run;
+		void run.finally(() => { if (this.refreshing === run) this.refreshing = undefined; });
+		return run;
 	}
 
 	/**

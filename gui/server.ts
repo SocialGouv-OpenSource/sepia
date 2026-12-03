@@ -18,6 +18,8 @@ import { ERRORS, Folders, PRIVATE } from "./folders.ts";
 import { budget, Handles, historyOf, holdServer, holdSession, listAcross, makeSessionFolder, MAX_LISTED, MAX_QUERY, MAX_SEARCHED, MAX_TOTAL_SEARCHED, NOT_FOUND, type Opened, SessionFolder, sessionFolderOf, textOf, titled } from "./sessions.ts";
 import { untilShutdown } from "./shutdown.ts";
 import { ThreadState } from "./thread-state.ts";
+import { Providers } from "./providers.ts";
+import type { Resolver } from "../extensions/shared/destination.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
@@ -91,6 +93,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
+	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 ]);
 
 /** The largest manifest the About tab reads a version from. */
@@ -364,9 +367,11 @@ export const MAX_THREADS = 16;
  * the draft's default until its first session makes it a group; with `start: false` (the
  * desktop's server) it decides the agent directory alone, and there is no starting folder. `secondServer` starts a server
  * beside the one an agent directory has, for the tests that prove a session open in one live
- * thread of two servers; nothing else sets it.
+ * thread of two servers; nothing else sets it. `resolve` resolves the names of the addresses typed for a provider
+ * (the system's resolver by default) and `refreshMs` bounds a thread's answer to a refresh of its models
+ * (REFRESH_MS by default): both for the tests.
  */
-export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false } = {}) {
+export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false; resolve?: Resolver; refreshMs?: number } = {}) {
 	// The key never leaves the server but in the answer that trades a one-time code for it: the
 	// browser writes the address it opens, fragment included, to its history and its sessions,
 	// and a code written there has opened its page already.
@@ -393,6 +398,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		folders = await Folders.open({ agent, env, ...(options.start === false ? {} : { start: located.project }) });
 	} catch (error) { hold?.release(); throw error; }
 	const handles = new Handles(randomBytes(32));
+	/** The providers of the agent directory, and the keys held for a moment (gui/providers.ts). */
+	const providers = new Providers({ agent, resolve: options.resolve });
 	/** The folders of sessions made, by their folder: one SessionFolder each, made at its first use. */
 	const made = new Map<string, SessionFolder>();
 	/** The folder of a group's sessions, made the user's alone at its first use; `key` undefined for a folder not added yet. */
@@ -544,6 +551,18 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		noticed(thread);
 		refresh(thread, () => noticed(thread));
 	};
+	/**
+	 * After a provider changed: every live thread's pi is told to read models.json and auth.json
+	 * again (`refreshModels`), and the state of each that did is asked again, its models with it.
+	 * What a thread that did not say so is said, with why: the page offers it a restart.
+	 */
+	const refreshThreads = async (): Promise<{ refreshed: number; unrefreshed: { id: string; name: Said; why: Said }[] }> => {
+		const live = [...threads.values()].filter((thread) => !thread.child.closing);
+		const answers = await Promise.all(live.map(async (thread) => ({ thread, why: await thread.child.refreshModels(options.refreshMs) })));
+		for (const { thread, why } of answers) if (why === undefined) refresh(thread, () => noticed(thread));
+		const unrefreshed = answers.flatMap(({ thread, why }) => (why === undefined ? [] : [{ id: thread.id, name: nameOf(thread), why: said(why) }]));
+		return { refreshed: answers.length - unrefreshed.length, unrefreshed };
+	};
 	/** A body that holds exactly these keys, and no other: refused with `ERRORS.badRequest` otherwise. */
 	const exactly = (data: Record<string, unknown>, ...names: string[]): void => {
 		const keys = Object.keys(data);
@@ -614,6 +633,25 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/about") {
 				exactly(data);
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
+			}
+			// Providers: no thread needed, a first one is set up before any session (gui/providers.ts).
+			if (route === "/api/providers") {
+				exactly(data);
+				json(response, 200, providers.list()); return;
+			}
+			if (route === "/api/providers/credential") {
+				json(response, 200, providers.credential(data)); return;
+			}
+			if (route === "/api/providers/discover") {
+				json(response, 200, await providers.discover(data)); return;
+			}
+			if (route === "/api/providers/save") {
+				const saved = await providers.save(data);
+				json(response, 200, { ...saved, threads: await refreshThreads() }); return;
+			}
+			if (route === "/api/providers/remove") {
+				const removed = await providers.remove(data);
+				json(response, 200, { ...removed, threads: await refreshThreads() }); return;
 			}
 			if (route === "/api/threads") {
 				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: nameOf(thread), exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;
@@ -936,6 +974,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		get url(): string { return `${origin}/#${code}`; },
 		/** The folders the server serves (`/api/folders`). */
 		folders,
+		/** How many keys typed for a provider the server holds now: none once it stopped. */
+		get heldKeys(): number { return providers.credentials.size; },
 		/** A folder a program of the user's account proposes (the launcher's line): kept until the page's click, and sent to the pages. */
 		async propose(typed: string) {
 			const before = new Set(folders.view().proposals.map((proposal) => proposal.id));
@@ -948,6 +988,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (closing) return closing;
 			ending = true;
 			closing = (async () => {
+				// The keys held for a moment go first.
+				providers.close();
 				// The threads not yet accepted are stopped too: one may wait on pi's word on its session.
 				await Promise.all([...threads.values(), ...pending].map((thread) => thread.child?.stop()));
 				// Each request that acts on a thread answers before the connections are cut: once the

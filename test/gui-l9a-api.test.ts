@@ -2,7 +2,7 @@
 // shape it illustrates, and the checker refuses what the contract does not hold.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ABOUT, answers, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, ERROR, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, notices, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
+import { ABOUT, answers, CREDENTIAL_HELD, DISCOVERED, PROVIDER_REMOVED, PROVIDER_SAVED, PROVIDERS, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, ERROR, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, notices, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
 
 describe("the contract of the GUI across folders", () => {
 	it("holds every example to its shape", () => {
@@ -20,6 +20,11 @@ describe("the contract of the GUI across folders", () => {
 			[MADE, answers.made, "made"],
 			[EVENTS_SNAPSHOT_GAINS, answers.eventsSnapshot, "eventsSnapshot"],
 			[ABOUT, answers.about, "about"],
+			[PROVIDERS, answers.providers, "providers"],
+			[CREDENTIAL_HELD, answers.credential, "credential"],
+			[DISCOVERED, answers.discovered, "discovered"],
+			[PROVIDER_SAVED, answers.providerSaved, "providerSaved"],
+			[PROVIDER_REMOVED, answers.providerRemoved, "providerRemoved"],
 			[ERROR, answers.error, "error"],
 			[FOLDERS, { ...folders, notice: notices }, "notices"],
 		] as const;

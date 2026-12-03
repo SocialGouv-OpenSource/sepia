@@ -6209,9 +6209,9 @@
 	},
 	{
 		"name": "the address an endpoint redirects to is asked with the key",
-		"file": "extensions/providers.ts",
-		"find": "{ headers, redirect: \"manual\", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }",
-		"replace": "{ headers, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }",
+		"file": "extensions/shared/discovery.ts",
+		"find": "\tif (answer.status >= 300 && answer.status < 400) {\n",
+		"replace": "\tif (answer.status >= 300 && answer.status < 400 && typeof answer.headers.location === \"string\") return discoverModels({ ...options, baseUrl: new URL(answer.headers.location, endpoint).toString().replace(/\\/(?:v1\\/)?models$/, \"\") });\n\tif (answer.status >= 300 && answer.status < 400) {\n",
 		"expect": "add sends the key to the address that was typed and nowhere else",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -7019,9 +7019,9 @@
 	},
 	{
 		"name": "what a parser quotes of the reply of an endpoint is shown",
-		"file": "extensions/providers.ts",
-		"find": "n'a pas répondu en JSON (${kindOf(error)})",
-		"replace": "n'a pas répondu en JSON (${error.message})",
+		"file": "extensions/shared/discovery.ts",
+		"find": "\t\treturn { failure: \"notJson\", endpoint };",
+		"replace": "\t\treturn { failure: \"notJson\", endpoint: `${endpoint} ${answer.body.toString(\"utf8\").slice(0, 80)}` };",
 		"expect": "add says what failed of the discovery",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -7029,9 +7029,9 @@
 	},
 	{
 		"name": "the address an endpoint redirects to is named with what it carries",
-		"file": "extensions/providers.ts",
-		"find": "` vers ${placeOf(new URL(location, url).toString())}`",
-		"replace": "` vers ${new URL(location, url).toString()}`",
+		"file": "extensions/shared/discovery.ts",
+		"find": "? placeOf(new URL(answer.headers.location, endpoint).toString()) : null;",
+		"replace": "? new URL(answer.headers.location, endpoint).toString() : null;",
 		"expect": "add says what failed of the discovery",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -7039,8 +7039,8 @@
 	},
 	{
 		"name": "a key no header carries is left to fetch, which quotes it",
-		"file": "extensions/providers.ts",
-		"find": "\t\tnew Headers(headers);\n",
+		"file": "extensions/shared/discovery.ts",
+		"find": "\tif (key !== undefined && !Object.values(headers).every(sendableHeader)) return { failure: \"badKey\", endpoint };\n",
 		"replace": "",
 		"expect": "add says what failed of the discovery",
 		"tests": [

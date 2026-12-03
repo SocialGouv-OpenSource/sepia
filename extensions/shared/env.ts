@@ -52,6 +52,14 @@ export function guiProject(): string | undefined {
  */
 export const ENV_GUI_HOST = "SEPIA_GUI_HOST";
 
+/**
+ * The command of this package (`extensions/providers.ts`) that has pi read models.json and
+ * auth.json again: the GUI's server sends it to each live thread after it changed a provider, as
+ * a prompt of its own, never opened to a page (`forwardedCommand` refuses every other slash), and
+ * reads pi's answer as its acknowledgement (`refreshModels` of gui/child.ts).
+ */
+export const REFRESH_COMMAND = "sepia-models";
+
 /** The variables above that carry a caller's state, as opposed to the agent's own name. */
 export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH] as const;
 
