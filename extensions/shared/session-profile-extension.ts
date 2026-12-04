@@ -1,0 +1,113 @@
+/** Runtime bridge: one controller per session manager, custom entries for resume/fork, no process-wide classifier. */
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { defaultProfile, readProfiles } from "./profiles.ts";
+import { isSubagent } from "./env.ts";
+import { tr } from "./words.ts";
+import { notify } from "./dialogs.ts";
+import { enterSession, hasQuestions, onQuestionsClosed } from "./state.ts";
+import { PROFILE_COMMAND, PROFILE_ENTRY, PROFILE_STATUS, ProfileSession, profileStateOf, selectionOf, type Effective, type ProfileState } from "./session-profile.ts";
+
+export function sessionProfiles(pi: ExtensionAPI): void {
+	if (isSubagent()) return;
+	const controllers = new WeakMap<object, ProfileSession>();
+	const disposers = new WeakMap<object, () => void>();
+	const applying = new WeakSet<object>();
+	const prompts = new WeakMap<object, number>();
+	const timers = new WeakMap<object, ReturnType<typeof setTimeout>>();
+	// Manual compaction exposes idle only after session_compact handlers return. Poll only while
+	// a durable choice waits; never keep the process alive or carry a timer across session shutdown.
+	function pending(manager: object): void {
+		if (timers.has(manager) || !controllers.get(manager)?.state.pending) return;
+		const timer = setTimeout(() => {
+			timers.delete(manager);
+			const controller = controllers.get(manager);
+			if (controller) void controller.settle().finally(() => pending(manager));
+		}, 100);
+		timer.unref(); timers.set(manager, timer);
+	}
+	const current = (ctx: ExtensionContext): Effective => ({ model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null, thinking: pi.getThinkingLevel() });
+	function stored(ctx: ExtensionContext): ProfileState | undefined {
+		const entries = ctx.sessionManager.getBranch();
+		for (let index = entries.length - 1; index >= 0; index--) {
+			const entry = entries[index];
+			if (entry.type === "custom" && entry.customType === PROFILE_ENTRY) return profileStateOf(entry.data);
+		}
+		return undefined;
+	}
+	pi.on("session_start", async (event, ctx) => {
+		const manager = ctx.sessionManager;
+		disposers.get(manager)?.();
+		const shared = enterSession(event, manager);
+		const restored = event.reason === "fork" ? shared.profileState ?? stored(ctx) : stored(ctx);
+		const profile = defaultProfile(readProfiles(getAgentDir()));
+		const controller = new ProfileSession({
+			current: () => current(ctx),
+			available: async () => (await ctx.modelRegistry.getAvailable()).map((model) => `${model.provider}/${model.id}`),
+			setModel: async (reference) => {
+				const slash = reference.indexOf("/");
+				const model = ctx.modelRegistry.find(reference.slice(0, slash), reference.slice(slash + 1));
+				if (!model) return false;
+				applying.add(manager);
+				try { return await pi.setModel(model); } finally { applying.delete(manager); }
+			},
+			setThinking: (level) => {
+				applying.add(manager);
+				try { pi.setThinkingLevel(level); } finally { applying.delete(manager); }
+			},
+			idle: () => controllers.get(manager) === controller && ctx.isIdle() && !hasQuestions(manager) && (prompts.get(manager) ?? 0) === 0,
+			save: (state) => { pi.appendEntry(PROFILE_ENTRY, state); },
+			show: (state) => {
+				shared.profileSelection = structuredClone(state.selection);
+				shared.profileState = structuredClone(state);
+				if (ctx.mode === "rpc") ctx.ui.setStatus(PROFILE_STATUS, JSON.stringify(state));
+			},
+		}, { profile: profile ?? null, overrides: {} }, restored);
+		controllers.set(manager, controller);
+		shared.settleProfile = () => controller.settle();
+		disposers.set(manager, onQuestionsClosed(manager, () => { void controller.settle(); }));
+		controller.remember();
+		await controller.settle();
+		pending(manager);
+	});
+	pi.on("session_shutdown", (_event, ctx) => {
+		const manager = ctx.sessionManager;
+		disposers.get(manager)?.(); clearTimeout(timers.get(manager)); timers.delete(manager); prompts.delete(manager); controllers.delete(manager);
+	});
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (controllers.get(ctx.sessionManager)?.state.ready === false) ctx.abort();
+	});
+	pi.on("ui_prompt_start", (_event, ctx) => { prompts.set(ctx.sessionManager, (prompts.get(ctx.sessionManager) ?? 0) + 1); });
+	pi.on("ui_prompt_end", async (_event, ctx) => {
+		prompts.set(ctx.sessionManager, Math.max(0, (prompts.get(ctx.sessionManager) ?? 1) - 1));
+		await controllers.get(ctx.sessionManager)?.settle();
+	});
+	pi.on("agent_settled", async (_event, ctx) => { await controllers.get(ctx.sessionManager)?.settle(); });
+	pi.on("session_tree", (_event, ctx) => { controllers.get(ctx.sessionManager)?.remember(); });
+	pi.on("model_select", (event, ctx) => {
+		if (!applying.has(ctx.sessionManager)) controllers.get(ctx.sessionManager)?.changed({ model: `${event.model.provider}/${event.model.id}` });
+	});
+	pi.on("thinking_level_select", (event, ctx) => {
+		if (!applying.has(ctx.sessionManager)) controllers.get(ctx.sessionManager)?.changed({ thinking: event.level });
+	});
+	pi.on("input", async (_event, ctx) => {
+		const controller = controllers.get(ctx.sessionManager);
+		if (!controller) return;
+		await controller.settle();
+		if (!controller.state.ready) {
+			notify(ctx, tr("profiles.applyBeforeSending"), "error");
+			return { action: "handled" };
+		}
+	});
+	pi.registerCommand(PROFILE_COMMAND, {
+		description: tr("profiles.commandDescription"),
+		handler: async (args, ctx) => {
+			if (args.length > 4096) throw new Error(tr("profiles.invalidCommand"));
+			let selection;
+			try { selection = selectionOf(JSON.parse(args)); } catch { /* Fixed refusal, no echoed input. */ }
+			const controller = controllers.get(ctx.sessionManager);
+			if (!selection || !controller) throw new Error(tr("profiles.invalidCommand"));
+			await controller.choose(selection);
+			pending(ctx.sessionManager);
+		},
+	});
+}

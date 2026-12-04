@@ -2909,7 +2909,7 @@
 	{
 		"name": "what was put away for a question does not come back",
 		"file": "extensions/shared/state.ts",
-		"find": "\tif (left === 0) shownLists().get(manager)?.show();\n",
+		"find": "\t\tshownLists().get(manager)?.show();\n",
 		"replace": "",
 		"expect": "is not drawn when it changes meanwhile, and comes back as it then is"
 	},

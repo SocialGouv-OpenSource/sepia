@@ -1,3 +1,4 @@
+import { newProfileChoice } from "/draft-profile.js";
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record. A notification clicked — the browser's or
 // the desktop application's — selects its thread, at once where the attention stream lists it,
@@ -473,8 +474,8 @@ export let DRAFT_LINE;
 onLanguage(() => { DRAFT_LINE = t("threads.draftLine"); });
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
-export async function startThread(choice, signal) {
-	return (await api("new", choice, signal)).json();
+export async function startThread(choice, signal, profile = newProfileChoice()) {
+	return (await api("new", { ...choice, ...profile }, signal)).json();
 }
 
 export async function endThread() {

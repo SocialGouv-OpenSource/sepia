@@ -1,3 +1,4 @@
+import { mutations as sessionProfileMutations } from "./mutations-u3-session-profiles.mjs";
 /**
  * Defects planted by scripts/mutate.mjs. Each one removes or weakens a single guard and names
  * the test that must notice. `find` must occur exactly once in `file`.
@@ -3477,6 +3478,7 @@ export const mutations = [
 		expect: "is a find that reads its starting points from a list, where what it finds is started",
 		tests: ["test/unasked-lines.test.ts"],
 	},
+	...sessionProfileMutations,
 	...reviewMutations,
 	...hardeningMutations,
 ];

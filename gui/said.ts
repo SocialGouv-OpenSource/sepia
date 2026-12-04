@@ -187,6 +187,12 @@ export const CODES = Object.freeze({
 	"notice.pinNotWritten": ["detail"],
 	"notice.activityNotWritten": ["detail"],
 	// Providers (providers.ts, extensions/shared/discovery.ts, the refresh of a thread: child.ts).
+	"profiles.invalid": [],
+	"profiles.unavailable": [],
+	"profiles.conflict": [],
+	"profiles.nameTaken": [],
+	"profiles.tooMany": [],
+	"profiles.notWritable": [],
 	"provider.invalid": [],
 	"import.home": [],
 	"import.expired": [],

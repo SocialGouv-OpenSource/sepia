@@ -1,3 +1,4 @@
+import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -48,6 +49,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/bounds.js", { file: new URL("./page/bounds.js", import.meta.url), type: SCRIPT }],
 	["/cards.js", { file: new URL("./page/cards.js", import.meta.url), type: SCRIPT }],
 	["/composer.js", { file: new URL("./page/composer.js", import.meta.url), type: SCRIPT }],
+	["/draft-profile.js", { file: new URL("./page/draft-profile.js", import.meta.url), type: SCRIPT }],
 	["/controls.js", { file: new URL("./page/controls.js", import.meta.url), type: SCRIPT }],
 	["/desktop.js", { file: new URL("./page/desktop.js", import.meta.url), type: SCRIPT }],
 	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
@@ -70,6 +72,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
+	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
 	["/providers-panel.js", { file: new URL("./page/providers-panel.js", import.meta.url), type: SCRIPT }],
@@ -83,6 +86,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
 	// package spell out the same characters.
+	["/extensions/shared/classifier-defaults.ts", { file: new URL("../extensions/shared/classifier-defaults.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/visible.ts", { file: new URL("../extensions/shared/visible.ts", import.meta.url), type: SCRIPT, strip: true }],
 	// The one definition of the change a permission question publishes beside it, which review.js
 	// imports the same way: the extension, the server and the page read one shape.
@@ -97,6 +101,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
+	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
 	"/api/providers/import/preview", "/api/providers/import/save",
@@ -421,6 +426,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const providers = new Providers({ agent, resolve: options.resolve });
 	const logins = new ProviderLogins({ agent, engine: options.loginEngine, refresh: () => refreshThreads() });
 	const imports = new ProviderImports({ providers, env, cwd: located.project });
+	const profiles = new Profiles(agent);
 	/** The folders of sessions made, by their folder: one SessionFolder each, made at its first use. */
 	const made = new Map<string, SessionFolder>();
 	/** The folder of a group's sessions, made the user's alone at its first use; `key` undefined for a folder not added yet. */
@@ -616,6 +622,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const commanded = async (thread: Thread, command: unknown): Promise<Commanded> => {
 		const delivery: Delivery = { written: false, answered: false };
 		try {
+			if (object(command) && command.type === "prompt" && thread.state.profile()?.ready === false) throw new GuiError(409, "profiles.unavailable");
 			const fork = object(command) && command.type === "fork";
 			if (fork && forking.has(thread)) throw new GuiError(409, "fork.already");
 			if (fork) { forking.add(thread); thread.forkKept = []; }
@@ -623,6 +630,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				const sent = thread.child.forksSent;
 				let answer: unknown;
 				try { answer = await thread.child.command(command, delivery); } finally { if (thread.child.forksSent !== sent) await followFork(thread); }
+				if (object(command) && command.type === "prompt" && object(answer) && answer.disposition === "handled" && thread.state.profile()?.ready === false) throw new GuiError(409, "profiles.unavailable");
 				// pi says no change of its model, of its thinking level, nor of the session's name over RPC: the state asks again.
 				if (object(command) && ["set_model", "set_thinking_level", "set_session_name"].includes(String(command.type))) refresh(thread, () => { active(thread); noticed(thread); });
 				// pi's response was read: an answer is always one.
@@ -683,6 +691,11 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				exactly(data);
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
+			if (route === "/api/profiles") { exactly(data); json(response, 200, profiles.list()); return; }
+			if (route === "/api/profiles/save") { json(response, 200, await profiles.save(data)); return; }
+			if (route === "/api/profiles/remove") { json(response, 200, await profiles.remove(data)); return; }
+			if (route === "/api/profiles/default") { json(response, 200, await profiles.setDefault(data)); return; }
+
 			// Providers: no thread needed, a first one is set up before any session (gui/providers.ts).
 			if (route === "/api/providers/catalog") { exactly(data); json(response, 200, { providers: logins.catalog() }); return; }
 			if (route === "/api/providers/login/start") { json(response, 200, logins.start(data)); return; }
@@ -829,10 +842,16 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (threads.size + pending.size + choosing >= MAX_THREADS) throw new GuiError(429, "threads.tooMany", { max: MAX_THREADS });
 				if (route === "/api/open" && forking.size > 0) throw new GuiError(409, OPEN_DURING_A_FORK);
 				// The thread counts while its folder is chosen too, which may wait on a look at the disk.
+				const profileId = data.profileId;
+				if (profileId !== undefined && (route === "/api/open" || typeof profileId !== "string")) throw new GuiError(400, "profiles.invalid");
+				const selectedProfile = route === "/api/new" ? profiles.selection(profileId ?? null) : undefined;
+				const initialProfile = selectedProfile?.profile ? selectedProfile : undefined;
+				delete data.profileId;
 				choosing++;
 				// The folder a thread works in, and the folder of its sessions: an added folder's, a
 				// typed path's (added once the thread is accepted), a private folder made for it, or
 				// the folder a saved session's handle leads to.
+
 				let folder: ThreadFolder;
 				let opened: Opened | undefined;
 				let listedTitle: string | undefined;
@@ -940,6 +959,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				} }); } catch (error) { pending.delete(thread); thread.lock.release(); refused(); throw error; }
 				try {
 					await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT);
+					if (initialProfile !== undefined) {
+						await thread.child.applyProfile(() => initialProfile);
+						if (thread.state.profile()?.ready !== true || thread.state.profile()?.problem !== null) throw new GuiError(409, "profiles.unavailable");
+					}
 					// A server that stopped meanwhile stopped the child: what asks it its session fails, and is answered as the stop.
 					if (opened !== undefined) await heldSession(thread, opened);
 					if (ending) throw new GuiError(503, STOPPING);
@@ -977,6 +1000,19 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
 			if (!thread) throw new GuiError(404, "thread.notFound");
+			if (route === "/api/profile") {
+				if (Object.keys(data).some((key) => !["thread", "profileId", "override"].includes(key)) || (Object.hasOwn(data, "profileId") === Object.hasOwn(data, "override"))) throw new GuiError(400, "profiles.invalid");
+				const selection = Object.hasOwn(data, "profileId") ? profiles.selection(data.profileId) : undefined;
+				await thread.child.applyProfile(() => {
+					if (selection) return selection;
+					const state = thread.state.profile();
+					if (!state) throw new GuiError(409, "profiles.unavailable");
+					return profiles.override(data.override, state.pending ?? state.selection);
+				});
+				refresh(thread, () => noticed(thread));
+				json(response, 200, { profile: thread.state.profile() ?? null }); return;
+			}
+
 			if (route === "/api/events") {
 				if (thread.clients.size >= MAX_PAGES) throw new GuiError(429, "thread.tooManyPages");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });

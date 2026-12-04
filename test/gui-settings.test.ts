@@ -150,6 +150,9 @@ describe("the settings of the page", () => {
 		assert.deepEqual(shown(p).panels, ["shortcuts"]);
 		assert.deepEqual(["appearance", "language", "notifications", "providers", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "-1", "0", "-1"]);
 		const down = key(p, { key: "ArrowDown", target: p.element("tab-shortcuts") });
+		await settled();
+		assert.deepEqual(shown(p).tab, ["providers"]);
+		key(p, { key: "ArrowDown", target: p.element("tab-providers") });
 		assert.deepEqual([down.prevented, down.stopped], [true, true]);
 		await settled();
 		assert.deepEqual([shown(p).tab, focusedNow(p) === p.element("tab-about")], [["about"], true]);

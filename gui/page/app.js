@@ -1,3 +1,4 @@
+import { chooseProfile, chooseClassifier, onProfileChosen, refreshProfiles } from "/profiles-panel.js";
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
 // the page opens: with the code of its address in a browser, with a code the window gives in the
 // desktop application (desktop.js).
@@ -18,7 +19,7 @@ import { listenKeys } from "/keys.js";
 import { wireSettings } from "/settings-modal.js";
 import { begin as beginPanel, foldersKnown, newSession, openingDraft, refreshSessions, wirePanel } from "/panel.js";
 import { forkFrom, renameSession } from "/sessions.js";
-import { askMode, endThread, followAttention, openAtStart } from "/threads.js";
+import { askMode, endThread, followAttention, openAtStart, writing } from "/threads.js";
 import { chooseLanguage, chooseTheme, languageButtons, themeButtons } from "/theme.js";
 import { scrolled, toEnd } from "/transcript.js";
 
@@ -43,6 +44,9 @@ $("end").onclick = action(async () => { closeSessionMenu(); await endThread(); a
 $("rename").onclick = action(() => { closeSessionMenu(); return renameSession(); });
 $("fork").onclick = action(() => { closeSessionMenu(); return forkFrom(); });
 $("permissions").onclick = action(askMode);
+$("profile").onclick = action(chooseProfile);
+onProfileChosen(() => writing());
+$("classifier").onclick = action(chooseClassifier);
 $("model").onclick = action(chooseModel);
 $("level").onclick = action(chooseLevel);
 $("compact").onclick = action(() => { closeSessionMenu(); return askCompact(); });
@@ -84,6 +88,7 @@ function begin(code) {
 	void open(code).then(async () => {
 		if (!first) return;
 		followAttention();
+		void refreshProfiles().catch(error);
 		void beginPanel().catch(error);
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();

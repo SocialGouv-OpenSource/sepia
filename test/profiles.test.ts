@@ -23,6 +23,16 @@ function agentDirectory(): string {
 const ID = /^pr_[A-Za-z0-9_-]{22}$/;
 
 describe("the profiles of an agent directory", () => {
+	it("refuses an older edit without overwriting a concurrent change", async () => {
+		const dir = agentDirectory();
+		const made = await addProfile(dir, { name: "Before", provider: "anthropic" });
+		assert.ok(made.ok && made.id);
+		const original = readProfiles(dir).profiles[0];
+		assert.ok((await updateProfile(dir, made.id, { ...original, name: "Other page" }, original)).ok);
+		assert.deepEqual(await updateProfile(dir, made.id, { ...original, thinking: "high" }, original), { ok: false, refused: "conflict" });
+		assert.equal(readProfiles(dir).profiles[0].name, "Other page");
+	});
+
 	it("are none where there is no file, and reading makes none", () => {
 		const agentDir = agentDirectory();
 		assert.deepEqual(readProfiles(agentDir), { profiles: [], defaultId: null, writable: true, notices: [] });

@@ -129,7 +129,7 @@ export interface Transcript {
 	/** Content of every custom message injected into the conversation. */
 	customMessages: string[];
 	/** Dialogs the session asked for, with the answer given. */
-	dialogs: { title: string; options?: string[]; answer: string | undefined }[];
+	dialogs: { title: string; message?: string; options?: string[]; answer: string | undefined }[];
 	notifications: string[];
 	/** The widgets the session set, or took away (no lines), each with how many dialogs had been answered then. */
 	widgets: { key: string; lines: string[] | undefined; answered: number }[];
@@ -190,7 +190,7 @@ export class Session {
 				}
 				const options = request.method === "select" ? request.options : undefined;
 				const reply = await answer({ method: request.method, title: request.title, options });
-				this.transcript.dialogs.push({ title: request.title, options, answer: reply === undefined ? undefined : String(reply) });
+				this.transcript.dialogs.push({ title: request.title, ...(request.method === "confirm" ? { message: request.message } : {}), options, answer: reply === undefined ? undefined : String(reply) });
 				if (reply === undefined) return { type: "extension_ui_response", id: request.id, cancelled: true };
 				if (typeof reply === "boolean") return { type: "extension_ui_response", id: request.id, confirmed: reply };
 				return { type: "extension_ui_response", id: request.id, value: reply };

@@ -9,7 +9,7 @@
  * `test/classifier-defaults.test.ts` holds that every provider of pi's catalog has an entry and
  * that every model named is one the catalog holds for that provider, as a chat or a classifier
  * model. A provider pi does not know (a custom endpoint of models.json) has none: its profile names
- * its classifier, or takes the global list. Not wired to sessions yet (U3-3).
+ * its classifier, or takes the global list. Session profile precedence uses this table (U3-3).
  */
 export const DEFAULT_CLASSIFIERS: Readonly<Record<string, string>> = Object.freeze({
 	"amazon-bedrock": "anthropic.claude-sonnet-5-5",

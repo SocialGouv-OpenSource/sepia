@@ -104,6 +104,7 @@ export const OF_THE_HTML = Object.freeze([
 	["tab-shortcuts", "html.tabShortcuts"],
 	["tab-providers", "html.tabProviders"],
 	["tab-about", "html.tabAbout"],
+	["tab-providers", "profiles.title"],
 	["appearance-title", "html.theme"],
 	["appearance-note", "html.appearanceNote"],
 	["language-title", "html.language"],

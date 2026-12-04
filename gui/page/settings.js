@@ -1,3 +1,4 @@
+import { profileThread, profileOverride } from "/profiles-panel.js";
 // The row under the composer: the selected thread's permission mode, its model and thinking
 // level, the context it uses, the tokens and the cost pi counted, and the compaction of its
 // conversation.
@@ -34,6 +35,7 @@ onLanguage(() => { UNKNOWN_CONTEXT = t("settings.contextUnknown"); });
 
 /** The thread the row is of, and the model, the level and the name of the session pi last said it has. */
 let thread;
+let profileEffective;
 let model;
 let level;
 let named;
@@ -59,6 +61,8 @@ export function settingsFor(id) {
 	thread = id;
 	closeSessionMenu();
 	set($("session-actions-anchor"), "hidden", id === undefined);
+	profileEffective = undefined;
+	profileThread(id);
 	closePicker();
 	modeIs(undefined);
 	sessionIs(undefined);
@@ -103,6 +107,12 @@ export function sessionIs(session) {
 	const stats = session?.stats;
 	model = isModel(state?.model) ? state.model : undefined;
 	level = levelName(state?.thinkingLevel) === undefined ? undefined : state.thinkingLevel;
+	if (profileEffective) {
+		const reference = profileEffective.model;
+		const slash = typeof reference === "string" ? reference.indexOf("/") : -1;
+		model = slash > 0 ? { provider: reference.slice(0, slash), id: reference.slice(slash + 1) } : undefined;
+		level = profileEffective.thinking;
+	}
 	labelled($("model"), t("settings.model"), model ? `${model.provider}/${model.id}` : t("settings.unknown"));
 	labelled($("level"), t("settings.level"), levelName(level) ?? t("settings.unknownLevel"));
 	gaugeOf(stats?.contextUsage);
@@ -111,6 +121,9 @@ export function sessionIs(session) {
 	named = typeof state?.sessionName === "string" && state.sessionName ? state.sessionName : undefined;
 	putText($("session"), named === undefined ? t("settings.sessionUnnamed") : t("settings.session", { name: named }));
 }
+
+/** Profile status is authoritative even when a delayed get_state response still names the previous model. */
+export function profileSettings(effective) { profileEffective = effective; sessionIs(shownSession); }
 
 /** Whether pi compacts the conversation, as its records and the thread's state say; at its end, how it ended. */
 export function compactingIs(value, ended) {
@@ -184,7 +197,7 @@ export async function chooseModel() {
 	openPicker(t("settings.chooseModel"), models.map((offered) => ({
 		label: t(offered.reasoning === true ? "settings.modelReasoning" : "settings.modelOffered", { name: typeof offered.name === "string" ? offered.name : offered.id, model: `${offered.provider}/${offered.id}` }),
 		current: offered.provider === model?.provider && offered.id === model?.id,
-		choose: async () => { await asked(id, { type: "set_model", provider: offered.provider, modelId: offered.id }); if (thread === id) closePicker(); },
+		choose: async () => { await profileOverride(id, { model: `${offered.provider}/${offered.id}` }); if (thread === id) closePicker(); },
 	})), [...(models.length === 0 ? [t("settings.noModel")] : []), ...(hidden > 0 ? [t("settings.modelsHidden", { count: hidden })] : [])]);
 	keepPicker(chooseModel);
 }
@@ -199,7 +212,7 @@ export async function chooseLevel() {
 	openPicker(t("settings.levelTitle"), levels.map((offered) => ({
 		label: levelName(offered),
 		current: offered === level,
-		choose: async () => { await asked(id, { type: "set_thinking_level", level: offered }); if (thread === id) closePicker(); },
+		choose: async () => { await profileOverride(id, { thinking: offered }); if (thread === id) closePicker(); },
 	})), levels.length <= 1 ? [t("settings.oneLevel")] : []);
 	keepPicker(chooseLevel);
 }

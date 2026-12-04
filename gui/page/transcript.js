@@ -1,3 +1,4 @@
+import { profileStatus } from "/profiles-panel.js";
 // The conversation of the selected thread: its messages, the answer being written, and the
 // statuses and widgets its extensions set. Of these, the package's mode is drawn in the row under
 // the composer (settings.js), and its task list in the atelier's « Tâches » panel (atelier.js);
@@ -395,8 +396,9 @@ export function drawSkipped(record) {
 
 /** The statuses and widgets of the thread, each in its place. */
 function drawStatuses() {
-	$("status").replaceChildren(...[...statuses].filter(([id]) => id !== MODE && id !== TODO).map(([, text]) => make("pre", {}, text)));
+	$("status").replaceChildren(...[...statuses].filter(([id]) => id !== MODE && id !== TODO && id !== "setStatus:sepia-profile").map(([, text]) => make("pre", {}, text)));
 	modeIs(statuses.get(MODE));
+	profileStatus(statuses.get("setStatus:sepia-profile"));
 	const todo = statuses.get(TODO);
 	tasksAre(todo === undefined ? undefined : todo.split("\n"));
 }

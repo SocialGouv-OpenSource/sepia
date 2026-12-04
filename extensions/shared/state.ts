@@ -16,12 +16,17 @@
  * process and inherited by every command the agent runs.
  */
 
+import type { ProfileState, Selection } from "./session-profile.ts";
 import { randomUUID } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { type Mode, stricterMode } from "./modes.ts";
 
 export interface SessionState {
+	/** The effective profile selection of this session; pending choices never judge a running action. */
+	profileSelection?: Selection;
+	profileState?: ProfileState;
+	settleProfile?: () => Promise<void>;
 	/** The permission mode the user last chose in this conversation. */
 	mode: Mode | undefined;
 	/** Allow rules granted "for this session", as written. */
@@ -100,6 +105,20 @@ function questionsOpen(): WeakMap<object, number> {
 	return holder[key];
 }
 
+
+/** Whether a session has a question on screen. Profile changes wait for its last answer. */
+export function hasQuestions(manager: object): boolean { return (questionsOpen().get(manager) ?? 0) > 0; }
+function questionListeners(): WeakMap<object, Set<() => void>> {
+	const holder = globalThis as { [key: symbol]: WeakMap<object, Set<() => void>> | undefined };
+	const key = Symbol.for("sepia.question-listeners");
+	return holder[key] ??= new WeakMap();
+}
+export function onQuestionsClosed(manager: object, listener: () => void): () => void {
+	const listeners = questionListeners().get(manager) ?? new Set();
+	listeners.add(listener); questionListeners().set(manager, listeners);
+	return () => { listeners.delete(listener); };
+}
+
 function agentCounts(): WeakMap<object, () => number> {
 	const holder = globalThis as { [key: symbol]: WeakMap<object, () => number> | undefined };
 	const key = Symbol.for("sepia.agents");
@@ -127,7 +146,10 @@ export function questionOpens(manager: object): void {
 export function questionCloses(manager: object): void {
 	const left = (questionsOpen().get(manager) ?? 1) - 1;
 	questionsOpen().set(manager, left);
-	if (left === 0) shownLists().get(manager)?.show();
+	if (left === 0) {
+		shownLists().get(manager)?.show();
+		for (const listener of questionListeners().get(manager) ?? []) listener();
+	}
 }
 
 /**

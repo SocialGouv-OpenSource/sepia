@@ -5,6 +5,7 @@ import { isAbsolute, join } from "node:path";
 import { whenOutputEnds } from "../extensions/shared/child-output.ts";
 import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/record-reader.ts";
 import { printable } from "../extensions/shared/visible.ts";
+import { PROFILE_COMMAND, type Selection } from "../extensions/shared/session-profile.ts";
 import { REFRESH_COMMAND } from "../extensions/shared/env.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
@@ -46,10 +47,10 @@ export type Unrefreshed = "models.refreshNoCommand" | "models.refreshFailed" | "
  * of `extensions/providers.ts` of the package at `packageRoot`, by its real path; pi numbers one
  * that two extensions register (`sepia-models:2`). Undefined where no such command is listed.
  */
-export function refreshCommandOf(commands: readonly { name: string; path: string }[], packageRoot: string): string | undefined {
+export function refreshCommandOf(commands: readonly { name: string; path: string }[], packageRoot: string, commandName = REFRESH_COMMAND): string | undefined {
 	const real = (file: string): string => { try { return realpathSync(file); } catch { return file; } };
 	const own = real(join(packageRoot, "extensions", "providers.ts"));
-	const name = new RegExp(`^${REFRESH_COMMAND}(?::\\d+)?$`);
+	const name = new RegExp(`^${commandName}(?::\\d+)?$`);
 	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
 }
 
@@ -91,6 +92,9 @@ export class ThreadChild {
 	permissionCommand = "permissions";
 	/** This package's command that has pi read its models again, once the proof found it (refreshCommandOf). */
 	refreshCommand: string | undefined;
+	profileCommand: string | undefined;
+	private profiling: Promise<void> = Promise.resolve();
+	private profileFailed = false;
 	/** The refresh under way, and whether pi said its command failed meanwhile (an `extension_error` of that command). */
 	private refreshing: Promise<Unrefreshed | undefined> | undefined;
 	private refreshFailed = false;
@@ -197,6 +201,8 @@ export class ThreadChild {
 		} else if (record.type === "extension_error" && this.refreshCommand !== undefined && record.extensionPath === `command:${this.refreshCommand}`) {
 			// pi writes a command's failure before its answer to the prompt that ran it: never to a page, its text unread.
 			this.refreshFailed = true;
+		} else if (record.type === "extension_error" && this.profileCommand !== undefined && record.extensionPath === `command:${this.profileCommand}`) {
+			this.profileFailed = true;
 		} else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
@@ -266,6 +272,7 @@ export class ThreadChild {
 			if (!permissions) throw new GuiError(502, "pi.noPermissions");
 			this.permissionCommand = permissions.name;
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
+			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
 			if (this.exited || this.stopping) throw new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
@@ -290,6 +297,7 @@ export class ThreadChild {
 		if (command.type === "fork" && this.agents().length > 0) throw forkWithAgents(this.agents());
 		if (command.type === "fork" && this.compacting()) throw new GuiError(409, FORK_DURING_A_COMPACTION);
 		if (command.type === "fork") {
+			await this.profiling;
 			const state = await this.request({ type: "get_state" });
 			if (object(state) && state.isCompacting === true) throw new GuiError(409, FORK_DURING_A_COMPACTION);
 			if (object(state) && state.isStreaming === true) throw new GuiError(409, FORK_DURING_A_RUN);
@@ -325,6 +333,18 @@ export class ThreadChild {
 		});
 		this.refreshing = run;
 		void run.finally(() => { if (this.refreshing === run) this.refreshing = undefined; });
+		return run;
+	}
+
+	/** Serialize profile choices and resolve quick overrides only after the previous choice answered. */
+	applyProfile(selection: () => Selection): Promise<void> {
+		const run = this.profiling.then(async () => {
+			if (this.closing || !this.ready || this.profileCommand === undefined) throw new GuiError(409, "profiles.unavailable");
+			this.profileFailed = false;
+			const answer = await this.request({ type: "prompt", message: `/${this.profileCommand} ${JSON.stringify(selection())}` }, REFRESH_MS, "profile");
+			if (this.profileFailed || !object(answer) || answer.disposition !== "handled") throw new GuiError(409, "profiles.unavailable");
+		});
+		this.profiling = run.catch(() => undefined);
 		return run;
 	}
 

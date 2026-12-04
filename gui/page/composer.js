@@ -21,6 +21,7 @@ import { api } from "/api.js";
 import { action, button, connectionSays, copyButton, error } from "/controls.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
+import { activateDraft, newProfileChoice } from "/draft-profile.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
 import { editableText, putText } from "/text.js";
@@ -252,6 +253,7 @@ export function composeFor(id) {
 		if (!byThread.has(id)) byThread.set(id, newDraft({ kind: "thread", id, entry: undefined }));
 		onScreen = byThread.get(id);
 	}
+	activateDraft(onScreen);
 	running = false;
 	forgetPaths();
 	$("message").value = onScreen?.text ?? "";
@@ -542,10 +544,11 @@ function settle(sending, outcome) {
 async function firstSend(sending, chosen) {
 	const draft = sending.draft;
 	sending.retired = new Map();
+	const profile = newProfileChoice(draft);
 	const choice = choose();
 	bound(sending, SEND_TIMES.making);
 	let made;
-	try { made = await startThread(chosen.choice, sending.abort.signal); } catch (cause) {
+	try { made = await startThread(chosen.choice, sending.abort.signal, profile); } catch (cause) {
 		// No prompt was sent, whatever stopped it; a thread made while the page stopped waiting is listed, empty.
 		sending.retired = undefined;
 		settle(sending, sending.timedOut ? { kind: "unsent", why: "composer.madeLate" } : cause?.said === undefined ? { kind: "unsent", why: "composer.noAnswer" } : { kind: "unsent", said: cause.said });

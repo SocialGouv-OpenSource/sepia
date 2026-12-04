@@ -1,3 +1,4 @@
+import { profileControls, refreshProfiles } from "/profiles-panel.js";
 // The settings: a modal dialog over the page, opened by the gear of the panel's foot (and of its
 // rail) or by Ctrl+, (keys.js), with its tabs in a vertical list — Appearance (the theme),
 // Language, Notifications (in a browser alone: the window's are the application's), Keyboard
@@ -30,6 +31,7 @@ const CONTROLS = Object.freeze({
 	notifications: Object.freeze(["panel-notifications", "notify"]),
 	shortcuts: Object.freeze(["panel-shortcuts"]),
 	about: Object.freeze(["panel-about"]),
+	providers: Object.freeze([]),
 });
 
 let open = false;
@@ -60,6 +62,7 @@ function showTab(name) {
 		set($(`tab-${each}`), "tabindex", shown ? "0" : "-1");
 		set($(`panel-${each}`), "hidden", !shown);
 	}
+	if (name === "providers") void refreshProfiles().catch(error);
 	if (name === "about") void about().catch(error);
 	if (name === "providers") showProviders();
 }
@@ -107,7 +110,7 @@ export function closeSettings() {
 
 /** The elements Tab goes round, in their order: the close button, the tab shown, its panel's controls that take the focus. */
 function ring() {
-	const panel = tab === "providers" ? providerControls() : CONTROLS[tab].map((id) => $(id));
+	const panel = tab === "providers" ? [...providerControls(), ...profileControls()] : CONTROLS[tab].map((id) => $(id));
 	return [$("settings-close"), $(`tab-${tab}`), ...panel.filter(takesFocus)];
 }
 

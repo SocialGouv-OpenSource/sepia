@@ -108,7 +108,7 @@ export interface ProfileFields {
 }
 
 /** Why a change was refused. */
-export type ProfilesRefusal = "badFields" | "nameTaken" | "tooMany" | "unknownProfile" | "unreadable" | "newer" | "locked" | "writeFailed";
+export type ProfilesRefusal = "conflict" | "badFields" | "nameTaken" | "tooMany" | "unknownProfile" | "unreadable" | "newer" | "locked" | "writeFailed";
 
 export type Changed = { ok: true; profiles: Profiles; id?: string } | { ok: false; refused: ProfilesRefusal };
 
@@ -132,7 +132,7 @@ export function profilesFileOf(agentDir: string): string {
 }
 
 /** A profile of the file, checked; undefined for one that is not of its shape. */
-function profileOf(value: unknown): Profile | undefined {
+export function profileOf(value: unknown): Profile | undefined {
 	if (!isRecord(value)) return undefined;
 	const { id, name, provider, model, thinking, classifier } = value;
 	if (typeof id !== "string" || !PROFILE_ID.test(id) || !isProfileName(name) || typeof provider !== "string" || !PROVIDER_SHAPE.test(provider)) return undefined;
@@ -286,10 +286,11 @@ export function addProfile(agentDir: string, fields: ProfileFields): Promise<Cha
 }
 
 /** Replaces what a profile sets (« save to the profile », a rename, a provider re-pointed); its id stays. */
-export function updateProfile(agentDir: string, id: string, fields: ProfileFields): Promise<Changed> {
+export function updateProfile(agentDir: string, id: string, fields: ProfileFields, expected?: Profile): Promise<Changed> {
 	return changeProfiles(agentDir, (current) => {
 		const checked = fieldsOf(fields);
 		if (checked === undefined) return "badFields";
+		if (expected !== undefined && !sameProfile(current.profiles.find((profile) => profile.id === id), expected)) return "conflict";
 		if (!current.profiles.some((profile) => profile.id === id)) return "unknownProfile";
 		if (current.profiles.some((profile) => profile.id !== id && profile.name === checked.name)) return "nameTaken";
 		return { profiles: { profiles: current.profiles.map((profile) => (profile.id === id ? { id, ...checked } : profile)), defaultId: current.defaultId }, id };
@@ -311,4 +312,9 @@ export function setDefaultProfile(agentDir: string, id: string): Promise<Changed
 		if (!current.profiles.some((profile) => profile.id === id)) return "unknownProfile";
 		return { profiles: { profiles: current.profiles, defaultId: id }, id };
 	});
+}
+
+/** Compare the exact snapshot an editor started from, under the write lock. */
+export function sameProfile(left: Profile | undefined, right: Profile): boolean {
+	return left !== undefined && (["id", "name", "provider", "model", "thinking", "classifier"] as const).every((key) => left[key] === right[key]);
 }

@@ -55,6 +55,7 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
@@ -79,6 +80,7 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
@@ -86,7 +88,7 @@ describe("GUI page and its key", () => {
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
-		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(5))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(6))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
 	});
 	it("says that an address that has served opens nothing", async () => {
 		const p = await page("#spent", () => ({ status: 403, body: { error: "key.spent", params: {} } }));
@@ -170,7 +172,7 @@ describe("dom.js, the closed builder of the page", () => {
 		const made = p.made.length; const sets = p.sets.length;
 		for (const tag of ["script", "img", "iframe", "style", "link", "form", "use", "image", "foreignObject", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
-		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "formaction"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
+		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "formaction"], ["input", "src"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 			assert.throws(() => set(make(tag), name, "x"), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 		}
@@ -1834,9 +1836,11 @@ describe("the row under the composer", () => {
 		// The model is sent back as pi listed it, not as the page spells it.
 		assert.deepEqual(commands(p), [
 			{ thread: "t", command: { type: "get_available_models" } },
-			{ thread: "t", command: { type: "set_model", provider: "openai", modelId: "gpt‮" } },
 			{ thread: "t", command: { type: "get_available_thinking_levels" } },
-			{ thread: "t", command: { type: "set_thinking_level", level: "low" } },
+		]);
+		assert.deepEqual(p.seen.flatMap((step) => step.fetch?.url === "/api/profile" ? [step.fetch.body] : []), [
+			{ thread: "t", override: { model: "openai/gpt‮" } },
+			{ thread: "t", override: { thinking: "low" } },
 		]);
 		// Fermer closes a choice; another thread selected closes it too.
 		p.element("model").onclick!();
@@ -1848,7 +1852,7 @@ describe("the row under the composer", () => {
 		p.threadRow(1).onclick!();
 		await until(() => p.element("picker").hidden);
 		assert.deepEqual(p.element("picker").children, []);
-		assert.equal(commands(p).length, 6);
+		assert.equal(commands(p).length, 4);
 		await until(() => p.element("model").disabled === false);
 		p.event({ type: "child_exit", code: 0, signal: null });
 		assert.deepEqual(["permissions", "model", "level", "compact"].map((id) => p.element(id).disabled), [true, true, true, true]);
@@ -2039,9 +2043,9 @@ describe("the attention of the threads", () => {
 			await settled();
 			assert.deepEqual(listed(p), [...threads.slice(1).map((_, index) => `Fil ${index + 2} · ouvert`), `Fil ${count + 1} · ouvert`], String(count));
 			// One request follows them all, one asks the folders, one lists the saved sessions (again once a thread is gone, its session saved), and the page opens no thread's stream until one is selected.
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
 			await choose(p, 0);
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
 		}
 	});
 	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
@@ -2076,7 +2080,7 @@ describe("the attention of the threads", () => {
 		await until(() => listed(p)[0] === "Fil 1 · ouvert");
 		assert.deepEqual(listed(p), ["Fil 1 · ouvert", "Fil 2 · fini, non vu"]);
 		// Opening the thread is what the page tells the server: no request of its own says it saw it.
-		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/events"]);
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/events"]);
 	});
 	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
 		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });

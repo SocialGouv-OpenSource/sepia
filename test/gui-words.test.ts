@@ -70,7 +70,7 @@ describe("the catalogs", () => {
 	});
 
 	it("hold every key the page asks for, and no key it never asks for", () => {
-		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...keysAskedByPrefix()]);
+		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...keysAskedByPrefix(), ...["../extensions/shared/session-profile-extension.ts", "../extensions/permissions/index.ts"].flatMap((file) => [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/\btr\("([^"]+)"/g)].map((match) => match[1]))]);
 		for (const key of asked) assert.ok(Object.hasOwn(EN, key), `the page asks for ${key}, which en.js lacks`);
 		for (const key of Object.keys(EN)) assert.ok(asked.has(key), `en.js holds ${key}, which no module asks for`);
 	});

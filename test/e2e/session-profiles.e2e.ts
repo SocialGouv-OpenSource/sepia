@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { describe, it } from "node:test";
+import { addProfile, readProfiles, removeProfile, updateProfile } from "../../extensions/shared/profiles.ts";
+import { createSandbox, Session } from "./harness.ts";
+import { REPO_ROOT } from "../pi-under-test.ts";
+import { join } from "node:path";
+import type { ProfileState } from "../../extensions/shared/session-profile.ts";
+
+const extensions = ["-e", join(REPO_ROOT, "test/fixtures/profile-session-probe.ts"), "-e", join(REPO_ROOT, "test/fixtures/session-commands.ts")];
+async function probe(session: Session): Promise<{ model: string; thinking: string; idle: boolean; state: ProfileState }> {
+	await session.prompt("/profile-probe");
+	const line = session.transcript.notifications.filter((text) => text.startsWith("PROFILE-PROBE:")).at(-1);
+	assert.ok(line, "the real extension must report its current model and stored profile");
+	return JSON.parse(line.slice("PROFILE-PROBE:".length));
+}
+
+describe("profiles in a real pi session", () => {
+	it("applies the initial snapshot and retains overrides through profile edits, reload and a fork before the choice", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "first" }, { text: "second" }] } });
+		const added = await addProfile(sandbox.agentDir, { name: "Reasoning", provider: "fake", model: "thinker", thinking: "high", classifier: "fakejudge/judge" });
+		assert.ok(added.ok && added.id);
+		const profile = readProfiles(sandbox.agentDir).profiles[0];
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			let observed = await probe(session);
+			assert.equal(observed.model, "fake/thinker"); assert.equal(observed.thinking, "high"); assert.equal(observed.state.ready, true); assert.deepEqual(observed.state.selection.overrides, {});
+			await session.prompt("first user prompt");
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile, overrides: { model: "fake/main", thinking: "off", classifier: "fakejudge/missing" } })}`);
+			assert.ok((await updateProfile(sandbox.agentDir, added.id, { ...profile, name: "Edited", model: "thinker" }, profile)).ok);
+			await session.prompt("/reload-for-a-test");
+			observed = await probe(session);
+			assert.equal(observed.model, "fake/main"); assert.equal(observed.state.selection.profile?.name, "Reasoning");
+			assert.equal(observed.state.selection.overrides.classifier, "fakejudge/missing");
+			await removeProfile(sandbox.agentDir, added.id);
+			await session.prompt("/profile-fork");
+			observed = await probe(session);
+			assert.equal(observed.model, "fake/main"); assert.equal(observed.state.selection.profile?.id, added.id);
+			assert.equal(observed.state.selection.overrides.classifier, "fakejudge/missing");
+		} finally { await session.close(); }
+	});
+	it("keeps a switch pending during a run and applies it after the run settles", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "finished" }] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			await probe(session);
+			await session.prompt("/profile-hold");
+			const run = session.prompt("wait briefly");
+			await session.until((transcript) => transcript.notifications.includes("PROFILE-HOLD"), "the test run to reach its barrier");
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker", thinking: "high", classifier: "fakejudge/judge" } })}`);
+			const during = await probe(session);
+			assert.equal(during.idle, false); assert.equal(during.state.pending?.overrides.model, "fake/thinker");
+			assert.equal(during.model, "fake/main");
+			await session.prompt("/profile-release");
+			await run;
+			const after = await probe(session);
+			assert.equal(after.model, "fake/thinker"); assert.equal(after.state.pending, null); assert.equal(after.thinking, "high");
+		} finally { await session.close(); }
+	});
+	it("keeps a switch pending during a native dialog even when the agent is idle", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		let arrived!: () => void, answer!: (value: boolean) => void;
+		const asking = new Promise<void>((resolve) => { arrived = resolve; });
+		const reply = new Promise<boolean>((resolve) => { answer = resolve; });
+		const session = new Session(sandbox, (request) => { if (request.title === "PROFILE-QUESTION") { arrived(); return reply; } return true; }, extensions, { saved: true });
+		try {
+			await probe(session);
+			const question = session.prompt("/profile-question"); await asking;
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker", thinking: "high" } })}`);
+			const during = await probe(session);
+			assert.equal(during.idle, true); assert.equal(during.state.pending?.overrides.model, "fake/thinker"); assert.equal(during.model, "fake/main");
+			answer(true); await question;
+			const after = await probe(session);
+			assert.equal(after.model, "fake/thinker"); assert.equal(after.state.pending, null);
+		} finally { answer(false); await session.close(); }
+	});
+	it("names the GUI's initial auto judge and asks when that judge is unavailable without a fallback", async () => {
+		const sandbox = createSandbox({ permissions: { defaultMode: "auto", classifier: { models: ["fakejudge/judge"], useSessionModel: true } }, script: { lead: [{ tool: "bash", args: { command: "node -e \"require('fs').writeFileSync('unjudged.txt','')\"" } }, { text: "done" }] } });
+		sandbox.env.SEPIA_GUI_HOST = "1"; sandbox.env.SEPIA_LANGUAGE = "en";
+		await addProfile(sandbox.agentDir, { name: "Missing judge", provider: "fake", model: "main", classifier: "fakejudge/missing" });
+		const session = new Session(sandbox, (request) => request.title.startsWith("Enable auto mode?") ? true : undefined, extensions, { saved: true });
+		try {
+			await session.prompt("make a file");
+			assert.match(session.transcript.dialogs[0].title, /Enable auto mode/);
+			assert.match(session.transcript.dialogs[0].message ?? "", /fakejudge\/missing/);
+			assert.ok(session.transcript.assistantTexts.includes("done"), "the session model must not consume a script step as a fallback classifier");
+			assert.ok(session.transcript.dialogs.some((dialog) => dialog.title.includes("classifier unavailable")), JSON.stringify(session.transcript.dialogs));
+			assert.equal(existsSync(join(sandbox.project, "unjudged.txt")), false);
+		} finally { await session.close(); }
+	});
+
+});

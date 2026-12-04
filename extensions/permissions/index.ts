@@ -1,3 +1,4 @@
+import { tr } from "../shared/words.ts";
 /**
  * Permission modes for pi, in the style of Claude Code.
  *
@@ -42,6 +43,7 @@ import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR,
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { CHANGE_KEY, changeMark, publishedChange, replacementsOf } from "../shared/change.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
+import { classifierConfigFor } from "../shared/session-profile.ts";
 import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
@@ -995,6 +997,24 @@ export default function (pi: ExtensionAPI) {
 		};
 	}
 
+	let autoConfirmedFor: string | undefined;
+	function judgeLabel(ctx: ExtensionContext): string {
+		const selected = state.profileSelection ? classifierConfigFor(state.profileSelection, config.classifier) : config.classifier;
+		const models = [...selected.models];
+		if (selected.useSessionModel && ctx.model) models.push(`${ctx.model.provider}/${ctx.model.id}`);
+		return [...new Set(models)].join(", ") || tr("profiles.noJudge");
+	}
+	// Every new run names its judge after pending profile changes have settled, including startup auto.
+	async function confirmJudge(ctx: ExtensionContext): Promise<void> {
+		await state.settleProfile?.();
+		if (mode !== "auto" || isSubagent() || !isGuiPage(ctx.mode)) return;
+		const models = judgeLabel(ctx);
+		if (autoConfirmedFor === models) return;
+		const accepted = await ask(ctx, (ui) => ui.confirm(tr("profiles.autoTitle"), tr("profiles.autoJudge", { models })));
+		if (accepted) autoConfirmedFor = models;
+		else setMode("default", ctx);
+	}
+
 	function showMode(ctx: ExtensionContext): void {
 		if (!ctx.hasUI) return;
 		// The GUI's page is told the mode by its name and says it itself; it reads no label.
@@ -1180,7 +1200,8 @@ export default function (pi: ExtensionAPI) {
 		leaveSession(event, ctx.sessionManager);
 	});
 
-	pi.on("before_agent_start", (event) => {
+	pi.on("before_agent_start", async (event, ctx) => {
+		await confirmJudge(ctx);
 		const prompt = mode === "plan" && isSubagent() ? SUBAGENT_READ_ONLY_PROMPT : MODE_PROMPTS[mode];
 		event.systemPromptOptions.sections.permission_mode = mode === "bypass" || mode === "plan" ? prompt : `${prompt} ${BATCH_NOTE}`;
 		// The instructions of the version that runs go ahead of the other context files, as the
@@ -1309,7 +1330,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", ctx.ui.theme.fg("dim", "classification…"));
 		let outcome: Awaited<ReturnType<typeof runClassifier>>;
 		try {
-			outcome = await runClassifier(ctx, config.classifier, classifierInput(ctx, call, toolCallId));
+			outcome = await runClassifier(ctx, state.profileSelection ? classifierConfigFor(state.profileSelection, config.classifier) : config.classifier, classifierInput(ctx, call, toolCallId));
 		} finally {
 			if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", undefined);
 		}
@@ -1612,6 +1633,11 @@ export default function (pi: ExtensionAPI) {
 		}
 		const chosen = await ask(ctx, async (ui): Promise<Mode | undefined> => {
 			const picked = next ?? (await pickMode(ui));
+			if (picked === "auto" && autoConfirmedFor !== judgeLabel(ctx)) {
+				const models = judgeLabel(ctx);
+				if (!await ui.confirm(tr("profiles.autoTitle"), tr("profiles.autoJudge", { models }))) return undefined;
+				autoConfirmedFor = models;
+			}
 			if (!picked || picked === mode || picked !== "bypass") return picked;
 			const confirmed = await ui.confirm("Passer en mode bypass ?", "Plus aucune action ne sera soumise à validation ni au classifieur. Seules les règles deny restent actives.");
 			return confirmed ? picked : undefined;
@@ -1633,7 +1659,7 @@ export default function (pi: ExtensionAPI) {
 
 	const cycleMode = (ctx: ExtensionContext) => {
 		const position = CYCLE.indexOf(mode);
-		setMode(CYCLE[(position + 1) % CYCLE.length], ctx);
+		return chooseMode(CYCLE[(position + 1) % CYCLE.length], ctx);
 	};
 	pi.registerShortcut("shift+tab", { description: "Mode de permission suivant", handler: cycleMode });
 	pi.registerShortcut("alt+m", { description: "Mode de permission suivant", handler: cycleMode });

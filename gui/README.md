@@ -1481,3 +1481,31 @@ unchanged.
 The Providers panel can scan local tool configurations on a click and import a reviewed candidate.
 The source matrix, supported shapes, bounds and secret handling are documented in [IMPORT.md](IMPORT.md).
 No source file is modified; OAuth uses Sepia’s own login and encrypted ZCode keys are entered again.
+## Session profiles (U3-3)
+
+The Providers settings panel creates, edits, deletes and selects a default profile. A profile holds
+its provider and optional model, thinking level and action classifier. Editors submit the exact
+snapshot they opened: another page's changes cause a conflict rather than an overwrite. Deletion
+and changes of the default have the same check. A session's current settings can be copied into an
+editor explicitly; saving never changes another session.
+
+The Profile control is available on a new draft. The server captures its chosen profile (or the
+saved default), proves the package's `sepia-profile` extension command, and applies that snapshot
+before accepting the new thread. An unavailable choice refuses creation without sending the draft.
+A running session owns its snapshot and overrides, stored as `sepia-session-profile` custom entries.
+Reload and resume restore them; a fork keeps the current choice even when its branch predates it.
+Deleting the saved profile leaves these session copies intact.
+
+Profile, model, thinking and classifier changes apply while idle. During a run, compaction or a
+Sepia dialog, the latest requested choice remains pending and is saved with the session. It applies
+once the activity settles. A failed transition restores the previous model and thinking when
+possible; the status reports the actual effective state and a rollback failure prevents sending.
+A persistence failure also prevents sending until a choice can be saved. HTTP responses and stream
+updates carry increasing revisions, so a delayed answer cannot redraw an older effective choice.
+
+The action classifier takes the session override, then the profile's classifier, then the provider's
+default (Sonnet for Anthropic). Only when none is named does it use the global classifier list and
+its configured session-model fallback. A named judge never falls back to another provider or to the
+conversation model: when unavailable, the pending action is asked of the user. Entering auto mode,
+and the first run in an auto session, names the actual candidates before confirmation. A changed
+judge is confirmed before the next new run. These controls do not rewrite credentials or models.json.
