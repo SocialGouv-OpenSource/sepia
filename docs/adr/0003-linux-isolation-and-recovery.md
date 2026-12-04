@@ -39,7 +39,7 @@ The immutable pinned pi artifacts contain both an unbundled session manager and 
 | `carrier/instance/reopen.go`, native clipboard and OAuth | Narrow user control surfaces; not available as arbitrary host execution to workers |
 | GUI credential/config import and SQLite import worker | Trusted explicit import with existing bounded readers; not exposed to model tools |
 
-This inventory is the initial source map, not a complete mechanically enforced registry yet. H0 must expand inherited pi execution sites and S1 must add a regression gate for each registered path before claiming whole-session coverage.
+This inventory is the initial source map, not a complete mechanically enforced registry yet. [The expanded inventory](../hardening-execution-inventory.md) names inherited pi execution sites and the policy projection required before a captured workspace is exposed. S1 must add a regression gate for each registered path before claiming whole-session coverage.
 
 ## Observed prototype evidence
 

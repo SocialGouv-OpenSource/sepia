@@ -51,13 +51,38 @@ Observed evidence:
   mutant; all 128 R0 mutants are detected. The two profile mutants also failed
   their named regressions. All 544 source hashes matched after each campaign.
 - Final targeted run: typecheck and 280/280 tests passed, zero skips or failures.
-  The full standalone gate and live-provider qualification have not run on this
-  wave yet. The earlier failed runs remain documented, not replaced by this result.
+  The earlier failed runs remain documented, not replaced by this result.
 
 The writer is synchronous and assumes one logical owner. R1 still owns durable
 command acceptance, fencing and reconciliation. These tests are process-crash
 and injected-I/O evidence, not hardware power-loss tests or complete semantic
 validation of arbitrary conversation records.
+
+## Standalone qualification in progress
+
+The gate ran on a disposable copy of signed commit
+`6f6d89b62e8f5a30459924706522094e01444f7b`, with 548 source hashes recorded.
+The payload built successfully (18,670 entries; 274,102,272 tar bytes), the static
+binary answered 1.5.2, and typecheck plus carrier/desktop Go tests passed. Payload
+ID: `a575f7c72f162e5d4cd40f951ca523658819cc4f6419bba3014c8e6565bbc69f`.
+Binary SHA-256: `9f8f0ce7b1743db4b8070fe269c2e7244acf67449f3ab500cd590259e22ec3e8`.
+
+The unit run ended with 2,898 passes, one failure and one skip (2,900 tests;
+777.423 seconds). The skip is the devbox-current-checkout PATH assertion: the
+outer devbox belongs to the integration checkout, not the frozen copy. The short project-rule case in `grep-tool.test.ts` measured
+2,849 ms of thread CPU for 100 names under 70,643 rules, exceeding its 2,500 ms
+ceiling. A single isolated rerun of that exact test passed, under the same binary,
+decoy gate and confinement, without changing source or threshold. That establishes
+an intermittent result, not its cause. The initial gate remains status 201; it is
+not reported as an uninterrupted successful gate. The relevant matcher, filter
+and test sources are unchanged from main.
+
+All 548 source hashes matched after that run, and its pinned-pi decoy log was empty.
+The remaining sampled guarantees, full families and E2E stages are running in
+sequence on the same frozen binary, with source/binary verification before and
+after each stage. Receipts and logs are under `.scratch/hardening/gate/remaining/`.
+At this checkpoint none of those remaining stages has completed. Live-provider
+qualification has not run in this wave.
 
 ## Profile availability regression exposed during qualification
 
@@ -85,6 +110,10 @@ The destination parent must be a supervisor-owned vault inaccessible to workers.
 The Go sandbox suite passed. All ten selected S1 mutations were killed by their
 named tests; all 548 source hashes matched after the disposable campaign.
 The full mutation registry had 5,147 unique, non-stale anchors.
+
+[The execution inventory](hardening-execution-inventory.md) expands the inherited
+pi process/thread sites and records the mandatory policy projection before any
+private capture is mounted. A raw capture is not a protected-file filter.
 
 Symlinked dependency trees, Git linked-worktree translation, conflict-aware apply,
 provider authority, namespace launch, seccomp and lifecycle qualification remain
