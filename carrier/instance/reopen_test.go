@@ -231,3 +231,50 @@ func TestAClearedAddressOpensNothing(t *testing.T) {
 		t.Fatalf("open after a clear opened an address")
 	}
 }
+
+func TestOpenLatestKeepsItsWireReasonFrenchAndItsDiagnosticLocal(t *testing.T) {
+	for _, kind := range []string{"absent", "cannot-start", "success"} {
+		for _, lang := range []string{"en", "fr"} {
+			t.Run(kind+"/"+lang, func(t *testing.T) {
+				bin := t.TempDir()
+				t.Setenv("PATH", bin)
+				t.Setenv("SEPIA_LANGUAGE", lang)
+				if kind != "absent" {
+					body := "#!/missing-sepia-test-interpreter\n"
+					if kind == "success" {
+						body = "#!/bin/sh\nexit 0\n"
+					}
+					if err := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte(body), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				latest := &CurrentAddress{}
+				latest.Hold("http://127.0.0.1:9/#synthetic-address-never-contacted")
+				var wire, diagnostic string
+				OpenLatest(latest, func(why string) { diagnostic = why })(func(reply string) { wire = reply })
+				if kind == "success" {
+					if wire != "ok" || diagnostic != "" {
+						t.Fatalf("success: %q / %q", wire, diagnostic)
+					}
+					return
+				}
+				key := "carrier.openerAbsent"
+				if kind == "cannot-start" {
+					key = "carrier.openerNotStarted"
+				}
+				want := "l'interface tourne, et son adresse n'a pas pu être ouverte (" + Text("fr", key, nil) + ")"
+				if wire != want {
+					t.Fatalf("wire changed with %s: %q", lang, wire)
+				}
+				if diagnostic != Text(lang, key, nil) {
+					t.Fatalf("local diagnostic: %q", diagnostic)
+				}
+				for _, display := range []string{"en", "fr"} {
+					if got := ReopenText(display, wire); !strings.Contains(got, Text(display, key, nil)) {
+						t.Fatalf("display %s: %q", display, got)
+					}
+				}
+			})
+		}
+	}
+}

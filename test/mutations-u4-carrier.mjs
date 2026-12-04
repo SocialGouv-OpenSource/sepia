@@ -63,5 +63,13 @@ export const mutations = [
     "replace": "\treturn say(instance.Text(\"en\",\"carrier.unknownCommand\", map[string]any{\"value1\": fmt.Sprintf(\"%q\", words[0]), \"value2\": ownCommandList()}))\n",
     "expect": "TestCarrierProcessLanguageReachesSelfCommands",
     "runner": "go"
+  },
+  {
+    "name": "u4-carrier reopen wire reason follows the process language",
+    "file": "carrier/instance/reopen.go",
+    "find": "InLanguage(err, \"fr\")",
+    "replace": "err",
+    "expect": "TestOpenLatestKeepsItsWireReasonFrenchAndItsDiagnosticLocal",
+    "runner": "go"
   }
 ];

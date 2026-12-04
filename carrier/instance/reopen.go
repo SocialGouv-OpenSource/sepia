@@ -216,7 +216,7 @@ func OpenLatest(latest *CurrentAddress, failed func(why string)) func(answer fun
 		// The reply is "ok" once the browser is started; what it says is never forwarded, since
 		// its words quote the address, and a later failure is said by the supervisor in a fixed text.
 		if err := OpenAddress(latest.Held(), func(status string) { failed(status) }); err != nil {
-			answer(fmt.Sprintf("l'interface tourne, et son adresse n'a pas pu être ouverte (%s)", err))
+			answer(fmt.Sprintf("l'interface tourne, et son adresse n'a pas pu être ouverte (%s)", InLanguage(err, "fr")))
 			failed(err.Error())
 			return
 		}
