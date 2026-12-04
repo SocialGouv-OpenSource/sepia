@@ -157,6 +157,8 @@ const CUSTOM_PROVIDER: Shape = { object: { id: "string", name: "string", baseUrl
 export const PROVIDERS: Shape = { object: { revision: maybe("string"), readable: "boolean", comments: "boolean", custom: { array: CUSTOM_PROVIDER }, hidden: "number", builtin: { array: { object: { id: "string", stored: maybe("boolean"), custom: "boolean" } } }, defaults: { object: { contextWindow: "number", reasoning: "boolean", images: "boolean" } } } };
 /** `/api/providers/credential` `{ key }`: an opaque handle, when it is forgotten, and the uses it serves. */
 export const CREDENTIAL_HELD: Shape = { object: { handle: "string", expires: "number", uses: "number" } };
+/** Explicit local import: source values remain in the server's expiring snapshot. */
+export const IMPORT_PREVIEW: Shape = { object: { scan:"string", expires:"number", revision:maybe("string"), sources:{array:{object:{tool:"string",path:maybe("string"),state:"string"}}}, entries:{array:{object:{handle:"string",tool:"string",path:maybe("string"),credentialPath:maybe("string"),id:"string",name:"string",state:"string",login:maybe("string"),baseUrl:maybe("string"),models:{array:"string"},headers:{array:"string"},needsModel:"boolean",replaces:"boolean"}}} } };
 /** `/api/providers/discover` `{ baseUrl, api, handle?, keyInClear? }`: the models listed, null where the endpoint says nothing, and what was not given. */
 export const DISCOVERED: Shape = { object: { models: { array: { object: { id: "string", contextWindow: maybe("number"), reasoning: maybe("boolean"), images: maybe("boolean") } } }, hidden: "number", withheld: "number", tooLong: "number" } };
 /** What a save or a removal says of the live threads: how many read their models again, and each that did not, with why. */

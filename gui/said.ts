@@ -188,6 +188,12 @@ export const CODES = Object.freeze({
 	"notice.activityNotWritten": ["detail"],
 	// Providers (providers.ts, extensions/shared/discovery.ts, the refresh of a thread: child.ts).
 	"provider.invalid": [],
+	"import.home": [],
+	"import.expired": [],
+	"import.busy": [],
+	"import.unsupported": [],
+	"import.model": [],
+	"import.key": [],
 	"provider.address": [],
 	"credential.invalid": [],
 	"credential.unknown": [],

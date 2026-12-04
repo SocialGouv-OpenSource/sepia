@@ -76,6 +76,9 @@ export interface ModelsFile {
 /** A file as it was read: `missing`, or the sha256 of its bytes. */
 export type Revision = "missing" | `sha256:${string}`;
 
+/** Server-only import consent. Never sent to a page: one exact credential value, or its absence. */
+export interface ImportGuard { credential: Revision }
+
 /** models.json as it stands: its value as pi parses it, whether it holds comments, its revision. */
 export interface ModelsRead {
 	content: ModelsFile;
@@ -102,6 +105,9 @@ export interface ProviderDefinition {
 	api: ProviderApi;
 	key: { env: string } | "stored" | "none";
 	models: ModelSpec[];
+	/** Literal HTTP headers; values are private configuration, never a page listing. */
+	headers?: Record<string, string>;
+	authHeader?: boolean;
 }
 
 /** Why a change was refused: a code, said by the caller in its own words. */
@@ -224,6 +230,9 @@ export function readModels(agentDir: string): ModelsRead | { refused: "unreadabl
 /** A definition checked, as models.json holds it; `badDefinition` for one that is not of its shape. */
 function definitionValue(definition: ProviderDefinition): Record<string, unknown> {
 	const { name, baseUrl, api, key, models } = definition;
+	if (definition.authHeader !== undefined && typeof definition.authHeader !== "boolean") throw new Refused("badDefinition");
+	const headers = definition.headers;
+	if (headers !== undefined && (!isRecord(headers) || Object.keys(headers).length > 32 || Object.entries(headers).some(([name, value]) => name.length > 128 || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || typeof value !== "string" || value.length > 16384 || CONTROL.test(value)) || JSON.stringify(headers).length > 32768)) throw new Refused("badDefinition");
 	if (typeof name !== "string" || name.trim() === "" || name.length > 200 || CONTROL.test(name)) throw new Refused("badDefinition");
 	if (typeof baseUrl !== "string" || baseUrl.length > 2048 || !isPlainEndpoint(baseUrl)) throw new Refused("badDefinition");
 	if (!(APIS as readonly string[]).includes(api)) throw new Refused("badDefinition");
@@ -239,6 +248,8 @@ function definitionValue(definition: ProviderDefinition): Record<string, unknown
 		name,
 		baseUrl,
 		api,
+		...(headers === undefined ? {} : { headers: Object.fromEntries(Object.entries(headers).map(([name,value]) => [name,literalKey(value)])) }),
+		...(definition.authHeader === undefined ? {} : { authHeader: definition.authHeader }),
 		// A key from a variable is written as pi's reference to it; a stored key is auth.json's and is not named here.
 		...(key === "none" ? { apiKey: "none" } : key === "stored" ? {} : { apiKey: `$${key.env}` }),
 		models: models.map((model) => ({ id: model.id, reasoning: model.reasoning, input: model.images ? ["text", "image"] : ["text"], contextWindow: model.contextWindow })),
@@ -413,7 +424,7 @@ function ensureAuthFile(file: string): void {
 }
 
 /** auth.json's text with `provider`'s credential set to `credential`, or taken out (`undefined`), as pi's `AuthStorage` writes it. */
-function authWith(bytes: Buffer | undefined, provider: string, credential: Record<string, unknown> | undefined): string {
+function authData(bytes: Buffer | undefined): Record<string,unknown> {
 	let data: unknown = {};
 	if (bytes !== undefined && bytes.length > 0) {
 		try {
@@ -423,6 +434,23 @@ function authWith(bytes: Buffer | undefined, provider: string, credential: Recor
 		}
 	}
 	if (!isRecord(data)) throw new Refused("authUnreadable");
+	return data;
+}
+
+function credentialRevision(data: Record<string,unknown>, provider: string): Revision {
+	return Object.hasOwn(data,provider) ? revisionOf(Buffer.from(JSON.stringify(data[provider]),"utf8")) : "missing";
+}
+
+/** Private per-provider snapshot: unrelated credential changes do not invalidate another candidate. */
+export function readCredentialSnapshot(agentDir: string): Map<string,Revision> | {refused:"authUnreadable"} {
+	try {
+		const data=authData(bytesOf(authFileOf(agentDir),LARGEST_AUTH_FILE,"authUnreadable"));
+		return new Map(Object.keys(data).map(id=>[id,credentialRevision(data,id)]));
+	} catch { return {refused:"authUnreadable"}; }
+}
+
+function authWith(bytes: Buffer | undefined, provider: string, credential: Record<string, unknown> | undefined): string {
+	const data=authData(bytes);
 	const next: Record<string, unknown> = { ...data };
 	if (credential === undefined) delete next[provider];
 	else next[provider] = credential;
@@ -446,28 +474,46 @@ async function locked(file: string): Promise<PiLock> {
  * credential given beside a definition that names another source is `keySource`. A credential
  * alone is for a provider pi knows by itself, or one models.json defines already.
  */
-export async function saveProvider(agentDir: string, { id, definition, credential, expected }: { id: string; definition?: ProviderDefinition; credential?: string; expected: Revision }): Promise<Saved> {
+export async function saveProvider(agentDir: string, { id, definition, credential, expected, imported }: { id: string; definition?: ProviderDefinition; credential?: string; expected: Revision; imported?: ImportGuard }): Promise<Saved> {
 	try {
 		if (definition === undefined ? !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) : !PROVIDER_ID.test(id)) throw new Refused("badId");
 		if (definition === undefined && credential === undefined) throw new Refused("badDefinition");
 		const value = definition === undefined ? undefined : definitionValue(definition);
+		if(imported!==undefined&&credential===undefined)throw new Refused("badKey");
 		if (credential !== undefined) {
 			if (!isStorableKey(credential)) throw new Refused("badKey");
 			if (definition !== undefined && definition.key !== "stored") throw new Refused("keySource");
 		}
 		mkdirSync(agentDir, { recursive: true, mode: 0o700 });
 		const modelsLock = await locked(modelsFileOf(agentDir));
+		let importAuthLock: PiLock | undefined;
 		try {
 			const before = bytesOf(modelsLock.target, LARGEST_MODELS_FILE, "unreadable");
 			const read = modelsFrom(before);
 			if (read.revision !== expected) throw new Refused("conflict");
 			const replaced = read.content.providers?.[id] !== undefined;
+			// A key-only import reviewed a built-in destination, never a hidden custom override.
+			if(imported!==undefined&&definition===undefined&&replaced)throw new Refused("conflict");
+			// Acquire in the existing models -> auth order. A conflict must publish no model
+			// definition, even transiently to readers that do not participate in the locks.
+			if(imported!==undefined){
+				importAuthLock=await locked(authFileOf(agentDir));
+				const authBefore=bytesOf(importAuthLock.target,LARGEST_AUTH_FILE,"authUnreadable");
+				if(credentialRevision(authData(authBefore),id)!==imported.credential)throw new Refused("conflict");
+			}
 			let after = before;
 			if (value !== undefined) {
+				// An editor never receives secret header values. Omission preserves them under the
+				// same revision/lock; an explicit empty map or false replaces them.
+				const previous = read.content.providers?.[id];
+				if(imported!==undefined){value.headers??={};value.authHeader??=false;}
+				if(imported===undefined&&previous?.baseUrl===definition?.baseUrl&&previous?.api===definition?.api){
+					if (definition?.headers === undefined && previous?.headers !== undefined) value.headers = previous.headers;
+					if (definition?.authHeader === undefined && previous?.authHeader !== undefined) value.authHeader = previous.authHeader;
+				}
 				if (read.comments) throw new Refused("comments");
 				// An edit of capabilities does not erase prices supplied by an earlier import.
 				// A changed destination may charge differently: its prices become unknown.
-				const previous = read.content.providers?.[id];
 				if (previous !== undefined && previous.baseUrl === value.baseUrl && previous.api === value.api && Array.isArray(previous.models)) {
 					for (const model of value.models as Record<string, unknown>[]) {
 						const old = previous.models.find((item) => isRecord(item) && item.id === model.id);
@@ -485,7 +531,7 @@ export async function saveProvider(agentDir: string, { id, definition, credentia
 			const baseUrl = definition?.baseUrl ?? (typeof read.content.providers?.[id]?.baseUrl === "string" ? (read.content.providers[id].baseUrl as string) : undefined);
 			const warnings: Warning[] = credential !== undefined && sendsASubscriptionTokenElsewhere(credential, id, baseUrl) ? ["subscriptionToken"] : [];
 			if (credential !== undefined) {
-				const stored = await storeCredential(agentDir, id, { type: "api_key", key: literalKey(credential) });
+				const stored = await storeCredential(agentDir, id, { type: "api_key", key: literalKey(credential) }, undefined, importAuthLock);
 				if (stored !== "ok") {
 					if (value === undefined) throw new Refused(stored);
 					// The key could not be written: the definition goes back to what was read, unless someone changed it meanwhile.
@@ -495,7 +541,7 @@ export async function saveProvider(agentDir: string, { id, definition, credentia
 			}
 			return { ok: true, replaced, revision: revisionOf(after), warnings };
 		} finally {
-			modelsLock.release();
+			try{importAuthLock?.release();}finally{modelsLock.release();}
 		}
 	} catch (error) {
 		if (error instanceof Refused) return { ok: false, refused: error.refusal };
@@ -517,7 +563,7 @@ function putBack(target: string, before: Buffer | undefined, written: Buffer | u
 }
 
 /** Writes `provider`'s credential in auth.json, or takes it out (`undefined`), under pi's lock. */
-async function storeCredential(agentDir: string, provider: string, credential: Record<string, unknown> | undefined, signal?: AbortSignal): Promise<"ok" | "authUnreadable" | "locked" | "writeFailed"> {
+async function storeCredential(agentDir: string, provider: string, credential: Record<string, unknown> | undefined, signal?: AbortSignal, heldLock?: PiLock): Promise<"ok" | "authUnreadable" | "locked" | "writeFailed"> {
 	const file = authFileOf(agentDir);
 	try {
 		ensureAuthFile(file);
@@ -526,7 +572,7 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 	}
 	let lock: PiLock;
 	try {
-		lock = await locked(file);
+		lock = heldLock ?? await locked(file);
 	} catch (error) {
 		if (error instanceof Refused) return "locked";
 		return "writeFailed";
@@ -534,7 +580,8 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 	try {
 		let text: string;
 		try {
-			text = authWith(bytesOf(lock.target, LARGEST_AUTH_FILE, "authUnreadable"), provider, credential);
+			const bytes=bytesOf(lock.target, LARGEST_AUTH_FILE, "authUnreadable");
+			text = authWith(bytes, provider, credential);
 		} catch (error) {
 			if (error instanceof Refused) return "authUnreadable";
 			throw error;
@@ -548,7 +595,7 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 		}
 		return "ok";
 	} finally {
-		lock.release();
+		if(heldLock===undefined)lock.release();
 	}
 }
 

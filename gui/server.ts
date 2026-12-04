@@ -20,6 +20,7 @@ import { untilShutdown } from "./shutdown.ts";
 import { ThreadState } from "./thread-state.ts";
 import { Providers } from "./providers.ts";
 import { ProviderLogins, type LoginEngine } from "./provider-login.ts";
+import { ProviderImports } from "./provider-import.ts";
 import type { Resolver } from "../extensions/shared/destination.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -65,6 +66,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/mentions.js", { file: new URL("./page/mentions.js", import.meta.url), type: SCRIPT }],
 	["/panel.js", { file: new URL("./page/panel.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
+	["/provider-import.js", { file: new URL("./page/provider-import.js", import.meta.url), type: SCRIPT }],
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
@@ -97,6 +99,7 @@ export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
+	"/api/providers/import/preview", "/api/providers/import/save",
 ]);
 
 /** The largest manifest the About tab reads a version from. */
@@ -417,6 +420,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	/** The providers of the agent directory, and the keys held for a moment (gui/providers.ts). */
 	const providers = new Providers({ agent, resolve: options.resolve });
 	const logins = new ProviderLogins({ agent, engine: options.loginEngine, refresh: () => refreshThreads() });
+	const imports = new ProviderImports({ providers, env, cwd: located.project });
 	/** The folders of sessions made, by their folder: one SessionFolder each, made at its first use. */
 	const made = new Map<string, SessionFolder>();
 	/** The folder of a group's sessions, made the user's alone at its first use; `key` undefined for a folder not added yet. */
@@ -688,6 +692,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/providers") {
 				exactly(data);
 				json(response, 200, providers.list()); return;
+			}
+			if (route === "/api/providers/import/preview") {
+				json(response, 200, await imports.preview(data)); return;
+			}
+			if (route === "/api/providers/import/save") {
+				const imported = await imports.save(data);
+				json(response, 200, { ...imported, threads: await refreshThreads() }); return;
 			}
 			if (route === "/api/providers/credential") {
 				json(response, 200, providers.credential(data)); return;
@@ -1045,6 +1056,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// The keys held for a moment go first.
 				providers.close();
 				logins.close();
+				imports.close();
 				// The threads not yet accepted are stopped too: one may wait on pi's word on its session.
 				await Promise.all([...threads.values(), ...pending].map((thread) => thread.child?.stop()));
 				// Each request that acts on a thread answers before the connections are cut: once the

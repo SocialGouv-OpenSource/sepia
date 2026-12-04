@@ -927,13 +927,13 @@ session : `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME` et `OPENCODE_DB`, `
 `KIMI_SHARE_DIR`, `ZCODE_DATA_BASE_DIR` et `ZCODE_CREDENTIALS_FILE`. Une valeur qui n'est pas un
 chemin absolu n'est pas suivie, ni une variable exportée seulement dans un shell dont la
 session n'hérite pas (un bureau lancé hors de ce shell ne la voit pas). Les autres fichiers de
-ces outils (leurs réglages) ne sont pas concernés.
+ces outils ne sont pas tous concernés. Les fichiers de réglages pouvant contenir des clés en clair sont eux aussi interdits en entier : settings.json/settings.local.json de Claude, config.toml et les profils de Codex, les JSON/JSONC OpenCode, les configurations Kimi et provider_config.json de ZCode. Les variables XDG_CONFIG_HOME, OPENCODE_CONFIG, OPENCODE_CONFIG_DIR et ZCODE_PERSONAL_PROVIDER_CONFIG_FILE sont prises en compte ; les deux chemins OpenCode peuvent être relatifs au dossier de session ou au projet. Le models.json de Sepia est aussi interdit en lecture aux agents car ses en-têtes peuvent contenir des secrets. Leurs réglages non secrets deviennent donc également inaccessibles aux agents. L’import explicite par l’interface reste possible, ainsi que le fonctionnement normal de pi.
 
 Le fichier des profils, `<dossier d'agent>/sepia/profiles.json` (le fournisseur, le modèle, le
 niveau de réflexion et le classifieur que prend chaque nouvelle session d'un profil), ses
 brouillons et son verrou ne sont écrits par aucune ligne ni aucun outil d'un agent, dans aucun
 mode : des règles intégrées le refusent, pour ce dossier d'agent par son chemin et pour tout
-autre par le nom (`/**/sepia/profiles.json`), comme `gui-folders.json`.
+autre par le nom (`/**/sepia/profiles.json`), comme `gui-folders.json`. Le fichier login-device.json qui conserve l’identité de connexion de Sepia et ses brouillons ont la même protection en écriture.
 
 Sont en `ask` d'origine, donc te reviennent même en mode auto : `git push`, `sudo`, et toute
 commande qui lance un agent avec des permissions plus larges (`--permission-mode`,

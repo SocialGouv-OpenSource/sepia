@@ -285,7 +285,7 @@ export function interfaceRules(env: NodeJS.ProcessEnv): { rules: string[]; unrea
  * path is not followed (each tool reads it from its own working directory), and neither is a
  * variable set only in a shell the session does not inherit from.
  */
-export function credentialStoreRules(env: NodeJS.ProcessEnv): string[] {
+export function credentialStoreRules(env: NodeJS.ProcessEnv, directories: readonly string[] = []): string[] {
 	const absolute = (value: string | undefined): string | undefined => {
 		const trimmed = value?.trim();
 		return trimmed !== undefined && trimmed !== "" && path.isAbsolute(trimmed) ? realOrSelf(trimmed) : undefined;
@@ -300,23 +300,48 @@ export function credentialStoreRules(env: NodeJS.ProcessEnv): string[] {
 	const kimi = absolute(env.KIMI_SHARE_DIR);
 	const zcode = absolute(env.ZCODE_DATA_BASE_DIR);
 	const zcodeFile = absolute(env.ZCODE_CREDENTIALS_FILE);
+	const zcodeConfig = absolute(env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE);
+	const config = absolute(env.XDG_CONFIG_HOME) ?? path.join(home, ".config");
+	const openConfig = absolute(env.OPENCODE_CONFIG);
+	const openDirectory = absolute(env.OPENCODE_CONFIG_DIR);
 	const files = [
 		"/**/.claude/.credentials.json",
+		"/**/.claude/settings.json",
+		"/**/.claude/settings.local.json",
+		"/**/.codex/config.toml",
+		"/**/.codex/*.config.toml",
+		"/**/.kimi-code/config.toml",
+		"/**/.kimi/config.json",
+		"/**/opencode.json",
+		"/**/opencode.jsonc",
+		"/**/.config/opencode/config.json",
+		"/**/.zcode/v2/provider_config.json",
 		"/**/.codex/auth.json",
 		"/**/.local/share/opencode/auth.json",
 		"/**/.local/share/opencode/opencode*.db*",
 		"/**/.kimi-code/credentials/**",
 		"/**/.kimi/config.toml",
 		"/**/.zcode/v2/credentials.json",
-		...(claude === undefined ? [] : [path.join(claude, ".credentials.json")]),
-		...(codex === undefined ? [] : [path.join(codex, "auth.json")]),
+		...(claude === undefined ? [] : [path.join(claude, ".credentials.json"), path.join(claude, "settings.json"), path.join(claude, "settings.local.json")]),
+		...(codex === undefined ? [] : [path.join(codex, "auth.json"), path.join(codex, "config.toml"), path.join(codex, "*.config.toml")]),
 		path.join(openCode, "auth.json"),
+		path.join(config, "opencode", "config.json"),
+		path.join(config, "opencode", "opencode.json"),
+		path.join(config, "opencode", "opencode.jsonc"),
+		...(openConfig === undefined ? [] : [openConfig]),
+		...(openDirectory === undefined ? [] : [path.join(openDirectory, "config.json"), path.join(openDirectory, "opencode.json"), path.join(openDirectory, "opencode.jsonc")]),
+		// Only OpenCode's explicit relative configuration overrides resolve from a session folder.
+		...directories.flatMap(directory => [
+			...(env.OPENCODE_CONFIG && !path.isAbsolute(env.OPENCODE_CONFIG) ? [realOrSelf(path.resolve(directory,env.OPENCODE_CONFIG))] : []),
+			...(env.OPENCODE_CONFIG_DIR && !path.isAbsolute(env.OPENCODE_CONFIG_DIR) ? ["config.json","opencode.json","opencode.jsonc"].map(name=>realOrSelf(path.resolve(directory,env.OPENCODE_CONFIG_DIR!,name))) : []),
+		]),
 		path.join(openCode, "opencode*.db*"),
 		...(database === undefined || database === "" || database === ":memory:" ? [] : [`${path.isAbsolute(database) ? realOrSelf(database) : path.join(openCode, database)}*`]),
-		...(kimiCode === undefined ? [] : [path.join(kimiCode, "credentials", "**")]),
-		...(kimi === undefined ? [] : [path.join(kimi, "config.toml")]),
-		...(zcode === undefined ? [] : [path.join(zcode, ".zcode", "v2", "credentials.json")]),
+		...(kimiCode === undefined ? [] : [path.join(kimiCode, "credentials", "**"), path.join(kimiCode, "config.toml")]),
+		...(kimi === undefined ? [] : [path.join(kimi, "config.toml"), path.join(kimi, "config.json")]),
+		...(zcode === undefined ? [] : [path.join(zcode, ".zcode", "v2", "credentials.json"), path.join(zcode, ".zcode", "v2", "provider_config.json")]),
 		...(zcodeFile === undefined ? [] : [zcodeFile]),
+		...(zcodeConfig === undefined ? [] : [zcodeConfig]),
 	];
 	return [...new Set(files)].map((file) => `read(${file})`);
 }
@@ -924,6 +949,10 @@ export default function (pi: ExtensionAPI) {
 			"read(/**/agent/auth.json)",
 			"read(/**/agent/mcp-auth.json)",
 			"bash(pi auth:*)",
+			`read(${agentDir}/models.json)`,
+			"read(/**/agent/models.json)",
+			`read(${agentDir}/models.json.*)`,
+			"read(/**/agent/models.json.*)",
 			// The carrier's own commands verify, repair and apply the installation: the user's
 			// to run. What the carrier hands pi is read as pi's (`sepia auth …`).
 			`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
@@ -949,8 +978,12 @@ export default function (pi: ExtensionAPI) {
 			`edit(${agentDir}/sepia/profiles.json.*)`,
 			"edit(/**/sepia/profiles.json)",
 			"edit(/**/sepia/profiles.json.*)",
+			`edit(${agentDir}/sepia/login-device.json)`,
+			`edit(${agentDir}/sepia/login-device.json.*)`,
+			"edit(/**/sepia/login-device.json)",
+			"edit(/**/sepia/login-device.json.*)",
 			// The logins of the other coding tools are never for the agent, in any mode.
-			...credentialStoreRules(process.env),
+			...credentialStoreRules(process.env, [ctx.cwd, root]),
 			// The lock, the journal and the socket of the user's interface, and the desktop's state:
 			// written by the carrier and the desktop alone, from where this environment puts them.
 			...ownFolders.rules,

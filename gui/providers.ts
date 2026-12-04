@@ -20,6 +20,7 @@ import { DISCOVERY_BYTES, DISCOVERY_MS, type Discovered, discoverModels, placeOf
 import { parsedAsPi } from "../extensions/permissions/json-file.ts";
 import { APIS, authFileOf, isPlainEndpoint, isStorableKey, LARGEST_AUTH_FILE, LONGEST_MODEL_ID, MOST_MODELS, type ProviderApi, type ProviderDefinition, readModels, type Refusal, removeProvider, type Revision, saveProvider, type Warning } from "../extensions/shared/provider-store.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
+import { readCredentialSnapshot, type ImportGuard } from "../extensions/shared/provider-store.ts";
 import { GuiError, object } from "./protocol.ts";
 import { type Code, type Said, said } from "./said.ts";
 
@@ -61,7 +62,7 @@ export class Credentials {
 	/** How many keys are held. */
 	get size(): number { return this.held.size; }
 
-	private forget(handle: string): void {
+	forget(handle: string): void {
 		const entry = this.held.get(handle);
 		if (entry === undefined) return;
 		clearTimeout(entry.timer);
@@ -208,6 +209,13 @@ export class Providers {
 		this.resolve = options.resolve ?? systemResolver;
 	}
 
+	/** Server-only consent snapshot. No route returns these private credential revisions. */
+	importCredentials():Map<string,Revision>{
+		const snapshot=readCredentialSnapshot(this.agent);
+		if(!(snapshot instanceof Map))throw refusal(snapshot.refused);
+		return snapshot;
+	}
+
 	/**
 	 * What the wizard lists (`/api/providers`): the providers models.json defines (never a key:
 	 * where theirs comes from, by a variable's name at most, and whether auth.json holds one), and
@@ -271,21 +279,29 @@ export class Providers {
 	 * the one writer against the revision the page read. The handle is forgotten once the writer
 	 * took it, whatever it answered.
 	 */
-	async save(data: Record<string, unknown>): Promise<{ revision: Revision; replaced: boolean; warnings: Said[] }> {
+	async save(data: Record<string, unknown>, imported?: ProviderDefinition, importGuard?:ImportGuard): Promise<{ revision: Revision; replaced: boolean; warnings: Said[] }> {
 		fields(data, ["id", "revision"], ["definition", "handle", "keyInClear"]);
 		if (typeof data.id !== "string" || typeof data.revision !== "string" || (data.keyInClear !== undefined && data.keyInClear !== true)) throw new GuiError(400, "provider.invalid");
 		if (data.definition === undefined && data.handle === undefined) throw new GuiError(400, "provider.invalid");
-		const definition = data.definition === undefined ? undefined : definitionOf(data.definition);
+		// Only the server's import snapshot may supply private headers. A page's definition has
+		// no credential-bearing fields; ordinary edits retain private fields inside the writer.
+		const definition = imported ?? (data.definition === undefined ? undefined : definitionOf(data.definition));
 		const confirmed = data.keyInClear === true;
 		// The address a key will be sent to: the definition's, or the one models.json holds for a key alone.
-		if (definition !== undefined) await judgeAddress(definition.baseUrl, definition.key !== "none", confirmed, this.resolve);
+		if (definition !== undefined) {
+			// An edit may retain private headers absent from the page's projection.
+			const read = readModels(this.agent);
+			const previous = "refused" in read ? undefined : read.content.providers?.[data.id];
+			const headers = definition.headers ?? (importGuard===undefined&&isRecord(previous)&&previous.baseUrl===definition.baseUrl&&previous.api===definition.api&&isRecord(previous.headers) ? previous.headers : {});
+			await judgeAddress(definition.baseUrl, definition.key !== "none" || Object.keys(headers).length > 0, confirmed, this.resolve);
+		}
 		else {
 			const read = readModels(this.agent);
 			const existing = "refused" in read ? undefined : read.content.providers?.[data.id];
 			if (isRecord(existing) && typeof existing.baseUrl === "string") await judgeAddress(existing.baseUrl, true, confirmed, this.resolve);
 		}
 		const credential = data.handle === undefined ? undefined : this.credentials.take(data.handle, true);
-		const saved = await saveProvider(this.agent, { id: data.id, definition, credential, expected: data.revision as Revision });
+		const saved = await saveProvider(this.agent, { id: data.id, definition, credential, expected: data.revision as Revision, imported:importGuard });
 		if (!saved.ok) throw "refused" in saved ? refusal(saved.refused) : new GuiError(500, "providers.definitionWithoutKey");
 		return { revision: saved.revision, replaced: saved.replaced, warnings: saved.warnings.map((warning) => said(WARNED[warning] as "providers.subscriptionToken")) };
 	}

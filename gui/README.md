@@ -1468,3 +1468,9 @@ lists, `click()`); the mutations are `test/mutations-gui-l9b-page.mjs` and, for 
 `test/mutations-gui-l9b-bindings.mjs`, imported by
 `test/mutations-gui.mjs`. The Chromium end-to-end tests are the witness that the browser's page is
 unchanged.
+
+## Explicit provider import
+
+The Providers panel can scan local tool configurations on a click and import a reviewed candidate.
+The source matrix, supported shapes, bounds and secret handling are documented in [IMPORT.md](IMPORT.md).
+No source file is modified; OAuth uses Sepia’s own login and encrypted ZCode keys are entered again.

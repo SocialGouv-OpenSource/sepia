@@ -467,8 +467,15 @@ describe("the file of the profiles, in a session of a checkout or of a store", (
 });
 
 describe("the credential stores of the other coding tools", () => {
+	for(const mode of ["bypass","acceptEdits","auto","default","plan"]) it(`protects Sepia's private headers and device identity in ${mode}`,async()=>{
+		const {project,agentDir}=place();files(agentDir,{"models.json":"{}", "sepia/login-device.json":"{}"});
+		const loaded=await load(project,mode);
+		for(const tool of ["read","bash"]){const result=await call(loaded,tool,tool==="read"?{path:path.join(agentDir,"models.json")}:{command:`cat '${path.join(agentDir,"models.json")}'`});assert.match(result.refused??"",/^Denied by rule read\(/);}
+		assert.match((await call(loaded,"read",{path:path.join(agentDir,"models.json.123.tmp")})).refused??"",/^Denied by rule read\(/);
+		for(const suffix of ["",".123.tmp"]){const result=await call(loaded,"write",{path:path.join(agentDir,"sepia/login-device.json"+suffix),content:"{}"});assert.match(result.refused??"",/^Denied by rule edit\(/);}
+	});
 	/** The variables each tool reads to move its store, set for the time of a session's start. */
-	const MOVED = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "OPENCODE_DB", "KIMI_CODE_HOME", "KIMI_SHARE_DIR", "ZCODE_DATA_BASE_DIR", "ZCODE_CREDENTIALS_FILE"] as const;
+	const MOVED = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE", "OPENCODE_DB", "KIMI_CODE_HOME", "KIMI_SHARE_DIR", "ZCODE_DATA_BASE_DIR", "ZCODE_CREDENTIALS_FILE"] as const;
 	async function withMoved<T>(values: Partial<Record<(typeof MOVED)[number], string>>, run: () => Promise<T>): Promise<T> {
 		const saved = Object.fromEntries(MOVED.map((name) => [name, process.env[name]]));
 		for (const name of MOVED) {
@@ -492,6 +499,7 @@ describe("the credential stores of the other coding tools", () => {
 		const moved = path.join(realpathSync(root), "moved");
 		const defaults = [
 			".claude/.credentials.json",
+			".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/team.config.toml", ".kimi-code/config.toml", ".config/opencode/opencode.jsonc", ".zcode/v2/provider_config.json",
 			".codex/auth.json",
 			".local/share/opencode/auth.json",
 			".local/share/opencode/opencode.db",
@@ -504,6 +512,7 @@ describe("the credential stores of the other coding tools", () => {
 		].map((relative) => path.join(home, relative));
 		const elsewhere = [
 			"claude/.credentials.json",
+			"claude/settings.json", "codex/config.toml", "codex/team.config.toml", "kimi-code/config.toml", "config/opencode/opencode.jsonc", "explicit/custom.jsonc", "opendir/config.json", "zcode/.zcode/v2/provider_config.json",
 			"codex/auth.json",
 			"xdg/opencode/auth.json",
 			"xdg/opencode/opencode.db",
@@ -514,12 +523,13 @@ describe("the credential stores of the other coding tools", () => {
 			"zcode/.zcode/v2/credentials.json",
 			"zcode-file/creds.json",
 		].map((relative) => path.join(moved, relative));
-		const beside = [".claude/settings.json", ".codex/config.toml", ".kimi-code/config.toml", ".zcode/v2/setting.json", ".local/share/opencode/log/x.log"].map((relative) => path.join(home, relative));
+		const beside = [ ".zcode/v2/setting.json", ".local/share/opencode/log/x.log"].map((relative) => path.join(home, relative));
 		for (const file of [...defaults, ...elsewhere, ...beside]) files(path.dirname(file), { [path.basename(file)]: "secret\n" });
 		const env = {
 			CLAUDE_CONFIG_DIR: path.join(moved, "claude"),
 			CODEX_HOME: path.join(moved, "codex"),
 			XDG_DATA_HOME: path.join(moved, "xdg"),
+			XDG_CONFIG_HOME: path.join(moved, "config"), OPENCODE_CONFIG: path.join(moved, "explicit", "custom.jsonc"), OPENCODE_CONFIG_DIR: path.join(moved, "opendir"),
 			OPENCODE_DB: path.join(moved, "db", "live.sqlite"),
 			KIMI_CODE_HOME: path.join(moved, "kimi-code"),
 			KIMI_SHARE_DIR: path.join(moved, "kimi"),
@@ -569,9 +579,10 @@ describe("the credential stores of the other coding tools", () => {
 		]) assert.ok(rules.includes(rule), `${rule} in ${JSON.stringify(rules)}`);
 		// OpenCode reads a database name that is no absolute path from its data folder.
 		assert.ok(credentialStoreRules({ HOME: "/home/someone", OPENCODE_DB: "other.db" }).includes("read(/home/someone/.local/share/opencode/other.db*)"));
+		assert.ok(credentialStoreRules({HOME:"/home/someone",OPENCODE_CONFIG:"secrets/custom.jsonc"},["/project"]).includes("read(/project/secrets/custom.jsonc)"));
 		// A value that is no absolute path, or none, moves nothing.
 		const plain = credentialStoreRules({ HOME: "/home/someone", CODEX_HOME: "relative/codex", CLAUDE_CONFIG_DIR: "", OPENCODE_DB: ":memory:" });
-		assert.deepEqual(plain.filter((rule) => !rule.startsWith("read(/**/")), ["read(/home/someone/.local/share/opencode/auth.json)", "read(/home/someone/.local/share/opencode/opencode*.db*)"]);
+		assert.deepEqual(plain.filter((rule) => !rule.startsWith("read(/**/")), ["read(/home/someone/.local/share/opencode/auth.json)", "read(/home/someone/.config/opencode/config.json)", "read(/home/someone/.config/opencode/opencode.json)", "read(/home/someone/.config/opencode/opencode.jsonc)", "read(/home/someone/.local/share/opencode/opencode*.db*)"]);
 	});
 });
 

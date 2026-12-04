@@ -31,6 +31,14 @@ const text = (blocks: readonly Block[]): string => blocks.map((block) => block.t
 type Tool = { execute(id: string, params: unknown, signal: AbortSignal | undefined, onUpdate: unknown, ctx: unknown): Promise<{ content: Block[]; details?: unknown }> };
 const TOOLS = { grep: createGrepToolDefinition, find: createFindToolDefinition, ls: createLsToolDefinition };
 
+it("filters plaintext provider configs and private headers from an agent's search results",async()=>{
+	const {project}=place();
+	files(project,{"visible.txt":"NEEDLE visible\n",".claude/settings.json":"NEEDLE import-canary\n",".codex/config.toml":"NEEDLE import-canary\n","opencode.jsonc":"NEEDLE import-canary\n","nested/agent/models.json":"NEEDLE import-canary\n"});
+	const loaded=await load(project,"bypass");
+	const found=await grep(loaded,project,{pattern:"NEEDLE"});
+	assert.match(found.raw,/import-canary/);assert.doesNotMatch(found.returned,/import-canary/);assert.match(found.returned,/NEEDLE visible/);
+});
+
 interface Searched {
 	/** What the model gets. */
 	returned: string;
