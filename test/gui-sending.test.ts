@@ -82,6 +82,141 @@ const action = (row: ElementDouble, words: string) => tagged(row, "button").find
 const newSession = async (p: Page) => { p.element("new").onclick!(); await until(() => !p.element("folder-control").hidden); };
 
 describe("the composer's sending", () => {
+	it("keeps both drafts when a newly listed thread is edited before its creation response, including their images and sends in either order", async () => {
+		for (const originalFirst of [true, false]) {
+			const creating = held(made("t7"));
+			const original = held({ status: 200, body: { delivery: "answered" } });
+			const later = held({ status: 200, body: { delivery: "answered" } });
+			const { p, feed } = await sending({ answer: (url, body) => url === "/api/new" ? creating.answer : url === "/api/command" ? ((body.command as { message: string }).message === "initial prompt" ? original.answer : later.answer) : undefined });
+			write(p, "initial prompt"); enter(p);
+			await until(() => bodies(p, "/api/new").length === 1);
+			write(p, "original draft edited meanwhile");
+			paste(p, [png("original.png")]);
+			await until(() => canvases(p.element("images")) === 1);
+			feed.push({ type: "thread", thread: entry("t7", "Fil 7") });
+			await settled();
+			const threads = await p.module("threads.js") as { openThread(id: string): boolean };
+			assert.equal(threads.openThread("t7"), true);
+			await until(() => !p.element("message").disabled);
+			write(p, "newer draft"); paste(p, [png("later.png")]);
+			await until(() => canvases(p.element("images")) === 1);
+			enter(p);
+			await until(() => commands(p).length === 1);
+			write(p, "newer draft edited meanwhile");
+			creating.release();
+			await until(() => commands(p).length === 2);
+			assert.equal(p.element("message").value, "newer draft edited meanwhile");
+			await newSession(p);
+			assert.equal(threads.openThread("t7"), true);
+			await until(() => !p.element("message").disabled);
+			assert.equal(p.element("message").value, "newer draft edited meanwhile");
+			assert.equal(canvases(p.element("images")), 1);
+			const other = () => rows(p).find((row) => text(row).includes("original draft edited meanwhile"))!;
+			assert.ok(other() !== undefined);
+			action(other(), "Ouvrir")!.onclick!();
+			await until(() => p.element("message").value === "original draft edited meanwhile");
+			assert.equal(canvases(p.element("images")), 1);
+			(originalFirst ? original : later).release(); await settled();
+			(originalFirst ? later : original).release(); await settled();
+			assert.equal(p.element("message").value, "original draft edited meanwhile");
+			assert.equal(canvases(p.element("images")), 1, "an image added after the initial send stays");
+			const newer = rows(p).find((row) => text(row).includes("newer draft edited meanwhile"))!;
+			assert.ok(newer !== undefined);
+			action(newer, "Ouvrir")!.onclick!();
+			await until(() => p.element("message").value === "newer draft edited meanwhile");
+			assert.equal(canvases(p.element("images")), 0, "the image of the later accepted send leaves only its own draft");
+			assert.deepEqual(messages(p), ["newer draft", "initial prompt"]);
+		}
+	});
+
+	it("keeps alternate drafts of one thread when it goes, without offering to send them elsewhere", async () => {
+		for (const onScreen of [true, false]) {
+			const creating = held(made("t7"));
+			const command = held({ status: 200, body: { delivery: "answered" } });
+			const { p, feed } = await sending({ answer: (url) => url === "/api/new" ? creating.answer : url === "/api/command" ? command.answer : undefined });
+			write(p, "initial prompt"); enter(p);
+			await until(() => bodies(p, "/api/new").length === 1);
+			write(p, "original remainder");
+			feed.push({ type: "thread", thread: entry("t7", "Fil 7") }); await settled();
+			const threads = await p.module("threads.js") as { openThread(id: string): boolean };
+			threads.openThread("t7"); await until(() => !p.element("message").disabled);
+			write(p, "later remainder");
+			creating.release(); await until(() => commands(p).length === 1); await settled();
+			if (!onScreen) await newSession(p);
+			feed.push({ type: "gone", id: "t7" }); await settled();
+			command.release(); await settled();
+			if (onScreen) {
+				assert.equal(p.element("message").value, "later remainder");
+				await newSession(p);
+			}
+			assert.equal(rows(p).length, 2);
+			assert.match(text(p.element("aside")), /original remainder/);
+			assert.match(text(p.element("aside")), /later remainder/);
+			for (const row of rows(p)) {
+				assert.equal(action(row, "Ouvrir") === undefined, true);
+				assert.equal(action(row, "Reprendre") === undefined, true);
+			}
+		}
+	});
+
+	it("keeps an uncertain alternate send's identity when opened again and removes only the alternate draft explicitly discarded", async () => {
+		const creating = held(made("t7"));
+		let attempts = 0;
+		const { p, feed } = await sending({ answer: (url) => url === "/api/new" ? creating.answer : url === "/api/command" ? (++attempts === 1 ? { status: 504, body: { error: "pi.silent", params: {}, delivery: "unknown" } } : { status: 200, body: { delivery: "answered" } }) : undefined });
+		write(p, "uncertain initial"); enter(p);
+		await until(() => bodies(p, "/api/new").length === 1);
+		feed.push({ type: "thread", thread: entry("t7", "Fil 7") }); await settled();
+		const threads = await p.module("threads.js") as { openThread(id: string): boolean };
+		threads.openThread("t7"); await until(() => !p.element("message").disabled);
+		write(p, "keep this other draft");
+		creating.release(); await until(() => rows(p).some((row) => text(row).includes("peut-être parti")));
+		action(rows(p)[0], "Ouvrir")!.onclick!(); await until(() => p.element("message").value === "uncertain initial");
+		enter(p); await until(() => commands(p).length === 2); await settled();
+		assert.equal(bodies(p, "/api/command")[0].send, bodies(p, "/api/command")[1].send);
+		assert.equal(p.element("message").value, "");
+		assert.equal(rows(p).length, 1);
+		assert.match(text(rows(p)[0]), /keep this other draft/);
+		action(rows(p)[0], "Retirer")!.onclick!();
+			await until(() => rows(p).length === 0);
+		await newSession(p); threads.openThread("t7"); await until(() => !p.element("message").disabled);
+		assert.equal(p.element("message").value, "");
+	});
+
+	it("keeps an earlier notification waiting for every image gesture at its order, including a failed native bridge", async () => {
+		let one!: () => void, two!: () => void;
+		const first = new Promise<void>((resolve) => { one = resolve; });
+		const second = new Promise<void>((resolve) => { two = resolve; });
+		const { p, app, feed } = await sending({ window: true, bring: async () => { await second; throw new Error("bridge unavailable"); } });
+		app.emit("sepia:fil", "n");
+		paste(p, [png("bad.png", { decoded: first, unreadable: true })]);
+		paste(p, []);
+		feed.push({ type: "thread", thread: entry("n", "Fil 3") }); await settled();
+		one(); await settled(); await settled();
+		assert.deepEqual(bodies(p, "/api/events"), [], "the second earlier gesture is still pending");
+		two(); await until(() => bodies(p, "/api/events").length === 1);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n" }]);
+	});
+
+	it("applies later explicit choices during older image gestures and their completion never overtakes a later pending choice", async () => {
+		for (const window of [false, true]) {
+			let release!: () => void;
+			const decoded = new Promise<void>((resolve) => { release = resolve; });
+			const image = Buffer.from("\x89PNG\r\n\x1a\nthe rest", "latin1").toString("base64");
+			const { p, feed } = await sending({ window, threads: [entry("a", "Fil 1"), entry("b", "Fil 2")], bring: async () => { await decoded; return { images: [{ mimeType: "image/png", data: image }], ignored: 0 }; } });
+			const threads = await p.module("threads.js") as { openThread(id: string): boolean; selectedThread(): string; notificationClicked(id: string): void };
+			threads.openThread("a"); await until(() => !p.element("message").disabled);
+			paste(p, window ? [] : [png("slow.png", { decoded })]);
+			threads.openThread("b"); await settled();
+			assert.equal(threads.selectedThread(), "b");
+			threads.notificationClicked("later");
+			release(); await settled(); await settled();
+			feed.push({ type: "thread", thread: entry("later", "Fil 3") });
+			await until(() => threads.selectedThread() === "later");
+			threads.openThread("a"); await until(() => !p.element("message").disabled);
+			assert.equal(canvases(p.element("images")), 1);
+		}
+	});
+
 	// b4 H1, F8: a failed /api/new while a newer draft holds text.
 	it("keeps a first send that made no thread apart when another draft took its place, never over newer text; « Reprendre » sets that one aside in turn, nothing cleared", async () => {
 		const refusal = held({ status: 500, body: { error: "server.error", params: {}, delivery: "refused" } });
@@ -506,6 +641,37 @@ describe("the composer's sending", () => {
 		assert.equal(p.element("message").value, "");
 		action(rows(p).find((row) => text(row).includes("écrit dans Fil 2"))!, "Retirer")!.onclick!();
 		await until(() => rows(p).length === 2);
+	});
+
+	it("counts each collided draft once at the send bound after swapping them, without dropping either", async () => {
+		const creating = held(made("t7"));
+		let starts = 0;
+		const { p, feed, composer } = await sending({ answer: (url) => url === "/api/new" ? (++starts === 1 ? creating.answer : new Promise<Answer>(() => {})) : url === "/api/command" ? new Promise<Answer>(() => {}) : undefined });
+		write(p, "initial pending"); enter(p);
+		await until(() => bodies(p, "/api/new").length === 1);
+		feed.push({ type: "thread", thread: entry("t7", "Fil 7") }); await settled();
+		const threads = await p.module("threads.js") as { openThread(id: string): boolean };
+		threads.openThread("t7"); await until(() => !p.element("message").disabled);
+		write(p, "later pending"); enter(p);
+		await until(() => commands(p).length === 1);
+		creating.release(); await until(() => commands(p).length === 2);
+			assert.equal(rows(p).length, 1, "the alternate is shown as soon as the creation response assigns it");
+		action(rows(p)[0], "Ouvrir")!.onclick!(); await until(() => p.element("message").value === "initial pending");
+		await newSession(p);
+		const most = composer.OPEN_SENDS ?? 8;
+		for (let at = 0; at < most - 2; at++) {
+			write(p, `other pending ${at}`); enter(p);
+			await until(() => bodies(p, "/api/new").length === at + 2);
+			await newSession(p);
+		}
+		write(p, "one too many"); enter(p); await settled();
+		assert.equal(bodies(p, "/api/new").length, most - 1);
+		assert.equal(commands(p).length, 2);
+		assert.equal(text(p.element("error")), String(FR["composer.tooManyOpen"]).replace("{max}", String(most)));
+		assert.match(text(p.element("aside")), /later pending/);
+		assert.equal(p.element("message").value, "one too many");
+			threads.openThread("t7"); await until(() => !p.element("message").disabled);
+			assert.equal(p.element("message").value, "initial pending");
 	});
 
 	it("refuses a send once OPEN_SENDS drafts hold a send under way or are kept apart, saying why, and drops nothing", async () => {

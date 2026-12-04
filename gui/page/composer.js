@@ -58,6 +58,8 @@ onLanguage(() => { STARTING = t("composer.starting"); });
  * included (`aside`): past it a send is refused, saying why, and nothing is ever dropped to make room.
  */
 export const OPEN_SENDS = 8;
+/** Retirement evidence is local to each pending creation, bounded even under thread churn. */
+export const CREATION_RETIREMENTS = 256;
 /**
  * The times of a send, in milliseconds. `late`: from its start, the composer says how long it has
  * waited. `making`: the bound of a first send's `/api/new`, past the server's own (the start of a
@@ -86,7 +88,7 @@ function newDraft(home) {
 const byThread = new Map();
 /** The new session's draft: what « Nouvelle session » opens. */
 let fresh;
-/** The drafts of no live thread that are not the new session's: a new session's whose first send went on while another was opened, one set aside, a thread gone's. */
+/** Drafts outside their usual slot: a displaced new draft, a gone thread's, or an alternate draft of a thread listed before its creation response. */
 const loose = new Set();
 /** The draft the composer shows; the field writes to it, and to nothing else. */
 let onScreen;
@@ -101,6 +103,7 @@ let stamp = 0;
 const hasContent = (draft) => draft.text !== "" || draft.images.length > 0 || draft.preparing > 0;
 /** Whether the last send of a draft did not end well: not sent, or sent with no answer. */
 const unresolved = (draft) => draft.outcome?.kind === "unsent" || draft.outcome?.kind === "uncertain";
+const retained = (draft) => hasContent(draft) || draft.send !== undefined || unresolved(draft);
 /** A draft changed in a way the strip of the drafts kept apart says: first there, and on it again if the user had taken it off. */
 function touch(draft) { draft.order = ++stamp; draft.dismissed = false; }
 
@@ -108,19 +111,20 @@ function touch(draft) { draft.order = ++stamp; draft.dismissed = false; }
  * Whether a draft is kept apart, on the strip « Envois en suspens » (`#aside`): every draft not on
  * screen whose content or send the user could otherwise not find. A thread's draft is found in its
  * thread: it is on the strip while its send is late, or its last one did not end well, until the user
- * takes it off. The new session's draft is found by « Nouvelle session ». Any other — a new
+ * takes it off. An alternate thread draft stays on the strip while it holds content, a send or an unresolved outcome, since
+ * the thread's slot holds another draft. The new session's draft is found by « Nouvelle session ». Any other — a new
  * session's draft whose first send goes on, or was set aside, a thread gone's — is on it as long as
- * it holds anything, which a send under way or one that did not end well always leaves it.
+ * it holds anything or an unresolved send, even if its editable content was cleared meanwhile.
  */
 function keptApart(draft) {
 	if (draft === onScreen) return false;
-	if (draft.home.kind === "thread") return !draft.dismissed && (draft.send?.late === true || unresolved(draft));
-	// A send under way from it, or one that did not end well, left its text in it.
-	return hasContent(draft);
+	if (draft.home.kind === "thread") return loose.has(draft) ? retained(draft) : !draft.dismissed && (draft.send?.late === true || unresolved(draft));
+	// Clearing the editable text does not acknowledge the result of an earlier send.
+	return retained(draft);
 }
 /** The drafts kept apart, the latest changed first. */
 function aside() {
-	return [...byThread.values(), ...loose].filter(keptApart).sort((a, b) => b.order - a.order);
+	return [...new Set([...byThread.values(), ...loose])].filter(keptApart).sort((a, b) => b.order - a.order);
 }
 /** How many drafts hold a send under way or are kept apart: OPEN_SENDS at most before a send is refused. */
 function openCount() { return new Set([...[...pending].map((send) => send.draft), ...aside()]).size; }
@@ -203,7 +207,7 @@ function drawAside() {
 			item.append(images);
 		}
 		const actions = make("div", { class: "actions" });
-		if (draft.home.kind === "thread") actions.append(linkish(t("aside.open"), () => { if (!openThread(draft.home.id)) throw new Error(t("aside.notListed")); }));
+		if (draft.home.kind === "thread") actions.append(linkish(t("aside.open"), () => openKept(draft)));
 		if (draft.home.kind === "new" && draft.send === undefined) actions.append(linkish(t("aside.resume"), () => resume(draft)));
 		if (draft.text !== "") actions.append(copyButton(draft.text));
 		if (draft.send === undefined) actions.append(linkish(t("aside.remove"), () => takeOff(draft)));
@@ -216,6 +220,7 @@ const linkish = (label, run) => { const node = button(label, run); set(node, "cl
 
 /** What the composer says of the send of the draft on screen, and the strip of the drafts kept apart. */
 function drawSending() {
+	for (const draft of loose) if (!retained(draft)) loose.delete(draft);
 	const state = stateOf(onScreen);
 	// The line holds nothing while there is nothing to say, and is not drawn then (style.css).
 	putText($("send-state"), state);
@@ -263,12 +268,13 @@ export function composeFor(id) {
  */
 export function threadGone(id, entry) {
 	sent.delete(id);
+	looseGone(id, entry);
 	const draft = byThread.get(id);
 	if (draft === undefined) return;
 	byThread.delete(id);
 	draft.home = { kind: "gone", id, entry: entry ?? draft.home.entry };
 	// A draft that holds nothing goes with its thread: a send under way leaves its text in it.
-	if (hasContent(draft)) { loose.add(draft); touch(draft); }
+	if (retained(draft)) { loose.add(draft); touch(draft); }
 	if (draft === onScreen) composeFor(undefined);
 	else drawSending();
 }
@@ -280,11 +286,12 @@ export function threadGone(id, entry) {
  */
 export function leftBehind(id, entry) {
 	sent.delete(id);
+	looseGone(id, entry);
 	const draft = byThread.get(id);
 	byThread.delete(id);
 	if (draft === undefined) { composeFor(undefined); return false; }
 	draft.home = { kind: "gone", id, entry };
-	if (!hasContent(draft)) { composeFor(undefined); return false; }
+	if (!retained(draft)) { composeFor(undefined); return false; }
 	loose.add(draft);
 	touch(draft);
 	running = false;
@@ -293,6 +300,18 @@ export function leftBehind(id, entry) {
 	showKeys();
 	drawSending();
 	return true;
+}
+
+/** Every alternate draft follows the same thread's disappearance as the draft in its composer. */
+function looseGone(id, entry) {
+	for (const sending of pending) if (sending.retired !== undefined) {
+		if (sending.retired.size < CREATION_RETIREMENTS || sending.retired.has(id)) sending.retired.set(id, entry);
+		else sending.retirementOverflow = true;
+	}
+	for (const draft of loose) if (draft.home.kind === "thread" && draft.home.id === id) {
+		draft.home = { kind: "gone", id, entry: entry ?? draft.home.entry };
+		touch(draft);
+	}
 }
 
 /** What the line under the bar says of a thread gone whose draft is on screen: a send to it under way, or of unknown fate; what stays; nothing. */
@@ -459,6 +478,7 @@ async function deliver(sending, thread) {
 	const command = promptOf(sending.text, sending.images);
 	if (sending.behavior !== undefined) command.streamingBehavior = sending.behavior;
 	bound(sending, SEND_TIMES.command, thread);
+	drawSending();
 	try {
 		await api("command", { thread, command, send: sending.id }, sending.abort.signal);
 	} catch (cause) {
@@ -521,21 +541,39 @@ function settle(sending, outcome) {
  */
 async function firstSend(sending, chosen) {
 	const draft = sending.draft;
+	sending.retired = new Map();
 	const choice = choose();
 	bound(sending, SEND_TIMES.making);
 	let made;
 	try { made = await startThread(chosen.choice, sending.abort.signal); } catch (cause) {
 		// No prompt was sent, whatever stopped it; a thread made while the page stopped waiting is listed, empty.
+		sending.retired = undefined;
 		settle(sending, sending.timedOut ? { kind: "unsent", why: "composer.madeLate" } : cause?.said === undefined ? { kind: "unsent", why: "composer.noAnswer" } : { kind: "unsent", said: cause.said });
 		// The home folder, or another the server asks about, waits for the user's word in the folder's popover — of this draft alone.
 		if (cause?.status === 428 && typeof chosen.choice.path === "string" && draft === onScreen) askConfirmation(chosen, cause.said ?? cause.message);
 		return;
 	}
+	const retired = sending.retired.has(made.id);
+	const retiredEntry = sending.retired.get(made.id);
+	sending.retired = undefined;
+	if (retired) {
+		draft.home = { kind: "gone", id: made.id, entry: retiredEntry ?? made };
+		if (fresh === draft) { fresh = undefined; }
+		loose.add(draft);
+		settle(sending, { kind: "unsent", why: "threads.goneElsewhere" });
+		return;
+	}
+	if (sending.retirementOverflow) {
+		settle(sending, { kind: "unsent", why: "composer.creationUnverified" });
+		return;
+	}
 	// The thread is made: a bound the page reached meanwhile stopped nothing, and the prompt has a bound of its own.
 	if (sending.timedOut) { sending.timedOut = false; sending.abort = new AbortController(); }
 	draft.home = { kind: "thread", id: made.id, entry: undefined };
-	byThread.set(made.id, draft);
-	loose.delete(draft);
+	// Attention can list this thread before /api/new answers. A draft already written there owns
+	// its slot; this original draft remains separate, including its send, edits and image identities.
+	if (!byThread.has(made.id)) { byThread.set(made.id, draft); loose.delete(draft); }
+	else { loose.add(draft); touch(draft); }
 	const shown = draft === onScreen;
 	if (fresh === draft) fresh = undefined;
 	// Shown while the send, a choice, still stands (select holds it to that); else, where the draft was on
@@ -561,9 +599,20 @@ function resume(draft) {
 	openDraft(draft.folder, false, true, choose());
 }
 
-/** « Retirer »: a draft no send of which is under way leaves the strip; a thread's stays in its thread, any other goes. */
+/** Opens this exact thread draft; a different draft in its slot is kept apart, never overwritten. */
+function openKept(draft) {
+	const id = draft.home.id;
+	if (entryOf(id) === undefined) throw new Error(t("aside.notListed"));
+	const before = byThread.get(id);
+	if (before !== undefined && before !== draft) { loose.add(before); touch(before); }
+	byThread.set(id, draft);
+	loose.delete(draft);
+	openThread(id);
+}
+
+/** « Retirer »: a settled draft leaves the strip; the draft in a thread's slot stays there, an alternate or other loose draft goes. */
 function takeOff(draft) {
-	if (draft.home.kind === "thread") draft.dismissed = true;
+	if (draft.home.kind === "thread" && !loose.has(draft)) draft.dismissed = true;
 	else loose.delete(draft);
 	drawSending();
 }
@@ -635,7 +684,7 @@ export function onKey(event) {
  * said, and why. Images it takes are a writing in the composer, as text typed is, once one of them
  * joins the draft (`provisionalWriting`); what it refuses, at once or once read, is none.
  */
-async function add(draft, files, ignored = 0) {
+async function add(draft, files, ignored = 0, gesture) {
 	if (draft === undefined) return;
 	const images = files.filter(isImage);
 	const taken = images.slice(0, Math.max(0, MAX_IMAGES - draft.images.length - draft.preparing));
@@ -643,7 +692,7 @@ async function add(draft, files, ignored = 0) {
 	const notImages = files.length - images.length + ignored;
 	if (notImages > 0) said.push(t("composer.notImages", { count: notImages }));
 	if (taken.length < images.length) said.push(t("composer.tooManyImages", { max: MAX_IMAGES, count: images.length - taken.length }));
-	const chose = taken.length > 0 ? provisionalWriting() : undefined;
+	const chose = gesture ?? (taken.length > 0 ? provisionalWriting() : undefined);
 	draft.preparing += taken.length;
 	if (onScreen === draft) showImages();
 	let joined = false;
@@ -682,12 +731,19 @@ const addressesOf = (event) => String(event.dataTransfer?.getData?.("text/uri-li
  * image is a paste of text.
  */
 async function fromTheWindow(draft, kind) {
-	const { files, ignored } = await brought(kind);
-	if (files.length === 0 && ignored === 0) {
-		if (kind === "drop") error(DROPPED_ADDRESS.unread);
-		return;
+	// The native bridge may answer after another choice: its gesture belongs before that choice.
+	const gesture = provisionalWriting();
+	try {
+		const { files, ignored } = await brought(kind);
+		if (files.length === 0 && ignored === 0) {
+			if (kind === "drop") error(DROPPED_ADDRESS.unread);
+			return;
+		}
+		await add(draft, files, ignored, gesture);
+	} finally {
+		// Also release a failed bridge or one that brought no usable image. Settling is idempotent.
+		gesture(false);
 	}
-	await add(draft, files, ignored);
 }
 
 /**

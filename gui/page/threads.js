@@ -150,23 +150,25 @@ export function writing() {
 }
 
 /**
- * Images the composer is making ready, not yet a writing: a choice is not applied meanwhile, and a
- * notification clicked whose thread is listed meanwhile waits (`clickedListed`).
+ * Images being prepared, counted by the choice current at their gesture. They hold only choices
+ * made before that gesture: a later explicit choice remains free to show another thread.
  */
-let provisional = 0;
+const provisional = new Map();
 /**
  * A gesture that brings images to the composer (a paste, a drop, the window's): a writing once one
  * of them joins the draft. What it returns settles it — `true`, an image joined: the writing is made;
  * `false`, none did: no choice was made, and a notification clicked before it stands again.
  */
 export function provisionalWriting() {
-	provisional++;
+	const choice = choices;
+	provisional.set(choice, (provisional.get(choice) ?? 0) + 1);
 	let settled = false;
 	return (taken) => {
 		if (settled) return;
 		settled = true;
-		provisional--;
-		if (taken) writing();
+		const left = provisional.get(choice) - 1;
+		if (left === 0) provisional.delete(choice); else provisional.set(choice, left);
+		if (taken && choices === choice) writing();
 		clickedListed();
 	};
 }
@@ -179,7 +181,7 @@ export function provisionalWriting() {
  */
 export function stands(choice, continuing = false) {
 	if (choice === BY_THE_PAGE) return clicksAlone;
-	return (choice === choices && provisional === 0) || (continuing && choice === moved);
+	return (choice === choices && !provisional.has(choice)) || (continuing && choice === moved);
 }
 
 /**
@@ -205,7 +207,7 @@ function clickedListed() {
 	const thread = clicked === undefined ? undefined : threads.get(clicked.id);
 	if (thread === undefined) return;
 	// Images being made ready may be no writing: the click waits for them, while no other choice was made.
-	if (provisional > 0 && clicked.choice === choices) return;
+	if (provisional.has(clicked.choice) && clicked.choice === choices) return;
 	const { choice } = clicked;
 	clicked = undefined;
 	select(thread.id, nameOf(thread), choice).catch(error);

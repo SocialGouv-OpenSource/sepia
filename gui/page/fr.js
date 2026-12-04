@@ -556,6 +556,7 @@ export const FR = Object.freeze({
 	"composer.noAnswerInTime": "pas de réponse à temps.",
 	"composer.refused": "la demande a été refusée.",
 	"composer.madeLate": "la session n’a pas répondu à temps ; une session vide a peut-être été créée.",
+	"composer.creationUnverified": "trop de sessions ont changé pendant cette création ; rien n’a été envoyé. Une session vide peut figurer dans la liste.",
 	"composer.tooManyOpen": "{max} envois sont en suspens : ouvrez, reprenez ou retirez-en un avant d’en envoyer un autre.",
 	"aside.title": {"one":"{count} envoi en suspens","other":"{count} envois en suspens"},
 	"aside.toThread": "vers {name}",

@@ -557,6 +557,7 @@ export const EN = Object.freeze({
 	"composer.noAnswerInTime": "no answer in time.",
 	"composer.refused": "the request was refused.",
 	"composer.madeLate": "the session did not answer in time; an empty session may have been made.",
+	"composer.creationUnverified": "too many sessions changed while this session was being created; nothing was sent. An empty session may be listed.",
 	"composer.tooManyOpen": "{max} sends are on hold: open, resume or remove one before sending another.",
 	"aside.title": {"one":"{count} send on hold","other":"{count} sends on hold"},
 	"aside.toThread": "to {name}",

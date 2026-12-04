@@ -884,9 +884,11 @@ the page shows takes a number when it starts: a click (a row, the rail, a result
 session »), a key (Alt+Maj+↓ ↑, F2, Ctrl+N), a notification clicked, a draft's first send, which makes
 a thread; and writing in the composer — text typed, an image pasted, dropped or brought by the window
 that the composer takes — is a choice too, of what it shows (a file it refuses, no image taken, is
-none): the images of a gesture are a writing once one of them joins the draft; while they are read no
-choice stands and a notification clicked whose thread is listed meanwhile waits, then is selected if
-none joined (`provisionalWriting`). A choice is applied (`select`, `openDraft`, every caller goes
+none): the images of a gesture are a writing once one of them joins the draft; while they are read,
+choices made before that gesture cannot take the screen. A notification whose thread is listed
+meanwhile waits, and is selected if no image joined (`provisionalWriting`). Later explicit choices are
+free to change the screen, and completion of an older image gesture cannot supersede them. Native
+image gestures take their order before waiting for the desktop bridge. A choice is applied (`select`, `openDraft`, every caller goes
 through them) only while no later one was made, so that a choice that completes late or one the page
 keeps never overrides a later choice of the user's. A saved session whose `/api/open` answers after
 another choice is opened as a thread of its own, listed in the panel, not shown (F2 on it renames
@@ -894,7 +896,13 @@ nothing then). The thread a draft's first send makes (`/api/new`) is shown with 
 user wrote in it while it was made included, which stays once the prompt is sent — unless a later
 choice was made meanwhile (a session opened, a notification clicked): it is then listed, not shown,
 the prompt is sent to it all the same, and what the draft held besides the text and the images sent
-is found in that thread's composer. A draft's first send is bound to the draft it started from: that
+is found in that thread's composer. If attention already listed the new thread and the user wrote
+another draft there before `/api/new` answered, both drafts keep their identities. The draft already
+in the thread keeps its slot; the original draft stays on the strip. « Ouvrir » of either alternate
+draft swaps that exact draft into the thread's composer, keeping the displaced one on the strip.
+Each send settles on its own draft, including its retry name, text revision and image identities;
+when the thread disappears, all its drafts become copy-only. « Retirer » of an alternate draft
+discards that draft alone. A draft's first send is bound to the draft it started from: that
 draft becomes the thread's, and only from it are the text and the images sent taken once pi took them;
 a new session's draft opened while it is being made is another draft, empty, which the send never
 touches, whatever it holds, and the one being sent is kept apart on the strip. Where `/api/new` fails,
