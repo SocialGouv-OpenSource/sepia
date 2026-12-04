@@ -27,7 +27,7 @@ func ExitStatus(err error) int {
 // named by the path the kernel reaches. A link to a folder is that folder.
 func RealFolder(folder string) (string, error) {
 	if folder == "" {
-		return "", errors.New("aucun dossier n'a été répondu")
+		return "", Error("carrier.noFolder", nil)
 	}
 	absolute, err := filepath.Abs(folder)
 	if err != nil {
@@ -35,10 +35,10 @@ func RealFolder(folder string) (string, error) {
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
-		return "", fmt.Errorf("%s n'est pas ouvrable : %v", folder, err)
+		return "", WrappedError("carrier.folderCannotOpen", map[string]any{"value1": folder, "value2": err}, err)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s n'est pas un dossier", folder)
+		return "", Error("carrier.notFolder", map[string]any{"value1": folder})
 	}
 	return filepath.EvalSymlinks(absolute)
 }
@@ -77,20 +77,20 @@ func DataRootFolder(path string) error {
 }
 
 func privateKind(path string, info fs.FileInfo, folder bool) error {
-	what := "un fichier ordinaire"
+	what := Error("carrier.fileKind", nil)
 	chmod := "chmod 600"
 	if folder {
-		what = "un dossier"
+		what = Error("carrier.folderKind", nil)
 		chmod = "chmod 700"
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
-		return fmt.Errorf("%s est un lien symbolique, et non %s : rien n'est lancé, et il est laissé tel quel", path, what)
+		return Error("carrier.privateLink", map[string]any{"value1": path, "value2": what})
 	}
 	if folder && !info.IsDir() || !folder && !info.Mode().IsRegular() {
-		return fmt.Errorf("%s n'est pas %s : rien n'est lancé, et il est laissé tel quel", path, what)
+		return Error("carrier.privateWrongKind", map[string]any{"value1": path, "value2": what})
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s est accessible au-delà de son propriétaire (mode %04o) : rien n'est lancé, et rien n'y est touché. `%s %s` lui rend ses droits privés", path, info.Mode().Perm(), chmod, path)
+		return Error("carrier.privateLoose", map[string]any{"value1": path, "value2": fmt.Sprintf("%04o", info.Mode().Perm()), "value3": chmod, "value4": path})
 	}
 	return nil
 }
@@ -101,15 +101,38 @@ func OpenPrivate(path string, flags int) (*os.File, error) {
 	file, err := OpenOwn(path, flags)
 	var refused *NotOwn
 	if errors.As(err, &refused) {
-		return nil, fmt.Errorf("%s : rien n'est lancé, et il est laissé tel quel%s", refused.What, refused.Remedy)
+		return nil, WrappedError("carrier.privateStopped", map[string]any{"value1": refused.parts["what"], "value2": refused.parts["remedy"]}, refused)
 	}
 	return file, err
 }
 
 // NotOwn is a file OpenOwn refuses: what it is, and what gives it back to the user.
-type NotOwn struct{ What, Remedy string }
+type NotOwn struct {
+	What, Remedy string
+	parts        map[string]any
+}
 
-func (refused *NotOwn) Error() string { return refused.What + refused.Remedy }
+func (refused *NotOwn) Error() string {
+	if refused.parts == nil {
+		return refused.What + refused.Remedy
+	}
+	return ProcessText("carrier.notOwn", refused.parts)
+}
+func (refused *NotOwn) Unwrap() error {
+	if refused.parts == nil {
+		return nil
+	}
+	return Error("carrier.notOwn", refused.parts)
+}
+
+func notOwn(what, remedy string, params map[string]any) *NotOwn {
+	explanation := Error(what, params)
+	var fix any = ""
+	if remedy != "" {
+		fix = Error(remedy, params)
+	}
+	return &NotOwn{What: explanation.Error(), Remedy: fmt.Sprint(fix), parts: map[string]any{"what": explanation, "remedy": fix}}
+}
 
 // OpenOwn opens a file the launcher keeps for the user, and judges it by the descriptor it
 // opened: a link at its place is not followed, a fifo or a device does not block the open, and
@@ -129,16 +152,16 @@ func OpenOwn(path string, flags int) (*os.File, error) {
 	var refused *NotOwn
 	switch held, _ := info.Sys().(*syscall.Stat_t); {
 	case !info.Mode().IsRegular():
-		refused = &NotOwn{What: fmt.Sprintf("%s n'est pas un fichier ordinaire", path)}
+		refused = notOwn("carrier.notRegular", "", map[string]any{"value1": path})
 	// A second name is said before a mode: `chmod` on this name would change the other name's file.
 	case held == nil || held.Nlink != 1:
 		links := uint64(0)
 		if held != nil {
 			links = uint64(held.Nlink)
 		}
-		refused = &NotOwn{What: fmt.Sprintf("%s porte %d noms (un lien dur) : l'écrire écrirait aussi un autre fichier", path, links), Remedy: fmt.Sprintf(". Retirez ce nom (`rm %s`) : il sera refait", path)}
+		refused = notOwn("carrier.hardLinked", "carrier.removeName", map[string]any{"value1": path, "value2": links})
 	case info.Mode().Perm()&0o077 != 0:
-		refused = &NotOwn{What: fmt.Sprintf("%s est accessible au-delà de son propriétaire (mode %04o)", path, info.Mode().Perm()), Remedy: fmt.Sprintf(". `chmod 600 %s` lui rend ses droits privés", path)}
+		refused = notOwn("carrier.looseFile", "carrier.chmodFile", map[string]any{"value1": path, "value2": fmt.Sprintf("%04o", info.Mode().Perm())})
 	}
 	if refused != nil {
 		file.Close()

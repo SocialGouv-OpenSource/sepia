@@ -1,4 +1,5 @@
 import { mutations as sessionProfileMutations } from "./mutations-u3-session-profiles.mjs";
+import { mutations as u4CarrierMutations } from "./mutations-u4-carrier.mjs";
 /**
  * Defects planted by scripts/mutate.mjs. Each one removes or weakens a single guard and names
  * the test that must notice. `find` must occur exactly once in `file`.
@@ -47,6 +48,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...lotU4,
+	...u4CarrierMutations,
 	...guiMutations,
 	...lotU2b,
 	...lotU0Idsext,
@@ -1366,8 +1368,8 @@ export const mutations = [
 	{
 		name: "the carrier lists its own commands without gui for a word it does not know",
 		file: "carrier/main.go",
-		find: "\treturn say(fmt.Sprintf(\"sepia self: %q is not known: %s\", words[0], ownCommandList()))",
-		replace: "\treturn say(fmt.Sprintf(\"sepia self: %q is not known: verify, path, version or gc\", words[0]))",
+		find: "\treturn say(instance.ProcessText(\"carrier.unknownCommand\", map[string]any{\"value1\": fmt.Sprintf(\"%q\", words[0]), \"value2\": ownCommandList()}))\n",
+		replace: "\treturn say(instance.ProcessText(\"carrier.unknownCommand\", map[string]any{\"value1\": fmt.Sprintf(\"%q\", words[0]), \"value2\": \"verify, path, version or gc\"}))\n",
 		expect: "TestTheCarrierSaysItsOwnCommandsOneWay",
 		runner: "go",
 	},
@@ -1390,7 +1392,7 @@ export const mutations = [
 	{
 		name: "self gui is said to start pi",
 		file: "carrier/main.go",
-		find: "\t\treturn \"the local interface\"",
+		find: "\t\treturn instance.ProcessText(\"carrier.localInterface\", nil)",
 		replace: "\t\treturn \"pi\"",
 		expect: "TestARefusalBeforeTheStartNamesWhatIsNotStarted",
 		runner: "go",

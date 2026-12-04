@@ -4,7 +4,6 @@ package instance
 // for every start, and the desktop for the lock of the user's interface.
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,16 +43,16 @@ func FirstPairs(from []string) map[string]string {
 func DataRoot() (string, error) {
 	if named := os.Getenv("XDG_DATA_HOME"); named != "" {
 		if !filepath.IsAbs(named) {
-			return "", errors.New("XDG_DATA_HOME is " + named + ", which is not an absolute path")
+			return "", Error("carrier.dataRelative", map[string]any{"value1": named})
 		}
 		return filepath.Join(named, "sepia"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", errors.New("there is no home directory to keep a store in: " + err.Error())
+		return "", Error("carrier.noHome", map[string]any{"value1": err})
 	}
 	if !filepath.IsAbs(home) {
-		return "", errors.New("the home directory is " + home + ", which is not an absolute path")
+		return "", Error("carrier.homeRelative", map[string]any{"value1": home})
 	}
 	return filepath.Join(home, ".local", "share", "sepia"), nil
 }

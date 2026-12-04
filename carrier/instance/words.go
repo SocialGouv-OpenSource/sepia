@@ -12,7 +12,7 @@ import (
 
 type Translation struct{ EN, FR string }
 
-var catalogues = []map[string]Translation{desktopWords}
+var catalogues = []map[string]Translation{desktopWords, carrierWords}
 var placeholders = regexp.MustCompile(`\{[a-zA-Z][a-zA-Z0-9]*\}`)
 
 // ProcessLanguage resolves an explicit process choice before its locale, without global state.

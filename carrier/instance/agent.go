@@ -41,7 +41,7 @@ func agentAsWritten(data string, env []string, base string) (string, error) {
 	if home == "" && (agent == "~" || strings.HasPrefix(agent, "~/")) {
 		account, err := user.Current()
 		if err != nil {
-			return "", fmt.Errorf("le dossier d'agent %s nomme le dossier personnel, que ni HOME ni la base des comptes ne donnent : %v", agent, err)
+			return "", Error("carrier.agentHomeAbsent", map[string]any{"value1": agent, "value2": err})
 		}
 		home = account.HomeDir
 	}
@@ -53,7 +53,7 @@ func agentAsWritten(data string, env []string, base string) (string, error) {
 	case strings.HasPrefix(agent, "file://"):
 		path, err := fileURLPath(agent)
 		if err != nil {
-			return "", fmt.Errorf("le dossier d'agent %s n'est pas lisible : %v", agent, err)
+			return "", Error("carrier.agentPathUnreadable", map[string]any{"value1": agent, "value2": err})
 		}
 		agent = path
 	}
@@ -81,13 +81,13 @@ func fileURLPath(named string) (string, error) {
 		return "", err
 	}
 	if host := strings.ToLower(parsed.Host); host != "" && host != "localhost" {
-		return "", fmt.Errorf("l'hôte %q d'une URL de fichier n'est pas celui de cette machine", parsed.Host)
+		return "", Error("carrier.fileURLHost", map[string]any{"value1": fmt.Sprintf("%q", parsed.Host)})
 	}
 	if strings.Contains(strings.ToLower(parsed.EscapedPath()), "%2f") {
-		return "", errors.New("une URL de fichier ne porte pas de barre oblique encodée")
+		return "", Error("carrier.fileURLEncodedSlash", nil)
 	}
 	if !utf8.ValidString(parsed.Path) {
-		return "", errors.New("le chemin d'une URL de fichier n'est pas de l'UTF-8")
+		return "", Error("carrier.fileURLUTF8", nil)
 	}
 	if parsed.Path == "" {
 		// `file://` alone is the root.
@@ -121,7 +121,7 @@ func usersFolders(data string, create bool) (string, error) {
 	apps := filepath.Join(data, "run")
 	if root := os.Getenv("XDG_RUNTIME_DIR"); root != "" {
 		if !filepath.IsAbs(root) {
-			return "", fmt.Errorf("XDG_RUNTIME_DIR est %s, qui n'est pas un chemin absolu", root)
+			return "", Error("carrier.runtimeRelative", map[string]any{"value1": root})
 		}
 		apps = filepath.Join(root, "sepia")
 	}
@@ -132,7 +132,7 @@ func usersFolders(data string, create bool) (string, error) {
 		return apps, nil
 	}
 	if err := os.MkdirAll(apps, 0o700); err != nil {
-		return "", fmt.Errorf("%s ne peut pas être fait : %v", apps, err)
+		return "", Error("carrier.cannotMakeFolder", map[string]any{"value1": apps, "value2": err})
 	}
 	if err := PrivateFolder(apps); err != nil {
 		return "", err
@@ -155,7 +155,7 @@ func GuiFolder(data, agent string, create bool) (string, error) {
 		return dir, nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("%s ne peut pas être fait : %v", dir, err)
+		return "", Error("carrier.cannotMakeFolder", map[string]any{"value1": dir, "value2": err})
 	}
 	BetweenTheLooks(dir)
 	// Another start may have made it, or made it loose, since the look above.

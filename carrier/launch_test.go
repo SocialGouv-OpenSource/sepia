@@ -47,6 +47,8 @@ const openerWroteAll = `printf 'ended\n' >> "$FAKE_OPENER_ENDED"`
 // project folder to open.
 func launchPlace(t *testing.T) (root, proj string) {
 	t.Helper()
+	// These existing assertions describe the French launcher.
+	t.Setenv("SEPIA_LANGUAGE", "fr")
 	root = t.TempDir()
 	bin := filepath.Join(root, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
@@ -263,7 +265,7 @@ func launcherWords(t *testing.T, words ...string) (string, int) {
 	t.Helper()
 	root := t.TempDir()
 	command := exec.Command(os.Args[0], append([]string{"-test.run=^TestGuiMainProcess$", "--", "self"}, words...)...)
-	command.Env = []string{"GUI_MAIN_PROBE=1", "PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root, "LANG=C.UTF-8", "PI_OFFLINE=1", "XDG_DATA_HOME=" + root, "XDG_RUNTIME_DIR=" + filepath.Join(root, "run")}
+	command.Env = []string{"GUI_MAIN_PROBE=1", "SEPIA_LANGUAGE=fr", "PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root, "LANG=C.UTF-8", "PI_OFFLINE=1", "XDG_DATA_HOME=" + root, "XDG_RUNTIME_DIR=" + filepath.Join(root, "run")}
 	var said strings.Builder
 	command.Stdout = &said
 	command.Stderr = &said
@@ -1986,6 +1988,7 @@ func TestReopenBoundsWhatItReads(t *testing.T) {
 // server's input alone: not the answer, not the journal, not what either launcher prints, not
 // the desktop. The supervising launcher says a folder went, not which.
 func TestTheFolderIsSaidNowhere(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "fr")
 	var told []string
 	previous := tellTheDesktop
 	tellTheDesktop = func(text string) { told = append(told, text) }

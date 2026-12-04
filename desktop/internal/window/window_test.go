@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -142,7 +144,10 @@ func privateBus(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("the tests of the portal need dbus-daemon: %v", err)
 	}
-	address := "unix:path=" + filepath.Join(t.TempDir(), "bus")
+	// Abstract addresses are isolated by the network namespace. A private random temp
+	// directory gives each bus a unique name, hashed to stay below the Unix 108-byte limit.
+	sum := sha256.Sum256([]byte(t.TempDir()))
+	address := "unix:abstract=sepia-window-test-" + hex.EncodeToString(sum[:])
 	daemon := exec.Command(program, "--session", "--nofork", "--nopidfile", "--address="+address, "--print-address=1")
 	out, _ := daemon.StdoutPipe()
 	if err := daemon.Start(); err != nil {
@@ -570,5 +575,23 @@ func TestARefusedNavigationIsSaidByItsSchemeAndHostAlone(t *testing.T) {
 		if got := NavigationTarget(address); got != said {
 			t.Errorf("NavigationTarget(%q) = %q, where %q", address, got, said)
 		}
+	}
+}
+
+// Separate fixtures must never share the session bus or depend on a long scratch path.
+func TestPrivateBusAddressesAreBoundedAndIndependent(t *testing.T) {
+	first, second := privateBus(t), privateBus(t)
+	if first == second || !strings.HasPrefix(first, "unix:abstract=") || !strings.HasPrefix(second, "unix:abstract=") {
+		t.Fatalf("bus addresses are not independent: %s / %s", first, second)
+	}
+	var firstID, secondID string
+	if err := connect(t, first).BusObject().Call("org.freedesktop.DBus.GetId", 0).Store(&firstID); err != nil {
+		t.Fatal(err)
+	}
+	if err := connect(t, second).BusObject().Call("org.freedesktop.DBus.GetId", 0).Store(&secondID); err != nil {
+		t.Fatal(err)
+	}
+	if firstID == "" || firstID == secondID {
+		t.Fatalf("fixtures reached one bus: %q / %q", firstID, secondID)
 	}
 }

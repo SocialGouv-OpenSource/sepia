@@ -21,7 +21,6 @@ package main
 // then cut to its length: one writer, whoever took the lock first.
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,13 +67,13 @@ func guiDesktop(chosen Selection) bool {
 // stand alone: beside --port, beside each other or twice, they are refused.
 func guiPort(chosen Selection) (string, error) {
 	if chosen.selectsSystem() {
-		return "", fmt.Errorf("self gui exige --pi=embedded ; le mode --pi=%s est refusé", chosen.Mode)
+		return "", instance.Error("carrier.guiEmbedded", map[string]any{"value1": chosen.Mode})
 	}
 	words := chosen.Rest
 	if len(words) == 1 || guiLaunched(chosen) || guiDesktop(chosen) {
 		return "0", nil
 	}
-	usage := fmt.Errorf("usage : sepia self gui [--port N], avec N entre 0 et 65535")
+	usage := instance.Error("carrier.guiUsage", nil)
 	if len(words) != 3 || words[1] != "--port" || words[2] == "" {
 		return "", usage
 	}
@@ -98,7 +97,7 @@ func runGui(chosen Selection, data, store string, hold *storeHold, gui *guiHold)
 		return err
 	}
 	if gui == nil {
-		return errors.New("the lock of the user's interface is not held")
+		return instance.Error("carrier.guiLockNotHeld", nil)
 	}
 	launcher, err := os.Executable()
 	if err != nil {
@@ -138,15 +137,15 @@ func holdGui(data string) (*guiHold, error) {
 	os.Unsetenv(guiLockVariable)
 	cwd, err := os.Getwd()
 	if err != nil {
-		return nil, failed(78, "le dossier de départ ne peut pas être lu : "+err.Error())
+		return nil, failed(78, instance.ProcessText("carrier.startFolderUnreadable", map[string]any{"value1": err}))
 	}
 	start, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
-		return nil, failed(78, "le dossier de départ ne peut pas être lu : "+err.Error())
+		return nil, failed(78, instance.ProcessText("carrier.startFolderUnreadable", map[string]any{"value1": err}))
 	}
 	agent, err := instance.RealAgent(data, os.Environ(), start)
 	if err != nil {
-		return nil, failed(78, "le dossier d'agent ne peut pas être lu : "+err.Error())
+		return nil, failed(78, instance.ProcessText("carrier.agentUnreadable", map[string]any{"value1": err}))
 	}
 	dir, err := instance.GuiFolder(data, agent, true)
 	if err != nil {
@@ -172,12 +171,12 @@ func holdGui(data string) (*guiHold, error) {
 			return nil, failed(1, anotherInterface(pid, agent, start))
 		default:
 			lock.Close()
-			return nil, failed(78, fmt.Sprintf("le verrou %s ne peut pas être pris : %v", lockPath, err))
+			return nil, failed(78, instance.ProcessText("carrier.lockCannotTake", map[string]any{"value1": lockPath, "value2": err}))
 		}
 	}
 	if err := writeHolder(lock, os.Getpid(), agent); err != nil {
 		lock.Close()
-		return nil, failed(78, fmt.Sprintf("le verrou %s ne dit pas l'interface : %v", lockPath, err))
+		return nil, failed(78, instance.ProcessText("carrier.lockCannotDescribe", map[string]any{"value1": lockPath, "value2": err}))
 	}
 	return &guiHold{lock}, nil
 }
@@ -187,21 +186,21 @@ func holdGui(data string) (*guiHold, error) {
 // succeeds on the launcher's own description and on no other.
 func handedLock(handed, lockPath string) (*os.File, error) {
 	if handed != strconv.Itoa(guiLockDescriptor) {
-		return nil, fmt.Errorf("%s=%q : le lanceur ne passe son verrou que comme descripteur %d", guiLockVariable, handed, guiLockDescriptor)
+		return nil, instance.Error("carrier.lockDescriptor", map[string]any{"value1": guiLockVariable, "value2": fmt.Sprintf("%q", handed), "value3": guiLockDescriptor})
 	}
 	var held syscall.Stat_t
 	if err := syscall.Fstat(guiLockDescriptor, &held); err != nil {
-		return nil, fmt.Errorf("le verrou passé par le lanceur n'est pas ouvert : %v", err)
+		return nil, instance.Error("carrier.handedLockClosed", map[string]any{"value1": err})
 	}
 	named, err := os.Lstat(lockPath)
 	if err != nil {
-		return nil, fmt.Errorf("le verrou %s n'est pas là : %v", lockPath, err)
+		return nil, instance.Error("carrier.handedLockMissing", map[string]any{"value1": lockPath, "value2": err})
 	}
 	if !named.Mode().IsRegular() || !isHeld(named, guiLockDescriptor) {
-		return nil, fmt.Errorf("le descripteur %d n'est pas le verrou %s", guiLockDescriptor, lockPath)
+		return nil, instance.Error("carrier.handedLockWrong", map[string]any{"value1": guiLockDescriptor, "value2": lockPath})
 	}
 	if err := instance.Flock(guiLockDescriptor, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return nil, fmt.Errorf("le verrou %s passé par le lanceur n'est pas le sien : %v", lockPath, err)
+		return nil, instance.Error("carrier.handedLockNotOwned", map[string]any{"value1": lockPath, "value2": err})
 	}
 	syscall.CloseOnExec(guiLockDescriptor)
 	return os.NewFile(guiLockDescriptor, lockPath), nil
@@ -236,17 +235,17 @@ func holderOf(lock *os.File) int {
 // directory — in the browser, a terminal or the desktop application, whichever holds the lock —,
 // and how to add the folder it was started in to it.
 func anotherInterface(pid int, agent, start string) string {
-	who := "pid inconnu"
+	who := instance.ProcessText("carrier.unknownPid", nil)
 	if pid > 0 {
 		who = "pid " + strconv.Itoa(pid)
 	}
-	return fmt.Sprintf("une interface tourne déjà pour le dossier d'agent %s (%s), dans le navigateur, un terminal ou l’application de bureau — une seule par dossier d'agent. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez %s. Ou quittez-la : Ctrl+C dans son terminal, « Quitter sepia », ou fermez la fenêtre de l’application de bureau.", agent, who, start)
+	return instance.ProcessText("carrier.anotherInterface", map[string]any{"value1": agent, "value2": who, "value3": start})
 }
 
 // keepAcrossExec lets the descriptor of the lock go on into the server the carrier becomes.
 func (h *guiHold) keepAcrossExec() error {
 	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, h.file.Fd(), syscall.F_SETFD, 0); errno != 0 {
-		return fmt.Errorf("the lock of the user's interface cannot be handed to the server: %w", errno)
+		return instance.WrappedError("carrier.lockCannotHand", map[string]any{"value1": errno}, errno)
 	}
 	return nil
 }

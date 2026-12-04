@@ -41,14 +41,14 @@ var ownCommands = []string{"verify", "path", "version", "gc", "gui", "launch", "
 
 // ownCommandList is the list as a sentence says it: "verify, path, version, gc or gui".
 func ownCommandList() string {
-	return strings.Join(ownCommands[:len(ownCommands)-1], ", ") + " or " + ownCommands[len(ownCommands)-1]
+	return strings.Join(ownCommands[:len(ownCommands)-1], ", ") + instance.ProcessText("carrier.commandOr", nil) + ownCommands[len(ownCommands)-1]
 }
 
 // whatStarts names what a command line of the carrier starts, as a refusal before the start says
 // it: the local interface for `self gui`, pi for anything else.
 func whatStarts(chosen Selection) string {
 	if guiCommand(chosen) {
-		return "the local interface"
+		return instance.ProcessText("carrier.localInterface", nil)
 	}
 	return "pi"
 }
@@ -76,11 +76,11 @@ func main() {
 		os.Exit(self(chosen.Rest))
 	}
 	if !carriesPayload {
-		stop(70, "this binary was built without a payload: `task payload` makes one, and `task standalone` puts it in")
+		stop(70, instance.ProcessText("carrier.noPayloadBuild", nil))
 	}
 	manifest, err := parseManifest(manifestRaw)
 	if err != nil {
-		stop(70, "this binary's own manifest is not valid: "+err.Error())
+		stop(70, instance.ProcessText("carrier.ownManifestInvalid", map[string]any{"value1": err}))
 	}
 	data, err := instance.DataRoot()
 	if err != nil {
@@ -95,9 +95,9 @@ func main() {
 	}
 	if err := run(chosen, data, store, manifest, hold, gui); err != nil {
 		if guiCommand(chosen) {
-			stop(126, "l’interface locale ne peut pas démarrer : "+err.Error())
+			stop(126, instance.ProcessText("carrier.interfaceCannotStart", map[string]any{"value1": err}))
 		}
-		stop(126, "pi could not be started: "+err.Error())
+		stop(126, instance.ProcessText("carrier.piCannotStart", map[string]any{"value1": err}))
 	}
 }
 
@@ -128,11 +128,11 @@ func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data st
 // refusal says what of the store is not as this binary made it, and starts nothing.
 func refusal(store string, problems []problem, starts string) error {
 	var said strings.Builder
-	fmt.Fprintf(&said, "the store %s is not as this binary made it; %s is not started.\n", store, starts)
-	said.WriteString("  `sepia self gc` removes it, and the next start extracts it again.")
+	fmt.Fprint(&said, instance.ProcessText("carrier.storeInvalid", map[string]any{"value1": store, "value2": starts}))
+	said.WriteString(instance.ProcessText("carrier.removeStore", nil))
 	for i, p := range problems {
 		if i == 20 {
-			fmt.Fprintf(&said, "\n  … and %d more", len(problems)-20)
+			fmt.Fprint(&said, instance.ProcessText("carrier.moreProblems", map[string]any{"value1": len(problems) - 20}))
 			break
 		}
 		said.WriteString("\n  " + p.String())
@@ -157,14 +157,14 @@ func self(words []string) int {
 	case "version":
 		fmt.Printf("sepia carrier %s\n", carrierVersion)
 		if !carriesPayload {
-			fmt.Println("payload: none (built without -tags sepia_payload)")
+			fmt.Println(instance.ProcessText("carrier.payloadNone", nil))
 			return 0
 		}
 		manifest, err := parseManifest(manifestRaw)
 		if err != nil {
-			return say("the manifest of this binary is not valid: " + err.Error())
+			return say(instance.ProcessText("carrier.manifestInvalid", map[string]any{"value1": err}))
 		}
-		fmt.Printf("payload %s (%d entries)\n", manifest.id, len(manifest.Entries))
+		fmt.Print(instance.ProcessText("carrier.payloadEntries", map[string]any{"value1": manifest.id, "value2": len(manifest.Entries)}))
 		for _, key := range []string{"pi", "node", "package", "rg", "fd"} {
 			if value, there := manifest.Carries[key]; there {
 				fmt.Printf("%s %s\n", key, value)
@@ -192,17 +192,17 @@ func self(words []string) int {
 		store := storeDir(data, manifest.id)
 		problems := verifyStore(store, manifest, manifestRaw)
 		if len(problems) > 0 {
-			fmt.Printf("%s does not hold:\n", store)
+			fmt.Print(instance.ProcessText("carrier.storeDoesNotHold", map[string]any{"value1": store}))
 			for i, p := range problems {
 				if i == 20 {
-					fmt.Printf("  … and %d more\n", len(problems)-20)
+					fmt.Print(instance.ProcessText("carrier.moreLines", map[string]any{"value1": len(problems) - 20}))
 					break
 				}
 				fmt.Println("  " + p.String())
 			}
 			return 1
 		}
-		fmt.Printf("%s holds (%d entries)\n", store, len(manifest.Entries))
+		fmt.Print(instance.ProcessText("carrier.storeHolds", map[string]any{"value1": store, "value2": len(manifest.Entries)}))
 		return 0
 	case "gc":
 		data, err := instance.DataRoot()
@@ -211,14 +211,14 @@ func self(words []string) int {
 		}
 		done, err := gc(data)
 		if err != nil {
-			return say("nothing was removed: " + err.Error())
+			return say(instance.ProcessText("carrier.nothingRemoved", map[string]any{"value1": err}))
 		}
 		for _, path := range done.removed {
 			fmt.Println(path)
 		}
-		fmt.Fprintf(os.Stderr, "%d removed\n", len(done.removed))
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.removedCount", map[string]any{"value1": len(done.removed)}))
 		for _, left := range done.kept {
-			fmt.Fprintf(os.Stderr, "sepia: %s is not removed: %s\n", left.path, left.why)
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.notRemoved", map[string]any{"value1": left.path, "value2": left.why}))
 		}
 		if len(done.kept) > 0 {
 			return 1
@@ -226,26 +226,26 @@ func self(words []string) int {
 		return 0
 	case "launch":
 		if len(words) > 1 {
-			return say("usage : sepia self launch, sans argument : il demande le dossier du projet au bureau, et ouvre l'interface de ce dossier.")
+			return say(instance.ProcessText("carrier.launchUsage", nil))
 		}
 		return launch()
 	case "quit":
 		if len(words) > 1 {
-			return say("usage : sepia self quit, sans argument : il termine les serveurs d'interface que le raccourci a lancés.")
+			return say(instance.ProcessText("carrier.quitUsage", nil))
 		}
 		return quit()
 	}
-	return say(fmt.Sprintf("sepia self: %q is not known: %s", words[0], ownCommandList()))
+	return say(instance.ProcessText("carrier.unknownCommand", map[string]any{"value1": fmt.Sprintf("%q", words[0]), "value2": ownCommandList()}))
 }
 
 func payloadAndData() (*Manifest, string, bool) {
 	if !carriesPayload {
-		say("this binary was built without a payload")
+		say(instance.ProcessText("carrier.noPayload", nil))
 		return nil, "", false
 	}
 	manifest, err := parseManifest(manifestRaw)
 	if err != nil {
-		say("the manifest of this binary is not valid: " + err.Error())
+		say(instance.ProcessText("carrier.manifestInvalid", map[string]any{"value1": err}))
 		return nil, "", false
 	}
 	data, err := instance.DataRoot()
@@ -262,9 +262,9 @@ func extractedOrNot(data, store string) (string, error) {
 	_, err := os.Lstat(store)
 	switch {
 	case err == nil:
-		return "extracted", nil
+		return instance.ProcessText("carrier.extracted", nil), nil
 	case errors.Is(err, os.ErrNotExist):
-		return "not extracted yet", nil
+		return instance.ProcessText("carrier.notExtracted", nil), nil
 	}
 	return "", unusable(data, err)
 }

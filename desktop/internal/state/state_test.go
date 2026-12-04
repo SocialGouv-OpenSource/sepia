@@ -237,6 +237,7 @@ func TestAStateOutOfShapeIsNotWritten(t *testing.T) {
 // as the carrier follows it for its stores: the file is written and read behind the link; what the
 // link leads to is judged as a data root is.
 func TestTheStateIsKeptBehindADataRootThatIsALink(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "fr")
 	root := t.TempDir()
 	moved := filepath.Join(root, "disque", "sepia")
 	if err := os.MkdirAll(moved, 0o700); err != nil {

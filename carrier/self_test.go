@@ -61,6 +61,7 @@ func TestTheCarrierSaysItsOwnCommandsOneWay(t *testing.T) {
 // A start refused before it starts anything names what it does not start: the local interface
 // for `self gui`, pi for anything else.
 func TestARefusalBeforeTheStartNamesWhatIsNotStarted(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "en")
 	m, raw := smallManifest(t)
 	gui := whatStarts(Selection{Mode: "embedded", Own: true, Rest: []string{"gui", "--port", "0"}})
 	if gui != "the local interface" || whatStarts(Selection{Mode: "embedded", Rest: []string{"-p", "x"}}) != "pi" || whatStarts(Selection{Mode: "embedded", Own: true, Rest: []string{"gc"}}) != "pi" {

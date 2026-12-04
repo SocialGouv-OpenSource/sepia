@@ -233,6 +233,7 @@ func mainProbe(t *testing.T, dir string, env []string, files []*os.File, words .
 // with a project folder to start in.
 func guiPlace(t *testing.T) (root, proj string, env []string) {
 	t.Helper()
+	t.Setenv("SEPIA_LANGUAGE", "fr")
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +245,7 @@ func guiPlace(t *testing.T) (root, proj string, env []string) {
 	if err := os.MkdirAll(proj, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env = []string{"PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root, "LANG=C.UTF-8", "PI_OFFLINE=1", "XDG_DATA_HOME=" + root, "XDG_RUNTIME_DIR=" + filepath.Join(root, "rt")}
+	env = []string{"SEPIA_LANGUAGE=fr", "PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root, "LANG=C.UTF-8", "PI_OFFLINE=1", "XDG_DATA_HOME=" + root, "XDG_RUNTIME_DIR=" + filepath.Join(root, "rt")}
 	t.Setenv("HOME", root)
 	t.Setenv("XDG_DATA_HOME", root)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "rt"))

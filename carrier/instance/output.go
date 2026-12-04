@@ -30,7 +30,7 @@ func (output *ServerOutput) Read(source io.Reader, addresses bool) {
 	for {
 		line, cut, err := nextLine(lines)
 		if cut {
-			fmt.Fprintf(os.Stderr, "sepia: une ligne de plus de %d octets est sortie du serveur ; elle est tronquée dans le journal, et la suite est lue quand même\n", maxLine)
+			fmt.Fprint(os.Stderr, ProcessText("carrier.outputCut", map[string]any{"value1": maxLine}))
 		}
 		if line != "" || err == nil {
 			output.Lock()

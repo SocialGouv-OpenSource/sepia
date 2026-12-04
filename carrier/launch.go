@@ -103,7 +103,7 @@ func launch() int {
 	}
 	agent, err := instance.RealAgent(data, os.Environ(), base)
 	if err != nil {
-		return say("le dossier d'agent ne peut pas être lu : " + err.Error())
+		return say(instance.ProcessText("carrier.agentUnreadable", map[string]any{"value1": err}))
 	}
 	if cancelled {
 		// A cancel makes nothing: it opens the page of the interface that runs, if one does.
@@ -132,7 +132,7 @@ func reopenIfRunning(data, agent string) int {
 			return reopen(dir, "")
 		}
 	}
-	fmt.Println("annulé.")
+	fmt.Println(instance.ProcessText("carrier.cancelled", nil))
 	return 0
 }
 
@@ -155,29 +155,29 @@ func pickFolder(data string) (real string, cancelled bool, err error) {
 			if status := instance.ExitStatus(runErr); status == 1 && len(strings.TrimSpace(string(out))) == 0 && !pickerComplained(runErr) {
 				return "", true, nil
 			}
-			fmt.Fprintf(os.Stderr, "sepia: le sélecteur %s a échoué (%s) ; j'essaie le suivant.\n", picker.program, pickerFailure(runErr, out))
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.pickerFailed", map[string]any{"value1": picker.program, "value2": pickerFailure(runErr, out)}))
 			failed = append(failed, picker.program)
 			continue
 		}
 		folder, folderErr := instance.RealFolder(strings.TrimSpace(string(out)))
 		if folderErr != nil {
-			return "", false, fmt.Errorf("%s a répondu %q : %v", picker.program, truncate(strings.TrimSpace(string(out)), 200), folderErr)
+			return "", false, instance.Error("carrier.pickerAnswer", map[string]any{"value1": picker.program, "value2": fmt.Sprintf("%q", truncate(strings.TrimSpace(string(out)), 200)), "value3": folderErr})
 		}
 		return folder, false, nil
 	}
 	if len(failed) > 0 {
 		if last == "" {
-			return "", false, fmt.Errorf("le sélecteur de dossier a échoué (%s), et aucun dossier n'a été ouvert avant : je ne prends pas le dossier maison sans demander. Installez zenity ou kdialog, ou lancez `sepia self gui` dans un terminal, dans le dossier du projet", strings.Join(failed, ", "))
+			return "", false, instance.Error("carrier.pickerFailedNoPrevious", map[string]any{"value1": strings.Join(failed, ", ")})
 		}
-		return "", false, fmt.Errorf("le sélecteur de dossier a échoué (%s) : je ne prends pas un autre dossier à sa place. Lancez `sepia self gui` dans un terminal, dans le dossier du projet, ou réparez le sélecteur", strings.Join(failed, ", "))
+		return "", false, instance.Error("carrier.pickerFailedPrevious", map[string]any{"value1": strings.Join(failed, ", ")})
 	}
 	if last == "" {
-		return "", false, errors.New("aucun sélecteur de dossier (zenity ou kdialog) n'a été trouvé, et aucun dossier n'a été ouvert avant : je ne prends pas le dossier maison sans demander. Installez zenity ou kdialog, ou lancez `sepia self gui` dans un terminal, dans le dossier du projet")
+		return "", false, instance.Error("carrier.noPickerNoPrevious", nil)
 	}
-	fmt.Printf("aucun sélecteur de dossier trouvé : j'ouvre le dernier dossier utilisé : %s\n", last)
+	fmt.Print(instance.ProcessText("carrier.noPickerPrevious", map[string]any{"value1": last}))
 	folder, folderErr := instance.RealFolder(last)
 	if folderErr != nil {
-		return "", false, fmt.Errorf("le dernier dossier utilisé ne peut pas être ouvert : %v", folderErr)
+		return "", false, instance.Error("carrier.previousCannotOpen", map[string]any{"value1": folderErr})
 	}
 	return folder, false, nil
 }
@@ -202,12 +202,12 @@ func pickerComplained(err error) bool {
 func pickerFailure(err error, out []byte) string {
 	parts := []string{}
 	if said := strings.TrimSpace(string(out)); said != "" {
-		parts = append(parts, "sortie : "+truncate(said, 200))
+		parts = append(parts, instance.ProcessText("carrier.pickerOutput", map[string]any{"value1": truncate(said, 200)}))
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		if said := strings.TrimSpace(string(exit.Stderr)); said != "" {
-			parts = append(parts, "erreur : "+truncate(said, 200))
+			parts = append(parts, instance.ProcessText("carrier.pickerError", map[string]any{"value1": truncate(said, 200)}))
 		}
 	}
 	parts = append(parts, err.Error())
@@ -220,7 +220,7 @@ var pickers = []struct {
 	words   func(last string) []string
 }{
 	{"zenity", func(last string) []string {
-		words := []string{"--file-selection", "--directory", "--title", "sepia — dossier du projet à ouvrir"}
+		words := []string{"--file-selection", "--directory", "--title", instance.ProcessText("carrier.pickerTitle", nil)}
 		if last != "" {
 			words = append(words, "--filename="+last+string(filepath.Separator))
 		}
@@ -231,7 +231,7 @@ var pickers = []struct {
 		if start == "" {
 			start, _ = os.UserHomeDir()
 		}
-		return []string{"--getexistingdirectory", start, "--title", "sepia — dossier du projet à ouvrir"}
+		return []string{"--getexistingdirectory", start, "--title", instance.ProcessText("carrier.pickerTitle", nil)}
 	}},
 }
 
@@ -240,7 +240,7 @@ var pickers = []struct {
 // ignored: the file is a comfort, not a path to what a project of a session may have planted.
 func readLastProject(data string) string {
 	if err := instance.DataRootFolder(data); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas lu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotRead", map[string]any{"value1": err}))
 		return ""
 	}
 	file, err := os.OpenFile(filepath.Join(data, lastProject), os.O_RDONLY|instance.NoFollow|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
@@ -269,15 +269,15 @@ var beforeTheLastProjectIsWritten = func(file string) {}
 // a link put there since the look.
 func keepLastProject(data, real string) {
 	if err := instance.DataRootFolder(data); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 		return
 	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 		return
 	}
 	if err := instance.DataRootFolder(data); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 		return
 	}
 	file := filepath.Join(data, lastProject)
@@ -287,20 +287,20 @@ func keepLastProject(data, real string) {
 	written, err := instance.OpenOwn(file, os.O_WRONLY|os.O_CREATE)
 	var refused *instance.NotOwn
 	if errors.As(err, &refused) {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %s, et il est laissé tel quel%s\n", refused.What, refused.Remedy)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousRefused", map[string]any{"value1": refused.What, "value2": refused.Remedy}))
 		return
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 		return
 	}
 	defer written.Close()
 	if err := written.Truncate(0); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 		return
 	}
 	if _, err := written.WriteString(real + "\n"); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.previousNotKept", map[string]any{"value1": err}))
 	}
 }
 
@@ -317,7 +317,7 @@ func readBounded(file *os.File, limit int64) ([]byte, error) {
 func reopen(dir, real string) int {
 	short, done, err := instance.ShortSocketPath(dir)
 	if err != nil {
-		return say(fmt.Sprintf("une interface sepia tourne déjà, mais son dossier %s ne peut pas être ouvert : %v", dir, err))
+		return say(instance.ProcessText("carrier.runningFolderUnreadable", map[string]any{"value1": dir, "value2": err}))
 	}
 	if _, err := os.Lstat(filepath.Join(dir, instance.ReopenName)); errors.Is(err, fs.ErrNotExist) {
 		// No launcher ever listened beside this lock: the server was started in a terminal.
@@ -328,7 +328,7 @@ func reopen(dir, real string) int {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: short, Net: "unix"})
 	done()
 	if err != nil {
-		fmt.Printf("une interface sepia tourne déjà, mais le lanceur qui garde son adresse ne répond plus (%v). Quittez-la — l'action « Quitter sepia » du raccourci, ou `sepia self quit` — puis relancez le raccourci.\n", err)
+		fmt.Print(instance.ProcessText("carrier.supervisorNotAnswering", map[string]any{"value1": err}))
 		return 1
 	}
 	defer conn.Close()
@@ -337,21 +337,21 @@ func reopen(dir, real string) int {
 		request = "open\t" + real + "\n"
 	}
 	if _, err := conn.Write([]byte(request)); err != nil {
-		return say(fmt.Sprintf("une interface sepia tourne déjà, et sa réouverture n'a pas pu être demandée : %v", err))
+		return say(instance.ProcessText("carrier.reopenNotAsked", map[string]any{"value1": err}))
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(instance.ReopenWaits))
 	reply, err := io.ReadAll(io.LimitReader(conn, 4096))
 	if err != nil && len(reply) == 0 {
-		return say(fmt.Sprintf("une interface sepia tourne déjà, et sa réouverture n'a pas répondu : %v", err))
+		return say(instance.ProcessText("carrier.reopenNoAnswer", map[string]any{"value1": err}))
 	}
 	said := strings.TrimSpace(string(reply))
 	if said != "ok" {
-		return say(fmt.Sprintf("une interface sepia tourne déjà, et son adresse n'a pas été rouverte : %s", truncate(said, 200)))
+		return say(instance.ProcessText("carrier.reopenRefused", map[string]any{"value1": instance.ReopenText(instance.ProcessLanguage(os.Environ()), truncate(said, 200))}))
 	}
 	if real != "" {
-		fmt.Println("sepia tourne déjà ; le dossier choisi est transmis à l'interface, dont la page le propose s'il peut servir, et j'ouvre la dernière adresse à usage unique.")
+		fmt.Println(instance.ProcessText("carrier.reopenedFolder", nil))
 	} else {
-		fmt.Println("sepia tourne déjà ; j'ouvre la dernière adresse à usage unique.")
+		fmt.Println(instance.ProcessText("carrier.reopened", nil))
 	}
 	return 0
 }
@@ -360,9 +360,9 @@ func reopen(dir, real string) int {
 // launcher to hand the folder to, and its address was printed once, in that terminal.
 func terminalInstance(real string) string {
 	if real == "" {
-		return "une interface sepia tourne déjà, lancée dans un terminal : son adresse est dans ce terminal."
+		return instance.ProcessText("carrier.terminalRunning", nil)
 	}
-	return fmt.Sprintf("une interface sepia tourne déjà, lancée dans un terminal : ajoutez %s depuis sa page (« Dossier » → tapez le chemin).", real)
+	return instance.ProcessText("carrier.terminalFolder", map[string]any{"value1": real})
 }
 
 // start starts the interface of the folder and supervises it: its output goes to the
@@ -388,7 +388,7 @@ func start(lock *os.File, dir, real, data string) int {
 	self, err := os.Executable()
 	if err != nil {
 		lock.Close()
-		return say("le programme à lancer n'est pas trouvé : " + err.Error())
+		return say(instance.ProcessText("carrier.programNotFound", map[string]any{"value1": err}))
 	}
 	// The server's two outputs are pipes of the launcher's own, read to their end whatever
 	// the server's exit: both go through the reading that cuts the code of an address.
@@ -446,7 +446,7 @@ func start(lock *os.File, dir, real, data string) int {
 		outRead.Close()
 		errRead.Close()
 		lock.Close()
-		return say(fmt.Sprintf("l'interface de %s ne peut pas être lancée : %v", real, startErr))
+		return say(instance.ProcessText("carrier.interfaceNotStarted", map[string]any{"value1": real, "value2": startErr}))
 	}
 	// The server writes its pid into the lock itself (gui.go): one writer.
 	pid := child.Process.Pid
@@ -486,9 +486,9 @@ func start(lock *os.File, dir, real, data string) int {
 			return endedWithoutAddress(journalPath, real, err)
 		case <-sigs:
 			forwarded = true
-			fmt.Fprintf(os.Stderr, "sepia: j'arrête l'interface de %s\n", real)
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.stoppingInterface", map[string]any{"value1": real}))
 			if err := child.Process.Signal(syscall.SIGTERM); err != nil {
-				fmt.Fprintf(os.Stderr, "sepia: le serveur %d n'a pas pu être arrêté : %v\n", pid, err)
+				fmt.Fprint(os.Stderr, instance.ProcessText("carrier.serverNotStopped", map[string]any{"value1": pid, "value2": err}))
 			}
 		case <-time.After(time.Until(deadline)):
 			lock.Close()
@@ -498,7 +498,7 @@ func start(lock *os.File, dir, real, data string) int {
 	if address != "" {
 		// The address itself is never printed: what `self launch` writes goes to the desktop's
 		// journal when the shortcut runs it, and the code is the key of the interface.
-		fmt.Printf("sepia écoute pour %s : %s\n", real, instance.Redacted(address))
+		fmt.Print(instance.ProcessText("carrier.listening", map[string]any{"value1": real, "value2": instance.Redacted(address)}))
 		if err := instance.OpenAddress(address, func(status string) {
 			openFailed.Store(true)
 			openerFailed(status)
@@ -542,14 +542,14 @@ func endOf(code int, err error, journalPath, real string) int {
 	if code == 0 {
 		code = 1
 	}
-	fmt.Fprintf(os.Stderr, "sepia: l'interface de %s s'est arrêtée (%v) ; ce qu'elle dit est dans %s\n", real, err, journalPath)
+	fmt.Fprint(os.Stderr, instance.ProcessText("carrier.interfaceStopped", map[string]any{"value1": real, "value2": err, "value3": journalPath}))
 	return code
 }
 
 // endedWithoutAddress is what the launcher says when the server ended before it printed an
 // address: the last of what it said, and nothing opened.
 func endedWithoutAddress(journalPath, real string, err error) int {
-	said := fmt.Sprintf("l'interface de %s ne s'est pas lancée (%v) ; dernières lignes de %s :\n%s", real, err, journalPath, tail(journalPath, 5))
+	said := instance.ProcessText("carrier.interfaceNoAddress", map[string]any{"value1": real, "value2": err, "value3": journalPath, "value4": tail(journalPath, 5)})
 	return say(said)
 }
 
@@ -571,7 +571,7 @@ func unaddressed(child *exec.Cmd, journalPath, real string, stopped chan error) 
 func tail(path string, most int) string {
 	body, err := os.ReadFile(path)
 	if err != nil {
-		return "(illisible : " + err.Error() + ")"
+		return instance.ProcessText("carrier.unreadableLog", map[string]any{"value1": err})
 	}
 	lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n")
 	if len(lines) > most {
@@ -600,7 +600,7 @@ var tellTheDesktop = func(text string) {
 // openerFailed says that the browser could not open the address, in words of the launcher's
 // own: never the address, never what the opener said of it, and no folder.
 func openerFailed(why string) {
-	tellTheDesktop(fmt.Sprintf("l'ouverture par xdg-open a échoué (%s) : l'interface sepia tourne, mais le navigateur ne l'a pas ouverte. Quittez sepia (l'action « Quitter sepia » du raccourci), puis lancez `sepia self gui` dans un terminal, dans le dossier du projet : il y affiche l'adresse à ouvrir.", why))
+	tellTheDesktop(instance.ProcessText("carrier.openerFailed", map[string]any{"value1": why}))
 }
 
 // quit is `self quit`: the desktop action. It ends every interface of this user's — the one
@@ -611,7 +611,7 @@ func quit() int {
 	if root := os.Getenv("XDG_RUNTIME_DIR"); root != "" && filepath.IsAbs(root) {
 		places = append(places, filepath.Join(root, "sepia"))
 	} else if root != "" {
-		fmt.Fprintf(os.Stderr, "sepia: XDG_RUNTIME_DIR est %s, qui n'est pas un chemin absolu : il n'est pas parcouru.\n", root)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.relativeRuntimeIgnored", map[string]any{"value1": root}))
 	}
 	if data, err := instance.DataRoot(); err == nil {
 		places = append(places, filepath.Join(data, "run"))
@@ -629,12 +629,12 @@ func quit() int {
 			continue
 		}
 		if !info.IsDir() {
-			fmt.Fprintf(os.Stderr, "sepia: %s n'est pas un dossier : rien n'y est quitté.\n", apps)
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitNotFolder", map[string]any{"value1": apps}))
 			left++
 			continue
 		}
 		if info.Mode().Perm()&0o077 != 0 {
-			fmt.Fprintf(os.Stderr, "sepia: %s est accessible au-delà de son propriétaire (mode %04o) : les serveurs sont quittés tel quel, et rien d'autre n'y est touché.\n", apps, info.Mode().Perm())
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitLooseFolder", map[string]any{"value1": apps, "value2": fmt.Sprintf("%04o", info.Mode().Perm())}))
 		}
 		entries, err := os.ReadDir(apps)
 		if err != nil {
@@ -650,11 +650,11 @@ func quit() int {
 		}
 	}
 	if !seen {
-		fmt.Println("rien à quitter : aucune interface n'a été lancée.")
+		fmt.Println(instance.ProcessText("carrier.nothingToQuit", nil))
 		return 0
 	}
 	if left > 0 {
-		fmt.Fprintf(os.Stderr, "sepia: %d instance(s) n'ont pas été quittées, dites ci-dessus pourquoi.\n", left)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.notQuitCount", map[string]any{"value1": left}))
 		return 1
 	}
 	return 0
@@ -671,20 +671,20 @@ func endOfOne(dir string) int {
 	if _, err := os.Lstat(lockPath); errors.Is(err, fs.ErrNotExist) {
 		return 0
 	} else if err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le verrou %s ne peut pas être regardé : %v\n", lockPath, err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitLockUninspectable", map[string]any{"value1": lockPath, "value2": err}))
 		return 1
 	}
 	// Read through the descriptor it was judged by: a fifo or a device at the place of the
 	// lock does not hold quit, and a lock says a pid and a folder, a few bytes.
 	held, err := instance.OpenPrivate(lockPath, os.O_RDONLY)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le verrou %s ne peut pas être lu : %v\n", lockPath, err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitLockUnreadable", map[string]any{"value1": lockPath, "value2": err}))
 		return 1
 	}
 	body, err := readBounded(held, 8192)
 	if err != nil {
 		held.Close()
-		fmt.Fprintf(os.Stderr, "sepia: le verrou %s ne peut pas être lu : %v\n", lockPath, err)
+		fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitLockUnreadable", map[string]any{"value1": lockPath, "value2": err}))
 		return 1
 	}
 	// A lock nobody holds names a server that ended — killed, out of memory, a start that failed
@@ -692,7 +692,7 @@ func endOfOne(dir string) int {
 	free := instance.Flock(int(held.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil
 	held.Close()
 	if free {
-		fmt.Printf("déjà terminé : %s (le verrou n'est plus tenu)\n", lockPath)
+		fmt.Print(instance.ProcessText("carrier.alreadyFree", map[string]any{"value1": lockPath}))
 		return 0
 	}
 	lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n")
@@ -711,54 +711,54 @@ func endOfOne(dir string) int {
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(lines[0]))
 	if err != nil || pid <= 0 {
-		return leave(1, os.Stderr, fmt.Sprintf("sepia: le verrou %s ne dit pas de pid (%q) : je n'y touche pas.\n", lockPath, truncate(lines[0], 80)))
+		return leave(1, os.Stderr, instance.ProcessText("carrier.quitNoPid", map[string]any{"value1": lockPath, "value2": fmt.Sprintf("%q", truncate(lines[0], 80))}))
 	}
 	// Known limit, deferred: what follows reads the pid from /proc and signals by number, so a
 	// pid taken by another process between the reads and the signal would be signalled
 	// unjudged. A pidfd (pidfd_open, pidfd_send_signal) names the process instead of the
 	// number, and would close that gap; deferred to the round that touches `self quit` again.
 	if !alive(pid) {
-		return leave(0, os.Stdout, fmt.Sprintf("déjà terminé : %s (pid %d)\n", where, pid))
+		return leave(0, os.Stdout, instance.ProcessText("carrier.alreadyEnded", map[string]any{"value1": where, "value2": pid}))
 	}
 	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
 	if err != nil {
 		// It ended between the look and this read, or what it is cannot be read: whose it is
 		// is said by its owner, as far as the kernel tells it.
 		if uid, ok := processUid(pid); ok && uid != os.Getuid() {
-			return leave(1, os.Stderr, fmt.Sprintf("sepia: je n'y touche pas : le pid %d que le verrou %s nomme n'est pas de cet utilisateur.\n", pid, lockPath))
+			return leave(1, os.Stderr, instance.ProcessText("carrier.quitOtherUser", map[string]any{"value1": pid, "value2": lockPath}))
 		}
 		// Neither its command line nor its owner can be read: the kernel is asked again, and
 		// only a pid that is gone is said to be over. /proc mounted with hidepid hides another
 		// user's process, which the kernel answers EPERM of.
 		switch probe := signalProbe(pid); probe {
 		case syscall.ESRCH:
-			return leave(0, os.Stdout, fmt.Sprintf("déjà terminé : %s (pid %d)\n", where, pid))
+			return leave(0, os.Stdout, instance.ProcessText("carrier.alreadyEnded", map[string]any{"value1": where, "value2": pid}))
 		case syscall.EPERM:
-			return leave(1, os.Stderr, fmt.Sprintf("sepia: je n'y touche pas : le pid %d que le verrou %s nomme n'est pas de cet utilisateur.\n", pid, lockPath))
+			return leave(1, os.Stderr, instance.ProcessText("carrier.quitOtherUser", map[string]any{"value1": pid, "value2": lockPath}))
 		default:
-			return leave(1, os.Stderr, fmt.Sprintf("sepia: je n'y touche pas : le pid %d que le verrou %s nomme vit, et ce qu'il est ne peut pas être lu (%v).\n", pid, lockPath, err))
+			return leave(1, os.Stderr, instance.ProcessText("carrier.quitUnreadableProcess", map[string]any{"value1": pid, "value2": lockPath, "value3": err}))
 		}
 	}
 	if !looksLikeSepiaServer(strings.Split(string(cmdline), "\x00")) {
-		return leave(1, os.Stderr, fmt.Sprintf("sepia: je n'y touche pas : le pid %d que le verrou %s nomme n'est pas une interface sepia (%s).\n", pid, lockPath, truncate(strings.Join(strings.Fields(strings.ReplaceAll(string(cmdline), "\x00", " ")), " "), 120)))
+		return leave(1, os.Stderr, instance.ProcessText("carrier.quitNotInterface", map[string]any{"value1": pid, "value2": lockPath, "value3": truncate(strings.Join(strings.Fields(strings.ReplaceAll(string(cmdline), "\x00", " ")), " "), 120)}))
 	}
 	if uid, ok := processUid(pid); !ok || uid != os.Getuid() {
-		return leave(1, os.Stderr, fmt.Sprintf("sepia: je n'y touche pas : le pid %d que le verrou %s nomme n'est pas de cet utilisateur.\n", pid, lockPath))
+		return leave(1, os.Stderr, instance.ProcessText("carrier.quitOtherUser", map[string]any{"value1": pid, "value2": lockPath}))
 	}
 	// A live server of this user's: SIGTERM ends its threads, then the server, and its
 	// supervisor ends with it. No `quit` is sent: the browser launcher has none.
-	fmt.Printf("sepia quitte : %s (pid %d)\n", where, pid)
+	fmt.Print(instance.ProcessText("carrier.quitting", map[string]any{"value1": where, "value2": pid}))
 	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		return leave(0, os.Stdout, fmt.Sprintf("déjà terminé : %s (pid %d)\n", where, pid))
+		return leave(0, os.Stdout, instance.ProcessText("carrier.alreadyEnded", map[string]any{"value1": where, "value2": pid}))
 	}
 	deadline := time.Now().Add(quitWaits)
 	for {
 		if !alive(pid) {
-			fmt.Printf("terminé : %s (pid %d)\n", where, pid)
+			fmt.Print(instance.ProcessText("carrier.ended", map[string]any{"value1": where, "value2": pid}))
 			return 0
 		}
 		if time.Now().After(deadline) {
-			fmt.Fprintf(os.Stderr, "sepia: l'interface %s (pid %d) ne s'est pas terminée en %s : je la laisse.\n", where, pid, quitWaits)
+			fmt.Fprint(os.Stderr, instance.ProcessText("carrier.quitTimedOut", map[string]any{"value1": where, "value2": pid, "value3": quitWaits}))
 			return 1
 		}
 		time.Sleep(quitPolls)
@@ -792,7 +792,7 @@ func askedToQuit(dir, where string) bool {
 	if strings.TrimSpace(string(reply)) != "ok" {
 		return false
 	}
-	fmt.Printf("terminé : %s (son superviseur a quitté)\n", where)
+	fmt.Print(instance.ProcessText("carrier.supervisorEnded", map[string]any{"value1": where}))
 	return true
 }
 

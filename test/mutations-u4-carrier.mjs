@@ -1,0 +1,67 @@
+/** U4 carrier: language selection, error identity and unchanged wire protocol. */
+export const mutations = [
+  {
+    "name": "u4-carrier catalogue is not registered",
+    "file": "carrier/instance/words.go",
+    "find": "[]map[string]Translation{desktopWords, carrierWords}",
+    "replace": "[]map[string]Translation{desktopWords}",
+    "expect": "TestCarrierMessagesFollowTheProcessChoice",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier gui error ignores the process choice",
+    "file": "carrier/gui.go",
+    "find": "\t\treturn \"\", instance.Error(\"carrier.guiEmbedded\", map[string]any{\"value1\": chosen.Mode})\n",
+    "replace": "\t\treturn \"\", fmt.Errorf(\"%s\", instance.Text(\"en\", \"carrier.guiEmbedded\", map[string]any{\"value1\": chosen.Mode}))\n",
+    "expect": "TestCarrierMessagesFollowTheProcessChoice",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier picker title is always English",
+    "file": "carrier/launch.go",
+    "find": "words := []string{\"--file-selection\", \"--directory\", \"--title\", instance.ProcessText(\"carrier.pickerTitle\", nil)}",
+    "replace": "words := []string{\"--file-selection\", \"--directory\", \"--title\", instance.Text(\"en\",\"carrier.pickerTitle\", nil)}",
+    "expect": "TestCarrierMessagesFollowTheProcessChoice",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier localized errors lose their cause",
+    "file": "carrier/instance/words-carrier.go",
+    "find": "return &MessageError{Key: key, Params: params, source: cause}",
+    "replace": "return &MessageError{Key: key, Params: params}",
+    "expect": "TestInstanceErrorsCanFollowALiveChoiceWithoutLosingTheirCause",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier private refusal loses its typed cause",
+    "file": "carrier/instance/files.go",
+    "find": "\t\treturn nil, WrappedError(\"carrier.privateStopped\", map[string]any{\"value1\": refused.parts[\"what\"], \"value2\": refused.parts[\"remedy\"]}, refused)\n",
+    "replace": "\t\treturn nil, Error(\"carrier.privateStopped\", map[string]any{\"value1\": refused.parts[\"what\"], \"value2\": refused.parts[\"remedy\"]})\n",
+    "expect": "TestInstanceErrorsCanFollowALiveChoiceWithoutLosingTheirCause",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier nested file kind freezes the old language",
+    "file": "carrier/instance/files.go",
+    "find": "what = Error(\"carrier.folderKind\", nil)",
+    "replace": "what = fmt.Errorf(\"%s\", ProcessText(\"carrier.folderKind\", nil))",
+    "expect": "TestInstanceErrorsCanFollowALiveChoiceWithoutLosingTheirCause",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier known protocol replies stay untranslated",
+    "file": "carrier/instance/words-carrier.go",
+    "find": "return Text(language, key, nil)",
+    "replace": "return reply",
+    "expect": "TestReopenRepliesAreTranslatedOnlyForPresentation",
+    "runner": "go"
+  },
+  {
+    "name": "u4-carrier self commands ignore their process language",
+    "file": "carrier/main.go",
+    "find": "\treturn say(instance.ProcessText(\"carrier.unknownCommand\", map[string]any{\"value1\": fmt.Sprintf(\"%q\", words[0]), \"value2\": ownCommandList()}))\n",
+    "replace": "\treturn say(instance.Text(\"en\",\"carrier.unknownCommand\", map[string]any{\"value1\": fmt.Sprintf(\"%q\", words[0]), \"value2\": ownCommandList()}))\n",
+    "expect": "TestCarrierProcessLanguageReachesSelfCommands",
+    "runner": "go"
+  }
+];

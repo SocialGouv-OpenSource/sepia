@@ -59,8 +59,8 @@ export const mutations = [
 	{
 		"name": "a runtime folder readable by others is run in",
 		"file": "carrier/instance/agent.go",
-		"find": "\tif err := PrivateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}\n\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", fmt.Errorf(\"%s ne peut pas être fait : %v\", apps, err)\n\t}\n\tif err := PrivateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}",
-		"replace": "\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", fmt.Errorf(\"%s ne peut pas être fait : %v\", apps, err)\n\t}",
+		"find": "\tif err := PrivateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}\n\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", Error(\"carrier.cannotMakeFolder\", map[string]any{\"value1\": apps, \"value2\": err})\n\t}\n\tif err := PrivateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}",
+		"replace": "\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", Error(\"carrier.cannotMakeFolder\", map[string]any{\"value1\": apps, \"value2\": err})\n\t}",
 		"expect": "TestLaunchRefusesWhatAnotherUserCouldRead",
 		"runner": "go"
 	},
@@ -325,8 +325,8 @@ export const mutations = [
 	{
 		"name": "the launcher prints the address whole",
 		"file": "carrier/launch.go",
-		"find": "fmt.Printf(\"sepia écoute pour %s : %s\\n\", real, instance.Redacted(address))",
-		"replace": "fmt.Printf(\"sepia écoute pour %s : %s\\n\", real, address)",
+		"find": "fmt.Print(instance.ProcessText(\"carrier.listening\", map[string]any{\"value1\": real, \"value2\": instance.Redacted(address)}))",
+		"replace": "fmt.Print(instance.ProcessText(\"carrier.listening\", map[string]any{\"value1\": real, \"value2\": address}))",
 		"expect": "TestTheCodeIsSaidNowhere",
 		"runner": "go"
 	},
@@ -373,8 +373,8 @@ export const mutations = [
 	{
 		"name": "the last project is read from a loose folder",
 		"file": "carrier/launch.go",
-		"find": "\tif err := instance.DataRootFolder(data); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
-		"replace": "\tif err := error(nil); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
+		"find": "\tif err := instance.DataRootFolder(data); err != nil {\n\t\tfmt.Fprint(os.Stderr, instance.ProcessText(\"carrier.previousNotRead\", map[string]any{\"value1\": err}))\n",
+		"replace": "\tif err := error(nil); err != nil {\n\t\tfmt.Fprint(os.Stderr, instance.ProcessText(\"carrier.previousNotRead\", map[string]any{\"value1\": err}))\n",
 		"expect": "TestALastProjectInALooseFolderIsNotRead",
 		"runner": "go"
 	},
@@ -413,8 +413,8 @@ export const mutations = [
 	{
 		"name": "a hidden pid this user may not signal is said to be over",
 		"file": "carrier/launch.go",
-		"find": "\t\tcase syscall.EPERM:\n\t\t\treturn leave(1, os.Stderr, fmt.Sprintf(\"sepia: je n'y touche pas : le pid %d que le verrou %s nomme n'est pas de cet utilisateur.\\n\", pid, lockPath))\n",
-		"replace": "\t\tcase syscall.EPERM:\n\t\t\treturn leave(0, os.Stdout, fmt.Sprintf(\"déjà terminé : %s (pid %d)\\n\", where, pid))\n",
+		"find": "\t\tcase syscall.EPERM:\n\t\t\treturn leave(1, os.Stderr, instance.ProcessText(\"carrier.quitOtherUser\", map[string]any{\"value1\": pid, \"value2\": lockPath}))\n",
+		"replace": "\t\tcase syscall.EPERM:\n\t\t\treturn leave(0, os.Stdout, instance.ProcessText(\"carrier.alreadyEnded\", map[string]any{\"value1\": where, \"value2\": pid}))\n",
 		"expect": "TestQuitUnderHidepid",
 		"runner": "go"
 	},

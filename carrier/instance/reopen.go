@@ -5,7 +5,6 @@ package instance
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -26,7 +25,7 @@ func ListenForReopens(dir string) *net.UnixListener {
 	_ = os.Remove(path)
 	short, done, err := ShortSocketPath(dir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: un second raccourci ne pourra pas rouvrir l'adresse tout seul (%v) ; il dira où en est l'interface à la place.\n", err)
+		fmt.Fprint(os.Stderr, ProcessText("carrier.noReopenListener", map[string]any{"value1": err}))
 		return nil
 	}
 	defer done()
@@ -37,7 +36,7 @@ func ListenForReopens(dir string) *net.UnixListener {
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: short, Net: "unix"})
 	syscall.Umask(previous)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: un second raccourci ne pourra pas rouvrir l'adresse tout seul (%v) ; il dira où en est l'interface à la place.\n", err)
+		fmt.Fprint(os.Stderr, ProcessText("carrier.noReopenListener", map[string]any{"value1": err}))
 		return nil
 	}
 	// The listener removes no file at its close: the supervisor takes the socket away itself.
@@ -191,7 +190,7 @@ func AnswerReopen(conn *net.UnixConn, supervisor *Supervisor) {
 			fmt.Fprintln(conn, "l'interface n'a pas reçu le dossier")
 			return
 		}
-		fmt.Println("dossier transmis à l’interface")
+		fmt.Println(ProcessText("carrier.folderForwarded", nil))
 	}
 	// The connection is closed with the answer: a supervisor that quits answers before it ends,
 	// and a second answer reaches no one.
@@ -262,15 +261,15 @@ func peerUser(conn *net.UnixConn) (int, bool) {
 func OpenAddress(address string, failed func(status string)) error {
 	program, err := exec.LookPath("xdg-open")
 	if err != nil {
-		return errors.New("xdg-open est absent")
+		return Error("carrier.openerAbsent", nil)
 	}
 	opener := exec.Command(program, address)
 	if err := opener.Start(); err != nil {
-		return errors.New("xdg-open n'a pas pu être lancé")
+		return Error("carrier.openerNotStarted", nil)
 	}
 	go func() {
 		if err := opener.Wait(); err != nil && failed != nil {
-			failed(fmt.Sprintf("statut %d", ExitStatus(err)))
+			failed(ProcessText("carrier.openerStatus", map[string]any{"value1": ExitStatus(err)}))
 		}
 	}()
 	return nil
