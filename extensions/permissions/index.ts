@@ -984,6 +984,13 @@ export default function (pi: ExtensionAPI) {
 			`edit(${agentDir}/sepia/login-device.json.*)`,
 			"edit(/**/sepia/login-device.json)",
 			"edit(/**/sepia/login-device.json.*)",
+
+			// Agent-provider consent and private launch identities are written only after a user's
+			// dialog or GUI action; hashes of request credentials are not model-visible data.
+			...["agent-grants.json", "agent-grants.json.*", "agent-leases/**"].flatMap((name) => [
+				`read(${agentDir}/sepia/${name})`, `edit(${agentDir}/sepia/${name})`,
+				`read(/**/sepia/${name})`, `edit(/**/sepia/${name})`,
+			]),
 			// The logins of the other coding tools are never for the agent, in any mode.
 			...credentialStoreRules(process.env, [ctx.cwd, root]),
 			// The lock, the journal and the socket of the user's interface, and the desktop's state:

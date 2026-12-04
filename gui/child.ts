@@ -1,4 +1,5 @@
 import { tr } from "../extensions/shared/words.ts";
+import { GRANTS_COMMAND } from "../extensions/shared/agent-grants.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { realpathSync } from "node:fs";
@@ -50,7 +51,7 @@ export type Unrefreshed = "models.refreshNoCommand" | "models.refreshFailed" | "
  */
 export function refreshCommandOf(commands: readonly { name: string; path: string }[], packageRoot: string, commandName = REFRESH_COMMAND): string | undefined {
 	const real = (file: string): string => { try { return realpathSync(file); } catch { return file; } };
-	const own = real(join(packageRoot, "extensions", "providers.ts"));
+	const own = real(join(packageRoot, "extensions", commandName === GRANTS_COMMAND ? "subagents/index.ts" : "providers.ts"));
 	const name = new RegExp(`^${commandName}(?::\\d+)?$`);
 	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
 }
@@ -95,6 +96,9 @@ export class ThreadChild {
 	refreshCommand: string | undefined;
 	profileCommand: string | undefined;
 	private profiling: Promise<void> = Promise.resolve();
+	grantCommand: string | undefined;
+	private granting: Promise<void> = Promise.resolve();
+	private grantFailure: "grants.conflict" | "grants.invalid" | "grants.unavailable" | undefined;
 	private profileFailed = false;
 	/** The refresh under way, and whether pi said its command failed meanwhile (an `extension_error` of that command). */
 	private refreshing: Promise<Unrefreshed | undefined> | undefined;
@@ -204,6 +208,8 @@ export class ThreadChild {
 			this.refreshFailed = true;
 		} else if (record.type === "extension_error" && this.profileCommand !== undefined && record.extensionPath === `command:${this.profileCommand}`) {
 			this.profileFailed = true;
+		} else if (record.type === "extension_error" && this.grantCommand !== undefined && record.extensionPath === `command:${this.grantCommand}`) {
+			this.grantFailure = typeof record.error === "string" && /\bgrants\.conflict\b/.test(record.error) ? "grants.conflict" : typeof record.error === "string" && /\bgrants\.invalid\b/.test(record.error) ? "grants.invalid" : "grants.unavailable";
 		} else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
@@ -274,6 +280,7 @@ export class ThreadChild {
 			this.permissionCommand = permissions.name;
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
+			this.grantCommand = refreshCommandOf(commands, packageRoot, GRANTS_COMMAND);
 			if (this.exited || this.stopping) throw new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
@@ -347,6 +354,18 @@ export class ThreadChild {
 		});
 		this.profiling = run.catch(() => undefined);
 		return run;
+	}
+
+	/** A proven, serialized management command; profile/credential state stays in the child. */
+	manageGrants(change?: { id: string; active: boolean; revision: number }): Promise<void> {
+		const run = this.granting.then(async () => {
+			if (this.closing || !this.ready || this.grantCommand === undefined) throw new GuiError(409, "grants.unavailable");
+			this.grantFailure = undefined;
+			const answer = await this.request({ type: "prompt", message: `/${this.grantCommand}${change ? ` ${JSON.stringify(change)}` : ""}` }, REFRESH_MS, "grants");
+			if (this.grantFailure) throw new GuiError(this.grantFailure === "grants.invalid" ? 400 : 409, this.grantFailure);
+			if (!object(answer) || answer.disposition !== "handled") throw new GuiError(409, "grants.unavailable");
+		});
+		this.granting = run.catch(() => undefined); return run;
 	}
 
 	/**

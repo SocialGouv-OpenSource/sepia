@@ -16,6 +16,8 @@
 
 import { tr } from "../shared/words.ts";
 import * as fs from "node:fs";
+import { AgentGrants } from "./grants.ts";
+import { ENV_AGENT_GRANT, GRANTS_COMMAND, GrantError, publishLease, removeLease, type GrantLease } from "../shared/agent-grants.ts";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,6 +124,7 @@ interface AgentRun {
 	status: RunStatus;
 	background: boolean;
 	model?: string;
+	profile?: string;
 	output: string;
 	error?: string;
 	/**
@@ -150,6 +153,8 @@ interface LiveAgent {
 	startedAt: number;
 	/** The mailbox records the launch model; model metadata learned during the run cannot grow the record. */
 	configuredModel: string | undefined;
+	grantLease: GrantLease;
+	grantRevoked: boolean;
 }
 
 interface AgentDetails {
@@ -232,6 +237,7 @@ const TaskItem = Type.Object({
 	task: Type.String({ description: "Complete, self-contained brief. The agent sees nothing of this conversation." }),
 	name: Type.Optional(Type.String({ description: "Short unique name to address the agent with send_message" })),
 	model: Type.Optional(Type.String({ description: 'Model override as "provider/id"' })),
+	profile: Type.Optional(Type.String({ description: "Saved profile name; requires user approval for agent use" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory, when it differs from the current one" })),
 });
 
@@ -240,6 +246,7 @@ const AgentParams = Type.Object({
 	task: Type.Optional(Type.String({ description: "Complete, self-contained brief (single task). The agent sees nothing of this conversation." })),
 	name: Type.Optional(Type.String({ description: "Short unique name to address the agent with send_message" })),
 	model: Type.Optional(Type.String({ description: 'Model override as "provider/id", for example to get a review from another model family' })),
+	profile: Type.Optional(Type.String({ description: "Saved profile name; requires user approval for agent use" })),
 	cwd: Type.Optional(Type.String({ description: "Working directory, when it differs from the current one" })),
 	background: Type.Optional(
 		Type.Boolean({ description: "Return at once and keep the agent alive; its result arrives later as a message, and send_message reaches it" }),
@@ -275,9 +282,26 @@ export default function (pi: ExtensionAPI) {
 	let stopWatching: (() => void) | undefined;
 	let inboundMessages = 0;
 	let nameCounter = 0;
+	let grants: AgentGrants | undefined;
+	let grantPoll: ReturnType<typeof setInterval> | undefined;
+	let receiving: Promise<void> = Promise.resolve();
+	const grantError = (): string => tr("grants.unavailable");
+	function refreshGrants(): void {
+		if (!grants) return;
+		try { grants.publish(); } catch { /* Missing/corrupt state is refused at every use. */ }
+		if (!grants.stillGranted()) grants.markRevoked();
+		for (const agent of live.values()) {
+			if (agent.grantRevoked || grants.stillGranted(agent.grantLease)) continue;
+			agent.grantRevoked = true;
+			if (latestCtx) notify(latestCtx, tr("grants.revokedChild", { name: agent.run.name }), "warning");
+			if (agent.turnEnded) void stopAgent(agent, "stopped");
+		}
+	}
 
 	function deliver(messages: TeamMessage[]): void {
+		receiving = receiving.then(async () => {
 		for (const message of messages) {
+			if (!grants || !await grants.valid()) { grants?.markRevoked(); continue; }
 			inboundMessages++;
 			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
@@ -295,6 +319,7 @@ export default function (pi: ExtensionAPI) {
 				overBudget ? { deliverAs: "nextTurn" } : { deliverAs: "steer", triggerTurn: true },
 			);
 		}
+		}).catch(() => { grants?.markRevoked(); });
 	}
 
 	function watchOwnInbox(): void {
@@ -327,6 +352,8 @@ export default function (pi: ExtensionAPI) {
 			status,
 			parent: selfName,
 			model: agent.configuredModel,
+			profile: agent.run.profile,
+			grantLease: agent.grantLease.id,
 			startedAt: agent.startedAt,
 			updatedAt: Date.now(),
 		});
@@ -442,7 +469,7 @@ export default function (pi: ExtensionAPI) {
 		pi.sendMessage(
 			{
 				customType: "sepia-agent-result",
-				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
+				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\n${agent.grantRevoked ? tr("grants.finishedRevoked") : "It is still available: send_message continues the conversation with it, stop_agent ends it."}`,
 				display: true,
 				details: { name: run.name, status: run.status },
 			},
@@ -460,6 +487,7 @@ export default function (pi: ExtensionAPI) {
 		if (agent.idleTimer) clearTimeout(agent.idleTimer);
 		agent.stopping = true;
 		await agent.process.stop();
+		if (grants) removeLease(grants.agentDir, agent.grantLease.id);
 		const published = updateMember(agent, status);
 		if (live.get(agent.run.name) === agent) live.delete(agent.run.name);
 		return published;
@@ -470,6 +498,7 @@ export default function (pi: ExtensionAPI) {
 		task: string;
 		name?: string;
 		model?: string;
+		profile?: string;
 		cwd?: string;
 		background: boolean;
 	}
@@ -509,6 +538,12 @@ export default function (pi: ExtensionAPI) {
 			return fail(`The agent was not started: the store sepia runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`sepia self verify\` says what changed in the store.`);
 		}
 
+		let prepared;
+		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx); }
+		catch { return fail(grantError()); }
+		// Approval may wait while a parallel batch reserves the last slot or this call is cancelled.
+		if (signal?.aborted) return { ...run, status: "aborted", error: "Aborted before starting" };
+		if (live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) return fail(grantError());
 		const team = ensureTeam();
 		try {
 			run.name = uniqueName(options.name, options.agent);
@@ -516,10 +551,10 @@ export default function (pi: ExtensionAPI) {
 			return fail(error instanceof Error ? error.message : String(error));
 		}
 
-		const inheritsModel = !options.model && !definition.model;
-		const model = options.model ?? definition.model ?? (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined);
-		const thinking = definition.thinking ?? (inheritsModel ? ctx.thinkingLevel : undefined);
+		const model = prepared.model;
+		const thinking = prepared.thinking;
 		run.model = model;
+		run.profile = prepared.profile?.name;
 
 		const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "sepia-agent-"));
 		const promptFile = path.join(promptDir, "prompt.md");
@@ -585,6 +620,8 @@ export default function (pi: ExtensionAPI) {
 			idleTimer: undefined,
 			startedAt: Date.now(),
 			configuredModel: model,
+			grantLease: prepared.lease,
+			grantRevoked: false,
 			process: new AgentProcess({
 				cwd: childDir,
 				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),
@@ -595,6 +632,7 @@ export default function (pi: ExtensionAPI) {
 					[ENV_DEPTH]: String(depth + 1),
 					[ENV_PROJECT_ROOT]: projectRoot,
 					[ENV_SESSION_ALLOW]: JSON.stringify(state.sessionAllow),
+					[ENV_AGENT_GRANT]: JSON.stringify(prepared.lease),
 					...(childMode ? { [ENV_PERMISSION_MODE]: childMode } : {}),
 				},
 				onTurnStart: () => {
@@ -638,6 +676,7 @@ export default function (pi: ExtensionAPI) {
 				},
 				onUiRequest: (request) => relayDialog(run.name, request),
 				onSettled: () => {
+					agent.grantRevoked ||= !grants?.stillGranted(agent.grantLease);
 					run.status = agent.aborted ? "aborted" : run.error ? "failed" : "completed";
 					agent.turnEnded = true;
 					const waiting = agent.settle;
@@ -648,12 +687,14 @@ export default function (pi: ExtensionAPI) {
 						// A later turn of a background agent: nobody is waiting, so report it.
 						notifyCaller(agent);
 					}
+					if (agent.grantRevoked || !grants?.stillGranted(agent.grantLease)) { void stopAgent(agent, "stopped"); return; }
 					if (run.background) {
 						updateMember(agent, "idle");
 						armIdleTimer(agent);
 					}
 				},
 				onExit: (exit) => {
+					if (grants) removeLease(grants.agentDir, agent.grantLease.id);
 					if (agent.idleTimer) clearTimeout(agent.idleTimer);
 					try {
 						// The prompt file and its directory were created above for this agent alone.
@@ -685,8 +726,10 @@ export default function (pi: ExtensionAPI) {
 		};
 
 		try {
+			publishLease(grants.agentDir, agent.grantLease);
 			recordMember(agent, "running");
 		} catch (error) {
+			removeLease(grants.agentDir, agent.grantLease.id);
 			fs.unlinkSync(promptFile);
 			fs.rmdirSync(promptDir);
 			return fail(`Could not register agent "${run.name}": ${error instanceof Error ? error.message : String(error)}`);
@@ -707,9 +750,11 @@ export default function (pi: ExtensionAPI) {
 
 		try {
 			// Nothing is sent to a child that is not under the session's checks.
-			if (!loadedPermissions(await agent.process.commands(), PACKAGE_ROOT)) {
+			const commands = await agent.process.commands();
+			if (!loadedPermissions(commands, PACKAGE_ROOT) || !commands.some((command) => /^sepia-grants(?::\d+)?$/.test(command.name) && fs.realpathSync(command.path) === fs.realpathSync(path.join(PACKAGE_ROOT, "extensions/subagents/index.ts")))) {
 				throw new Error("The agent started without sepia's permission extension, so it was stopped before it was given its task.");
 			}
+			if (await agent.process.model() !== model || !await grants.destination(agent.grantLease.id)) throw new Error(grantError());
 			// Behind a fixed first line, a task that starts with a slash stays a task: pi would
 			// otherwise run it as one of the child's own commands.
 			const { started } = await agent.process.prompt(`Task:\n\n${options.task}`);
@@ -765,7 +810,7 @@ export default function (pi: ExtensionAPI) {
 			reachesTools: (input) => (startsAnAgentWithMcp(input, definitions) ? "all" : []),
 			async execute(_toolCallId, params, signal, onUpdate, ctx) {
 				latestCtx = ctx;
-				const single = params.agent && params.task ? [{ agent: params.agent, task: params.task, name: params.name, model: params.model, cwd: params.cwd }] : [];
+				const single = params.agent && params.task ? [{ agent: params.agent, task: params.task, name: params.name, model: params.model, profile: params.profile, cwd: params.cwd }] : [];
 				const requested = params.tasks?.length ? params.tasks : single;
 				if (requested.length === 0 || (params.tasks?.length && (params.agent || params.task))) {
 					throw new Error("Provide either agent and task, or tasks. Not both, and not neither.");
@@ -876,9 +921,17 @@ export default function (pi: ExtensionAPI) {
 			to: Type.String({ description: `Name of the recipient, "${LEAD_AGENT_NAME}", or "${BROADCAST}" for everyone` }),
 			message: Type.String({ description: "The message. Write it so that it stands on its own." }),
 		}),
-		async execute(_toolCallId, params) {
+		async execute(_toolCallId, params, _signal, _update, ctx) {
+			grants?.update(ctx);
+			if (!grants || !await grants.valid(ctx)) throw new Error(grantError());
 			if (!teamDir) throw new Error("No other agent has been started in this session yet. Start one with the agent tool.");
 			if (params.to === selfName) throw new Error("That is your own name. Address another agent.");
+			const addressed = params.to === BROADCAST ? listMembers(teamDir).filter((member) => member.name !== selfName && (member.status === "running" || member.status === "idle")) : listMembers(teamDir).filter((member) => member.name === params.to);
+			// Preflight the whole broadcast before writing any mailbox, never deliver only a hidden subset.
+			for (const member of addressed) {
+				if (member.name !== LEAD_AGENT_NAME && (!member.grantLease || !await grants.destination(member.grantLease))) throw new Error(grantError());
+			}
+			if (!await grants.valid(ctx)) throw new Error(grantError());
 			const sent = sendMessage(teamDir, selfName, params.to, params.message);
 			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
 			const recipients = sent.map((message) => message.to);
@@ -964,6 +1017,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (event, ctx) => {
 		latestCtx = ctx;
 		state = enterSession(event, ctx.sessionManager);
+		grants = new AgentGrants(pi, ctx, state);
+		if (grants.own) state.profileSelection = { profile: grants.own.target.profile, overrides: { model: grants.own.target.model } };
+		if (grantPoll) clearInterval(grantPoll);
+		grantPoll = setInterval(refreshGrants, 500); grantPoll.unref();
+		refreshGrants();
 		if (!isSubagent()) teamDir = state.teamDir;
 		// The permission checks of this conversation are told how many agents it has at work.
 		// An agent that has ended its turn and waits for a message touches nothing: only those at work count.
@@ -973,11 +1031,33 @@ export default function (pi: ExtensionAPI) {
 		if (isSubagent()) watchOwnInbox();
 	});
 
+	pi.registerCommand(GRANTS_COMMAND, {
+		description: "Manage agent profile approvals through Sepia's interface",
+		handler: async (args, ctx) => {
+			if (isSubagent() || !grants) throw new GrantError("unavailable");
+			grants.update(ctx);
+			if (args.trim() !== "") {
+				let value: unknown; try { if (args.length > 1024) throw new Error(); value = JSON.parse(args); } catch { throw new GrantError("invalid"); }
+				await grants.change(value);
+			}
+			refreshGrants(); grants.publish();
+		},
+	});
+	pi.on("input", async (_event, ctx) => {
+		grants?.update(ctx);
+		if (isSubagent() && (!grants || !await grants.valid(ctx))) { grants?.markRevoked(); return { action: "handled" as const }; }
+	});
+	pi.on("before_agent_start", async (_event, ctx) => {
+		grants?.update(ctx);
+		if (isSubagent() && (!grants || !await grants.valid(ctx))) { grants?.markRevoked(); await ctx.abort(); }
+	});
+
 	pi.on("agent_start", (_event, ctx) => {
 		latestCtx = ctx;
 	});
 
 	pi.on("session_shutdown", async (event) => {
+		if (grantPoll) clearInterval(grantPoll); grantPoll = undefined;
 		stopWatching?.();
 		stopWatching = undefined;
 		// A reload ends this instance of the extension and the agents it holds with it: say so,

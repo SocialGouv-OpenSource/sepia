@@ -1509,3 +1509,24 @@ its configured session-model fallback. A named judge never falls back to another
 conversation model: when unavailable, the pending action is asked of the user. Entering auto mode,
 and the first run in an auto session, names the actual candidates before confirmation. A changed
 judge is confirmed before the next new run. These controls do not rewrite credentials or models.json.
+
+
+## Agent provider permissions (U5)
+
+The selected session's Providers panel lists safe descriptions of agent permissions. The private
+store holds the physical project, session scope, immutable profile snapshot and a digest of the
+resolved provider/account/endpoint/headers. No digest or credential enters an API or status.
+`POST /api/grants/list` takes `{thread}`; `POST /api/grants/change` takes
+`{thread,id,active,revision}`. Both return `{revision,grants}`; stale changes return 409.
+Management uses the proven `sepia-grants` command from this package's subagent extension.
+The protected `sepia-grants` status has a 128-KiB bound, enough for all 64 entries at their
+maximum escaped sizes; transient status churn cannot evict it or the session profile.
+
+All starts (single, batch, definition, descendant, codemode) resolve before asking and hand a
+canonical provider/id to the child, whose actual model is checked before its first prompt.
+Raw models outside the lead's resolved authority cannot avoid consent by omitting `profile`.
+Sender preflight and receiver/new-turn checks independently enforce private launch leases.
+Revoked agents may finish the current turn but cannot begin another; regranting creates a new
+generation. Profile edits revoke persisted permissions before changing the profile, so undoing
+an edit cannot revive them. Session snapshots remain unchanged. An opaque OAuth rotation asks
+again conservatively. Mode inheritance and tightening remain in force.

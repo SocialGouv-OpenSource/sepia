@@ -715,8 +715,8 @@
 	{
 		"name": "the subagent extension works on a state of its own",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\tstate = enterSession(event, ctx.sessionManager);\n\t\tif (!isSubagent()) teamDir = state.teamDir;",
-		"replace": "\t\tif (!isSubagent()) teamDir = state.teamDir;",
+		"find": "\t\tstate = enterSession(event, ctx.sessionManager);\n",
+		"replace": "",
 		"expect": "inherits the caller's permission mode",
 		"tests": [
 			"test/e2e/subagents.e2e.ts",
@@ -1803,7 +1803,7 @@
 	{
 		"name": "an agent without the permission extension is given its task",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\t\tif (!loadedPermissions(await agent.process.commands(), PACKAGE_ROOT)) {",
+		"find": "\t\t\tif (!loadedPermissions(commands, PACKAGE_ROOT) || !commands.some((command) => /^sepia-grants(?::\\d+)?$/.test(command.name) && fs.realpathSync(command.path) === fs.realpathSync(path.join(PACKAGE_ROOT, \"extensions/subagents/index.ts\")))) {",
 		"replace": "\t\t\tif (false) {",
 		"expect": "is stopped before it is given its task",
 		"tests": [

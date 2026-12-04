@@ -35,6 +35,7 @@ export interface AgentDefinition {
 	description: string;
 	tools?: string[];
 	model?: string;
+	profile?: string;
 	thinking?: string;
 	permissionMode?: Mode;
 	/** A `permissionMode` value that is not a mode. The agent then runs read-only, see parseAgentFile. */
@@ -53,6 +54,7 @@ type AgentFrontmatter = {
 	description?: unknown;
 	tools?: unknown;
 	model?: unknown;
+	profile?: unknown;
 	thinking?: unknown;
 	permissionMode?: unknown;
 	mcp?: unknown;
@@ -70,7 +72,7 @@ function toolList(value: unknown): string[] | undefined {
 
 /** Spellings of the mode field that are not the one read, each of which was meant to restrict. */
 const MODE_KEY_LOOKALIKE = /^permission[-_ ]?mode$/i;
-const KNOWN_KEYS = new Set(["name", "description", "tools", "model", "thinking", "permissionMode", "mcp"]);
+const KNOWN_KEYS = new Set(["name", "description", "tools", "model", "profile", "thinking", "permissionMode", "mcp"]);
 /** A key this does not read that was meant to restrict what the agent may do. */
 const RESTRICTION_LOOKALIKE = /tool|mode|permission|allow|deny|sandbox|read-?only/i;
 
@@ -104,6 +106,7 @@ export function parseAgentFile(content: string, filePath: string, source: AgentS
 		description,
 		tools: unread.length > 0 ? [] : tools,
 		model: optionalString(frontmatter.model),
+		profile: optionalString(frontmatter.profile),
 		thinking: optionalString(frontmatter.thinking),
 		permissionMode: invalidPermissionMode !== undefined || unread.length > 0 ? "plan" : (requestedMode as Mode | undefined),
 		invalidPermissionMode,

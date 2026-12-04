@@ -23,6 +23,8 @@ import * as path from "node:path";
 import { type Mode, stricterMode } from "./modes.ts";
 
 export interface SessionState {
+	/** The conversation scope of agent-profile approvals, retained across reload/resume/fork. */
+	agentGrantSession?: string;
 	/** The effective profile selection of this session; pending choices never judge a running action. */
 	profileSelection?: Selection;
 	profileState?: ProfileState;

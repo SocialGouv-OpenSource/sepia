@@ -281,10 +281,10 @@ describe("the routes of the GUI server", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		assert.deepEqual([...ROUTES].sort(), [
 			"/api/about", "/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
-			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open",
-			"/api/profile", "/api/profiles", "/api/profiles/default", "/api/profiles/remove", "/api/profiles/save", "/api/providers", "/api/providers/catalog",
-			"/api/providers/credential", "/api/providers/discover", "/api/providers/import/preview", "/api/providers/import/save", "/api/providers/login/answer",
-			"/api/providers/login/cancel", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/remove", "/api/providers/save",
+			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/grants/change", "/api/grants/list", "/api/key",
+			"/api/new", "/api/open", "/api/profile", "/api/profiles", "/api/profiles/default", "/api/profiles/remove", "/api/profiles/save",
+			"/api/providers", "/api/providers/catalog", "/api/providers/credential", "/api/providers/discover", "/api/providers/import/preview",
+			"/api/providers/import/save", "/api/providers/login/answer", "/api/providers/login/cancel", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/remove", "/api/providers/save",
 			"/api/sessions", "/api/sessions/delete", "/api/sessions/measure", "/api/sessions/pin", "/api/threads",
 		]);
 		const { compared, other } = routeUses(source);

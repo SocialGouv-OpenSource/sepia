@@ -1282,7 +1282,7 @@ export const guiMutations = [
 	{
 		name: "GUI state holds a status of any length",
 		file: "gui/thread-state.ts",
-		find: "cut(record.statusText, record.statusKey === PROFILE_STATUS ? PROFILE_STATUS_CHARS : MAX_STATUS)",
+		find: "cut(record.statusText, record.statusKey === PROFILE_STATUS ? PROFILE_STATUS_CHARS : record.statusKey === GRANTS_STATUS ? GRANTS_STATUS_CHARS : MAX_STATUS)",
 		replace: "record.statusText",
 		expect: "cuts a status, and a widget by its lines and its characters, and marks the cut, at several sizes",
 		tests: ["test/gui-state.test.ts"],

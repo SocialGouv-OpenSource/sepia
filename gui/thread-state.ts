@@ -1,3 +1,4 @@
+import { GRANTS_STATUS, GRANTS_STATUS_CHARS, grantViewOf, type GrantView } from "../extensions/shared/agent-grants.ts";
 import { PROFILE_STATUS, PROFILE_STATUS_CHARS, profileStateOf, type ProfileState } from "../extensions/shared/session-profile.ts";
 import { LEAD_AGENT_NAME } from "../extensions/shared/env.ts";
 import { CHANGE_KEY, changeIn } from "../extensions/shared/change.ts";
@@ -178,6 +179,8 @@ export class ThreadState {
 		try { return profileStateOf(JSON.parse(this.statuses.get(PROFILE_STATUS) ?? "null")); } catch { return undefined; }
 	}
 
+	grants(): GrantView | undefined { try { return grantViewOf(JSON.parse(this.statuses.get(GRANTS_STATUS) ?? "null")); } catch { return undefined; } }
+
 	/** Takes what a record of the thread says of it; a record that says nothing of it changes nothing. */
 	take(record: RecordData): void {
 		this.followAgents(record);
@@ -189,7 +192,10 @@ export class ThreadState {
 					const profile = this.statuses.get(PROFILE_STATUS);
 					if (profile !== undefined) { this.statuses.delete(PROFILE_STATUS); this.statuses.set(PROFILE_STATUS, profile); }
 
-					if (typeof record.statusText === "string") setLast(this.statuses, record.statusKey, cut(record.statusText, record.statusKey === PROFILE_STATUS ? PROFILE_STATUS_CHARS : MAX_STATUS), MAX_KEYS);
+					const grants = this.statuses.get(GRANTS_STATUS);
+					if (grants !== undefined) { this.statuses.delete(GRANTS_STATUS); this.statuses.set(GRANTS_STATUS, grants); }
+
+					if (typeof record.statusText === "string") setLast(this.statuses, record.statusKey, cut(record.statusText, record.statusKey === PROFILE_STATUS ? PROFILE_STATUS_CHARS : record.statusKey === GRANTS_STATUS ? GRANTS_STATUS_CHARS : MAX_STATUS), MAX_KEYS);
 					else this.statuses.delete(record.statusKey);
 				} else if (record.method === "setWidget" && record.widgetKey === CHANGE_KEY) {
 					this.change = changeIn(record.widgetLines) === undefined ? null : (record.widgetLines as string[]).slice();

@@ -37,6 +37,9 @@ export interface TeamMember {
 	status: MemberStatus;
 	parent?: string;
 	model?: string;
+	/** Public name and private lease reference, never account fingerprints. */
+	profile?: string;
+	grantLease?: string;
 	startedAt: number;
 	updatedAt: number;
 }
@@ -128,7 +131,9 @@ function isMember(value: unknown): value is TeamMember {
 		&& typeof member.startedAt === "number" && Number.isFinite(member.startedAt)
 		&& typeof member.updatedAt === "number" && Number.isFinite(member.updatedAt)
 		&& (member.parent === undefined || typeof member.parent === "string")
-		&& (member.model === undefined || typeof member.model === "string");
+		&& (member.model === undefined || typeof member.model === "string")
+		&& (member.profile === undefined || typeof member.profile === "string")
+		&& (member.grantLease === undefined || typeof member.grantLease === "string");
 }
 
 /** A malformed or oversized member record still reserves its filename. */

@@ -1,3 +1,5 @@
+import { mutations as agentGrantsMutations } from "./mutations-u5-grants.mjs";
+import { mutations as agentGrantsUiMutations } from "./mutations-u5-ui.mjs";
 import { mutations as sessionProfileMutations } from "./mutations-u3-session-profiles.mjs";
 import { mutations as u4CarrierMutations } from "./mutations-u4-carrier.mjs";
 /**
@@ -571,14 +573,17 @@ export const mutations = [
 		name: "an agent team record rejection is reported as an unhandled error",
 		file: subagents,
 		find: `		try {
+			publishLease(grants.agentDir, agent.grantLease);
 			recordMember(agent, "running");
 		} catch (error) {
+			removeLease(grants.agentDir, agent.grantLease.id);
 			fs.unlinkSync(promptFile);
 			fs.rmdirSync(promptDir);
 			return fail(\`Could not register agent "\${run.name}": \${error instanceof Error ? error.message : String(error)}\`);
 		}
 		live.set(run.name, agent);`,
 		replace: `		live.set(run.name, agent);
+		publishLease(grants.agentDir, agent.grantLease);
 		recordMember(agent, "running");`,
 		expect: "refuses an oversized team record without reserving the agent name",
 		tests: agentSessions,
@@ -3471,6 +3476,8 @@ export const mutations = [
 		tests: ["test/unasked-lines.test.ts"],
 	},
 	...sessionProfileMutations,
+	...agentGrantsMutations,
+	...agentGrantsUiMutations,
 	...reviewMutations,
 	...hardeningMutations,
 ];

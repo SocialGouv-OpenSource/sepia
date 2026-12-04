@@ -402,6 +402,12 @@ export class AgentProcess {
 		return (data?.commands ?? []).map((command) => ({ name: String(command.name), path: String(command.sourceInfo?.path ?? "") }));
 	}
 
+	/** The actual model pi selected, checked before any task reaches a provider. */
+	async model(): Promise<string | undefined> {
+		const data = await this.request({ type: "get_state" }) as { model?: { provider?: unknown; id?: unknown } } | undefined;
+		return typeof data?.model?.provider === "string" && typeof data.model.id === "string" ? `${data.model.provider}/${data.model.id}` : undefined;
+	}
+
 	/** Start a run. Resolves once the prompt is accepted, with whether a run actually started. */
 	async prompt(message: string): Promise<{ started: boolean }> {
 		const data = (await this.request({ type: "prompt", message })) as { disposition?: string } | undefined;

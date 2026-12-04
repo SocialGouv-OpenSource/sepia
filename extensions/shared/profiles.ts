@@ -235,7 +235,7 @@ export async function changeProfiles(agentDir: string, change: ProfilesChange, {
 		return { ok: false, refused: "writeFailed" };
 	}
 	try {
-		return await withPiLock(file, (): Changed => {
+		return await withPiLock(file, async (): Promise<Changed> => {
 			// The file by its name, no link followed: a link in its place is never read nor written.
 			const target = file;
 			const { read, set } = readState(target);
@@ -252,6 +252,10 @@ export async function changeProfiles(agentDir: string, change: ProfilesChange, {
 			}
 			const text = `${JSON.stringify({ version: PROFILES_VERSION, profiles: next.profiles, default: next.defaultId }, null, 2)}\n`;
 			if (Buffer.byteLength(text) > PROFILES_BYTES) return { ok: false, refused: "tooMany" };
+			try {
+				const { revokeProfileGrants } = await import("./agent-grants.ts");
+				await revokeProfileGrants(agentDir, read.profiles, next.profiles);
+			} catch { return { ok: false, refused: "writeFailed" }; }
 			const draft = `${target}.${process.pid}.${randomUUID()}.tmp`;
 			try {
 				writeFileSync(draft, text, { flag: "wx", mode: 0o600, flush: true });

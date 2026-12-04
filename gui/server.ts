@@ -77,6 +77,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
+	["/grants-panel.js", { file: new URL("page/grants-panel.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
@@ -106,6 +107,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
+	"/api/grants/list", "/api/grants/change",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -1010,6 +1012,17 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
 			if (!thread) throw new GuiError(404, "thread.notFound");
+
+			if (route === "/api/grants/list" || route === "/api/grants/change") {
+				if (route === "/api/grants/list") exactly(data, "thread");
+				else {
+					exactly(data, "thread", "id", "active", "revision");
+					if (typeof data.id !== "string" || !/^[a-f0-9-]{36}$/.test(data.id) || typeof data.active !== "boolean" || !Number.isSafeInteger(data.revision) || Number(data.revision) < 0) throw new GuiError(400, "grants.invalid");
+				}
+				await thread.child.manageGrants(route === "/api/grants/change" ? { id: data.id as string, active: data.active as boolean, revision: Number(data.revision) } : undefined);
+				const view = thread.state.grants(); if (!view) throw new GuiError(409, "grants.unavailable");
+				json(response, 200, view); return;
+			}
 			if (route === "/api/profile") {
 				if (Object.keys(data).some((key) => !["thread", "profileId", "override"].includes(key)) || (Object.hasOwn(data, "profileId") === Object.hasOwn(data, "override"))) throw new GuiError(400, "profiles.invalid");
 				const selection = Object.hasOwn(data, "profileId") ? profiles.selection(data.profileId) : undefined;
