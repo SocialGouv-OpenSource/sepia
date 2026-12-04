@@ -81,7 +81,17 @@ All 548 source hashes matched after that run, and its pinned-pi decoy log was em
 The remaining sampled guarantees, full families and E2E stages are running in
 sequence on the same frozen binary, with source/binary verification before and
 after each stage. Receipts and logs are under `.scratch/hardening/gate/remaining/`.
-At this checkpoint none of those remaining stages has completed. Live-provider
+The sampled stage completed: 48/48 tests passed, zero failures or skips,
+3,209.373 seconds. All 548 source hashes and the binary hash still matched; the
+pinned-pi decoy log was empty. Sampled-stage log SHA-256:
+`92bb736353098fb1ba799bd908a534152c5553123ab47c0c73fe3a2d917843fb`.
+
+At this checkpoint eight full families have published results with no observed
+violation: options, pairs, spellings, globs, operators, pieces, files and copies.
+Options generated 421,744 lines and executed 182,391, with 150 timeouts; pairs
+generated 81,118 and executed 77,975, with 30 timeouts. The other six reported no
+timeouts. Those are completed family results, not a completed full-stage receipt.
+The remaining families and E2E stage still run in sequence. Live-provider
 qualification has not run in this wave.
 
 ## Profile availability regression exposed during qualification
@@ -89,9 +99,15 @@ qualification has not run in this wave.
 The intermittent startup refusal was observed with a known `fake/main` model but
 a profile marked `unavailable`. In pi 1.5.2, `ModelRegistry.getAvailable()` returns
 a synchronous compatibility snapshot while authentication refreshes asynchronously.
-Awaiting that array does not await authentication. A deterministic real-runtime
-fixture holding that snapshot empty fails before the fix and passes after using
-`getAvailableOfType("chat")`, with a ten-second cancellation deadline.
+Awaiting that array does not await authentication. A deterministic RPC fixture
+replacing the facade's `getAvailable()` with an empty array fails before the fix
+and passes after using `getAvailableOfType("chat")`, with a ten-second discovery
+deadline. That fixture does not hold the internal configured-provider snapshot
+stale. The subsequent review identified that separate setter precondition, global
+provider-auth interference, native-control races and an unbounded second auth
+check in the setter. These observations still require their prepared real-runtime
+reproductions and corrections; the signed availability change alone does not
+establish a complete transition deadline or resolve every stale-cache ordering.
 
 pi also queues `ui_prompt_end` without awaiting its handlers. The dialog regression
 now observes the final profile status, rather than treating the earlier dialog
@@ -123,9 +139,19 @@ open. Do not mount this component as a production boundary before those gates.
 
 Sol was requested for independent review. The exact served model identifier was
 not exposed. Its final R0 bounded review reported no High/Critical in the graph,
-UTF-8 and private-ancestor fixes. Subsequent delegated reviews were interrupted by
-the service's content filter; the S1 corrective review and profile API delta have
-not received a completed independent verdict. No merge qualification is claimed.
+UTF-8 and private-ancestor fixes. Some subsequent delegated attempts were
+interrupted by the service's content filter; later Sol static reviews did return.
+They identified additional profile cases, a lateral destination bind alias and a
+search-only ancestor case in private capture, and lifetime/ownership cases in an
+uncommitted model-channel prototype. These later findings have not yet been
+confirmed by executable probes.
+
+A separate source-only review of revised correction drafts reported no
+High/Critical in that bounded delta. Those drafts are neither applied nor tested;
+that statement is not a verdict on a corrected production tree. The 554-file red
+reproduction copy and the revised drafts are preserved separately under
+`.scratch/hardening/review-corrections/`. They will run after the current heavy
+gate. No merge qualification or active system sandbox is claimed.
 
 All executable probes ran inside the plan's outer user/network confinement plus
 read-only mounts, hidden home, private temporary/runtime directories and a PID
