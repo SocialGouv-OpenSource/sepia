@@ -1,4 +1,4 @@
-// Linux private-view regressions, including two reproduced review findings.
+// Linux private-view regressions. Parent ascent is replaced by bounded preflight.
 export const mutations = [
   {
     "name": "S1 accepts unbounded capture budgets",
@@ -17,11 +17,11 @@ export const mutations = [
     "runner": "go"
   },
   {
-    "name": "S1 permits a destination in the source",
+    "name": "S1 permits a destination alias in the source",
     "file": "carrier/sandbox/workspace_linux.go",
-    "find": "if inside {",
-    "replace": "if false && inside {",
-    "expect": "TestWorkspaceRefusesDestinationWithinSourceBeforeWriting",
+    "find": "os.SameFile(before, forbidden)",
+    "replace": "false",
+    "expect": "TestWorkspaceRefusesDestinationMountedThroughLateralAliasBeforeWriting",
     "runner": "go"
   },
   {

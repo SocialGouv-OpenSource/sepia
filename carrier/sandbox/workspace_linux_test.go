@@ -16,6 +16,111 @@ import (
 
 var small = Limits{Entries: 100, Bytes: 1 << 20, Depth: 16}
 
+func TestWorkspaceRefusesDestinationMountedThroughLateralAliasBeforeWriting(t *testing.T) {
+	source, outside := private(t), private(t)
+	inside := filepath.Join(source, "mid", "out")
+	alias := filepath.Join(outside, "alias")
+	if err := os.MkdirAll(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(alias, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bwrap", "--ro-bind", "/", "/", "--bind", source, source, "--bind", filepath.Join(source, "mid"), alias, "--unshare-net", "--die-with-parent", "--clearenv", "--setenv", "SEPIA_WORKSPACE_ALIAS_SOURCE", source, "--setenv", "SEPIA_WORKSPACE_ALIAS_DEST", filepath.Join(alias, "out"), "--", binary, "-test.run=^TestWorkspaceAliasHelper$")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("destination alias regression: %v\n%s", err, output)
+	}
+}
+
+func TestWorkspaceAliasHelper(t *testing.T) {
+	source := os.Getenv("SEPIA_WORKSPACE_ALIAS_SOURCE")
+	if source == "" {
+		return
+	}
+	destination := os.Getenv("SEPIA_WORKSPACE_ALIAS_DEST")
+	inside := filepath.Join(source, "mid", "out")
+	original, err := os.Stat(inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias, err := os.Stat(destination)
+	if err != nil || !os.SameFile(original, alias) {
+		t.Fatalf("fixture is not a lateral alias: %v", err)
+	}
+	view, captureErr := Capture(source, destination, small)
+	if view != nil {
+		view.Close()
+	}
+	// Observe the protected source first, even if capture failed with another code.
+	entries, err := os.ReadDir(inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("capture wrote into the source through a mounted destination alias; result: %v", captureErr)
+	}
+	if !errors.Is(captureErr, ErrWorkspaceUnsafe) {
+		t.Fatalf("destination alias was accepted or refused too late: %v", captureErr)
+	}
+}
+
+func TestWorkspaceAcceptsSearchOnlyDestinationAncestors(t *testing.T) {
+	root := private(t)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The helper has no DAC override capability over the outer filesystem, even if
+	// the test caller was root. Only this fixture root is writable in the helper.
+	cmd := exec.Command("bwrap", "--unshare-user", "--ro-bind", "/", "/", "--bind", root, root, "--unshare-net", "--die-with-parent", "--clearenv", "--setenv", "SEPIA_WORKSPACE_SEARCH_ONLY_ROOT", root, "--", binary, "-test.run=^TestWorkspaceSearchOnlyHelper$")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("search-only ancestor regression: %v\n%s", err, output)
+	}
+}
+
+func TestWorkspaceSearchOnlyHelper(t *testing.T) {
+	root := os.Getenv("SEPIA_WORKSPACE_SEARCH_ONLY_ROOT")
+	if root == "" {
+		return
+	}
+	source := filepath.Join(root, "source")
+	ancestor := filepath.Join(root, "search-only")
+	destination := filepath.Join(ancestor, "vault", "out")
+	if err := os.Mkdir(source, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(destination, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(source, "file"), "original")
+	if err := os.Chmod(ancestor, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(ancestor, 0o700)
+	control, err := os.Open(ancestor)
+	if control != nil {
+		control.Close()
+	}
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("fixture did not enforce search-only access: %v", err)
+	}
+	view, err := Capture(source, destination, small)
+	if err != nil {
+		t.Fatalf("search-only ancestor refused: %v", err)
+	}
+	defer view.Close()
+	text, err := os.ReadFile(filepath.Join(destination, "file"))
+	if err != nil || string(text) != "original" {
+		t.Fatalf("copy incomplete: %q %v", text, err)
+	}
+}
+
 func TestWorkspaceRefusesDestinationWithinSourceBeforeWriting(t *testing.T) {
 	source := private(t)
 	put(t, filepath.Join(source, "file"), "original")
