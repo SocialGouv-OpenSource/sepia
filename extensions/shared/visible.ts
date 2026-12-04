@@ -235,7 +235,7 @@ export function dialogPages(title: string, choices: readonly (readonly string[])
 }
 
 /** A header longer than this, in characters, is paged with the text of a scrolled title, under a short title. */
-const SCROLLED_HEADER = 4096;
+export const SCROLLED_HEADER = 4096;
 
 /**
  * The titles of the dialogs that show `title` on a page that scrolls: the title whole where it
@@ -262,7 +262,7 @@ export function scrolledPages(title: string, budget: number): string[] {
  * pair of surrogates (a page holds three characters at least: two of a pair and the mark).
  * Nothing is dropped, and the work is linear in the text.
  */
-function pagesOfCharacters(text: string, room: number): string[] {
+export function pagesOfCharacters(text: string, room: number): string[] {
 	const result: string[] = [];
 	let current: string[] = [];
 	// The characters of the page being filled: its pieces and a line break between two.

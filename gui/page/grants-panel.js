@@ -52,9 +52,12 @@ function draw() {
 		const label = make("label", { class: "profile-row" });
 		const checkbox = make("input", { type: "checkbox", disabled: busy, "aria-label": t("grants.ui.allow", { name: row.name }) });
 		checkbox.checked = row.active;
-		checkbox.onchange = () => { const active = checkbox.checked; void run(selected => request("grants/change", { thread: selected, id: row.id, active, revision })); };
+		checkbox.onchange = () => {
+			if (!controls.includes(checkbox) || busy) return;
+			const active = checkbox.checked; void run(selected => request("grants/change", { thread: selected, id: row.id, active, revision }));
+		};
 		controls.push(checkbox);
-		label.append(checkbox, make("strong", {}, row.name), make("span", {}, `${row.provider} / ${row.model}`), make("span", {}, t(row.scope === "project" ? "grants.ui.project" : "grants.ui.session")));
+		label.append(checkbox, make("strong", {}, row.name), make("span", {}, row.provider), make("span", {}, row.model === "*" ? t("grants.ui.providerModels") : row.model), make("span", {}, t(row.scope === "project" ? "grants.ui.project" : "grants.ui.session")));
 		grantElement.append(label);
 	}
 }

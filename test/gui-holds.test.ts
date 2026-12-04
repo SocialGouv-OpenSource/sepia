@@ -182,7 +182,7 @@ it("refuses a folder of holds open to others, a link in its place, a file in the
 	}
 	{
 		const { where, agent } = agentDirectory();
-		await assert.rejects(holdSession(agent, path.join(where, "outside.jsonl")), /n’est pas sous le dossier d’agent/);
+		await assert.rejects(holdSession(agent, path.join(where, "outside.jsonl")), (error: GuiError) => { assert.equal(error.status, 500); assert.deepEqual(error.said, { code: "hold.notUnder", params: {} }); return true; });
 	}
 	{
 		// A folder of the user's alone that may not be written: the bind's own error is said.

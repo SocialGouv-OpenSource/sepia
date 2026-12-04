@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -559,6 +559,19 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 			assert.equal(action("bypass", readFile(target), env, rules), "allow", `read ${target}`);
 			assert.equal(action("default", bash(`cat ${target}`), env, rules), "allow", `cat ${target}`);
 		}
+		// Reuse the caller's environment after the files change: a previous absence
+		// must not hide a protected folder that a later decision can now read.
+		mkdirSync(path.join(workspace, "envdir", ".env"), { recursive: true });
+		writeFileSync(path.join(workspace, "envdir", ".env", "URL"), "fixture\n");
+		const changedCalls = [readFile("envdir/.env/URL"), bash("cat envdir/.env/URL")];
+		for (const call of changedCalls) assert.equal(action("bypass", call, env, rules), "deny", "the newly created folder is protected");
+		// Conversely, information collected while it exists expires before the
+		// next decision too. The same file is now under an ordinary directory.
+		const heldEnvironment = { ...env };
+		for (const call of changedCalls) assert.equal(action("bypass", call, heldEnvironment, rules), "deny");
+		renameSync(path.join(workspace, "envdir", ".env"), path.join(workspace, "envdir", "ordinary"));
+		for (const call of changedCalls) assert.equal(action("bypass", call, heldEnvironment, rules), "allow", "the old folder is no longer there");
+		assert.equal(action("bypass", readFile("envdir/ordinary/URL"), heldEnvironment, rules), "allow");
 		// The program a perl is given is text, whatever folder stands where its pattern reads: the file it is given is a path.
 		mkdirSync(path.join(workspace, "s", ".env"), { recursive: true });
 		assert.equal(action("bypass", bash("perl -pi -e 's/.env/.env.local/g' Makefile"), env, rules), "allow");

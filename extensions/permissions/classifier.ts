@@ -1,3 +1,4 @@
+import { text as p, render, joined, type Value } from "../shared/presentation.ts";
 /**
  * Runs the auto-mode classifier on a model the user has credentials for.
  *
@@ -12,7 +13,7 @@ import {
 	CLASSIFIER_POLICY,
 	type ClassifierInput,
 	classifierState,
-	parseVerdict,
+	parseVerdictPresented as parseVerdict,
 	renderClassifierPrompt,
 	type Verdict,
 } from "./classifier-prompt.ts";
@@ -23,7 +24,9 @@ export type ClassifierOutcome =
 	| { kind: "unavailable"; reason: string };
 
 type Registry = ExtensionContext["modelRegistry"];
-type Attempt = { verdict: Verdict } | { error: string };
+type PresentedVerdict = Omit<Verdict, "reason"> & { reason: Value };
+type PresentedOutcome = { kind: "verdict"; verdict: PresentedVerdict; model: string } | { kind: "unavailable"; reason: Value };
+type Attempt = { verdict: PresentedVerdict } | { error: Value };
 /** The time one model is given: the signal its requests carry, a promise that fails when the time is over, and why it ended. */
 type Time = { signal: AbortSignal; over: Promise<never>; ended: () => Error };
 
@@ -63,14 +66,14 @@ async function askTypedClassifier(
 	);
 	if (result.stopReason !== "stop") return { error: result.errorMessage ?? result.stopReason };
 	const answer = result.answers.block;
-	if (answer?.type !== "bool") return { error: "classifier returned no answer" };
+	if (answer?.type !== "bool") return { error: p("reason.classifier.noAnswer") };
 	// A number that is no probability is no verdict: compared with the threshold, it would read as an agreement.
-	if (typeof answer.probability !== "number" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: "classifier returned no probability" };
+	if (typeof answer.probability !== "number" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: p("reason.classifier.noProbability") };
 	const blocked = answer.probability >= config.blockThreshold;
 	return {
 		verdict: {
 			decision: blocked ? "block" : "allow",
-			reason: `classifier probability of a policy violation: ${answer.probability.toFixed(2)}`,
+			reason: p("reason.classifier.probability", { probability: answer.probability.toFixed(2) }),
 		},
 	};
 }
@@ -103,20 +106,20 @@ async function askChatModel(
 		)
 		.result();
 	// Only a reply the model finished is a verdict: one cut off at the token limit is not.
-	if (reply.stopReason !== "stop") return { error: reply.errorMessage ?? `reply ended with ${reply.stopReason}` };
+	if (reply.stopReason !== "stop") return { error: reply.errorMessage ?? p("reason.classifier.endedReply", { stop: reply.stopReason }) };
 	const text = reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
 	const verdict = parseVerdict(text);
-	return verdict ? { verdict } : { error: "reply was not a verdict" };
+	return verdict ? { verdict } : { error: p("reason.classifier.noVerdict") };
 }
 
-export async function runClassifier(
+async function classifierReason(
 	ctx: ExtensionContext,
 	config: ClassifierConfig,
 	input: ClassifierInput,
-): Promise<ClassifierOutcome> {
+): Promise<PresentedOutcome> {
 	// Asked for inside an attempt: a host that cannot name its session leaves the judge unavailable, and the question goes to the user.
 	const sessionId = () => ctx.sessionManager.getSessionId();
-	const failures: string[] = [];
+	const failures: Value[] = [];
 
 	/**
 	 * The time one model is given, as the signal its requests carry and as a promise that fails
@@ -126,7 +129,7 @@ export async function runClassifier(
 	const timeFor = (): Time => {
 		const timeout = AbortSignal.timeout(config.timeoutMs);
 		const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
-		const ended = (): Error => new Error(signal.reason instanceof Error ? signal.reason.message : "timed out or aborted");
+		const ended = (): Error => signal.reason instanceof Error ? new Error(signal.reason.message) : new OwnedError(p("reason.classifier.ended"));
 		const over = new Promise<never>((_resolve, reject) => {
 			if (signal.aborted) reject(ended());
 			else signal.addEventListener("abort", () => reject(ended()), { once: true });
@@ -135,19 +138,19 @@ export async function runClassifier(
 		return { signal, over, ended };
 	};
 
-	const attempt = async (label: string, time: Time, run: () => Promise<Attempt | undefined>): Promise<ClassifierOutcome | undefined> => {
+	const attempt = async (label: string, time: Time, run: () => Promise<Attempt | undefined>): Promise<PresentedOutcome | undefined> => {
 		// The time is over, or the user stopped the agent, which ends every model's time: nothing is asked after that.
 		if (time.signal.aborted) {
-			failures.push(`${label}: ${time.ended().message}`);
+			failures.push(p("reason.classifier.failure", { model: label, detail: errorReason(time.ended()) }));
 			return undefined;
 		}
 		try {
 			const result = await Promise.race([run(), time.over]);
 			if (!result) return undefined;
 			if ("verdict" in result) return { kind: "verdict", verdict: result.verdict, model: label };
-			failures.push(`${label}: ${result.error}`);
+			failures.push(p("reason.classifier.failure", { model: label, detail: result.error }));
 		} catch (error) {
-			failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+			failures.push(p("reason.classifier.failure", { model: label, detail: errorReason(error) }));
 		}
 		return undefined;
 	};
@@ -155,7 +158,7 @@ export async function runClassifier(
 	for (const ref of config.models) {
 		const parsed = splitModelRef(ref);
 		if (!parsed) {
-			failures.push(`${ref}: not a provider/id reference`);
+			failures.push(p("reason.classifier.invalidRef", { ref }));
 			continue;
 		}
 		const time = timeFor();
@@ -179,6 +182,23 @@ export async function runClassifier(
 
 	return {
 		kind: "unavailable",
-		reason: failures.length > 0 ? failures.join("; ") : "no classifier model has credentials",
+		reason: failures.length > 0 ? joined(failures, "; ") : p("reason.classifier.noCredentials"),
 	};
+}
+
+class OwnedError extends Error {
+	readonly presentation: Value;
+	constructor(presentation: Value) { super(render("en", presentation)); this.presentation = presentation; }
+}
+const errorReason = (error: unknown): Value => error instanceof OwnedError ? error.presentation : error instanceof Error ? error.message : String(error);
+
+/** One classifier run, with its stable model result beside its presentation. Model verdict text stays literal. */
+export async function runClassifierPresented(...args: Parameters<typeof classifierReason>): Promise<{ outcome: ClassifierOutcome; presentation: Value }> {
+	const result = await classifierReason(...args);
+	const presentation = result.kind === "verdict" ? result.verdict.reason : result.reason;
+	const outcome: ClassifierOutcome = result.kind === "verdict" ? { ...result, verdict: { ...result.verdict, reason: render("en", result.verdict.reason) } } : { ...result, reason: render("en", result.reason) };
+	return { outcome, presentation };
+}
+export async function runClassifier(...args: Parameters<typeof classifierReason>): Promise<ClassifierOutcome> {
+	return (await runClassifierPresented(...args)).outcome;
 }

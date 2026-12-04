@@ -110,7 +110,7 @@ export function agentsFrom(rows) {
 		if (!row.name) continue;
 		const known = agents.get(row.name);
 		const agent = known ?? { name: row.name, since: now() };
-		Object.assign(agent, { agent: row.agent, status: row.status, background: row.background || agent.background === true, activity: row.activity, error: row.error, at: now() });
+		Object.assign(agent, { agent: row.agent, profile: row.profile, model: row.model, status: row.status, background: row.background || agent.background === true, activity: row.activity, error: row.error, at: now() });
 		agents.delete(row.name);
 		agents.set(row.name, agent);
 		if (agents.size > MAX_AGENTS) agents.delete(agents.keys().next().value);
@@ -200,6 +200,8 @@ function agentRow(agent) {
 	const time = agent.status === "running" ? (now() - agent.since >= 60_000 ? t("atelier.runningFor", { time: minutes(now() - agent.since) }) : t("atelier.running")) : t(agent.status === "stopped" ? "atelier.stopped" : agent.status === "aborted" ? "atelier.aborted" : agent.status === "failed" ? "atelier.failed" : agent.status === "reported" ? "atelier.reported" : "atelier.ended");
 	top.append(stateSign(kind), make("span", { class: "name literal" }, agent.name), make("span", { class: "akind literal" }, agent.agent || ""), stateSign(kind, time));
 	row.append(top);
+	if (agent.profile) row.append(make("p", { class: "sub literal" }, t("cards.agentProfile", { name: agent.profile })));
+	if (agent.model) row.append(make("p", { class: "sub literal" }, t("cards.agentModel", { model: agent.model })));
 	if (agent.status === "running" && agent.activity) row.append(make("p", { class: "sub literal" }, `→ ${agent.activity}`));
 	else if (agent.status === "stopped") row.append(make("p", { class: "sub" }, t("atelier.stoppedByStopAgent")));
 	else if (agent.error) row.append(make("p", { class: "sub" }, agent.error));
@@ -232,7 +234,7 @@ function drawBackground(commands) {
 	const shown = [...agents.values()].filter((agent) => agent.background || agent.status === "running").reverse();
 	const at = shown.filter((agent) => agent.status === "running").length;
 	const time = now();
-	const said = [shown.map((agent) => [agent.name, agent.agent, agent.status, agent.activity, agent.error, agent.report, minutes(time - agent.since)]), commands.map((call) => [call.key, call.state, call.lastLine, minutes(time - (call.startedAt ?? time)), minutes(time - (call.outputAt ?? call.startedAt ?? time))])];
+	const said = [shown.map((agent) => [agent.name, agent.agent, agent.profile, agent.model, agent.status, agent.activity, agent.error, agent.report, minutes(time - agent.since)]), commands.map((call) => [call.key, call.state, call.lastLine, minutes(time - (call.startedAt ?? time)), minutes(time - (call.outputAt ?? call.startedAt ?? time))])];
 	anew("background", said, () => {
 		const count = $("count-background");
 		count.replaceChildren();

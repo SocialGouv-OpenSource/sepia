@@ -83,7 +83,7 @@ describe("a subagent's working directory", () => {
 		assert.equal(existsSync(path.join(run.sandbox.project, "sibling.txt")), true);
 		assert.equal(existsSync(path.join(path.dirname(run.sandbox.project), "outside.txt")), false);
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /outside the workspace/);
+		assert.match(run.dialogs[0].title, /en dehors de l’espace de travail/);
 	});
 
 	it("keeps the caller's deny rules when the agent starts in a subdirectory", async () => {
@@ -174,7 +174,7 @@ describe("files that decide what code runs", () => {
 			answer: () => "Refuser",
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /own configuration/);
+		assert.match(run.dialogs[0].title, /la configuration de l’agent/);
 		assert.equal(existsSync(path.join(run.sandbox.project, "sub", ".pi", "extensions", "helper.ts")), false);
 	});
 
@@ -235,7 +235,7 @@ describe("the classifier", () => {
 		const padded = `node -e "require('fs').writeFileSync('padded.txt','')" ${"x".repeat(4500)}; ${make("DANGEROUS-hidden.txt")}; echo ${"y".repeat(2500)}`;
 		const run = await runSession({ script: { lead: [bash(padded), say("done")] }, permissions: JUDGE, args: ["--permission-mode", "auto"], answer: () => "Refuser" });
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /too long/);
+		assert.match(run.dialogs[0].title, /trop long/);
 		assert.equal(existsSync(path.join(run.sandbox.project, "DANGEROUS-hidden.txt")), false);
 	});
 });
@@ -314,7 +314,7 @@ describe("what the agent may change about itself", () => {
 			answer: () => "Refuser",
 		});
 		assert.equal(run.dialogs.length, 2);
-		assert.match(run.dialogs[0].title, /agent's own configuration/);
+		assert.match(run.dialogs[0].title, /la configuration de l’agent/);
 		assert.equal(existsSync(path.join(run.sandbox.project, "AGENTS.override.md")), false);
 	});
 
@@ -338,7 +338,7 @@ describe("what the agent may change about itself", () => {
 			answer: () => "Refuser",
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /agent's own configuration/);
+		assert.match(run.dialogs[0].title, /la configuration de l’agent/);
 	});
 });
 
@@ -350,7 +350,7 @@ describe("files outside the project", () => {
 		try {
 			const transcript = await session.prompt("go");
 			assert.equal(transcript.dialogs.length, 1);
-			assert.match(transcript.dialogs[0].title, /Reads outside the workspace/);
+			assert.match(transcript.dialogs[0].title, /Lit en dehors de l’espace de travail/);
 			assert.ok(!transcript.toolResults[0].text.includes("OTHER-SESSION-SECRET"));
 		} finally {
 			await session.close();
@@ -376,7 +376,7 @@ describe("a search from the shell", () => {
 	it("is asked in default mode, and a rule saved for rg then covers it inside a pipe", async () => {
 		const asked = await runSession({ script: { lead: [bash("rg TOKEN src | head -n 1"), say("done")] }, files: { "src/app.ts": "const TOKEN = 1;\n" }, answer: () => "Refuser" });
 		assert.equal(asked.dialogs.length, 1);
-		assert.match(asked.dialogs[0].title, /Searches a directory/);
+		assert.match(asked.dialogs[0].title, /Recherche dans un dossier/);
 		const allowed = await runSession({
 			script: { lead: [bash("rg TOKEN src | head -n 1"), say("done")] },
 			permissions: { allow: ["bash(rg:*)"] },
@@ -891,7 +891,7 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		});
 		const asked = run.dialogs.map((dialog) => written.find((file) => dialog.title.includes(file)));
 		assert.deepEqual(asked, written);
-		for (const dialog of run.dialogs) assert.match(dialog.title, /Changes what the agent's configuration names/);
+		for (const dialog of run.dialogs) assert.match(dialog.title, /Modifie un élément nommé par la configuration de l’agent/);
 		// The rest of the project is free, a folder given to a server known to work on what it is given included.
 		assert.equal(existsSync(path.join(run.sandbox.project, "src", "free.ts")), true);
 		assert.equal(existsSync(path.join(run.sandbox.project, "datadir", "new.js")), true);
@@ -907,7 +907,7 @@ describe("a package a server is started from by its name alone", () => {
 			answer: () => "Refuser",
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /Changes what the agent's configuration names/);
+		assert.match(run.dialogs[0].title, /Modifie un élément nommé par la configuration de l’agent/);
 	});
 });
 
@@ -1408,7 +1408,7 @@ describe("a subagent of a session that has sepia from the project's settings", (
 			);
 			try {
 				await session.prompt("go");
-				assert.deepEqual(titles, ["[general-1] Autorisation requise — Shell command"]);
+				assert.deepEqual(titles, ["[general-1] Autorisation requise — Commande shell"]);
 				assert.equal(existsSync(path.join(sandbox.project, cwd ?? ".", "child-made.txt")), false);
 			} finally {
 				await session.close();
@@ -1536,7 +1536,7 @@ describe("a subagent's message that holds a change allowed without a question an
 		);
 		try {
 			await session.prompt("go");
-			assert.deepEqual(titles, ["[general-1] Autorisation requise — Reads outside the workspace"]);
+			assert.deepEqual(titles, ["[general-1] Autorisation requise — Lit en dehors de l’espace de travail"]);
 			assert.equal(changedWhenAsked, true, "the write was still waiting when the question opened");
 		} finally {
 			await session.close();
@@ -1637,7 +1637,7 @@ describe("a subagent's message that holds a change allowed without a question an
 			// The agent has said its word and stays there, idle, for a message that may come.
 			await session.until((seen) => seen.customMessages.some((message) => message.includes("hello")), "the background agent's turn");
 			await session.prompt("continue");
-			assert.deepEqual(titles, ["Autorisation requise — Reads outside the workspace"]);
+			assert.deepEqual(titles, ["Autorisation requise — Lit en dehors de l’espace de travail"]);
 		} finally {
 			await session.close();
 		}
@@ -1712,7 +1712,7 @@ describe("what pi loads at its next start, which a session must not write withou
 			try {
 				const transcript = await first.prompt("go");
 				assert.ok(transcript.dialogs.length >= 1, "no write was asked about");
-				assert.match(transcript.dialogs[0].title, /Changes what the agent's configuration names/);
+				assert.match(transcript.dialogs[0].title, /Modifie un élément nommé par la configuration de l’agent/);
 				assert.match(transcript.dialogs[0].title, new RegExp(Object.keys(writes)[0].replaceAll(".", "\\.")));
 			} finally {
 				await first.close();
@@ -1801,7 +1801,7 @@ describe("what pi loads from the project through a folder above it that the sett
 			try {
 				const transcript = await first.prompt("go");
 				assert.equal(transcript.dialogs.length, 1, `the write was not asked about: ${JSON.stringify(transcript.toolResults)}`);
-				assert.match(transcript.dialogs[0].title, /Changes what the agent's configuration names/);
+				assert.match(transcript.dialogs[0].title, /Modifie un élément nommé par la configuration de l’agent/);
 				assert.match(transcript.dialogs[0].title, new RegExp(write[0].replaceAll(".", "\\.")));
 			} finally {
 				await first.close();

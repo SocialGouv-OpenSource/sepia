@@ -1,13 +1,18 @@
+import { mutations as grantsFinalMutations } from "./mutations-grants-final.mjs";
 import { mutations as agentGrantsReviewMutations } from "./mutations-u5-review.mjs";
+import { mutations as u3IntegrationMutations } from "./mutations-u3-integration.mjs";
+import { mutations as u5IntegrationMutations } from "./mutations-u5-integration.mjs";
+import { mutations as u4CarrierMutations } from "./mutations-u4-carrier.mjs";
 import { mutations as agentGrantsMutations } from "./mutations-u5-grants.mjs";
 import { mutations as agentGrantsUiMutations } from "./mutations-u5-ui.mjs";
 import { mutations as sessionProfileMutations } from "./mutations-u3-session-profiles.mjs";
-import { mutations as u4CarrierMutations } from "./mutations-u4-carrier.mjs";
 /**
  * Defects planted by scripts/mutate.mjs. Each one removes or weakens a single guard and names
  * the test that must notice. `find` must occur exactly once in `file`.
  */
 
+import { mutations as presentationMutations } from "./mutations-presentation.mjs";
+import { mutations as grantsPresentationMutations } from "./mutations-grants-presentation.mjs";
 import { mutations as lotU4 } from "./mutations-u4.mjs";
 import { readFileSync } from "node:fs";
 import { mutations as desktopMutations } from "./mutations-desktop.mjs";
@@ -50,8 +55,13 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
-	...lotU4,
+	...u3IntegrationMutations,
+	...u5IntegrationMutations,
 	...u4CarrierMutations,
+	...presentationMutations,
+	...grantsPresentationMutations,
+	...grantsFinalMutations,
+	...lotU4,
 	...guiMutations,
 	...lotU2b,
 	...lotU0Idsext,
@@ -632,8 +642,8 @@ export const mutations = [
 	{
 		name: "a decision waits again past its lease budget",
 		file: engine,
-		find: `	return withOneLeaseWait(() => decideReads(mode, call, meta, rules, given));`,
-		replace: `	return decideReads(mode, call, meta, rules, given);`,
+		find: "\treturn decidePresented(mode, call, meta, rules, given).decision;",
+		replace: "\treturn decideReads(mode, call, meta, rules, given);",
 		expect: "waits once for a lease, asks about the next file held, and does not wait again",
 		tests: ["test/started-by-itself.test.ts"],
 	},
@@ -708,8 +718,8 @@ export const mutations = [
 	{
 		name: "a held script of git is taken for nothing a shell reads",
 		file: "extensions/permissions/started-by-itself.ts",
-		find: `	if ("problem" in found && (found.problem === "unreadable" || found.problem === "held")) return { unread: \`\${file}, a script git may run or read, cannot be read: \${found.detail}\` };`,
-		replace: `	if ("problem" in found && found.problem === "unreadable") return { unread: \`\${file}, a script git may run or read, cannot be read: \${found.detail}\` };`,
+		find: "\tif (\"problem\" in found && (found.problem === \"unreadable\" || found.problem === \"held\")) return { unread: p(\"reason.gitScriptUnread\", { file, detail: fileProblem(found) }) };",
+		replace: "\tif (\"problem\" in found && found.problem === \"unreadable\") return { unread: p(\"reason.gitScriptUnread\", { file, detail: fileProblem(found) }) };",
 		expect: "asks about a git line whose script of its own is held past the one wait",
 		tests: ["test/started-by-itself.test.ts"],
 	},
@@ -817,8 +827,8 @@ export const mutations = [
 	{
 		name: "no interactive session means approval",
 		file: permissions,
-		find: `			return Promise.resolve({ block: true, reason: \`\${reason}. This needs the user's approval and no interactive session is attached.\` });`,
-		replace: `			return Promise.resolve(undefined);`,
+		find: "\t\t\treturn Promise.resolve({ block: true, reason: `${render(\"en\", reason)}. This needs the user's approval and no interactive session is attached.` });",
+		replace: "\t\t\treturn Promise.resolve(undefined);",
 		expect: "refuses a call that needs approval instead of running it",
 		tests: permissionSessions,
 	},
@@ -833,8 +843,8 @@ export const mutations = [
 	{
 		name: "an unavailable classifier means approval",
 		file: permissions,
-		find: `			return askUser(ctx, call, \`\${decision.reason}; classifier unavailable (\${outcome.reason})\`, decision.suggestedRule);`,
-		replace: `			return undefined;`,
+		find: "return askUser(ctx, call, p(\"reason.classifier.unavailable\", { reason: presentation, detail: verdictWords }), decision.suggestedRule);",
+		replace: "return undefined;",
 		expect: "asks the user when no classifier model is available, rather than allowing",
 		tests: permissionSessions,
 	},
@@ -867,8 +877,8 @@ export const mutations = [
 		file: team,
 		find: `		if (!isReachable(member)) throw new Error(`,
 		replace: `		if (false) throw new Error(`,
-		expect: "cannot be addressed once it has ended",
-		tests: agentSessions,
+		expect: "refuses a recipient that is unknown or has ended, naming who is there",
+		tests: ["test/team-and-merge.test.ts"],
 	},
 	{
 		name: "the value of the key is written to models.json",
@@ -2549,14 +2559,14 @@ export const mutations = [
 	{
 		name: "the list of rules leaves the built-in ones out",
 		file: permissions,
-		find: `			...(kind === "deny" ? [{ title: tr("ext.rulesBuiltIn"), rules: builtInDeny }] : []),`,
+		find: "\t\t\t...(kind === \"deny\" ? [{ title: p(\"dialog.rulesBuiltIn\"), rules: builtInDeny }] : []),",
 		replace: "",
 		expect: "says in the list of rules where each one comes from",
 	},
 	{
 		name: "the list of rules leaves out what the session allows",
 		file: permissions,
-		find: `			...(kind === "allow" ? [{ title: tr("ext.rulesSession"), rules: sessionAllow.map((rule) => rule.raw) }] : []),`,
+		find: "\t\t\t...(kind === \"allow\" ? [{ title: p(\"dialog.rulesSession\"), rules: sessionAllow.map((rule) => rule.raw) }] : []),",
 		replace: "",
 		expect: "says in the list of rules where each one comes from",
 	},
@@ -2605,7 +2615,7 @@ export const mutations = [
 	{
 		name: "instructions of a store that cannot be read are not said",
 		file: permissions,
-		find: "\t\tif (ctx.hasUI) notify(ctx, message, \"warning\");\n\t\telse console.error(`sepia permissions: ${message}`);",
+		find: "\t\tif (ctx.hasUI) notify(ctx, message, \"warning\");\n\t\telse console.error(`sepia permissions: ${render(processLanguage(), message)}`);",
 		replace: "\t\tvoid message;",
 		expect: "goes on without the instructions when they cannot be read, and says so",
 	},
@@ -3478,7 +3488,7 @@ export const mutations = [
 	},
 	...sessionProfileMutations,
 	...agentGrantsMutations,
- ...agentGrantsReviewMutations,
+	...agentGrantsReviewMutations,
 	...agentGrantsUiMutations,
 	...reviewMutations,
 	...hardeningMutations,

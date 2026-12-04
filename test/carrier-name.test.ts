@@ -9,8 +9,12 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { CARRIER_OWN_COMMAND, carrierCommand } from "../extensions/shared/carrier.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
+
+// These probes compare the engine’s owned English explanations; FR/replay is tested separately.
+process.env.SEPIA_LANGUAGE = "en";
 
 const AUTH = /Denied by rule bash\(pi auth:\*\)/;
 const SELF = /Denied by rule bash\(sepia self:\*\)/;
@@ -90,8 +94,18 @@ describe("the carrier's own words", () => {
 	it("are read as carrier/grammar.go reads them, on every line of up to four of its words", () => {
 		// The carrier's own parseArguments, built from its source in a module of the test's own.
 		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-grammar-"));
-		writeFileSync(path.join(folder, "go.mod"), "module grammar\n\ngo 1.22\n");
+		const carrier = fileURLToPath(new URL("../carrier", import.meta.url));
+		writeFileSync(path.join(folder, "go.mod"), `${readFileSync(path.join(carrier, "go.mod"), "utf8").replace(/^module sepia\/carrier$/m, "module grammar")}\nrequire sepia/carrier v0.0.0\nreplace sepia/carrier => ${JSON.stringify(carrier)}\n`);
 		copyFileSync(new URL("../carrier/grammar.go", import.meta.url), path.join(folder, "grammar.go"));
+		// Keep the real localized error constructors too: the grammar oracle must compile
+		// against production helpers, without a substitute for any refusal it makes.
+		const helpers = readFileSync(path.join(carrier, "store_words.go"), "utf8");
+		const declarations = ["storeParams", "storeError"].map((name) => {
+			const found = new RegExp(`^func ${name}\\([\\s\\S]*?\\n\\}\\n`, "m").exec(helpers);
+			assert.ok(found, `carrier/store_words.go has no ${name} function`);
+			return found[0];
+		});
+		writeFileSync(path.join(folder, "words.go"), `package main\n\nimport (\n\t"fmt"\n\t"sepia/carrier/instance"\n)\n\n${declarations.join("\n")}`);
 		writeFileSync(path.join(folder, "main.go"), GRAMMAR_DRIVER);
 		const words = ["--", "self", "gui", "--port", "0", "--pi", "--pi=", "--pi=system", "--pi=embedded", "--pi=system-untested", "--pi=other", "auth", "-p", ""];
 		const lines = linesOf(words, 4);

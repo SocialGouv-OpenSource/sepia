@@ -1,17 +1,19 @@
-# sepia — guide d'utilisation
+# sepia — user guide
 
-sepia configure [pi](https://pi.dev) pour qu'il se comporte comme Claude Code : modes de
-permission avec classifieur automatique, subagents, messagerie entre agents, orchestration
-« ultracode », bascule de provider en cours de session, navigateur Playwright branché.
+[Français](GUIDE.fr.md)
 
-Tout vit dans ce dépôt. `task apply` fusionne la configuration dans `~/.pi/agent` sans jamais
-écraser une valeur que tu as changée, ni rajouter ce que tu as retiré de ce qui élargit ce que
-l'agent peut faire (une règle `allow`, un outil, un serveur MCP).
+sepia configures [pi](https://pi.dev) with a Claude Code style workflow: permission modes with
+an automatic classifier, subagents, messaging between agents, “ultracode” orchestration,
+provider switching during a session, and a connected Playwright browser.
 
-## Démarrer
+Everything lives in this repository. `task apply` merges the configuration into `~/.pi/agent`
+without overwriting values you changed or restoring entries you removed that expand what an
+agent can do: an `allow` rule, a tool or an MCP server.
 
-pi vient avec le dépôt : `package.json` en épingle la version, `task setup` l'installe dans
-`node_modules`, et `bin/pi` le lance.
+## Getting started
+
+pi comes with the repository: `package.json` pins its version, `task setup` installs it in
+`node_modules`, and `bin/pi` starts it.
 
 ```bash
 devbox shell
@@ -29,821 +31,886 @@ task apply
 task doctor
 ```
 
-`devbox shell` installe les outils du dépôt (node, task, ripgrep, fd ; `devbox install` fait
-la même chose sans ouvrir de shell) et met le dossier `bin/` du dépôt en tête du `PATH`.
-`task doctor` affiche la version de pi, l'état du serveur Playwright et les forfaits connectés.
-Lance ensuite `pi` dans le dossier d'un projet.
+`devbox shell` installs the repository's tools (node, task, ripgrep and fd; `devbox install`
+does the same without opening a shell) and puts the repository's `bin/` first on `PATH`.
+`task doctor` shows pi's version, the Playwright server's state and connected subscriptions.
+Then start `pi` in a project folder.
 
-ripgrep et fd, que les outils `grep` et `find` de pi lancent, sont ceux de devbox (avec le
-dépôt ; le binaire autonome lance les siens) tant que ton dossier d'agent n'en contient pas : pi prend d'abord `~/.pi/agent/bin/rg` et
-`~/.pi/agent/bin/fd` s'ils existent (pi les y télécharge quand il n'en trouve aucun dans le
-`PATH`), et seulement ensuite ceux du `PATH`.
+The ripgrep and fd programs started by pi's `grep` and `find` tools come from devbox when
+using the repository, or from the standalone binary's bundle, unless your agent directory
+contains its own copies. pi first uses `~/.pi/agent/bin/rg` and `~/.pi/agent/bin/fd` if present;
+it downloads them there when none is available on `PATH`. Only then does it use `PATH`.
 
-Quel pi répond quand tu tapes `pi` :
+Which pi runs when you type `pi`:
 
-| Où | Ce que `pi` lance |
+| Where | What `pi` starts |
 |---|---|
-| dans un shell devbox du dépôt (`devbox shell`, `devbox run`) | `bin/pi` : le pi épinglé par le dépôt, celui avec lequel ses tests tournent, sur le node de devbox |
-| partout ailleurs | le pi que ton `PATH` trouve, si tu en as installé un sur ta machine : par exemple l'installation gérée de pi (`~/.local/bin/pi`), à la version qu'elle se donne par `pi update`. Sans pi installé, la commande n'existe pas hors de devbox |
+| In a repository devbox shell (`devbox shell`, `devbox run`) | `bin/pi`: the repository's pinned and tested pi, using devbox's node |
+| Anywhere else | The pi found on your `PATH`, if installed, such as a managed pi installation at `~/.local/bin/pi`, at the version selected by `pi update`. Without an installed pi, the command is unavailable outside devbox. |
 
-Les deux lisent le même dossier d'agent (`~/.pi/agent`) et chargent sepia depuis ce dépôt :
-`task apply` vaut pour l'un comme pour l'autre. Une installation de pi sur ta machine reste
-donc valable hors de devbox ; elle peut seulement être à une autre version que celle que le
-dépôt a testée.
+Both read the same agent directory (`~/.pi/agent`) and load sepia from this repository:
+`task apply` applies to both. An installation elsewhere on your machine therefore remains
+usable outside devbox; its version may differ from the one tested by the repository.
 
-`pi update` suit la même règle. Dans un shell devbox, c'est le pi du dépôt qui répond :
-d'après le code de pi (lu, pas exécuté), il demande la dernière version à `pi.dev` et, s'il y
-en a une plus récente, dit qu'il ne peut pas se mettre à jour lui-même ; sa version se change
-par `task pin`. Hors de devbox, c'est le pi installé sur ta machine qui se met à jour.
+`pi update` follows the same rule. In a devbox shell, the repository's pi handles it.
+According to pi's source, read without running the update, it asks `pi.dev` for the latest
+version and, if a newer one exists, explains that it cannot update itself. Change the pinned
+version through `task pin`. Outside devbox, the installed pi updates itself.
 
-Pour avoir le pi du dépôt partout, fais un lien symbolique vers `bin/pi` dans un dossier de
-ton `PATH` :
+To make the repository's pi available everywhere, put a symbolic link to `bin/pi` in a folder
+on your `PATH`:
 
 ```bash
-ln -s /chemin/du/dépôt/bin/pi ~/bin/pi
+ln -s /path/to/repository/bin/pi ~/bin/pi
 ```
 
-Il faut un lien symbolique : `bin/pi` cherche pi à côté de l'endroit où il se trouve vraiment,
-et une copie ou un lien physique (`ln` sans `-s`) le chercherait au-dessus du dossier où tu
-l'as posé. Il lui faut aussi `node` (22.19 ou plus) dans le `PATH`. Tant que `task setup` n'a pas
-tourné, `bin/pi` s'arrête en disant de le lancer.
+Use a symbolic link: `bin/pi` finds pi relative to its actual location. A copy or hard link
+(`ln` without `-s`) would look above the folder where you placed it. It also needs `node`
+22.19 or later on `PATH`. Until `task setup` has run, `bin/pi` stops and asks you to run it.
 
-## Connecter les forfaits
+## Connecting subscriptions
 
-Dans pi, `/login` puis le provider. Depuis un terminal : `pi auth login <provider>`.
+In pi, use `/login`, then choose the provider. From a terminal: `pi auth login <provider>`.
+The GUI's **Providers & models** settings also offer a Sepia-owned login for supported
+providers, with cancellation; it does not transplant another tool's OAuth credentials.
 
-| Forfait | Provider pi | Connexion |
+| Subscription | pi provider | Connection |
 |---|---|---|
-| Codex (ChatGPT Plus/Pro) | `openai-codex` | navigateur |
-| OpenCode Go | `opencode-go` | clé d'API |
-| Kimi For Coding | `kimi-coding` | navigateur ou clé |
-| Z.AI Coding Plan | `zai` | clé d'API |
-| Claude Pro/Max | `anthropic` | navigateur |
+| Codex (ChatGPT Plus/Pro) | `openai-codex` | Browser |
+| OpenCode Go | `opencode-go` | API key |
+| Kimi For Coding | `kimi-coding` | Browser or key |
+| Z.AI Coding Plan | `zai` | API key |
+| Claude Pro/Max | `anthropic` | Browser |
 
-Claude : pi prévient que l'abonnement utilisé depuis un harness tiers est facturé au token en
-« extra usage », pas sur les limites du forfait. C'est le choix retenu ici, en connaissance de
-cause.
+For Claude, pi warns that subscription access through a third-party harness is billed per
+token as extra usage rather than against the subscription limits. This is the choice made
+for this setup, with that warning understood.
 
-Les identifiants sont stockés par pi dans `~/.pi/agent/auth.json`. sepia interdit à l'agent
-de lire ce fichier.
+pi stores credentials in `~/.pi/agent/auth.json`. sepia prevents agents from reading this
+file. Explicit GUI imports show their source and destination; keys stay on the server.
 
-## Changer de modèle ou de provider en cours de session
+## Switching model or provider during a session
 
-| Geste | Effet |
+| Action | Effect |
 |---|---|
-| `/provider` | choisir un provider, puis un de ses modèles |
-| `/provider zai` | choisir parmi les modèles de ce provider |
-| `/provider zai/glm-5.3` | basculer directement |
-| `/model` | recherche floue dans tous les modèles |
-| `Ctrl+P` | modèle suivant de la liste courte (`/scoped-models` pour la composer) |
-| `Ctrl+S` dans `/model` | enregistrer comme modèle par défaut |
-| `Alt+T` | niveau de réflexion suivant |
+| `/provider` | Choose a provider, then one of its models |
+| `/provider zai` | Choose among that provider's models |
+| `/provider zai/glm-5.3` | Switch directly |
+| `/model` | Fuzzy search across all models |
+| `Ctrl+P` | Next model in the short list; edit that list with `/scoped-models` |
+| `Ctrl+S` in `/model` | Save as the default model |
+| `Alt+T` | Next thinking level |
 
-La session garde son historique à travers la bascule.
+The session keeps its history across a switch.
 
-### Endpoint custom
+### Custom endpoint
 
-`/provider add` pose les questions une à une : identifiant, URL de base, protocole (Chat
-Completions, Responses, Anthropic Messages, Gemini), origine de la clé, puis interroge
-l'endpoint pour lister ses modèles et te laisse retirer ceux dont tu ne veux pas. Le résultat
-est écrit dans `~/.pi/agent/models.json`.
+The terminal command `/provider add` asks for an identifier, base URL, protocol (Chat
+Completions, Responses, Anthropic Messages or Gemini), and key source. It then asks the
+endpoint for its models and lets you remove those you do not want. The result is written
+to `~/.pi/agent/models.json`.
 
-La clé n'est jamais saisie ni écrite : l'assistant enregistre le nom d'une variable
-d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`. Le nom de la
-variable s'écrit en majuscules, chiffres et `_` : toute autre saisie est refusée sans être
-écrite ni réaffichée, pour qu'une clé collée là par erreur n'aille ni dans `models.json` ni à
-l'écran. Pour lister les modèles, `/provider add` n'interroge que l'adresse saisie : si
-l'endpoint redirige, la redirection n'est pas suivie (la clé partirait avec), l'hôte et le
-chemin de la cible sont indiqués et les modèles se saisissent à la main.
+This terminal wizard never asks you to type a key or writes one. It records an environment
+variable name (`"apiKey": "$MY_VARIABLE"`) or leaves the key to `/login`. A variable name
+contains uppercase letters, digits and `_`. Other input is rejected without being written
+or repeated, so a key accidentally pasted there reaches neither `models.json` nor the screen.
+To discover models, `/provider add` contacts only the address you entered. It does not
+follow redirects, which could carry the key elsewhere; it shows the target host and path
+and lets you enter the models manually.
 
-L'URL de base ne contient qu'un hôte et un chemin : avec des identifiants
-(`utilisateur:clé@hôte`), des paramètres (`?key=…`) ou un `#`, elle est refusée sans être
-réaffichée ni écrite. Si la découverte échoue, le message nomme l'endpoint par son adresse et
-dit le genre d'échec (code HTTP, code réseau, réponse qui n'est pas du JSON), jamais le texte
-de l'erreur, qui citerait la clé ou la réponse. Une clé coupée par un saut de ligne est
-signalée par le nom de sa variable ; un saut de ligne en fin de clé est retiré à l'envoi, sans
-message. Un endpoint dont l'adresse de base exige un paramètre ne peut donc pas être ajouté par
-la commande, et l'écrire à la main dans `models.json` ne suffit pas : les clients OpenAI et
-Anthropic de pi ajoutent leur chemin derrière le paramètre.
+A base URL contains only a host and path. Credentials (`user:key@host`), query parameters
+(`?key=…`) and fragments (`#`) are rejected without repeating or writing the URL. If discovery
+fails, the message names the endpoint and the kind of failure (HTTP status, network code or
+a response that is not JSON), never the error text that might quote the key or response.
+A key containing a line break is reported by its variable name; a trailing line break is
+removed before sending without a message. An endpoint whose base address requires a query
+parameter therefore cannot be added through this command. Writing it into `models.json`
+manually is not sufficient either: pi's OpenAI and Anthropic clients append their path after
+the parameter.
 
-`/provider remove` supprime un endpoint, `/provider list` montre ce qui est disponible.
-`models.json` est lu comme pi le lit (marque d'ordre des octets, commentaires `//`, virgule
-avant une accolade fermante). S'il contient des commentaires, `/provider add` et
-`/provider remove` ne le réécrivent pas, pour ne pas les effacer : ils le disent, et le
-fichier est à modifier à la main.
+`/provider remove` removes an endpoint; `/provider list` shows what is available.
+`models.json` is read as pi reads it, including a byte-order mark, `//` comments and a comma
+before a closing brace. If it contains comments, `/provider add` and `/provider remove`
+explain that they will not rewrite it and erase those comments; edit the file manually.
 
-Seul le provider ajouté, remplacé ou supprimé change dans le fichier : les autres, leur ordre,
-leur indentation et le reste du fichier restent octet pour octet. L'écriture se fait sous le
-verrou que pi pose sur ses fichiers (un dossier `models.json.lock` à côté du fichier), en
-remplaçant le fichier d'un coup (un lien `models.json` reste un lien, sa cible est remplacée,
-en mode 0600). Si `models.json` a changé pendant que tu répondais aux questions (modifié à la
-main, ou par une autre session), rien n'est écrit : la commande le dit, et il suffit de la
-relancer.
+Only the provider added, replaced or removed changes in the file. Other entries, their
+order and indentation, and the rest of the file remain byte-for-byte unchanged. Writing
+uses pi's file lock, a sibling `models.json.lock` directory, and atomically replaces the
+file. A `models.json` symbolic link stays a link; its target is replaced with mode 0600.
+If the file changed while you were answering the questions, whether manually or through
+another session, nothing is written. The command explains this; run it again.
 
-Quand une clé est enregistrée par sepia (ce que fera l'assistant de l'interface), elle va dans
-`auth.json`, écrite comme pi l'écrit (même verrou, mode 0600 à la création), comme clé
-littérale : pi remplace `$VAR` et `${VAR}` dans une clé stockée et exécute une clé qui commence
-par `!`, alors sepia l'échappe (`$` doublé, `!` initial écrit `$!`) et pi la relit telle que tu
-l'as saisie. Une clé qui contient `sk-ant-oat` (un jeton d'abonnement Claude) destinée à une
-autre adresse que celle d'Anthropic est signalée : pi l'envoie là-bas en se présentant comme
-Claude Code. Si la clé ne peut pas être écrite après la définition, la définition est remise
-comme elle était ; une clé n'est jamais laissée sans son provider.
+When sepia stores a key through the GUI, it writes it to `auth.json` through pi's locking
+protocol, with mode 0600 on creation, as a literal key. pi expands `$VAR` and `${VAR}` in a
+stored key and executes a key beginning with `!`; sepia escapes it by doubling `$` and
+writing an initial `!` as `$!`, so pi reads back exactly what you entered. A key containing
+`sk-ant-oat`, a Claude subscription token, aimed at an address other than Anthropic's raises
+a warning: pi sends it there while identifying itself as Claude Code. If writing the key
+fails after writing its definition, the definition is restored; a key is never left without
+its provider.
 
-## Modes de permission
+## Providers and imports in settings
 
-Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) passe au suivant ;
-`/permissions` les propose tous ; `pi --permission-mode auto` démarre directement dans un mode.
+Open the gear or press Ctrl+, and choose **Providers & models**. Add a built-in provider or
+a custom OpenAI-compatible, Anthropic-compatible or Google endpoint. Custom endpoints support
+manual model ids as well as discovery. Review each model's context window, reasoning and image
+capabilities before saving. Unknown prices are shown as unknown.
 
-| Mode | Comportement |
+A typed key goes to the dedicated credential route once; the field is cleared after use.
+Sepia stores it in its own agent directory, not in another tool's configuration. Discovery
+does not follow redirects. Before a key is sent over plain HTTP beyond local destinations,
+the interface names the destination and asks for confirmation. A change to the key or form
+invalidates that confirmation. A competing configuration edit requires you to refresh.
+
+For supported subscriptions, **Sign in with this provider** starts Sepia's own login. Follow
+the link, code or question it presents. You can cancel; if the request fails, the interface
+continues checking whether the server cancelled or completed the operation. Closing settings
+clears typed credentials and cancels a pending login where possible. An account already saved
+is not removed by closing the panel or cancelling a later refresh.
+
+After saving or signing in, a separate **Create profile** proposal retains the selected
+provider and model. Open it, name the profile and review its action classifier, then save it.
+Saving the provider alone does not create a profile or alter a conversation. An existing
+profile editor keeps its unsaved text when a provider finishes saving.
+
+**Scan configurations** scans supported local configurations only when you request it. Review
+each source, destination and model before importing. No source file is modified and no key
+or private header value appears in the preview.
+
+| Source | What the import can use |
+| --- | --- |
+| OpenCode v1 and v2 | Known JSON/JSONC provider and model definitions, literal API keys and recognized active database credentials. |
+| Codex | Known TOML provider definitions, responses endpoints, static headers and API keys. Subscriptions use a new Sepia login. |
+| Kimi Code | Recognized current and legacy provider/model configuration and literal keys; managed subscriptions use Sepia's login. |
+| Claude Code | Endpoint, model, key and static header values in the settings `env` block. Its credentials file is never read. |
+| ZCode | Recognized provider definitions and model ids. Enter the key again, including for encrypted credentials. |
+
+Unknown formats, executable authentication helpers, keyring-only credentials, environment/file
+references and unsupported routing need manual setup. The scan lists sources separately;
+it does not reproduce another tool's complete configuration precedence. A custom endpoint
+needs a model id. The detailed compatibility matrix is in [the import reference](gui/IMPORT.md).
+
+A preview expires after ten minutes and is replaced by the next scan. If the destination or
+that provider's credential changed since preview, scan again before importing. Closing the
+panel clears typed keys and pending confirmations; a save already submitted can still finish.
+Live conversations refresh their model registry after a save, or the interface names the ones
+that need a restart.
+
+Agents cannot read the entire supported configuration files that may contain plaintext keys,
+including their nonsecret settings. Sepia's `models.json` is also protected because its headers
+can contain credentials. Explicit import through this settings panel remains available.
+
+## Profiles and the action classifier
+
+In Settings → Providers & models, create a named profile with a provider and optional model, thinking level and action classifier. Select a default for new chats. The Profile control lets you choose a different profile before the first message; Sepia applies that choice before sending it.
+
+Each chat keeps its own profile snapshot and its model, thinking and classifier overrides. These survive reload, resume and forks, including a fork before the profile was selected. Editing or deleting a saved profile leaves existing chats unchanged. Use Save session as profile to reuse the current settings. Concurrent profile edits are checked: a stale editor keeps your text and asks you to reload instead of overwriting another edit.
+
+Changes apply while idle. During a run or an open question, the latest choice waits; the interface shows the effective settings and the pending choice separately. If a change fails, Sepia restores the previous settings. If it cannot restore or save them, it reports the actual state and blocks new messages until a valid choice succeeds.
+
+The classifier uses the chat override, then the profile classifier, then the provider default (Sonnet for Anthropic). A named judge never falls back to another provider or to the conversation model: if it is unavailable, Sepia asks you about the action. The GUI names the judge before its first auto-mode run; explicitly selecting auto mode asks for confirmation too. Without a named judge, the configured classifier list and its session-model fallback apply.
+
+## Permission modes
+
+The current mode appears in the footer. `Shift+Tab` (or `Alt+M`) switches to the next one;
+`/permissions` offers all of them; `pi --permission-mode auto` starts directly in a mode.
+
+| Mode | Behavior |
 |---|---|
-| `default` | lecture libre ; toute édition ou commande qui modifie est soumise à ton accord |
-| `acceptEdits` | les éditions dans le projet passent ; les autres commandes sont demandées |
-| `plan` | lecture seule ; l'agent présente un plan, tu choisis le mode de la suite |
-| `auto` | la routine passe ; un modèle classifieur juge le reste et bloque ce qui est risqué |
-| `bypass` | plus aucune question ; seules les règles `deny` restent |
+| `default` | reads are unrestricted; any edit or command that changes something requires your approval |
+| `acceptEdits` | edits within the project pass; other commands require approval |
+| `plan` | read-only; the agent presents a plan, and you choose the mode for what follows |
+| `auto` | routine actions pass; a classifier model judges the rest and blocks risky actions |
+| `bypass` | no more questions; only `deny` rules remain |
 
-Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode": "auto"` dans
-`~/.pi/agent/sepia/permissions.json` (avec le binaire autonome :
+The default mode is `default`. To start in `auto`, set `"defaultMode": "auto"` in
+`~/.pi/agent/sepia/permissions.json` (with the standalone binary:
 `<data root>/agent/sepia/permissions.json`).
 
-Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
-que celui où tu l'as laissée, même avec `--permission-mode`, et même reprise depuis une
-conversation qui tournait dans un mode plus souple : repasse au mode voulu une fois dedans.
-Le mode d'une session est écrit dans son fichier dès son démarrage, qu'il vienne d'un
-drapeau, du réglage par défaut ou de la conversation d'où elle est née.
+A resumed session (`pi --continue`, `/resume`) never starts in a more permissive mode than
+the one you left it in, even with `--permission-mode`, and even when resumed from a
+conversation running in a more permissive mode: switch to the desired mode once inside.
+A session's mode is written to its file as soon as it starts, whether it came from a flag,
+the default setting or the conversation that created it.
 
-Quand une question s'affiche, tu peux autoriser une fois, autoriser pour la session,
-enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent). Les
-questions arrivent une à la fois : celle d'un subagent attend que tu aies répondu à celle de
-ta session, et inversement, pour qu'une touche ne réponde jamais à une autre question que
-celle que tu lisais.
+When a question appears, you can allow once, allow for the session, save the rule, refuse,
+or refuse with an explanation (passed to the agent). Questions arrive one at a time:
+a subagent's question waits until you have answered your session's question, and vice versa,
+so a keystroke never answers a question other than the one you were reading.
 
-Toutes les questions ne proposent pas les cinq choix. Pour une ligne qui lance, ou peut
-lancer, un programme du projet par son nom (« Starts a program of the workspace by its
-name », « May start… »), la question ne propose pas d'enregistrer : une règle enregistrée
-vaudrait dans tous tes projets, où la même ligne lance un autre fichier. Elle propose une
-fois, ou « Toujours autoriser bash(…) — cette session » ; pour une ligne qui contient `*` ou
-`?`, qui ne s'écrit pas comme règle, une fois seulement. Une règle `allow` que tu écris
-toi-même pour la ligne exacte reste lue, hors `plan`. Une écriture dans un dossier du `PATH`
-et la question des outils `grep` et `find` de pi ne proposent aucune règle : une fois, ou
-refuser (voir « Les programmes que la session lance par leur nom » plus bas).
+Not every question offers all five choices. For a line that starts, or may start, a project
+program by name (“Starts a program of the workspace by its name”, “May start…”), the question
+does not offer to save a rule: a saved rule would apply in all your projects, where the same
+line starts a different file. It offers once, or “Always allow bash(…) — this session”; for
+a line containing `*` or `?`, which cannot be expressed as a rule, it offers once only.
+An `allow` rule you write yourself for the exact line is still honored outside `plan`.
+A write to a `PATH` directory and the question for pi's `grep` and `find` tools offer no rule:
+allow once, or refuse (see “Programs the session starts by name” below).
 
-Une question trop haute pour tenir à l'écran est montrée sur plusieurs pages : « Suite »
-jusqu'à la dernière, la seule qui propose d'autoriser ; refuser reste possible à chaque
-page. C'est la session qui dessine le dialogue qui le découpe, pour l'écran qu'elle a :
-la question d'un subagent arrive entière et est paginée comme les tiennes, de même qu'une
-question de l'agent (`ask_user`) ou une confirmation, dont les pages proposent « Suite » ou
-« Annuler ». Une ligne trop longue pour une page est coupée, et chaque morceau sauf le dernier
-finit par « ↴ » : la ligne continue à la page suivante, là où elle n'a pas de saut de ligne.
-L'interface web, dont la page défile, reçoit chaque question entière jusqu'à 200 000 caractères,
-et en pages de 200 000 caractères au plus au-delà (voir « L'interface web »).
-Dans le terminal de pi, les pages sont mesurées comme il les dessine : lignes
-repliées aux mots, caractères larges, rangées de la raison et des choix comptées, pour que
-les choix restent à l'écran sous ce qu'ils approuvent. Une page est aussi haute que l'écran
-le permet, au-dessus des choix qu'elle propose : plus le terminal est haut, moins il y a de
-pages (une écriture de 100 lignes en prend 4 sur 50 lignes de terminal, 15 sur 24). Chaque
-page d'une écriture ou d'une édition redit dans son en-tête le fichier concerné, y compris
-celle qui propose d'autoriser. Un en-tête de plus de cinq rangées (un chemin qui contient
-des sauts de ligne) est paginé avec le reste, sous un titre court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choix tienne en
-entier : en dessous, agrandis la fenêtre avant de répondre. La liste de tâches affichée
-au-dessus de l'éditeur est retirée le temps d'une question, pour laisser l'écran au
-dialogue, puis revient. Un champ de saisie libre n'est
-pas paginé. Rien n'est approuvé sans avoir été affiché en entier dans la question même :
-une écriture y figure avec tout son contenu, une édition avec chacun de ses remplacements,
-sur plusieurs pages s'il le faut. Dans le terminal de pi tu vois donc le changement deux
-fois, dessiné par pi au-dessus puis repris par la question : ce que pi dessine n'est pas
-ce qui fait foi (il replie une longue écriture, laisse défiler ce qui dépasse l'écran, et
-dessine un appel d'après des arguments qui ne sont pas toujours ceux qui s'exécutent). Les
-caractères qui ne s'affichent pas comme eux-mêmes (contrôles, formats, invisibles, sélecteurs de
-variante d'un emoji, étiquettes d'un drapeau, séparateurs de ligne) sont écrits en clair
-(`\x1b[2K`, `\u061c`), et « Toujours autoriser » n'est pas proposé pour une ligne qui en
-contient, au lieu d'être envoyés au
-terminal : ceux d'une commande, du contenu d'une écriture, et ceux d'un plan, que la
-question reprend alors elle-même plutôt que de s'en remettre à l'affichage de pi (un plan
-sans tels caractères reste, lui, dessiné par pi). Il en va de même de ce que
-sepia affiche hors dialogue : ses notifications, la liste de tâches, l'appel et le
-résultat d'un agent. Une règle trop longue pour un choix est affichée avec la commande, et
-les choix disent « la règle proposée ».
+A question too tall to fit on screen is shown across several pages: “Next” until the last
+page, the only one offering approval; refusal remains possible on every page. The session
+drawing the dialog splits it for its own screen: a subagent's question arrives whole and
+is paginated like yours, as is an agent question (`ask_user`) or a confirmation, whose pages
+offer “Next” or “Cancel”. A line too long for one page is split, and every piece except the
+last ends with “↴”: the line continues on the next page without a line break at that point.
+The scrolling web interface receives each question whole up to 200,000 characters, and in
+pages of at most 200,000 characters beyond that (see “The web interface”).
+In pi's terminal, pages are measured as pi draws them: word wrapping, wide characters, and
+the rows taken by the reason and choices are counted so choices remain on screen below
+what they approve. A page is as tall as the screen allows, above its choices: a taller
+terminal means fewer pages (a 100-line write takes 4 pages in a 50-line terminal, 15 in a
+24-line terminal). Every page of a write or edit repeats the affected file in its header,
+including the page offering approval. A header longer than five rows (a path containing
+line breaks) is paginated with the rest, beneath a short title. A terminal needs at least
+19 lines to show a five-choice dialog in full: below that, enlarge the window before
+answering. The task list above the editor is removed while a question is shown, leaving
+the screen to the dialog, then returns. A free-text input field is not paginated.
+Nothing is approved without being displayed in full in the question itself: a write appears
+with all its content, an edit with every replacement, across several pages if needed.
+In pi's terminal you therefore see the change twice, first drawn by pi above, then repeated
+in the question: pi's rendering is not authoritative (it folds a long write, scrolls what
+exceeds the screen, and renders a call from arguments that are not always those executed).
+Characters that do not display as themselves (controls, formatting characters, invisible
+characters, emoji variation selectors, flag tags, line separators) are spelled out
+(`\x1b[2K`, `\u061c`), and “Always allow” is not offered for a line containing them, rather
+than sending them to the terminal. This applies to characters in a command, in a write's
+content and in a plan, which the question then renders itself instead of relying on pi's
+display (a plan without such characters is still drawn by pi). The same applies to what
+sepia displays outside dialogs: notifications, the task list, and an agent's call and result.
+A rule too long for a choice is displayed with the command, and the choices refer to
+“the proposed rule”.
 
-### Mode auto
+### Auto mode
 
-Passent sans appel au classifieur : les lectures, les éditions dans le projet, les commandes
-reconnues en lecture seule (`git status`, `ls`, `rg`…) et `mkdir`, `touch`, `mv`, `cp` dans le
-projet. Tout le reste est jugé par un modèle qui voit tes messages et l'action en attente, mais
-ni les sorties d'outils ni la prose de l'agent : un fichier ou une page web piégés ne peuvent
-pas lui parler.
+These pass without a classifier call: reads, edits within the project, recognized read-only
+commands (`git status`, `ls`, `rg`…) and `mkdir`, `touch`, `mv`, `cp` within the project.
+Everything else is judged by a model that sees your messages and the pending action, but
+neither tool output nor the agent's prose: a malicious file or web page cannot speak to it.
 
-- Bloqué : l'agent reçoit la raison et doit changer d'approche.
-- Trois blocages de suite, ou vingt dans la session : la question te revient.
-- Classifieur indisponible, réponse qui n'est pas un verdict net, ou délai dépassé : la
-  question te revient. Jamais d'autorisation par défaut.
-- Action trop longue pour être montrée en entier au juge : la question te revient. Un verdict
-  sur un texte tronqué ne dit rien de la partie coupée.
-- Lancer un autre agent depuis le shell (`pi`, `claude`, `codex`, `opencode`…) te revient
-  toujours : il travaillerait hors des contrôles de cette session. Une règle `allow` de
-  famille (`bash(codex exec:*)`) ne suffit pas : seule une règle pour la ligne exacte le
-  laisse passer. L'application de bureau `sepia-desktop` compte comme un pi (elle lance
-  l'interface, qui lance un pi par fil), par son nom, son chemin (`/usr/bin/sepia-desktop
-  ~/projet`) ou derrière un autre programme (`env sepia-desktop`), et `sepia-desktop --help`
-  ou `--version` aussi : `--version` n'est pas une de ses options et ouvre la fenêtre, et la règle
-  ne fait pas d'exception pour `--help`, qui répond sans rien ouvrir. Un programme qui lance le
-  raccourci que le paquet installe (`gtk-launch sepia`, `gio launch
-  /usr/share/applications/sepia.desktop`, `dex`, `exo-open`, `kioclient5 exec`) n'est pas lu :
-  la ligne est une commande ordinaire, demandée en `default` et `acceptEdits`, refusée en `plan`,
-  mais qu'en `auto` le classifieur juge sans savoir qu'elle lance l'application. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
-  lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
-  command -v pi`), où tout mot compte. Les lanceurs de sepia lui-même comptent aussi, où
-  que soit leur dossier pourvu que son `package.json` porte le nom `sepia` : `node
-  gui/server.ts` (l'interface, qui lance un pi par fil et répond à ses questions pour qui
-  tient son adresse), `bin/pi-store`, `bin/pi`, nommés en entier, par un motif (`node
-  gu*/server.ts`), par un lien, y compris un lien que la même ligne crée (`ln -s
-  gui/server.ts dev.ts && node dev.ts`), ou derrière un programme qui en lance un autre, nom
-  nu compris (`cd gui && nohup node server.ts`, `cd gui && npx tsx server.ts`) ; ce qu'un
-  `find` trouve et lance quand un point de départ est un lanceur, son dossier ou celui du
-  paquet (`find gui -name server.ts -exec node {} \;`), et tout `find` qui lit ses points de
-  départ dans une liste (`-files0-from`) et lance ce qu'il trouve, quoi que la liste
-  contienne et dans n'importe quel projet, quand la ligne montre l'option — écrite devant le
-  `find` (`find -files0-from liste -exec node {} \;`) ou imprimée par la commande qui
-  l'alimente (`echo -files0-from liste | xargs find -exec node {} \;`) : la liste n'est pas
-  lue ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
-  here-string lui donne (`echo gui/server.ts | xargs node`, `cd gui && xargs node <<<
-  server.ts`), et, quand la ligne ne les montre pas, ce que nomme la commande qui l'alimente
-  si c'est un lanceur, son dossier ou celui du paquet (`find gui -name server.ts | xargs
-  node`). Un programme des tables de lecture lit ce qu'on lui donne et ne le lance pas quand
-  `env`, `stdbuf`, `nice` ou `timeout`, nommés tels que le PATH les trouve, le lancent à la
-  place où leur grammaire met le programme lancé, mots lus tels qu'écrits (derrière leurs
-  options, les affectations d'`env`, la durée de `timeout`) : `cd gui && timeout 10 grep -n port server.ts`, `cd bin &&
-  env -i cat pi-store`. Si un mot que leur grammaire a consommé peut devenir plusieurs mots une
-  fois développé par bash (`env -u $X cat …` avec `X` vide ou à blancs, `"$@"`, un glob non
-  quoté), la coupe est refusée : chaque mot compte de nouveau, et le lanceur est demandé.
-  Derrière tout autre programme qui en lance un autre (`flock`,
-  `taskset`, `watch`, `chroot`, `nohup`, `strace`, `sudo`…), derrière `env -S`, une option
-  que leur grammaire ne connaît pas ou abrégée, ou un fichier du projet nommé comme eux
-  (`./env`), tout mot peut être le programme lancé, et compte.
-- Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
-  mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
-  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), et tout ce que cette configuration
-  nomme pour le charger ou le lancer (les tiens et ceux du projet). Dans `settings.json`,
-  ce sont les clés d'où pi charge ou lance quelque chose (une extension, un paquet, des
-  skills, le shell, la commande mise devant chaque commande, l'éditeur) ; dans `mcp.json`,
-  la ligne de commande de chaque serveur (programme, arguments, variables, dossier de
-  travail) et les valeurs que pi exécute quand elles commencent par `!` (un en-tête, une
-  variable, un secret client) ; dans `models.json` et `auth.json`, toute valeur qui commence
-  par `!`, que pi exécute pour obtenir une clé ou un en-tête (`"apiKey": "!outils/cle.sh"`),
-  y compris quand le `!` est écrit par un échappement ou que la valeur suit un commentaire.
-  Les autres clés ne nomment rien : la description d'un
-  serveur ou le nom d'un fournisseur ne font pas d'un dossier du projet « la configuration
-  de l'agent ». Ce qui est nommé est protégé — un fichier avec le dossier où il se trouve
-  et les modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient et
-  ce que son `index` ou son `package.json` fait démarrer —, de même que les extensions que
-  pi trouve seul (`.pi/extensions/`) avec ce qu'elles importent, une extension passée par
-  `--extension`, tout `node_modules` d'un projet qui configure pi, et les commandes git qui
-  réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`). Un
-  nom est lu comme son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`,
-  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Un
-  fichier nommé qui n'existe pas encore est protégé de même quand le mot est un nom de
-  fichier — une barre oblique, ou une extension courte (`"args": ["serveur.js"]`, `"main":
-  "index.js"`) ; un drapeau (`-y`) et le nom d'un paquet n'en sont pas. Une
-  entrée `pi.extensions` du `package.json` d'un paquet est lue comme pi la lit : un dossier
-  vaut pour toutes les extensions qu'il contient et pour celles qu'on y ajouterait, un motif
-  (`../src/plugins/*.ts`) pour ce qu'il désigne et désignerait. Quand un réglage nomme le
-  projet lui-même comme paquet ou comme extension (`"packages": [".."]`, le cas d'un projet
-  qui développe un paquet pi et se charge lui-même), ce que pi y charge est protégé : ce que
-  son `package.json` nomme, son `index`, son dossier `extensions/`. Un dossier qui contient le
-  projet, nommé comme paquet ou comme extension (un monorepo de paquets pi installé en entier,
-  un dossier de projets d'extensions), est lu comme pi le lit : ce que son `package.json` nomme
-  dans le projet (chemin ou motif, présent ou non), ce que son `index` importe, les extensions
-  de son dossier `extensions/` et ce qu'elles importent, et, lu comme dossier d'extensions,
-  chaque script et chaque dossier qu'il contient, donc l'entrée `pi.extensions` ou l'`index` du
-  projet lui-même. Dans un tel monorepo, les fichiers que pi charge depuis le paquet où tu
-  travailles, le dossier de chaque entrée et ce qu'elle importe sont demandés en `acceptEdits`
-  et en `auto` ; les tests, la documentation, les scripts et le `package.json` du paquet
-  suivent le mode. Si son manifeste désigne par un motif les dossiers des paquets eux-mêmes
-  (`"extensions": ["packages/*"]`), chaque paquet est pris en entier : toute écriture y est
-  demandée, tests et `package.json` compris. Les réglages `skills`, `prompts` et `themes` qui
-  nomment le projet ne sont pas suivis ainsi : ce que pi charge par eux s'écrit sans question.
-  La question dit alors « Changes what the agent's configuration names » pour un outil de pi
-  qui écrit, et « May change what the agent's configuration names » pour une ligne shell, qui
-  nomme l'endroit sans dire si elle y écrit ; de même « Changes » ou « May change the agent's
-  own configuration » pour la configuration elle-même. Ce qu'une commande en lecture seule
-  (celles des tables : `cat`, `head`, `grep`, `du`, `git diff`…) ne fait que lire là ne compte
-  pas : dans un projet qui contient `AGENTS.md`, `du -sh *` est jugé comme dans un projet qui
-  n'en contient pas (en `auto`, par le classifieur). Une ligne qui lit par un autre programme
-  (`sed -n 1p AGENTS.md`, `awk 1 AGENTS.md`, `jq . .pi/settings.json`) reste demandée, avec
-  « May change the agent's own configuration ». À savoir :
-  - un dossier que la ligne d'un serveur nomme est tenu pour son code, quel que soit le
-    programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
-    ./serveur`). Seuls les serveurs connus pour travailler sur ce qu'on leur donne (les
-    serveurs de fichiers et git de référence, `@modelcontextprotocol/server-filesystem`,
-    `mcp-server-git`) laissent libre le dossier donné après leur nom, lancés tels quels ou
-    par `npx -y`, `uvx`… sans autre option : avec `npx -p paquet node ./serveur` ou
-    `uvx --from paquet python ./serveur`, ce qui démarre est la ligne qui suit, et le
-    dossier est protégé. Avec un autre serveur, les éditions dans ce dossier te reviennent ;
-  - quand un serveur lance le projet lui-même (`node .`, `go run .`), seuls ses points
-    d'entrée et ce qu'ils importent par un chemin relatif sont protégés : le reste du
-    projet ne peut pas l'être sans tout te demander ;
-  - ce que la ligne d'un serveur nomme par un mot seul et qui n'existe pas encore au
-    démarrage de la session n'est pas protégé : avec `"args": ["server.js"]` dans
-    `.pi/mcp.json`, écrire `server.js` n'est pas demandé en `acceptEdits` ni en `auto` (écrit
-    comme un chemin, `dist/server.js`, il est protégé, présent ou non) ; de même le `main`
-    d'un `package.json` pas encore construit (`build/main.js`) quand un serveur lance le
-    projet lui-même (`node .`). Limite connue, encore ouverte ;
-  - ce qu'un programme charge de lui-même n'est pas suivi : un import dynamique, des
-    greffons lus dans un dossier, et les modules qu'un langage nomme autrement que par un
-    chemin relatif (les paquets Go ou Python du reste du projet). Si ton serveur charge du
-    code depuis un dossier du projet, ajoute une règle `ask` sur ce dossier
-    (`edit(greffons/**)`) ;
-  - dans un dépôt à plusieurs projets, le dossier `.pi/` d'un sous-projet est protégé comme
-    tout `.pi/`, mais ce que sa configuration nomme ne l'est que dans une session lancée
-    depuis ce sous-projet : depuis la racine, pi ne lit pas cette configuration, et
-    sepia non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
-    ajoute une règle `ask` sur le code que `paquets/api/.pi/` fait démarrer.
-  - un `ln` crée son lien dans le dossier qu'on lui donne en dernier ou par `-t`, sous le
-    nom que porte sa cible, et dans le dossier où la commande s'exécute quand il n'a qu'un
-    opérande : cette entrée, qu'aucun mot de la ligne ne nomme, est un endroit que la ligne
-    écrit. `ln -s autre/.pi .` et `ln -sf ../modèle/AGENTS.md src` (qui crée
-    `src/AGENTS.md`) sont demandés avec « May change the agent's own configuration (…) »,
-    même sous une règle `allow` sur `ln` (`bash(ln:*)`). Un lien créé sous le nom d'un
-    dossier situé au-dessus de cette configuration ou de ce qu'elle nomme, là où aucun
-    dossier ne se trouve (`ln -s ailleurs .agents`, `ln -s autre/.agents .`), est demandé de
-    même : ce qui s'écrirait ensuite sous l'autre nom serait lu sous celui-ci (« May put
-    another folder in the place of one above the agent's own configuration (…) », ou « …
-    above what the agent's configuration names (…) »). Deux limites, où la ligne va au
-    classifieur en `auto` : un tel dossier qui existe, que la ligne retire puis remplace par
-    un lien à son nom (`mv .agents ancien && ln -sT ailleurs/.agents .agents`, quand
-    `.agents` ne contient pas de skill) ; un lien créé à un endroit que seul un `**` d'un
-    motif désigne (`ln -s ../ailleurs/arbre paquets/b`, quand cet arbre contient un
-    `node_modules` et que le projet configure pi), puisque ce vers quoi mène un lien n'est
-    pas parcouru.
-- Les programmes que la session lance par leur nom te reviennent aussi, quel que soit le
-  mode hors `bypass`. pi cherche `rg` et `fd` pour ses outils `grep` et `find` dans son
-  dossier `bin/` (`~/.pi/agent/bin`) puis dans le `PATH` de son propre processus, et bash
-  cherche dans ce même `PATH` chaque commande d'une ligne. Un dossier de ce `PATH` qui se
-  trouve dans le projet contient donc des programmes qui démarrent sans qu'aucun chemin ne le
-  montre : le `bin/` d'un dépôt que son `devbox.json` met en tête (c'est le cas de ce dépôt),
-  `.devbox/virtenv/…`, le `bin/` d'un environnement virtuel Python activé avant de lancer
-  pi, un `node_modules/.bin`. Le `PATH` est lu au démarrage de la session.
-  - Écrire dans un tel dossier est demandé : une écriture, une édition, une redirection,
-    `mkdir`, `touch`, `cp`, `mv`, `chmod`, un lien. La raison dit « Changes a folder of the
-    PATH » pour un outil de pi qui écrit, et « May change a folder of the PATH » pour une
-    ligne shell, qui nomme l'endroit sans dire si elle y écrit. Aucune règle `allow` ne
-    laisse passer cette écriture, et la question ne propose pas de « toujours » : tu
-    autorises une fois, ou tu refuses.
-  - Le dossier vaut par le chemin écrit dans le `PATH`, par celui que le noyau atteint et par
-    celui qu'on obtient en passant par le nom de chaque lien symbolique traversé pour
-    l'atteindre (`…/default-2-link/bin` pour une entrée `…/default/bin` dont `default` est un
-    lien vers `default-2-link`), dès que ce chemin se trouve sous une racine du projet (le
-    dossier où pi a démarré, un dossier de `additionalDirectories`). Une entrée `~/…` vaut
-    pour le dossier que bash en fait, sous ton répertoire personnel, comme pour celui de ce
-    nom ; `~nom/…` aussi quand `nom` est l'utilisateur qui lance pi (son dossier dans la base
-    des utilisateurs, quel que soit `$HOME`). Une entrée relative (toute entrée qui n'est pas
-    un chemin absolu : `bin`, `./node_modules/.bin`, `~+/bin`) vaut pour le dossier de ce nom
-    sous chaque racine du projet comme sous le dossier où travaille la session ou le
-    sous-agent : un sous-agent à qui on donne `src` (`cwd`) n'écrit pas `../bin` sans ton
-    accord, pas plus que celui à qui on donne le dossier du `PATH` lui-même.
-  - Toute autre entrée que bash transforme en dossier (`~autre/…`, `~-`, `~1`) désigne un
-    dossier que sepia ne sait pas nommer : il n'est pas protégé, et une ligne dont un nom
-    est cherché par bash jusqu'à cette entrée est demandée dans tous les modes hors
-    `bypass` et refusée en `plan`, quel que soit le programme (« May start a program of a
-    folder of the PATH this cannot name (cat is looked up in ~autre/bin, an entry bash
-    reads as the home of another user, the directory it came from or one of its stack) »).
-    Un nom qu'une entrée placée avant contient n'est pas concerné, ni un nom qu'un autre
-    programme cherche (`env cat`, `xargs cat`), qui lit l'entrée comme un dossier de ce nom.
-  - Déplacer ce dossier ou un dossier au-dessus de lui, mettre un lien à sa place, y déplacer
-    ou y copier un lien ou un arbre qui en apporte un est demandé de même : les mêmes noms
-    lanceraient d'autres fichiers. La raison est « May change a folder of the PATH » quand la
-    ligne nomme le dossier ou ce qu'il contient, et « May put another folder in the place of
-    one the session starts programs from » quand elle n'en nomme rien (un dossier pas encore
-    créé, un lien au-dessus de lui). Il en va de même de chaque lien symbolique que le noyau
-    traverse pour atteindre le dossier d'une entrée, dès que ce lien est dans le projet
-    (`.devbox/nix/profile/default -> default-2-link -> …`) : lui donner une autre cible, le
-    déplacer ou écrire par-dessus est demandé, sous quelque nom que la ligne le désigne. Ce
-    qui s'écrit sous un tel lien par son nom est jugé là où il mène, et le dossier de
-    l'entrée vaut aussi par ce nom : écrire `…/default-2-link/bin/npm`, ou retirer le lien,
-    créer un dossier à sa place et y écrire (`rm lien && mkdir -p lien/bin && cp x
-    lien/bin/npm`), est demandé comme une écriture dans le dossier du `PATH`. Retirer le lien
-    sans rien mettre à sa place (`rm lien`, `unlink lien`) n'est pas demandé pour cela :
-    l'entrée ne mène alors nulle part, et la ligne va au classifieur en `auto`.
-  - Derrière une commande qui a pu retirer le dossier (`rm -rf outils && ln -s autre
-    outils`), le lien, le déplacement ou la copie qui le remet est demandé aussi.
-    « Derrière » ne se lit pas dans le seul ordre du texte : une commande compte comme placée
-    derrière tout ce qui peut démarrer avant qu'elle ait fini (une boucle relance ses
-    commandes, une tâche en arrière-plan tourne à côté de ce qui la suit ; le détail est dans
-    « Règles », plus bas). Avec l'entrée `a/outils` dans le `PATH` et un dossier `a/outils`
-    qui existe, `mv autre a` seul range `autre` dans `a` et suit le mode ; `rm -rf a; mv
-    autre a`, `until mv autre a; do rm -rf a; done` et `mv autre a & rm -rf a` sont demandés
-    (« May put another folder in the place of one the session starts programs from »), alors
-    que `mv autre a; rm -rf a` ne l'est pas pour cette raison. Ce qu'un `find` fait exécuter
-    (`-exec`, `-execdir`, `-ok`) est lu comme un déplacement, une copie ou un lien quand c'en
-    est un, avec le point de départ du `find` à la place de `{}` : avec l'entrée `later/bin`,
-    `find later -maxdepth 0 -exec mv {} old \;` est demandé comme `mv later old`. Le prix :
-    avec un dossier du `PATH` dans le projet, un `find` lancé depuis la racine qui déplace,
-    copie ou lie ce qu'il trouve (`find . -name '*.bak' -exec mv {} {}.old \;`, `find . -name
-    '*.md' -exec cp {} docs/ \;`) est demandé en `auto` au lieu d'aller au classifieur ;
-    `find . -name '*.bak' -exec rm {} \;` ne l'est pas. Ne sont pas lus ainsi, et vont au
-    classifieur en `auto` : `echo later | xargs -I{} mv {} old`, `find later -maxdepth 0
-    -exec sh -c 'mv "$1" old' sh {} \;`, `find later -maxdepth 0 -delete`. Deux autres
-    limites, où la ligne va au classifieur en `auto` : un tube est lu dans l'ordre du texte
-    alors que ses commandes tournent en même temps (`mv autre a | rm -rf a`), et la première
-    commande derrière `function nom {` n'est pas lue comme un déplacement ou une copie
-    (`function f { mv autre a; }; f` quand `a` n'existe pas encore ; écrite `f() { mv autre
-    a; }; f`, la ligne est demandée). Une ligne qui nomme le dossier du `PATH` lui-même est
-    demandée de toute façon (`ln -sT autre outils | rmdir outils` avec l'entrée `outils`).
-  - Une racine du projet n'est pas un dossier du `PATH`, même quand le `PATH` la désigne :
-    une entrée vide ou `.` quand pi travaille à la racine, une session lancée dans le
-    dossier du `PATH` lui-même, un dossier de `additionalDirectories` qui est sur le
-    `PATH`. Tout le projet s'y trouve : y écrire n'est pas demandé pour cette raison, et
-    ce sont les lignes qui lancent un nom qui s'y résout qui le sont. N'importe quel nom
-    alors, pas seulement ceux que sepia connaît (`jq` qui mène à `./jq`) : la ligne est
-    demandée en `default`, `acceptEdits` et `auto`, refusée en `plan`, et une règle
-    `allow` de famille (`bash(jq:*)`) ne suffit pas, puisque l'agent a pu poser le fichier
-    lui-même.
-  - Sous une entrée relative, un nom que sepia ne connaît pas (`tsc`, `npm`) n'est une
-    commande ordinaire que s'il se résout dans un dossier que la session et tous ses
-    sous-agents protègent : celui que l'entrée désigne sous une racine. Un nom que cette
-    entrée fait trouver ailleurs est demandé quand il est lancé, quelle que soit la règle
-    qui nomme sa famille : après un `cd` (avec `./node_modules/.bin` dans le `PATH`, `cd
-    packages/web && tsc --noEmit` donne « Starts a program of the workspace by its name
-    (tsc is …/packages/web/./node_modules/.bin/tsc) »), ou sous le dossier de travail d'un
-    sous-agent seul, que la session qui l'a lancé écrit comme le reste du projet.
-  - Un nom que sepia tient pour un programme de la machine (ceux des commandes en lecture
-    seule, `cat`, `ls`, `git`, `grep`, `rg`…, et `mkdir`, `touch`, `cp`, `mv`) et que le
-    `PATH` résout vers un fichier du projet n'est pas ce programme. La ligne est demandée
-    dans tous les modes hors `bypass` (« Starts a program of the workspace by its name
-    (cat is …/bin/cat) ») et refusée en `plan`, où le refus dit pourquoi (« Read-only mode:
-    starts a program of the workspace by its name (cat is …/bin/cat) ») ; en `auto` elle te
-    revient au lieu d'aller au classifieur, qui ne voit pas où mène le nom. Une règle
-    `allow` de famille (`bash(cat:*)`) ne suffit pas : seule une règle pour la ligne exacte
-    la laisse passer, et la question n'en propose une que pour la session.
-    Le nom est cherché comme bash le cherche (la première entrée qui contient un fichier
-    exécutable de ce nom), y compris derrière `env`, `command`, `nice`, `xargs`, `time`, un
-    shell ou `find -exec`, et depuis chaque dossier où la ligne se rend quand le `PATH` a une
-    entrée relative. Si la ligne se rend dans un dossier qu'une variable ou une substitution
-    nomme (`cd "$dir" && cat f`, `for d in …; do cd $d; …`, `env -C "$d" cat f`) et que le
-    `PATH` a une entrée relative, elle est demandée, en `auto` aussi, et refusée en `plan`,
-    quel que soit le programme qu'elle lance par son nom : « May start a program of the
-    workspace by its name (cat is looked up from the directory a command runs in, and the
-    line goes to one a variable or a substitution names) ». Il en va de même d'un dossier du
-    projet qui n'existe pas au moment du contrôle et qu'aucun `mkdir` de la ligne ne crée
-    (`cd nulle-part && cat f`, `git clone … && cd x && make`, la chaîne qu'un lanceur
-    remplace dans `xargs -I{} env -C {} cat f`) : « … and the line goes to one that is no
-    folder as the files stand ». Pour une option (`-C`, `--directory`, `--chdir`), cela ne
-    vaut que derrière un programme qui en lance un autre (`env -C`, `xargs … -C`) et pour
-    `git` devant sa sous-commande (`git -C packages/web status`) ; `make -C build`, `grep -C
-    3`, `ssh -C hôte` ne sont pas concernés, ni un dossier situé hors du projet (`cd /app`
-    dans `docker exec … sh -c '…'`), ni un dossier que la ligne crée (`mkdir -p out && cd
-    out`). Le prix : sous une entrée relative, `cd packages/web && tsc --noEmit` est demandé
-    en `auto` tant que `packages/web` n'existe pas. Une entrée écrite avec un tilde compte
-    ici comme relative : un programme autre que bash lit `~/bin` comme un dossier nommé `~`.
-    Sans entrée relative, rien ne change pour ces lignes.
-    Ce qui se trouve dans un dossier du projet est au projet, lien compris : un lien
-    `bin/cat` vers `/bin/sh` n'est pas `cat`, puisque celui qui écrit le dossier choisit
-    où mène le lien. Seul un dossier que le projet ne contient que par un lien (le profil
-    d'un gestionnaire de paquets, `.devbox/nix/profile/default/bin`) garde les programmes
-    de la machine. Une exception : quand la session travaille depuis ton répertoire
-    personnel, ou depuis un dossier qui le contient, ce qui se trouve dans un dossier que
-    le `PATH` nomme en entier sous cette racine (`~/.cargo/bin`, `~/.local/bin`) est ton
-    installation, pas un programme du projet : `rg` et `fd` s'y lancent sans question,
-    pour les lignes comme pour `grep` et `find` de pi, `plan` compris. Y écrire reste
-    demandé. Limite : le `bin/` d'un projet que tu as mis en entier dans le `PATH` est
-    alors pris pour tes outils.
-    `egrep` et `fgrep`, qui sont sur beaucoup de machines des scripts qui lancent `grep` par
-    son nom, sont cherchés avec lui. Les commandes internes de bash (`echo`, `pwd`, `test`,
-    `cd`…) ne sont pas cherchées : bash ne regarde pas le `PATH` pour elles. Les mots qu'on
-    leur donne ne le sont pas non plus (sous une entrée relative, `cd "$dir" && echo cat` va
-    au classifieur en `auto`, comme sans elle), ni une commande interne placée derrière
-    `command` ou `builtin` (`command echo x`). `exec echo x`, lui, lance le programme
-    `echo` : ce nom-là est cherché, de même qu'un nom placé derrière `time`, `eval` ou
-    `coproc`, et qu'une commande interne que la ligne désactive (`enable -n echo; echo x` :
-    « Starts a program of the workspace by its name (echo is …/bin/echo) »).
-  - Là où sepia ne peut pas dire quels mots d'une ligne nomment ce qu'elle lance, tout mot
-    qui est un de ces noms compte (« May start a program of the workspace by its name ») :
-    c'est le cas derrière un programme qu'il ne connaît pas (`chronic cat f`). La ligne te
-    revient en `auto`, et une règle de famille ne suffit pas. Un motif à la place d'une
-    commande (`ca[t] f`) peut désigner n'importe quel programme : la ligne est demandée dans
-    tous les modes, `bypass` compris, et refusée en `plan`, avec la raison de la règle
-    intégrée sur les identifiants de pi (« May run a command that rule bash(pi auth:*)
-    denies »). Une ligne faite seulement de commandes en lecture seule ou de commandes de
-    fichiers n'est pas concernée : ses mots sont du texte pour elles (`grep cat notes.txt`).
-    Pour ce contrôle, `command -v nom` et `command -V nom` ne lancent rien : les noms qu'on
-    leur donne ne comptent pas. `command -p nom` lance le `nom` des dossiers standard de la
-    machine, quel que soit le `PATH` : ce mot-là n'est pas cherché, mais ce que le programme
-    lance de lui-même l'est (`command -p git diff`), comme pour un programme propre à git
-    nommé avec un tiret (`git-diff`). Une commande qu'une variable garde pour un autre
-    programme (`export FZF_DEFAULT_COMMAND='rg --files'`) est dite « May start », pas
-    « Starts ».
-  - Ce que git et rg lancent d'eux-mêmes est cherché avec eux. git lance des programmes sans
-    qu'un mot de la ligne le montre : le filtre que ta configuration nomme (`git-lfs` dès un
-    `git status`), le programme qui vérifie une signature (`gpg`, `gpgsm`, `ssh-keygen`), un
-    pilote `textconv`, un diff externe. Ces noms ne sont pas une liste tenue de mémoire :
-    sepia lit la configuration que git lit en dehors du dépôt (celle du système, la tienne,
-    les fichiers qu'elles incluent quelle que soit la condition,
-    `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, `GIT_CONFIG_PARAMETERS`)
-    comme git la lit, caractère par caractère : une valeur continuée d'une ligne à l'autre au
-    milieu d'un mot, un commentaire qui finit par une barre oblique inverse, une marque
-    d'ordre des octets en tête de fichier. Pour chaque valeur, sauf celles des clés qui ne
-    lancent rien sur une ligne en lecture seule, il retient ce qu'elle nomme des deux façons
-    dont git lance un programme. D'abord ce que lance un shell à qui on donne la valeur : le
-    mot de commande de chaque partie de la ligne et ce que reçoit un lanceur connu (`env`,
-    `sh -c`…), jamais un argument (`clean` et `smudge` dans `git-lfs clean -- %f` ne sont pas
-    des noms) ; une valeur que sepia ne sait pas lire comme une ligne de commande garde
-    tous ses mots. Ensuite la valeur entière, telle quelle, pour ce que git lance sans shell
-    (`gpg.program = /chemin/mes outils/gpg` ; un `~` y est un caractère du nom, pas ton
-    répertoire personnel). Le chemin d'un fichier à inclure (`include.path`) est suivi : ce
-    n'est pas un nom de programme. Les variables d'environnement qui nomment un programme
-    (`GIT_EXTERNAL_DIFF`, `PAGER`, `EDITOR`…) sont lues de la même façon. Pour rg, quand
-    `RIPGREP_CONFIG_PATH` est posée, le fichier d'options qu'elle nomme est lu comme rg le
-    lit, un argument par ligne : seule la valeur d'une option qui prend une commande
-    (`--pre`, `--hostname-bin`), derrière son `=` ou sur la ligne suivante, entière, est un
-    programme ; les programmes que rg lance pour un fichier compressé ne comptent que si une
-    ligne du fichier le demande (`--search-zip`, `-z`). Un motif (`--glob=!.git/*`), un type,
-    un fichier d'exclusions ne sont pas des programmes. L'environnement lu est celui du
-    processus de pi au démarrage de la session. Cette configuration et ces variables sont
-    lues à chaque ligne git ou rg. Un mot qui est un chemin désigne son fichier sans le
-    `PATH`, quand c'est un fichier que le système peut lancer. Quand la valeur le donne à un
-    interpréteur — un shell, `node`, `bun`, `deno`, ou le `.`/`source` de bash — le fichier
-    est un script lu : un fichier lisible suffit, même sans droit d'exécution, tel que
-    l'outil d'écriture de pi le laisse (`sh ./tools/differ.sh`, `bash differ.sh`,
-    `node ./tools/differ.js`, `. ./tools/differ.sh`, `sh -c '. ./tools/differ.sh'` sont
-    demandés comme `./tools/differ.sh`). Un nom ne mène dans le projet
-    que par le `PATH` : il n'est cherché que si une entrée du `PATH` y mène ; le script d'un
-    shell ou de `node` est ouvert depuis le dossier où git le lance, et celui d'un
-    `.`/`source` est cherché dans le `PATH` puis dans ce dossier. Un chemin
-    relatif, et un nom sous une entrée relative du `PATH`, sont cherchés là où git lance le
-    programme : au sommet de l'arbre de travail, à celui de chaque dépôt extrait à
-    l'intérieur (un sous-module), et dans le dossier de la ligne. Quand un de ces mots mène
-    ainsi à un fichier du projet, toute ligne git (ou rg) est demandée dans tous les modes
-    hors `bypass` et refusée en `plan` : « May start a program of the workspace by its name
-    (git-lfs, which filter.lfs.clean of …/.gitconfig names for git, is …/bin/git-lfs) », ou,
-    sans aucun dossier du `PATH` dans le projet, « (./scripts/differ, which diff.external of
-    …/.gitconfig names for git, is …/./scripts/differ) ». La question propose une règle pour
-    la session, jamais à enregistrer. Deux formes restent hors de cette lecture : un script
-    que l'interpréteur trouve sous un autre nom que le mot (`node ./tools/differ` pour
-    `tools/differ.js`, node ajoutant `.js`) et un script qu'une autre commande de la valeur
-    lui passe sur l'entrée (`cat ./tools/differ.sh | sh -s`).
-    Quand sepia ne peut pas lire cette configuration comme git, toute ligne git est
-    demandée de la même façon, et la raison le dit : un fichier que git refuse
-    (« …/.gitconfig, a configuration git reads, is one git refuses at line 3 »), un fichier
-    de plus d'un mégaoctet (« … cannot be read: larger than 1048576 bytes »), des fichiers
-    qui en font ensemble davantage (« the files of the configuration of git hold more than
-    the 1048576 characters that are read »), plus de 16 384 mots distincts (« the
-    configuration and the environment of git name more programs than the 16384 that are
-    looked up »), ou une valeur qui peut lancer quelque chose et contient un octet qui n'est
-    pas du texte (« … holds a byte that is no text: the file it names cannot be looked up »).
-    Ce que cette configuration nomme est tenu pour ton choix : les fichiers qui la portent
-    sont donc protégés, où qu'ils soient. Au démarrage de la session (et à `/reload`),
-    sepia relève chaque fichier que git cherche en dehors du dépôt (celui du système,
-    `~/.gitconfig`, `~/.config/git/config`, ou ce que nomment `GIT_CONFIG_GLOBAL`,
-    `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME`), chaque fichier que l'un d'eux inclut (quelle que
-    soit la condition) et le fichier que nomme `RIPGREP_CONFIG_PATH`, qu'ils existent ou non,
-    par le nom donné et par le fichier que le noyau atteint. Quand une connexion a lancé bash
-    et que le niveau de ce shell est inférieur à 2 (`ssh hôte pi`, c'est-à-dire `SSH_CLIENT`
-    ou `SSH2_CLIENT` dans l'environnement), il relève de même le fichier que nomme
-    `BASH_ENV`, les bashrc du système (`/etc/bashrc`, `/etc/bash.bashrc`) et celui du
-    répertoire personnel, avec les fichiers que ceux-ci lisent par `.`/`source` (un nom sans
-    barre oblique n'est pas suivi : bash le cherche dans le `PATH`). Les modifier est demandé dans
-    tous les modes hors `bypass` et refusé en `plan`, sans « toujours » : « Changes the
-    configuration git reads, where it is told what to start by itself (…) » pour un outil de
-    pi qui écrit, « May change the options ripgrep reads, where it is told what to start by
-    itself (…) » pour une ligne shell qui nomme le fichier de rg. De même déplacer ou copier
-    un arbre qui apporte un tel fichier ; et mettre un lien à la place d'un dossier au-dessus
-    de lui qui n'existe pas encore, ou donner une autre cible à un lien traversé pour
-    l'atteindre : le lien prend la place du dossier ou du lien (« May put something else in
-    the place of the configuration git reads, or of a folder or a link on the way to it »).
-    Faire dans son dossier un lien qui porte son nom (`ln -sf ../ailleurs/gitconfig
-    dotfiles`, `ln -sf -t dotfiles ailleurs/gitconfig` quand le fichier est
-    `dotfiles/gitconfig`), c'est écrire ce fichier : `ln` crée son lien dans le dossier qu'on
-    lui donne, sous le nom de sa cible, et la ligne est demandée comme celle qui le modifie
-    par son nom (« May change the configuration git reads, where it is told what to start by
-    itself (…/dotfiles/gitconfig) »). Une règle `allow` sur `ln` (`bash(ln:*)`) ne fait pas
-    passer une telle ligne ; un lien fait ailleurs vers le fichier, ou dans son dossier sous
-    un autre nom, n'est pas concerné. Cela compte dès que ces fichiers sont dans le projet :
-    un checkout de tes dotfiles vers lequel `~/.gitconfig` est un lien (GNU stow), un fichier
-    du projet que ta configuration inclut, une session lancée depuis ton répertoire
-    personnel. Hors du projet aussi : en `auto`, écrire `~/.gitconfig` t'est demandé au lieu
-    d'aller au classifieur. À savoir : un fichier que ta configuration vient à inclure
-    pendant la session n'est protégé qu'à la session suivante ou après `/reload` ; un chemin
-    relatif (`GIT_CONFIG_GLOBAL=conf/gitconfig`) est lu depuis le dossier de la session et la
-    racine du projet ; quand un de ces fichiers est à la racine du projet sous un nom sans
-    point, une boucle sur `*` (`for f in *; do echo "$f"; done`) est demandée en `auto` au
-    lieu d'aller au classifieur, comme pour un dossier du `PATH` à la racine ; installer tes
-    dotfiles par des liens faits dans ton répertoire personnel (`ln -sf dotfiles/.gitconfig
-    ~`) t'est demandé en `auto`, comme le même lien écrit avec son nom ; un programme qui
-    écrit un tel fichier sans le nommer (`rsync -a autre/ git/`, `tar -x`, `git checkout`)
-    n'est pas vu ; `git config --global …` est demandé avec la raison du fichier du dépôt
-    (« May change the agent's own configuration (…/.git/config) »).
-    Il en va de même du fichier que bash lit avant chaque ligne quand l'environnement de pi
-    le nomme (`BASH_ENV`) : pi lance chaque ligne par `bash -c` avec son propre
-    environnement, et bash exécute ce fichier avant chaque commande de la session, y compris
-    celles qui ne font que lire. Le modifier est demandé dans tous les modes hors `bypass`
-    (« Changes the file bash reads before each line it runs, where it is told what to start
-    by itself (…) »), qu'il existe ou non, où qu'il soit. À savoir : si la valeur de
-    `BASH_ENV` contient `$`, un accent grave ou une barre oblique inverse, bash la développe
-    avant de la lire comme un nom de fichier ; sepia ne suit pas ce développement et ne
-    protège alors aucun fichier. Les fichiers de démarrage d'un autre shell donné par
-    `shellPath` ne sont pas relevés.
-    De même pour un dossier de hooks que cette configuration nomme (`core.hooksPath` dans ton
-    fichier, dans celui du système, dans un fichier inclus ou par l'environnement) : il est
-    lu comme celui du dépôt. Une ligne qui ne fait que lire peut déclencher deux hooks :
-    `post-index-change` (git rafraîchit son index) et `reference-transaction` (avec un pilote
-    `textconv` dont le cache est activé, `diff.<pilote>.cachetextconv`, un `git diff`, un
-    `git log -p` ou un `git show` écrit une ref). Ils sont cherchés au sommet de l'arbre de
-    travail et de chaque dépôt extrait à l'intérieur, d'où git lit un dossier relatif, quoi
-    que dise la configuration d'un tel pilote. Si l'un d'eux est un fichier du projet, toute
-    ligne git est demandée, et refusée en `plan` : « May start a program of the workspace by
-    its name (post-index-change, the hook git starts in .githooks, which core.hookspath of
-    …/.gitconfig names for git, is …/.githooks/post-index-change) ». Un dossier de hooks à
-    toi hors du projet n'est pas regardé, ni un dossier du projet qui ne contient que les
-    hooks d'un commit (`pre-commit`, `commit-msg`, `pre-push`). Le prix : un dossier de hooks
-    qui contient `reference-transaction` fait demander toute ligne git ; quand c'est celui du
-    dépôt lui-même (`.git/hooks`), dans tous les modes, `bypass` compris (« git may start
-    other programs in this repository: it has a reference-transaction hook »).
-    Une clé peut faire lancer à git un de ses propres scripts : avec
-    `status.submoduleSummary`, un `git status` lance `git-submodule`, un script shell qui
-    lance à son tour `sed`, `basename`, `uname`, `gettext`, `envsubst` par leur nom. sepia
-    lit ce script là où git range ses programmes (`git --exec-path`), les scripts de ce
-    dossier qu'il nomme, et le fichier qu'un shell trouve dans le `PATH` pour un mot donné à
-    `.` (`gettext.sh`), et cherche chacun de leurs mots comme un nom, là où git lance son
-    script : le dossier de la ligne et le sommet de l'arbre de travail, pas chaque dépôt
-    extrait à l'intérieur. Quand la clé est posée et qu'une entrée du `PATH` mène dans le
-    projet (un dossier du `PATH`, ou une racine que le `PATH` désigne : `.`, une entrée
-    vide), un fichier du projet sous un de ces mots fait demander toute ligne git. Le prix :
-    ce sont tous les mots de ces scripts. Un programme du projet nommé `test`, `update`,
-    `run`, `install`, `status`, `list` ou `add` compte (pas `setup`, `dev`, `build` ni
-    `lint`), et un fichier de ce nom qui ne peut pas être lancé compte aussi, puisqu'un shell
-    lit un tel fichier comme un script : avec `.` ou une entrée vide dans le `PATH`, un
-    simple fichier `config`, `version` ou `test` à la racine du projet suffit.
-    Sur une ligne qui va dans un dossier qu'une variable ou une substitution nomme (`cd "$d"
-    && git diff`, `git -C "$d" diff`), ou dans un dossier du projet qui n'existe pas (`cd
-    packages/a && git diff`), un dossier de hooks relatif de ta configuration peut désigner
-    n'importe quel dossier : la ligne est demandée (« … is read from the directory git works
-    from, and the line goes to one a variable or a substitution names », ou « … one that is
-    no folder as the files stand »). Le prix, pour qui a un `core.hooksPath` relatif dans sa
-    configuration : `cd "$(git rev-parse --show-toplevel)" && npm test` est demandée en
-    `auto` au lieu d'aller au classifieur. Un chemin relatif d'une autre valeur
-    (`diff.external = ./tools/differ`) est cherché depuis les dossiers que la ligne nomme et
-    depuis ceux où git travaille à partir d'eux, pas depuis le dossier que la variable
-    cache : en `auto`, c'est le classifieur qui juge une telle ligne, sans savoir où mène ce
-    chemin. Une adresse, un format, ou le chemin d'un fichier que git lit et que le système
-    ne peut pas lancer (`lfs.url`, `format.pretty`, `core.excludesFile` ; `--glob=!.git/*`
-    pour rg) ne font demander aucune ligne. Et dans une session qui travaille depuis ton
-    répertoire personnel, un outil à toi que ta configuration nomme par un chemin
-    (`diff.external = ~/tools/difft`), hors des dossiers que le `PATH` nomme en entier, est
-    un fichier du projet : toute ligne git y est demandée.
-    À savoir : les entrées du `PATH` sont suivies une fois pour la session. Celles que le
-    noyau atteint alors hors du projet sont écartées jusqu'à la session suivante : un lien
-    mis plus tard à la place d'une telle entrée n'est pas suivi pour ces noms. Celles qu'il
-    n'atteint nulle part (un dossier pas encore créé, comme le `bin/` d'un environnement
-    virtuel mis dans le `PATH` avant d'exister, ou un lien dont la cible n'existe pas encore)
-    sont regardées de nouveau à chaque décision : dès que le dossier existe dans le projet,
-    ses programmes comptent, ce que git et rg lancent d'eux-mêmes compris. Un lien d'un
-    dossier de la machine vers un fichier du projet, sous un de ces noms, n'est pas vu ; les
-    clés que seule une ligne git qui écrit honore (`core.editor`, `credential.helper`, les
-    alias) ne sont pas lues ; un programme que ta configuration nomme peut en lancer d'autres
-    par leur nom, qui ne sont pas cherchés, pas plus que ce que lance à son tour un programme
-    de la machine lancé par le script de git, ni un fichier donné à un programme que sepia
-    ne connaît pas comme lanceur (`textconv = python3 ./tools/x.py`) ; une valeur d'un seul
-    mot qui n'est pas un programme (`apply.whitespace = fix`) reste un nom : un fichier `fix`
-    dans un dossier du `PATH` situé dans le projet fait demander toute ligne git ; `rg -z`
-    écrit sur la ligne elle-même est une commande ordinaire ; un chemin ou un dossier de
-    hooks sous le répertoire d'un autre utilisateur (`~nom/…`) n'est pas suivi ; une clé
-    donnée sur la ligne (`git -c status.submoduleSummary=true status`) fait de la ligne une
-    commande ordinaire, que le classifieur juge en `auto` sans savoir où mènent ces noms ;
-    une variable de l'environnement de pi qui envoie git vers un autre dépôt (`GIT_DIR`,
-    `GIT_WORK_TREE`…) n'est pas lue, et `GIT_EXEC_PATH` ne l'est que pour ce script. L'outil
-    `grep` de pi lance rg avec `--no-config` : le fichier de `RIPGREP_CONFIG_PATH` ne le
-    concerne pas.
-  - `grep` et `find` de pi sont demandés dans tous les modes hors `bypass`, `plan` compris,
-    quand un des `rg` ou `fd` que pi lance est un fichier du projet (« pi's grep tool
-    starts …/bin/rg, a program inside the workspace ») : pi lance d'abord le nom avec
-    `--version` depuis son dossier de travail, pour savoir s'il existe, puis, pour `grep`,
-    dans le dossier cherché, où une entrée relative du `PATH` est lue de nouveau. Cette
-    question ne propose aucune règle, et aucune règle `allow` ne la fait passer. Ce qui se
-    trouve dans le dossier `bin/` de pi lui-même est à pi, où que soit son répertoire : y
-    écrire est toujours demandé, et un programme qui s'y trouve n'est pas tenu pour un
-    programme du projet.
-  - Ce que bash ne fait que lire dans un tel dossier n'est pas une écriture, et ne change
-    rien au mode : `source .venv/bin/activate`, `PATH=./node_modules/.bin:$PATH tsc`, `[ -x
-    .venv/bin/python ]`, `[[ -x .venv/bin/python ]]`, ou lancer un programme par son chemin
-    (`.venv/bin/pytest`). De même ce qu'une commande en lecture seule ne fait que lire : `du
-    -sh *`, `wc -l bin/*`, `cat bin/outil | autre`. De même la cible d'un lien symbolique que
-    la ligne crée (`ln -s node_modules/.bin outils`) et ce qu'un `cp` copie depuis là, avec
-    ou sans `-L` (`cp bin/pi dist/pi`, `cp -r bin dist/`) : la source est lue. Cela vaut
-    quand l'opérande écrit se lit sur la ligne : aucun mot ne contient `$` ni accent grave,
-    la destination (le dernier opérande, ou la valeur de `-t`) n'est pas un motif, aucun
-    motif ne commence un mot. Sinon chaque opérande peut être celui qui est écrit, et la
-    ligne est demandée : `cp bin/pi "$tmp"`, `cp -r src ./?i*` (bash range les noms d'un
-    motif dans l'ordre de la locale, que sepia ne lit pas), `cp * sauvegarde/`. Ce que `mv`
-    déplace, un lien physique (`ln` sans `-s`, `cp -l`) et un `cp` avec une option que
-    sepia ne lit pas restent demandés. L'étoile d'un calcul (`n=$(( $(ls | wc -l) * 2 ))`)
-    n'est pas un motif ; celle d'une valeur que la ligne développe dans un argument de `node
-    -p` ou d'un autre lanceur est encore lue comme un motif, et une telle ligne te revient en
-    `auto` quand un dossier du `PATH` est à la racine du projet. Un motif y vaut pour les
-    noms qu'il désigne au moment du contrôle ; derrière une commande qui a pu créer un
-    fichier (`make && du -sh *`), la ligne est demandée. Une ligne qui définit une fonction,
-    ou qui lie un nom à un autre programme (`hash -p`, `BASH_CMDS`), n'a pas de commande en
-    lecture seule : ce qu'elle nomme dans un tel dossier est demandé. Un `ln` crée son lien
-    dans le dossier qu'on lui donne en dernier ou par `-t`, ou dans celui où la commande
-    s'exécute quand il n'a qu'un opérande, sous le nom de sa cible : dans un dossier du
-    `PATH`, il est demandé.
-    Donné à un programme que sepia ne connaît pas, ou derrière un autre programme
-    (`timeout 300 .venv/bin/pytest`, `env VAR=1 .venv/bin/python`, `git add bin/outil`,
-    `node bin/outil.js`), le chemin est un argument comme un autre : la ligne est demandée
-    avec « May change a folder of the PATH », en `acceptEdits` comme en `auto`, où elle te
-    revient au lieu d'aller au classifieur ; une boucle `for d in */` aussi, dont le motif
-    nomme le dossier et dont le corps reçoit ce nom par une variable. Les programmes d'un
-    environnement virtuel ou de `node_modules/.bin` lancés par leur nom (`pytest`, `pip`,
-    `tsc`) se résolvent dans le projet par construction et ne sont pas des noms que
-    sepia connaît : ce sont des commandes ordinaires, demandées en `default` et
-    `acceptEdits`, jugées par le classifieur en `auto`, comme sans ce contrôle.
-  - Une ligne qui pose elle-même un `PATH` (`PATH=outils:$PATH cat f`, `export PATH=…`) ne
-    change pas celui de pi : elle est demandée comme toute commande que sepia ne lit pas,
-    et en `auto` le classifieur la juge, puisqu'elle montre ce qu'elle fait. Une ligne qui
-    pose `EXECIGNORE` (une affectation, `export`, `declare`, `read`, `printf -v`), qui fait
-    sauter à bash des fichiers du `PATH`, ne le montre pas : elle est demandée dans tous
-    les modes, `bypass` compris, avec « May run a command that rule bash(pi auth:*)
-    denies ». La règle intégrée qui protège les identifiants de pi porte sur une commande,
-    et une telle ligne peut lancer n'importe quel programme sous n'importe quel nom ; la
-    raison propre à `EXECIGNORE` (« … the line sets EXECIGNORE, which makes bash pass over
-    files of the PATH ») ne se verrait que sans aucune règle `deny` sur une commande, ce
-    qu'aucune session n'a. Hors `bypass`, une ligne qui pose `HOME` est demandée quand une
-    entrée du `PATH` est `~` ou `~/…` (« … (the line sets HOME, which the entry ~/bin of
-    the PATH is read from) »).
-  - Le pi qui fait tourner la session et ce qui le lance sont protégés où qu'ils soient,
-    dans le projet comme hors de lui (« Changes the pi this session runs, or what starts
-    it » pour un outil de pi qui écrit, « May change the pi this session runs, or what
-    starts it » pour une ligne shell) : le script avec lequel pi a démarré, par le chemin
-    donné et par celui que le noyau atteint, le paquet où se trouve le code de pi, et le
-    dossier `bin/` du dépôt qui contient ce paquet sous `node_modules` avec son lanceur
-    `bin/pi` ; ainsi que le paquet par le chemin où ce lanceur le cherche (le
-    `node_modules` du dossier qui contient son `bin/`), qu'un paquet s'y trouve ou non, et
-    les liens symboliques traversés pour atteindre chacun de ces endroits : dans un
-    worktree dont `node_modules` est un lien vers un autre checkout, remplacer ce lien, ou
-    poser un paquet à sa place une fois le lien retiré, est demandé. Le `bin/` du paquet
-    sepia que la session charge l'est avec le reste du paquet. Dans ce dépôt lancé par
-    `bin/pi`, donner le lanceur à un programme que sepia ne connaît pas (`git add
-    bin/pi`, `sed -n 1,20p bin/pi`, `node bin/pi --version`) est donc demandé en
-    `acceptEdits` et en `auto` ; le lire par une commande en lecture seule (`cat bin/pi`,
-    `du -sh *`) ou le copier ailleurs (`cp bin/pi dist/pi`) ne compte pas : ces lignes
-    sont jugées comme dans un projet sans lanceur.
-  - En `bypass`, rien de tout cela n'est demandé. À savoir aussi : ce que pi lance de
-    lui-même hors de tout appel d'outil ne passe par aucun contrôle (`git` pour le pied de
-    page, `fd` et `rg --version` au démarrage, `tmux`, le presse-papiers) ; un programme
-    déjà présent sous un de ces noms dans un dossier du `PATH` situé dans le projet démarre
-    avec pi, comme il démarrerait dans ton propre shell. Un programme qui écrit dans un tel
-    dossier sans le nommer (`pip install`, `npm install`, `git checkout`, `tar -x`) n'est
-    pas vu, comme toute écriture qu'une commande ne nomme pas. Un nom que sepia ne
-    connaît pas (`npm`, `python`, `make`, `curl`, `rm`) et que le `PATH` résout dans un de
-    ces dossiers protégés reste une commande ordinaire : en `auto`, le classifieur la juge
-    sans savoir où mène le nom.
-  - Ce qu'un programme d'un dossier protégé charge n'est pas protégé avec lui : le fichier
-    où mène un lien de ce dossier (`node_modules/.bin/tsc -> ../typescript/bin/tsc`), le
-    paquet derrière un lanceur, le `site-packages` d'un environnement virtuel s'écrivent
-    sans question en `acceptEdits` et en `auto`. Une règle de famille pour un programme du
-    projet (`bash(tsc:*)`) est donc une règle pour exécuter du code du projet, comme une
-    règle pour `npm test`.
-  - Derrière un lanceur qui a son propre `PATH` (`npx`, `npm exec`, `uv run`…), un nom est
-    cherché dans le `PATH` de pi, pas dans celui du lanceur : la ligne est une commande
-    ordinaire, qui exécute du code du projet. `sed` avec `w` et `awk` avec `print >`
-    écrivent depuis le texte de leur programme, qui n'est pas lu.
-  - Le `PATH` lu est celui du processus de pi. Si ton réglage `shellCommandPrefix` en donne
-    un autre aux lignes (`export PATH=…`, `source .venv/bin/activate`,
-    `eval "$(direnv export bash)"`), sepia ne le lit pas : les dossiers qu'il ajoute ne
-    sont pas protégés et les noms n'y sont pas cherchés. Plus largement, sepia juge la
-    ligne et non ce préfixe : un préfixe qui change de dossier, ou qui définit un alias ou
-    une fonction sous le nom d'un programme, change ce que fait une ligne sans que les
-    contrôles le voient. Active plutôt l'environnement avant de lancer pi.
-  - Avec une entrée vide ou `.` dans le `PATH`, tout fichier exécutable du dossier de travail
-    est un programme. À la racine du projet, comme dans toute racine que le `PATH` désigne
-    (pi lancé dans le dossier du `PATH` lui-même, un dossier de `additionalDirectories`
-    qui est sur le `PATH`), en poser un n'est pas demandé en `acceptEdits` ni en `auto` :
-    c'est la ligne qui le lance par son nom qui l'est. Ce que pi lance de lui-même hors de
-    tout appel d'outil (`git`, `fd`, `tmux`, l'éditeur) n'est pas contrôlé, et prendrait
-    ce fichier. Retire cette entrée de ton `PATH`, et ne lance pas pi depuis un dossier de
-    ton `PATH`.
-  - Un chemin qu'une variable cache (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) n'est pas lu, ici
-    comme ailleurs : la ligne est demandée comme toute commande en `default` et
-    `acceptEdits`, et jugée par le classifieur en `auto`.
-  - Ce contrôle suit chaque entrée du `PATH` à chaque décision qui peut changer quelque
-    chose : environ 0,2 ms pour 30 entrées, 1,3 ms pour 200. Une entrée relative est suivie
-    depuis le dossier de travail et depuis chaque racine du projet.
-- Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
-  part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
-  sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
-  qu'ils étaient ne vaut plus si un autre appel les change. Les appels en trop sont refusés
-  et l'agent les renvoie au tour suivant. De même, tant qu'un autre agent travaille sur les
-  mêmes fichiers (un agent que la session a lancé et qui tourne encore ; pour un subagent,
-  la session et les autres agents), un appel qui demande ta réponse n'est pas posé derrière
-  un appel du même message déjà passé sans question : il est renvoyé à l'agent, qui le
-  renvoie seul. Sinon l'appel déjà passé attendrait ta réponse, et s'exécuterait sur des
-  fichiers que l'autre agent a pu déplacer entre-temps.
+- Blocked: the agent receives the reason and must change its approach.
+- Three consecutive blocks, or twenty within the session: the question returns to you.
+- Classifier unavailable, a response that is not a clear verdict, or a timeout: the question
+  returns to you. Never approval by default.
+- Action too long to show the judge in full: the question returns to you. A verdict on
+  truncated text says nothing about the part cut off.
+- Starting another agent from the shell (`pi`, `claude`, `codex`, `opencode`…) always comes
+  back to you: it would work outside this session's controls. A family `allow` rule
+  (`bash(codex exec:*)`) is not enough: only a rule for the exact line lets it through.
+  The desktop application `sepia-desktop` counts as a pi (it starts the interface, which
+  starts one pi per thread), by name, by path (`/usr/bin/sepia-desktop ~/projet`) or behind
+  another program (`env sepia-desktop`), as do `sepia-desktop --help` and `--version`:
+  `--version` is not one of its options and opens the window, and the rule makes no exception
+  for `--help`, which answers without opening anything. A program that launches the shortcut
+  installed by the package (`gtk-launch sepia`, `gio launch /usr/share/applications/sepia.desktop`,
+  `dex`, `exo-open`, `kioclient5 exec`) is not parsed: the line is an ordinary command,
+  requiring approval in `default` and `acceptEdits`, refused in `plan`, but judged by the
+  classifier in `auto` without knowing that it starts the application. Asking bash what a
+  name is (`command -v pi`, `command -V pi`) starts nothing: it is an ordinary command,
+  except behind another program (`env command -v pi`), where every word counts.
+  Sepia's own launchers also count, wherever their directory is, provided its `package.json`
+  is named `sepia`: `node gui/server.ts` (the interface, which starts one pi per thread and
+  answers its questions for whoever holds its address), `bin/pi-store`, `bin/pi`, named
+  in full, by a pattern (`node gu*/server.ts`), through a link, including a link created by
+  the same line (`ln -s gui/server.ts dev.ts && node dev.ts`), or behind a program that
+  starts another, including a bare name (`cd gui && nohup node server.ts`,
+  `cd gui && npx tsx server.ts`); what `find` finds and starts when a starting point is a
+  launcher, its directory or the package directory (`find gui -name server.ts -exec node {} \;`);
+  and every `find` that reads its starting points from a list (`-files0-from`) and starts
+  what it finds, whatever the list contains and in any project, when the line shows the
+  option—written before `find` (`find -files0-from liste -exec node {} \;`) or printed by
+  the command feeding it (`echo -files0-from liste | xargs find -exec node {} \;`): the
+  list is not read. Also counted are what `xargs` receives: words supplied by a command
+  that prints its own words or by a here-string (`echo gui/server.ts | xargs node`,
+  `cd gui && xargs node <<< server.ts`), and, when the line does not show them, what the
+  command feeding it names if that is a launcher, its directory or the package directory
+  (`find gui -name server.ts | xargs node`). A program in the read-only tables reads what
+  it is given and does not execute it when `env`, `stdbuf`, `nice` or `timeout`, named as
+  the PATH finds them, start it at the position where their grammar places the program,
+  with words read as written (after their options, `env` assignments, the `timeout`
+  duration): `cd gui && timeout 10 grep -n port server.ts`, `cd bin && env -i cat pi-store`.
+  If a word consumed by their grammar can expand into several bash words (`env -u $X cat …`
+  with an empty or whitespace-containing `X`, `"$@"`, an unquoted glob), this split is
+  refused: every word counts again, and the launcher requires approval. Behind any other
+  program that starts another (`flock`, `taskset`, `watch`, `chroot`, `nohup`, `strace`,
+  `sudo`…), behind `env -S`, an option their grammar does not know or an abbreviated option,
+  or a project file named like them (`./env`), every word may be the program started and
+  therefore counts.
+- An action naming the agent's configuration always comes back to you, in every mode except
+  `bypass`: `.pi/`, `.git/`, pi's directory, instruction files (`AGENTS.md`,
+  `AGENTS.override.md`, `CLAUDE.md`), and everything that configuration names to load or
+  execute (both your configuration and the project's). In `settings.json`, these are the
+  keys from which pi loads or starts something (an extension, package, skills, the shell,
+  the command prepended to every command, the editor); in `mcp.json`, each server's command
+  line (program, arguments, variables, working directory) and values pi executes when they
+  begin with `!` (a header, a variable, a client secret); in `models.json` and `auth.json`,
+  every value beginning with `!`, which pi executes to obtain a key or header
+  (`"apiKey": "!outils/cle.sh"`), including when `!` is written as an escape or the value
+  follows a comment. Other keys name nothing: a server description or provider name does
+  not turn a project directory into “the agent's configuration”. What is named is protected:
+  a file together with its directory and modules it imports through relative paths; a
+  directory together with its contents and what its `index` or `package.json` starts.
+  The same applies to extensions pi discovers itself (`.pi/extensions/`) and what they
+  import, an extension passed through `--extension`, every `node_modules` in a project
+  configuring pi, and git commands that rewrite repository configuration (`git config`,
+  `git remote`, `git submodule`). A name is read as its loader reads it:
+  `node outils/serveur` names `outils/serveur.js`, `python3 -m a.b` names `a/b.py`, and
+  `${VARIABLE}` is substituted as pi substitutes it. A named file that does not exist yet
+  is likewise protected when the word is a filename—a slash or a short extension
+  (`"args": ["serveur.js"]`, `"main": "index.js"`); a flag (`-y`) and a package name are not.
+  A `pi.extensions` entry in a package's `package.json` is read as pi reads it: a directory
+  covers every extension it contains and any added later; a pattern (`../src/plugins/*.ts`)
+  covers what it names now and would name later. When a setting names the project itself
+  as a package or extension (`"packages": [".."]`, a project developing a pi package and
+  loading itself), what pi loads there is protected: what its `package.json` names, its
+  `index`, its `extensions/` directory. A directory containing the project, named as a
+  package or extension (an entire installed monorepo of pi packages, a directory of extension
+  projects), is read as pi reads it: what its `package.json` names inside the project
+  (path or pattern, present or absent), what its `index` imports, the extensions in its
+  `extensions/` directory and their imports, and, when read as an extensions directory,
+  every script and directory it contains, including the project's own `pi.extensions`
+  entry or `index`. In such a monorepo, the files pi loads from the package where you work,
+  the directory of each entry and its imports require approval in `acceptEdits` and `auto`;
+  the package's tests, documentation, scripts and `package.json` follow the mode. If its
+  manifest names the package directories themselves through a pattern
+  (`"extensions": ["packages/*"]`), each package is taken as a whole: every write there
+  requires approval, including tests and `package.json`. The `skills`, `prompts` and `themes`
+  settings naming the project are not followed this way: what pi loads through them can
+  be written without a question. The question then says “Changes what the agent's
+  configuration names” for a pi tool that writes, and “May change what the agent's
+  configuration names” for a shell line, which names the location without saying whether
+  it writes there; likewise “Changes” or “May change the agent's own configuration” for the
+  configuration itself. What a read-only command (those in the tables: `cat`, `head`,
+  `grep`, `du`, `git diff`…) merely reads there does not count: in a project containing
+  `AGENTS.md`, `du -sh *` is judged as in a project without it (in `auto`, by the classifier).
+  A line reading through another program (`sed -n 1p AGENTS.md`, `awk 1 AGENTS.md`,
+  `jq . .pi/settings.json`) still requires approval, with “May change the agent's own
+  configuration”. Things to know:
+  - a directory named by a server's command line is treated as its code, regardless of
+    the program starting it (`go run ./cmd/serveur`, `env … node ./serveur`,
+    `npx tsx ./serveur`). Only servers known to work on what they are given (the reference
+    filesystem and git servers, `@modelcontextprotocol/server-filesystem`, `mcp-server-git`)
+    leave the directory after their name unrestricted, launched directly or through
+    `npx -y`, `uvx`… with no other option: with `npx -p paquet node ./serveur` or
+    `uvx --from paquet python ./serveur`, the command line after that is what starts,
+    and the directory is protected. With another server, edits in that directory come
+    back to you;
+  - when a server launches the project itself (`node .`, `go run .`), only its entry points
+    and what they import through relative paths are protected: protecting the rest of the
+    project would require asking you about everything;
+  - what a server's command line names with a bare word, and which does not exist when the
+    session starts, is not protected: with `"args": ["server.js"]` in `.pi/mcp.json`,
+    writing `server.js` requires no question in `acceptEdits` or `auto` (written as a path,
+    `dist/server.js`, it is protected whether present or absent). The same applies to the
+    `main` of a `package.json` that has not been built yet (`build/main.js`) when a server
+    launches the project itself (`node .`). A known limitation, still open;
+  - what a program loads by itself is not followed: a dynamic import, plugins read from
+    a directory, and modules a language names other than through relative paths (Go or
+    Python packages in the rest of the project). If your server loads code from a project
+    directory, add an `ask` rule on that directory (`edit(greffons/**)`);
+  - in a repository with several projects, a subproject's `.pi/` directory is protected
+    like every `.pi/`, but what its configuration names is protected only in a session
+    started from that subproject: from the root, pi does not read that configuration,
+    and neither does sepia. If you sometimes start pi at the root and sometimes in
+    `paquets/api`, add an `ask` rule on the code that `paquets/api/.pi/` starts.
+  - `ln` creates its link in the directory given last or through `-t`, under the target's
+    name, and in the command's working directory when it has just one operand: this entry,
+    which no word in the line names, is a location the line writes. `ln -s autre/.pi .`
+    and `ln -sf ../modèle/AGENTS.md src` (which creates `src/AGENTS.md`) require approval
+    with “May change the agent's own configuration (…)”, even under an `allow` rule on
+    `ln` (`bash(ln:*)`). A link created under the name of a directory above that
+    configuration or what it names, where no directory exists (`ln -s ailleurs .agents`,
+    `ln -s autre/.agents .`), likewise requires approval: what would later be written
+    under the other name would be read under this one (“May put another folder in the
+    place of one above the agent's own configuration (…)”, or “… above what the agent's
+    configuration names (…)”). Two limitations, where the line goes to the classifier
+    in `auto`: such a directory already exists and the line removes it, then replaces it
+    with a link under its name (`mv .agents ancien && ln -sT ailleurs/.agents .agents`,
+    when `.agents` contains no skill); or a link is created at a location named only by
+    a pattern's `**` (`ln -s ../ailleurs/arbre paquets/b`, when that tree contains a
+    `node_modules` and the project configures pi), because a link's destination is not
+    traversed.
+- Programs the session starts by name also come back to you, in every mode except
+  `bypass`. Pi looks for `rg` and `fd` for its `grep` and `find` tools in its `bin/`
+  directory (`~/.pi/agent/bin`), then in its own process's `PATH`, and bash searches
+  that same `PATH` for each command in a line. A directory in that `PATH` lying inside
+  the project therefore contains programs started without any path showing it: a
+  repository's `bin/` placed first by its `devbox.json` (as in this repository),
+  `.devbox/virtenv/…`, the `bin/` of a Python virtual environment activated before
+  starting pi, a `node_modules/.bin`. The `PATH` is read when the session starts.
+  - Writing to such a directory requires approval: a write, edit, redirection, `mkdir`,
+    `touch`, `cp`, `mv`, `chmod`, a link. The reason says “Changes a folder of the PATH”
+    for a pi tool that writes, and “May change a folder of the PATH” for a shell line,
+    which names the location without saying whether it writes there. No `allow` rule
+    lets this write through, and the question offers no “always”: allow once, or refuse.
+  - The directory counts by the path written in `PATH`, the path the kernel reaches,
+    and the path obtained through the name of every symbolic link traversed to reach it
+    (`…/default-2-link/bin` for an entry `…/default/bin` whose `default` links to
+    `default-2-link`), whenever that path lies under a project root (the directory where
+    pi started, or a directory in `additionalDirectories`). An entry `~/…` counts both
+    as the directory bash makes of it under your home and as a directory literally named
+    that; so does `~nom/…` when `nom` is the user starting pi (their directory in the
+    user database, regardless of `$HOME`). A relative entry (anything that is not an
+    absolute path: `bin`, `./node_modules/.bin`, `~+/bin`) counts as the directory of
+    that name under every project root and under the session's or subagent's working
+    directory: a subagent given `src` (`cwd`) cannot write `../bin` without your
+    approval, nor can one given the `PATH` directory itself.
+  - Any other entry bash turns into a directory (`~autre/…`, `~-`, `~1`) names a directory
+    sepia cannot identify: it is not protected, and a line whose name bash searches for
+    as far as that entry requires approval in every mode except `bypass` and is refused
+    in `plan`, whatever the program (“May start a program of a folder of the PATH this
+    cannot name (cat is looked up in ~autre/bin, an entry bash reads as the home of another
+    user, the directory it came from or one of its stack)”). A name found in an earlier
+    entry is unaffected, as is a name another program looks up (`env cat`, `xargs cat`),
+    which reads the entry as a directory literally named that.
+  - Moving that directory or a directory above it, putting a link in its place, or moving
+    or copying a link or a tree containing one there likewise requires approval: the
+    same names would start different files. The reason is “May change a folder of the
+    PATH” when the line names the directory or its contents, and “May put another folder
+    in the place of one the session starts programs from” when it names none of them
+    (a directory not yet created, a link above it). This also applies to every symbolic
+    link the kernel traverses to reach an entry's directory, whenever the link lies
+    within the project (`.devbox/nix/profile/default -> default-2-link -> …`): changing
+    its target, moving it or overwriting it requires approval, however the line names it.
+    Writes beneath such a link through its name are judged at its destination, and the
+    entry's directory also counts under that name: writing `…/default-2-link/bin/npm`,
+    or removing the link, creating a directory in its place and writing there
+    (`rm lien && mkdir -p lien/bin && cp x lien/bin/npm`), requires approval like a write
+    to the `PATH` directory. Removing the link without replacing it (`rm lien`,
+    `unlink lien`) does not require approval for this reason: the entry then leads
+    nowhere, and the line goes to the classifier in `auto`.
+  - After a command that may have removed the directory (`rm -rf outils && ln -s autre outils`),
+    the link, move or copy that restores it also requires approval. “After” is not read
+    solely in textual order: a command counts as following everything that can start
+    before it finishes (a loop restarts its commands, a background task runs alongside
+    what follows; details appear under “Rules” below). With the entry `a/outils` in
+    `PATH` and an existing directory `a/outils`, `mv autre a` alone puts `autre` inside
+    `a` and follows the mode; `rm -rf a; mv autre a`,
+    `until mv autre a; do rm -rf a; done` and `mv autre a & rm -rf a` require approval
+    (“May put another folder in the place of one the session starts programs from”),
+    whereas `mv autre a; rm -rf a` does not for this reason. What `find` executes
+    (`-exec`, `-execdir`, `-ok`) is read as a move, copy or link when that is what it is,
+    with the `find` starting point substituted for `{}`: with the entry `later/bin`,
+    `find later -maxdepth 0 -exec mv {} old \;` requires approval like `mv later old`.
+    The cost: with a `PATH` directory inside the project, a `find` started from the root
+    that moves, copies or links what it finds (`find . -name '*.bak' -exec mv {} {}.old \;`,
+    `find . -name '*.md' -exec cp {} docs/ \;`) requires your approval in `auto` instead
+    of going to the classifier; `find . -name '*.bak' -exec rm {} \;` does not.
+    These are not parsed this way and go to the classifier in `auto`:
+    `echo later | xargs -I{} mv {} old`,
+    `find later -maxdepth 0 -exec sh -c 'mv "$1" old' sh {} \;`,
+    `find later -maxdepth 0 -delete`. Two other limitations, where the line goes to the
+    classifier in `auto`: a pipeline is read in textual order although its commands
+    run concurrently (`mv autre a | rm -rf a`), and the first command after
+    `function nom {` is not read as a move or copy (`function f { mv autre a; }; f`
+    when `a` does not yet exist; written `f() { mv autre a; }; f`, the line requires
+    approval). A line naming the `PATH` directory itself requires approval anyway
+    (`ln -sT autre outils | rmdir outils` with the entry `outils`).
+  - A project root is not treated as a `PATH` directory, even when `PATH` names it:
+    an empty entry or `.` while pi works at the root, a session started in the `PATH`
+    directory itself, a directory in `additionalDirectories` that is on `PATH`.
+    The entire project is there: writing there does not require approval for this reason;
+    lines that start a name resolving there do. Any name, not just those sepia knows
+    (`jq` resolving to `./jq`): the line requires approval in `default`, `acceptEdits`
+    and `auto`, is refused in `plan`, and a family `allow` rule (`bash(jq:*)`) is not
+    enough, since the agent could have placed the file there itself.
+  - Under a relative entry, a name sepia does not know (`tsc`, `npm`) is an ordinary
+    command only if it resolves in a directory protected by the session and all its
+    subagents: the directory that entry names under a root. A name the entry finds
+    elsewhere requires approval when started, regardless of a rule naming its family:
+    after a `cd` (with `./node_modules/.bin` in `PATH`,
+    `cd packages/web && tsc --noEmit` yields “Starts a program of the workspace by its
+    name (tsc is …/packages/web/./node_modules/.bin/tsc)”), or under a subagent's working
+    directory alone, which the parent session can write like the rest of the project.
+  - A name sepia treats as a machine program (read-only commands, `cat`, `ls`, `git`,
+    `grep`, `rg`…, and `mkdir`, `touch`, `cp`, `mv`) that `PATH` resolves to a project
+    file is not that program. The line requires approval in every mode except `bypass`
+    (“Starts a program of the workspace by its name (cat is …/bin/cat)”) and is refused
+    in `plan`, where the refusal explains why (“Read-only mode: starts a program of the
+    workspace by its name (cat is …/bin/cat)”). In `auto` it returns to you instead of
+    going to the classifier, which cannot see where the name leads. A family `allow`
+    rule (`bash(cat:*)`) is not enough: only a rule for the exact line lets it through,
+    and the question offers one only for the session.
+    The name is searched for as bash searches for it (the first entry containing an
+    executable file with that name), including behind `env`, `command`, `nice`, `xargs`,
+    `time`, a shell or `find -exec`, and from every directory the line visits when `PATH`
+    has a relative entry. If the line goes to a directory named by a variable or
+    substitution (`cd "$dir" && cat f`, `for d in …; do cd $d; …`,
+    `env -C "$d" cat f`) and `PATH` has a relative entry, it requires approval, including
+    in `auto`, and is refused in `plan`, whatever program it starts by name:
+    “May start a program of the workspace by its name (cat is looked up from the directory
+    a command runs in, and the line goes to one a variable or a substitution names)”.
+    The same applies to a project directory that does not exist when checked and which
+    no `mkdir` in the line creates (`cd nulle-part && cat f`, `git clone … && cd x && make`,
+    the string a launcher substitutes in `xargs -I{} env -C {} cat f`): “… and the line
+    goes to one that is no folder as the files stand”. For an option (`-C`, `--directory`,
+    `--chdir`), this applies only behind a program that starts another (`env -C`,
+    `xargs … -C`) and for `git` before its subcommand (`git -C packages/web status`);
+    it does not apply to `make -C build`, `grep -C 3`, `ssh -C hôte`, a directory outside
+    the project (`cd /app` in `docker exec … sh -c '…'`), or a directory the line creates
+    (`mkdir -p out && cd out`). The cost: under a relative entry,
+    `cd packages/web && tsc --noEmit` requires approval in `auto` until `packages/web`
+    exists. An entry written with a tilde counts as relative here: a program other than
+    bash reads `~/bin` as a directory named `~`. Without a relative entry, nothing
+    changes for these lines.
+    Anything in a project directory belongs to the project, including a link: a
+    `bin/cat` link to `/bin/sh` is not `cat`, since whoever writes the directory chooses
+    the link's destination. Only a directory the project contains solely through a link
+    (a package manager's profile, `.devbox/nix/profile/default/bin`) retains the machine's
+    programs. One exception: when the session works from your home directory or a
+    directory containing it, anything in a directory named in full by `PATH` under
+    that root (`~/.cargo/bin`, `~/.local/bin`) is your installation, not a project
+    program: `rg` and `fd` run there without a question, both in command lines and for
+    pi's `grep` and `find`, including in `plan`. Writes there still require approval.
+    Limitation: a project's `bin/` that you placed in `PATH` as a full path is then
+    treated as your tools.
+    `egrep` and `fgrep`, which on many machines are scripts starting `grep` by name,
+    are looked up along with it. Bash builtins (`echo`, `pwd`, `test`, `cd`…) are not
+    looked up: bash does not consult `PATH` for them. Neither are their arguments
+    (under a relative entry, `cd "$dir" && echo cat` goes to the classifier in `auto`,
+    just as without that entry), nor a builtin behind `command` or `builtin`
+    (`command echo x`). `exec echo x`, however, starts the `echo` program: that name
+    is looked up, as is a name behind `time`, `eval` or `coproc`, and a builtin disabled
+    by the line (`enable -n echo; echo x`: “Starts a program of the workspace by its
+    name (echo is …/bin/echo)”).
+  - Where sepia cannot determine which words name what a line starts, every word that
+    is one of these names counts (“May start a program of the workspace by its name”):
+    this is the case behind an unknown program (`chronic cat f`). The line returns
+    to you in `auto`, and a family rule is not enough. A pattern in place of a command
+    (`ca[t] f`) can name any program: the line requires approval in every mode,
+    including `bypass`, and is refused in `plan`, with the reason from the built-in
+    rule on pi credentials (“May run a command that rule bash(pi auth:*) denies”).
+    A line consisting only of read-only commands or file commands is unaffected:
+    their arguments are text to them (`grep cat notes.txt`). For this check,
+    `command -v nom` and `command -V nom` start nothing: the names supplied do not
+    count. `command -p nom` starts `nom` from the machine's standard directories,
+    regardless of `PATH`: that word is not looked up, but what the program starts
+    by itself is (`command -p git diff`), as for a git-specific program named with
+    a hyphen (`git-diff`). A command held in a variable for another program
+    (`export FZF_DEFAULT_COMMAND='rg --files'`) is reported as “May start”, not “Starts”.
+  - What git and rg start by themselves is looked up along with them. Git starts
+    programs without any word in the line showing it: the filter your configuration
+    names (`git-lfs` even for `git status`), the signature-verification program
+    (`gpg`, `gpgsm`, `ssh-keygen`), a `textconv` driver, an external diff. These names
+    are not a list maintained from memory: sepia reads the configuration git reads
+    outside the repository (system configuration, yours, files they include regardless
+    of condition, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`,
+    `GIT_CONFIG_PARAMETERS`) as git reads it, character by character: a value continued
+    across lines in the middle of a word, a comment ending with a backslash, a byte-order
+    mark at the start of a file. For each value, except those of keys that start nothing
+    on a read-only line, it records what it names through both ways git starts a program.
+    First, what a shell given that value starts: the command word of each part of the
+    line and what a known launcher receives (`env`, `sh -c`…), never an argument
+    (`clean` and `smudge` in `git-lfs clean -- %f` are not names); a value sepia cannot
+    parse as a command line retains every word. Then the entire value, unchanged, for
+    what git starts without a shell (`gpg.program = /chemin/mes outils/gpg`; a `~`
+    there is a character in the name, not your home directory). An included file's path
+    (`include.path`) is followed: it is not a program name. Environment variables
+    naming a program (`GIT_EXTERNAL_DIFF`, `PAGER`, `EDITOR`…) are read the same way.
+    For rg, when `RIPGREP_CONFIG_PATH` is set, its options file is read as rg reads it,
+    one argument per line: only the complete value of an option taking a command
+    (`--pre`, `--hostname-bin`), after its `=` or on the next line, is a program;
+    programs rg starts for compressed files count only when a line in that file requests
+    them (`--search-zip`, `-z`). A pattern (`--glob=!.git/*`), a type or an exclusion
+    file is not a program. The environment used is pi's process environment when the
+    session starts. This configuration and these variables are read for every git or
+    rg line. A word that is a path names its file without `PATH` when the system can
+    execute that file. When the value passes it to an interpreter—a shell, `node`,
+    `bun`, `deno`, or bash's `.`/`source`—the file is a script to read: being readable
+    is enough, even without execute permission, as pi's write tool leaves it
+    (`sh ./tools/differ.sh`, `bash differ.sh`, `node ./tools/differ.js`,
+    `. ./tools/differ.sh`, `sh -c '. ./tools/differ.sh'` require approval like
+    `./tools/differ.sh`). A name reaches the project only through `PATH`: it is looked
+    up only if a `PATH` entry leads there; a shell or `node` script is opened from the
+    directory where git starts it, while a `.`/`source` script is searched for in
+    `PATH`, then in that directory. A relative path, and a name under a relative
+    `PATH` entry, are looked up where git starts the program: at the worktree root,
+    at the root of each repository checked out inside it (a submodule), and in the
+    command line's directory. When one of these words thus leads to a project file,
+    every git (or rg) line requires approval in every mode except `bypass` and is
+    refused in `plan`: “May start a program of the workspace by its name (git-lfs,
+    which filter.lfs.clean of …/.gitconfig names for git, is …/bin/git-lfs)”, or, with
+    no `PATH` directory in the project, “(./scripts/differ, which diff.external of
+    …/.gitconfig names for git, is …/./scripts/differ)”. The question offers a session
+    rule, never a saved one. Two forms remain outside this parsing: a script the
+    interpreter finds under a different name from the word (`node ./tools/differ`
+    for `tools/differ.js`, since node adds `.js`), and a script another command in
+    the value passes through standard input (`cat ./tools/differ.sh | sh -s`).
+    When sepia cannot read this configuration as git does, every git line requires
+    approval the same way, and the reason explains it: a file git refuses
+    (“…/.gitconfig, a configuration git reads, is one git refuses at line 3”), a
+    file larger than one megabyte (“… cannot be read: larger than 1048576 bytes”),
+    files together exceeding that size (“the files of the configuration of git hold
+    more than the 1048576 characters that are read”), more than 16,384 distinct words
+    (“the configuration and the environment of git name more programs than the 16384
+    that are looked up”), or a value that could start something and contains a
+    non-text byte (“… holds a byte that is no text: the file it names cannot be
+    looked up”).
+    What this configuration names is treated as your choice: its files are therefore
+    protected wherever they are. At session startup (and on `/reload`), sepia records
+    every file git looks for outside the repository (system configuration,
+    `~/.gitconfig`, `~/.config/git/config`, or paths named by `GIT_CONFIG_GLOBAL`,
+    `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME`), every file included by one of them
+    (regardless of condition), and the file named by `RIPGREP_CONFIG_PATH`, whether
+    present or absent, both by the given name and by the file the kernel reaches.
+    When a connection started bash and that shell's level is below 2 (`ssh hôte pi`,
+    meaning `SSH_CLIENT` or `SSH2_CLIENT` is in the environment), it likewise records
+    the file named by `BASH_ENV`, the system bashrc files (`/etc/bashrc`,
+    `/etc/bash.bashrc`) and the home directory's bashrc, along with files those read
+    through `.`/`source` (a name without a slash is not followed: bash searches for
+    it in `PATH`). Changing them requires approval in every mode except `bypass`
+    and is refused in `plan`, with no “always”: “Changes the configuration git reads,
+    where it is told what to start by itself (…)” for a pi tool that writes,
+    “May change the options ripgrep reads, where it is told what to start by itself (…)”
+    for a shell line naming rg's file. The same applies to moving or copying a tree
+    containing such a file; putting a link in place of a directory above it that does
+    not yet exist; or changing the target of a link traversed to reach it: the link
+    replaces the directory or link (“May put something else in the place of the
+    configuration git reads, or of a folder or a link on the way to it”).
+    Creating a link with its name in its directory (`ln -sf ../ailleurs/gitconfig dotfiles`,
+    `ln -sf -t dotfiles ailleurs/gitconfig` when the file is `dotfiles/gitconfig`)
+    writes that file: `ln` creates its link in the directory given, under its target's
+    name, and the line requires approval like one changing it by name (“May change
+    the configuration git reads, where it is told what to start by itself
+    (…/dotfiles/gitconfig)”). An `allow` rule on `ln` (`bash(ln:*)`) does not let such
+    a line through; a link elsewhere pointing to the file, or in its directory under
+    another name, is unaffected. This matters whenever these files lie in the
+    project: a checkout of your dotfiles linked from `~/.gitconfig` (GNU stow), a
+    project file your configuration includes, a session started from your home.
+    It also applies outside the project: in `auto`, writing `~/.gitconfig` requires
+    your approval instead of going to the classifier. Things to know: a file your
+    configuration starts including during the session is protected only in the next
+    session or after `/reload`; a relative path (`GIT_CONFIG_GLOBAL=conf/gitconfig`)
+    is read from the session's directory and the project root; when one of these
+    files lies at the project root under a name without a dot, a loop over `*`
+    (`for f in *; do echo "$f"; done`) requires approval in `auto` instead of going
+    to the classifier, as with a `PATH` directory at the root; installing your
+    dotfiles through links made in your home (`ln -sf dotfiles/.gitconfig ~`)
+    requires approval in `auto`, like the same link written with its explicit name;
+    a program writing such a file without naming it (`rsync -a autre/ git/`,
+    `tar -x`, `git checkout`) is not detected; `git config --global …` requires
+    approval with the reason for the repository's file (“May change the agent's
+    own configuration (…/.git/config)”).
+    The same applies to the file bash reads before each line when pi's environment
+    names it (`BASH_ENV`): pi starts every line through `bash -c` with its own
+    environment, and bash executes that file before every session command, including
+    read-only commands. Changing it requires approval in every mode except `bypass`
+    (“Changes the file bash reads before each line it runs, where it is told what
+    to start by itself (…)”), whether it exists or not, wherever it is. Things to
+    know: if `BASH_ENV` contains `$`, a backtick or a backslash, bash expands it
+    before reading it as a filename; sepia does not follow that expansion and
+    therefore protects no file in that case. Startup files for another shell
+    supplied through `shellPath` are not recorded.
+    Likewise for a hooks directory named by that configuration (`core.hooksPath`
+    in your file, the system's, an included file or the environment): it is read
+    like the repository's own hooks directory. A read-only line can trigger two
+    hooks: `post-index-change` (git refreshes its index) and `reference-transaction`
+    (with a `textconv` driver whose cache is enabled, `diff.<pilote>.cachetextconv`,
+    a `git diff`, `git log -p` or `git show` writes a ref). They are looked for at
+    the worktree root and every repository checked out inside it, from which git
+    reads a relative directory, whatever the configuration of such a driver says.
+    If either is a project file, every git line requires approval and is refused
+    in `plan`: “May start a program of the workspace by its name (post-index-change,
+    the hook git starts in .githooks, which core.hookspath of …/.gitconfig names for
+    git, is …/.githooks/post-index-change)”. Your own hooks directory outside the
+    project is not inspected, nor is a project directory containing only commit
+    hooks (`pre-commit`, `commit-msg`, `pre-push`). The cost: a hooks directory
+    containing `reference-transaction` makes every git line require approval;
+    when it is the repository's own (`.git/hooks`), this applies in every mode,
+    including `bypass` (“git may start other programs in this repository: it has
+    a reference-transaction hook”).
+    A key can make git start one of its own scripts: with `status.submoduleSummary`,
+    `git status` starts `git-submodule`, a shell script that in turn starts `sed`,
+    `basename`, `uname`, `gettext`, `envsubst` by name. Sepia reads that script
+    where git keeps its programs (`git --exec-path`), the scripts in that directory
+    it names, and the file a shell finds in `PATH` for a word passed to `.`
+    (`gettext.sh`), and looks up every word in them as a name, where git starts its
+    script: the command line's directory and worktree root, not every repository
+    checked out inside it. When the key is set and a `PATH` entry leads into the
+    project (a `PATH` directory, or a root named by `PATH`: `.`, an empty entry),
+    a project file under one of those words makes every git line require approval.
+    The cost: every word in those scripts counts. A project program named `test`,
+    `update`, `run`, `install`, `status`, `list` or `add` counts (not `setup`,
+    `dev`, `build` or `lint`), and a non-executable file with that name counts too,
+    since a shell reads such a file as a script: with `.` or an empty entry in
+    `PATH`, a plain file named `config`, `version` or `test` at the project root
+    is enough.
+    On a line going to a directory named by a variable or substitution
+    (`cd "$d" && git diff`, `git -C "$d" diff`), or a project directory that does
+    not exist (`cd packages/a && git diff`), a relative hooks directory in your
+    configuration can name any directory: the line requires approval (“… is read
+    from the directory git works from, and the line goes to one a variable or a
+    substitution names”, or “… one that is no folder as the files stand”). The
+    cost, for someone with a relative `core.hooksPath` in their configuration:
+    `cd "$(git rev-parse --show-toplevel)" && npm test` requires approval in `auto`
+    instead of going to the classifier. A relative path in another value
+    (`diff.external = ./tools/differ`) is looked up from the directories named by
+    the line and those where git works from them, not from the directory hidden
+    by the variable: in `auto`, the classifier judges such a line without knowing
+    where that path leads. An address, a format, or the path of a file git reads
+    that the system cannot execute (`lfs.url`, `format.pretty`, `core.excludesFile`;
+    `--glob=!.git/*` for rg) does not make any line require approval. And in a
+    session working from your home, your own tool named by a path in your
+    configuration (`diff.external = ~/tools/difft`), outside directories named
+    in full by `PATH`, is a project file: every git line there requires approval.
+    Things to know: `PATH` entries are followed once per session. Entries the
+    kernel then reaches outside the project are excluded until the next session:
+    a link later replacing such an entry is not followed for these names. Entries
+    reaching nowhere (a directory not yet created, such as a virtual environment's
+    `bin/` placed in `PATH` before it exists, or a link whose target does not yet
+    exist) are checked again at every decision: as soon as the directory exists
+    inside the project, its programs count, including what git and rg start by
+    themselves. A link from a machine directory to a project file under one of
+    those names is not detected; keys honored only by git lines that write
+    (`core.editor`, `credential.helper`, aliases) are not read; a program named
+    by your configuration may start others by name, which are not looked up,
+    nor is what a machine program started by git's script starts in turn, nor
+    a file passed to a program sepia does not recognize as a launcher
+    (`textconv = python3 ./tools/x.py`); a single-word value that is not a
+    program (`apply.whitespace = fix`) remains a name: a file `fix` in a `PATH`
+    directory inside the project makes every git line require approval; `rg -z`
+    written on the command line itself is an ordinary command; a path or hooks
+    directory under another user's home (`~nom/…`) is not followed; a key given
+    on the command line (`git -c status.submoduleSummary=true status`) makes it
+    an ordinary command, judged by the classifier in `auto` without knowing
+    where those names lead; a variable in pi's environment directing git to
+    another repository (`GIT_DIR`, `GIT_WORK_TREE`…) is not read, and
+    `GIT_EXEC_PATH` is read only for that script. Pi's `grep` tool starts rg
+    with `--no-config`: the `RIPGREP_CONFIG_PATH` file does not affect it.
+  - Pi's `grep` and `find` require approval in every mode except `bypass`,
+    including `plan`, when an `rg` or `fd` pi starts is a project file (“pi's
+    grep tool starts …/bin/rg, a program inside the workspace”): pi first starts
+    the name with `--version` from its working directory to check whether it
+    exists, then, for `grep`, in the directory being searched, where a relative
+    `PATH` entry is read again. This question offers no rule, and no `allow`
+    rule lets it through. Anything in pi's own `bin/` directory belongs to pi,
+    wherever its directory is: writing there always requires approval, and a
+    program there is not treated as a project program.
+  - What bash merely reads in such a directory is not a write and does not
+    alter how the mode applies: `source .venv/bin/activate`,
+    `PATH=./node_modules/.bin:$PATH tsc`, `[ -x .venv/bin/python ]`,
+    `[[ -x .venv/bin/python ]]`, or starting a program by path
+    (`.venv/bin/pytest`). Likewise for what a read-only command merely reads:
+    `du -sh *`, `wc -l bin/*`, `cat bin/outil | autre`. Likewise for the target
+    of a symbolic link the line creates (`ln -s node_modules/.bin outils`)
+    and what `cp` copies from there, with or without `-L` (`cp bin/pi dist/pi`,
+    `cp -r bin dist/`): the source is read. This holds when the written operand
+    can be read from the line: no word contains `$` or a backtick, the
+    destination (last operand, or value of `-t`) is not a pattern, and no word
+    begins with a pattern. Otherwise any operand might be the written one,
+    and the line requires approval: `cp bin/pi "$tmp"`, `cp -r src ./?i*`
+    (bash sorts a pattern's names in locale order, which sepia does not read),
+    `cp * sauvegarde/`. What `mv` moves, a hard link (`ln` without `-s`,
+    `cp -l`) and a `cp` with an option sepia does not parse still require
+    approval. An arithmetic asterisk (`n=$(( $(ls | wc -l) * 2 ))`) is not
+    a pattern; one in a value the line expands into an argument of `node -p`
+    or another launcher is still read as a pattern, and such a line returns
+    to you in `auto` when a `PATH` directory lies at the project root.
+    A pattern there covers the names it matches when checked; after a command
+    that may have created a file (`make && du -sh *`), the line requires
+    approval. A line defining a function or binding a name to another program
+    (`hash -p`, `BASH_CMDS`) has no read-only command: what it names in such
+    a directory requires approval. `ln` creates its link in the directory
+    given last or through `-t`, or in the command's working directory when
+    it has one operand, under its target's name: in a `PATH` directory, it
+    requires approval.
+    Given to an unknown program, or behind another program
+    (`timeout 300 .venv/bin/pytest`, `env VAR=1 .venv/bin/python`,
+    `git add bin/outil`, `node bin/outil.js`), a path is an argument like any
+    other: the line requires approval with “May change a folder of the PATH”,
+    in `acceptEdits` as in `auto`, where it returns to you instead of going
+    to the classifier. So does a `for d in */` loop whose pattern names the
+    directory and whose body receives that name through a variable.
+    Programs from a virtual environment or `node_modules/.bin` started by
+    name (`pytest`, `pip`, `tsc`) resolve inside the project by construction
+    and are not names sepia knows: they are ordinary commands, requiring
+    approval in `default` and `acceptEdits`, and judged by the classifier
+    in `auto`, as without this check.
+  - A line that sets its own `PATH` (`PATH=outils:$PATH cat f`, `export PATH=…`) does not
+    change pi's: it requires approval like any command sepia cannot read, and in `auto`
+    the classifier judges it, because it shows what it does. A line that sets `EXECIGNORE`
+    (an assignment, `export`, `declare`, `read`, `printf -v`), which makes bash skip files
+    in the `PATH`, does not show this: it requires approval in every mode, including
+    `bypass`, with “May run a command that rule bash(pi auth:*) denies”. The built-in rule
+    protecting pi's credentials concerns a command, and such a line can run any program
+    under any name; the reason specific to `EXECIGNORE` (“… the line sets EXECIGNORE,
+    which makes bash pass over files of the PATH”) would only appear without any `deny`
+    rule on a command, which is never the case in a session. Outside `bypass`, a line
+    setting `HOME` requires approval when a `PATH` entry is `~` or `~/…` (“… (the line
+    sets HOME, which the entry ~/bin of the PATH is read from)”).
+  - The pi running the session and whatever starts it are protected wherever they are,
+    inside or outside the project (“Changes the pi this session runs, or what starts it”
+    for a pi tool that writes, “May change the pi this session runs, or what starts it”
+    for a shell line): the script pi started with, through both the supplied path and the
+    path the kernel reaches, the package containing pi's code, and the repository's `bin/`
+    directory containing that package under `node_modules` with its `bin/pi` launcher;
+    also the package at the path where that launcher looks for it (the `node_modules` of
+    the directory containing its `bin/`), whether or not a package exists there, and the
+    symbolic links traversed to reach each location. In a worktree whose `node_modules`
+    links to another checkout, replacing that link, or putting a package in its place
+    after removing the link, requires approval. The `bin/` of the sepia package loaded by
+    the session is protected along with the rest of the package. In this repository
+    started through `bin/pi`, giving the launcher to a program sepia does not know
+    (`git add bin/pi`, `sed -n 1,20p bin/pi`, `node bin/pi --version`) therefore requires
+    approval in `acceptEdits` and `auto`; reading it with a read-only command (`cat bin/pi`,
+    `du -sh *`) or copying it elsewhere (`cp bin/pi dist/pi`) does not count: these lines
+    are judged as they would be in a project without a launcher.
+  - In `bypass`, none of this requires approval. Also be aware that anything pi starts
+    itself outside a tool call goes through no checks (`git` for the footer, `fd` and
+    `rg --version` at startup, `tmux`, the clipboard); a program already present under
+    one of these names in a `PATH` directory inside the project starts with pi, just as
+    it would in your own shell. A program writing to such a directory without naming it
+    (`pip install`, `npm install`, `git checkout`, `tar -x`) is not detected, like any write
+    that a command does not name. A name sepia does not know (`npm`, `python`, `make`,
+    `curl`, `rm`) that the `PATH` resolves in one of these protected directories remains
+    an ordinary command: in `auto`, the classifier judges it without knowing where the
+    name leads.
+  - Whatever a program in a protected directory loads is not protected along with it:
+    the target of a link in that directory (`node_modules/.bin/tsc -> ../typescript/bin/tsc`),
+    the package behind a launcher, and a virtual environment's `site-packages` can be
+    written without approval in `acceptEdits` and `auto`. A family rule for a project
+    program (`bash(tsc:*)`) is therefore a rule allowing project code to execute, like
+    a rule for `npm test`.
+  - Behind a launcher with its own `PATH` (`npx`, `npm exec`, `uv run`…), a name is looked
+    up in pi's `PATH`, not the launcher's: the line is an ordinary command executing
+    project code. `sed` with `w` and `awk` with `print >` write from their program text,
+    which is not read.
+  - The `PATH` read is that of the pi process. If your `shellCommandPrefix` setting gives
+    lines a different one (`export PATH=…`, `source .venv/bin/activate`,
+    `eval "$(direnv export bash)"`), sepia does not read it: the directories it adds are
+    not protected, and names are not looked up in them. More generally, sepia judges the
+    line, not this prefix: a prefix changing directory, or defining an alias or function
+    under a program's name, changes what a line does without the checks noticing.
+    Activate the environment before starting pi instead.
+  - With an empty or `.` entry in the `PATH`, every executable file in the working
+    directory is a program. At the project root, as at any root named by the `PATH`
+    (pi started in the `PATH` directory itself, an `additionalDirectories` directory on
+    the `PATH`), creating one does not require approval in `acceptEdits` or `auto`: the
+    line starting it by name does. Whatever pi starts itself outside a tool call (`git`,
+    `fd`, `tmux`, the editor) is not checked and would use that file. Remove this entry
+    from your `PATH`, and do not start pi from a directory on your `PATH`.
+  - A path hidden by a variable (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) is not read, here or
+    elsewhere: the line requires approval like any command in `default` and `acceptEdits`,
+    and is judged by the classifier in `auto`.
+  - This check follows every `PATH` entry for each decision that could change something:
+    about 0.2 ms for 30 entries, 1.3 ms for 200. A relative entry is followed from the
+    working directory and from each project root.
+- A shell command changing state must be sent alone, and no shell command runs in the
+  same batch as a file write or edit. All calls in a batch are checked before any runs:
+  a command judged on the files as they were is no longer valid if another call changes
+  them. Extra calls are refused, and the agent sends them again on the next turn. Likewise,
+  while another agent works on the same files (an agent started by the session that is
+  still running; for a subagent, the session and other agents), a call requiring your
+  answer is not presented after a call in the same message that has already passed
+  without approval: it is returned to the agent, which sends it again alone. Otherwise,
+  the call that already passed would wait for your answer and execute on files the other
+  agent might have moved in the meantime.
 
-Le classifieur essaie dans l'ordre les modèles de `classifier.models` et prend le premier qui a
-des identifiants ; à défaut, le modèle de la session.
+The classifier tries the models in `classifier.models` in order and takes the first with
+credentials; otherwise, it uses the session's model.
 
-### Règles
+### Rules
 
-`~/.pi/agent/sepia/permissions.json` :
+`~/.pi/agent/sepia/permissions.json`:
 
 ```json
 {
@@ -854,717 +921,712 @@ des identifiants ; à défaut, le modèle de la session.
 }
 ```
 
-| Forme | Portée |
+| Form | Scope |
 |---|---|
-| `bash(git status:*)` | une commande simple qui commence par `git status` |
-| `bash(npm run *)` | glob sur une commande simple |
-| `read(~/notes/**)` | lecture : `read`, `grep`, `find`, `ls` |
-| `edit(src/**)` | écriture : `edit`, `write` |
-| `mcp__playwright__*` | outils par nom (n'autorise jamais `bash` ni un outil de fichier : ceux-là ont leurs propres règles) |
-| `web_fetch(domain:pi.dev)` | domaine d'un outil qui prend une URL |
-| `agent(explore)` | le type d'agent qu'un appel lance (`Task(explore)` de Claude Code aussi) |
-| `web_search(*mot*)` | motif sur les arguments de l'appel, écrits en JSON |
+| `bash(git status:*)` | a simple command beginning with `git status` |
+| `bash(npm run *)` | a glob on a simple command |
+| `read(~/notes/**)` | reading: `read`, `grep`, `find`, `ls` |
+| `edit(src/**)` | writing: `edit`, `write` |
+| `mcp__playwright__*` | tools by name (never allows `bash` or a file tool: those have their own rules) |
+| `web_fetch(domain:pi.dev)` | domain of a tool taking a URL |
+| `agent(explore)` | the type of agent a call starts (also Claude Code's `Task(explore)`) |
+| `web_search(*mot*)` | a pattern on the call's arguments, written as JSON |
 
-`deny` l'emporte sur `ask`, qui l'emporte sur `allow`. Le nom d'un outil intégré s'écrit
-comme tu veux (`read`, `Read`, `glob`, `WebFetch` désignent bien l'outil) ; un motif de
-commande qu'un blanc rendrait inopérant (`bash(rm :*)`) est signalé au chargement, comme un
-motif de chemin invalide.
+`deny` takes precedence over `ask`, which takes precedence over `allow`. Built-in tool
+names can be written as you prefer (`read`, `Read`, `glob`, `WebFetch` identify the tool);
+a command pattern that whitespace would render ineffective (`bash(rm :*)`) is reported
+when loaded, as is an invalid path pattern.
 
-- Sur une ligne composée (`a && b`, `a | b`), chaque commande doit être couverte par une règle
-  `allow` ou être une commande en lecture seule ; une ligne qui masque ce qu'elle exécute
-  (`$(…)`, redirection vers un fichier) n'est jamais couverte.
-- Un motif de chemin relatif (`edit(docs/**)`) est relatif au projet, d'où que vienne
-  l'appel, y compris d'un subagent lancé dans un sous-dossier.
-- Une règle `deny` de lecture cache le fichier à tout ce qui l'ouvre : `read`, `grep`, mais
-  aussi `edit` et `write`, et toute commande shell qui le nomme (`cat .env`, `cat .en?`,
-  `cat < .env`, `git show HEAD:.env`).
-- Les règles `ask` et `deny` sur bash reconnaissent la commande où qu'elle soit sur la ligne :
-  derrière `env`, `timeout`, `sh -c '…'`, une affectation, les options globales de git, le
-  programme `git-push` de git, un script passé à un shell (`bash <<< '…'`, `bash <<EOF`).
-- Quand la ligne exécute la commande à coup sûr, la règle s'applique telle quelle. Quand elle
-  pourrait seulement l'exécuter (les mots y sont, derrière quelque chose qui peut les lancer :
-  un alias git, des accolades, `xargs`, un argument qui contient une ligne de commande), une
-  règle `deny` ne refuse pas : elle te pose la question, dans tous les modes, `bypass` compris.
-  Une ligne faite uniquement de commandes en lecture seule n'est jamais concernée :
-  `grep "git push" notes.md` ne lance rien.
-- Une règle `deny` écrite depuis un dossier précis (`read(deploy/secrets/**)`,
-  `read(notes/*.key)`) interdit aussi de déplacer, de copier ou de lier (`ln -s`) un dossier
-  situé au-dessus de ses fichiers : les dossiers que traverse la partie de la règle écrite en
-  clair, le dernier compris (`deploy` et `deploy/secrets` ; `notes` pour
-  `read(notes/*.key)`), qu'un fichier de la règle s'y trouve déjà ou non ; et, plus bas, un
-  dossier que le motif désigne (`sub/dir1` pour `read(sub/dir*/x)`, n'importe quel dossier
-  sous `config` pour `read(config/**/secrets/*.yaml)`) dès qu'un fichier de la règle s'y
-  trouve. Le contenu sortirait de la règle, ou serait lu sous un autre nom : sous
-  `read(sub/*.txt)`, `ln -s sub s2 && cat s2/a.txt` est refusé. Une règle écrite depuis `**`
-  qui nomme un dossier (`read(**/secrets/*.yaml)`) vaut de même pour chaque dossier de ce nom
-  qui contient un de ses fichiers, et la règle intégrée sur les identifiants de pi pour
-  chaque dossier `agent` qui contient un `auth.json` (`ln -s ~/.pi/agent a2` est refusé ; `mv
-  src/agent src/assistant` ne l'est pas quand `src/agent` n'en contient pas). Une règle qui
-  ne nomme qu'un fichier (`read(**/.env)`) n'a pas de tel dossier : `ln -s config c2` n'est
-  pas refusé, `cat c2/.env` l'est, par son nom. Pour une règle d'écriture, copier par-dessus
-  un tel dossier est refusé de même. À savoir : plus bas que la partie écrite en clair, un
-  dossier compte quand un fichier de la règle s'y trouve au moment du contrôle, pas quand un
-  programme de la ligne l'y dépose avant de renommer le dossier (`mkdir sub/dir9 && tar xf
-  x.tar -C sub/dir9 && mv sub/dir9 d2 && cat d2/x` passe en mode `bypass` sous
-  `read(sub/dir*/x)`) ; un dossier qu'on ne peut pas lister, un motif qui oblige à lister
-  plus de 16 dossiers ou à parcourir plus de 2000 entrées sous un `**` comptent comme s'ils
-  contenaient un fichier de la règle : le déplacer ou le lier est alors refusé.
+- On a compound line (`a && b`, `a | b`), each command must be covered by an `allow` rule
+  or be a read-only command; a line hiding what it executes (`$(…)`, redirection to a file)
+  is never covered.
+- A relative path pattern (`edit(docs/**)`) is relative to the project, wherever the call
+  comes from, including a subagent started in a subdirectory.
+- A read `deny` rule hides the file from anything that opens it: `read`, `grep`, but also
+  `edit` and `write`, and any shell command naming it (`cat .env`, `cat .en?`, `cat < .env`,
+  `git show HEAD:.env`).
+- Bash `ask` and `deny` rules recognize the command wherever it appears on the line:
+  behind `env`, `timeout`, `sh -c '…'`, an assignment, global git options, git's `git-push`
+  program, or a script passed to a shell (`bash <<< '…'`, `bash <<EOF`).
+- When the line definitely executes the command, the rule applies as written. When it
+  might only execute it (the words appear behind something that could launch them: a git
+  alias, braces, `xargs`, an argument containing a command line), a `deny` rule does not
+  refuse it: it asks you, in every mode, including `bypass`. A line consisting solely of
+  read-only commands is never affected: `grep "git push" notes.md` runs nothing.
+- A `deny` rule written from a specific directory (`read(deploy/secrets/**)`,
+  `read(notes/*.key)`) also forbids moving, copying, or linking (`ln -s`) a directory
+  above its files: the directories traversed by the literal part of the rule, including
+  the last (`deploy` and `deploy/secrets`; `notes` for `read(notes/*.key)`), whether or not
+  a matching file already exists there; and, further down, a directory matched by the
+  pattern (`sub/dir1` for `read(sub/dir*/x)`, any directory under `config` for
+  `read(config/**/secrets/*.yaml)`) as soon as it contains a matching file. The content
+  would move outside the rule or be read under another name: under `read(sub/*.txt)`,
+  `ln -s sub s2 && cat s2/a.txt` is refused. A rule written from `**` that names a directory
+  (`read(**/secrets/*.yaml)`) similarly applies to every directory of that name containing
+  one of its files, and the built-in rule on pi credentials to every `agent` directory
+  containing an `auth.json` (`ln -s ~/.pi/agent a2` is refused; `mv src/agent src/assistant`
+  is not when `src/agent` contains none). A rule naming only a file (`read(**/.env)`) has
+  no such directory: `ln -s config c2` is not refused; `cat c2/.env` is, by its name.
+  For a write rule, copying over such a directory is refused too. Be aware that below
+  the literal part, a directory counts when a matching file exists there at check time,
+  not when a program on the line puts one there before renaming the directory
+  (`mkdir sub/dir9 && tar xf x.tar -C sub/dir9 && mv sub/dir9 d2 && cat d2/x` passes in
+  `bypass` under `read(sub/dir*/x)`); a directory that cannot be listed, a pattern requiring
+  more than 16 directories to be listed or more than 2000 entries to be traversed under
+  a `**`, count as if they contained a matching file: moving or linking it is then refused.
 
-Les secrets usuels sont en `deny` d'origine : `.env`, clés privées, kubeconfig, `~/.ssh`,
-`~/.aws`, `~/.kube`, `~/.gnupg`, et les magasins d'identifiants courants
-(`~/.git-credentials`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.config/gh`,
-`~/.config/gcloud`, `~/.docker/config.json`, `~/.azure`). Ajoute les tiens : la liste ne
-devine pas les noms de tes propres fichiers de secrets. Les identifiants de pi (`auth.json`, `pi auth …`) sont interdits à l'agent en dur,
-quelle que soit la configuration.
+Common secrets are in `deny` by default: `.env`, private keys, kubeconfig, `~/.ssh`,
+`~/.aws`, `~/.kube`, `~/.gnupg`, and common credential stores (`~/.git-credentials`,
+`~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.config/gh`, `~/.config/gcloud`,
+`~/.docker/config.json`, `~/.azure`). Add your own: the list cannot guess the names of
+your own secret files. Pi's credentials (`auth.json`, `pi auth …`) are hard-coded as
+forbidden to the agent, whatever the configuration.
 
-Les identifiants des autres outils de code aussi, en lecture, dans tous les modes, `bypass`
-compris : `~/.claude/.credentials.json` (Claude Code), `~/.codex/auth.json` (Codex),
-`~/.local/share/opencode/auth.json` et `opencode*.db*` (OpenCode, sa base et ses fichiers
-`-wal`/`-shm`), `~/.kimi-code/credentials/` (Kimi Code), `~/.kimi/config.toml` (l'ancien Kimi
-CLI) et `~/.zcode/v2/credentials.json` (ZCode). Chacun est refusé par son nom où qu'il soit, et
-là où la variable de l'outil le déplace, lue dans l'environnement de pi au démarrage de la
-session : `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME` et `OPENCODE_DB`, `KIMI_CODE_HOME`,
-`KIMI_SHARE_DIR`, `ZCODE_DATA_BASE_DIR` et `ZCODE_CREDENTIALS_FILE`. Une valeur qui n'est pas un
-chemin absolu n'est pas suivie, ni une variable exportée seulement dans un shell dont la
-session n'hérite pas (un bureau lancé hors de ce shell ne la voit pas). Les autres fichiers de
-ces outils ne sont pas tous concernés. Les fichiers de réglages pouvant contenir des clés en clair sont eux aussi interdits en entier : settings.json/settings.local.json de Claude, config.toml et les profils de Codex, les JSON/JSONC OpenCode, les configurations Kimi et provider_config.json de ZCode. Les variables XDG_CONFIG_HOME, OPENCODE_CONFIG, OPENCODE_CONFIG_DIR et ZCODE_PERSONAL_PROVIDER_CONFIG_FILE sont prises en compte ; les deux chemins OpenCode peuvent être relatifs au dossier de session ou au projet. Le models.json de Sepia est aussi interdit en lecture aux agents car ses en-têtes peuvent contenir des secrets. Leurs réglages non secrets deviennent donc également inaccessibles aux agents. L’import explicite par l’interface reste possible, ainsi que le fonctionnement normal de pi.
+Other coding tools' credentials are also forbidden to read in every mode, including
+`bypass`: `~/.claude/.credentials.json` (Claude Code), `~/.codex/auth.json` (Codex),
+`~/.local/share/opencode/auth.json` and `opencode*.db*` (OpenCode, its database and
+`-wal`/`-shm` files), `~/.kimi-code/credentials/` (Kimi Code), `~/.kimi/config.toml` (the
+older Kimi CLI), and `~/.zcode/v2/credentials.json` (ZCode). Each is refused by name
+wherever it is, and at the location set by the tool's variable, read from pi's environment
+at session startup: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME` and `OPENCODE_DB`,
+`KIMI_CODE_HOME`, `KIMI_SHARE_DIR`, `ZCODE_DATA_BASE_DIR`, and `ZCODE_CREDENTIALS_FILE`.
+A value that is not an absolute path is not followed, nor is a variable exported only in
+a shell whose environment the session does not inherit (a desktop started outside that
+shell does not see it). The supported settings files that may hold plaintext keys are also denied as whole files: Claude's settings.json/settings.local.json, Codex's config.toml and profiles, OpenCode JSON/JSONC, Kimi configurations and ZCode's provider_config.json. XDG_CONFIG_HOME, OPENCODE_CONFIG, OPENCODE_CONFIG_DIR and ZCODE_PERSONAL_PROVIDER_CONFIG_FILE are honored; the two OpenCode paths may be relative to the session directory or project. Sepia's models.json is read-denied because its headers may contain credentials. Nonsecret settings in these files therefore also become unreadable to agents. Explicit GUI import and normal pi operation remain available.
 
-Le fichier des profils, `<dossier d'agent>/sepia/profiles.json` (le fournisseur, le modèle, le
-niveau de réflexion et le classifieur que prend chaque nouvelle session d'un profil), ses
-brouillons et son verrou ne sont écrits par aucune ligne ni aucun outil d'un agent, dans aucun
-mode : des règles intégrées le refusent, pour ce dossier d'agent par son chemin et pour tout
-autre par le nom (`/**/sepia/profiles.json`), comme `gui-folders.json`. Le fichier login-device.json qui conserve l’identité de connexion de Sepia et ses brouillons ont la même protection en écriture.
+The profiles file, `<dossier d'agent>/sepia/profiles.json` (the provider, model, thinking
+level, and classifier used by each new session of a profile), its drafts, and its lock
+cannot be written by any agent line or tool, in any mode: built-in rules refuse this,
+for this agent directory by its path, and for any other by its name
+(`/**/sepia/profiles.json`), like `gui-folders.json`. The login identity file `login-device.json` and its drafts have the same write protection. Agent-provider grants and launch leases are private: agents can neither read nor write them, in any permission mode.
 
-Sont en `ask` d'origine, donc te reviennent même en mode auto : `git push`, `sudo`, et toute
-commande qui lance un agent avec des permissions plus larges (`--permission-mode`,
+In `ask` by default, and therefore brought to you even in auto mode: `git push`, `sudo`,
+and any command starting an agent with broader permissions (`--permission-mode`,
 `--dangerously-skip-permissions`).
 
-« Toujours autoriser » enregistre la ligne exacte. Il ne propose une règle de famille que
-pour les lanceurs de build et de test (`npm run`, `npm test`, `make`, `task`, `pytest`,
-`cargo build`, `go test`…) et les sous-commandes git courantes (`git add`, `git commit`,
-`git checkout`…). La règle proposée couvre la ligne pour laquelle elle l'a été : une de ces
-familles vaut pour toute commande qui commence par ses mots (`bash(git branch:*)` couvre
-`git branch -d ancienne`). Une règle plus large (`bash(sed:*)`) s'écrit à la main, en
-connaissance de cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
+“Always allow” saves the exact line. It only offers a family rule for build and test
+launchers (`npm run`, `npm test`, `make`, `task`, `pytest`, `cargo build`, `go test`…) and
+common git subcommands (`git add`, `git commit`, `git checkout`…). The proposed rule covers
+the line it was proposed for: one of these families applies to any command beginning
+with its words (`bash(git branch:*)` covers `git branch -d ancienne`). A broader rule
+(`bash(sed:*)`) must be written by hand, with an understanding of what it allows: `sed`,
+`awk`, `tar`, and `find` can execute programs.
 
-Un projet peut ajouter des règles `deny` et `ask` dans `.pi/sepia/permissions.json`. Il ne peut
-rien autoriser, ni changer le mode ou le classifieur : un dépôt ne s'accorde pas de droits.
-Tout autre champ de ce fichier est ignoré et signalé au démarrage. Si l'une de ses règles est
-mal formée, elle est signalée et les autres restent appliquées.
+A project can add `deny` and `ask` rules in `.pi/sepia/permissions.json`. It cannot allow
+anything or change the mode or classifier: a repository cannot grant itself rights.
+Every other field in this file is ignored and reported at startup. If one of its rules
+is malformed, it is reported and the others still apply.
 
-Quelques précisions sur l'écriture des règles :
+A few details on writing rules:
 
-- un dossier nommé sans glob couvre ce qu'il contient : `read(secrets)` vaut
-  `read(secrets/**)` pour une règle `deny` ou `ask` ;
-- `domain:` attend un nom d'hôte, qui couvre ses sous-domaines (`domain:exemple.fr`, pas
-  `domain:*.exemple.fr`, qui est refusé) ; un nom accentué est comparé sous sa forme punycode ;
-- dans `deny` et `ask`, `domain:` n'est accepté que sur un outil qui prend une adresse :
-  `web_fetch`, l'outil d'un serveur MCP ou d'une autre extension, un motif de noms d'outils.
-  Sur `bash`, les outils de fichiers, `web_search`, `todo`, `ask_user`, `agent`,
-  `send_message`, `list_agents`, `stop_agent` et `exit_plan_mode`, la règle est refusée au
-  chargement : elle ne correspondrait à aucun appel. Dans `allow` elle est acceptée ; au pire
-  elle ne correspond pas, et l'appel t'est demandé ;
-- un motif de chemin sur `grep`, `find` ou `ls` (`Grep(**/.env)`) est une règle de lecture de
-  ces fichiers, comme `read(**/.env)` ;
-- l'outil d'un serveur MCP s'écrit avec le nom du serveur tel que tu l'as déclaré :
-  `mcp__my-db__*` désigne bien les outils que pi nomme `mcp__my_db__…` (il remplace par `_`
-  tout ce qui n'est ni lettre ni chiffre). Quand pi ne peut pas donner ce nom tel quel
-  (au-delà de 64 caractères, ou quand deux outils auraient le même), il le coupe et le
-  termine par une marque. Écris l'outil en entier, tel que son serveur le nomme : la règle
-  le retrouve sous le nom marqué. Un motif d'une règle `deny` ou `ask` vaut aussi pour un
-  nom marqué, jusqu'à l'endroit où pi l'a coupé ; un motif d'une règle `allow` ne vaut que
-  pour le nom tel que pi l'écrit. Le serveur seul, comme l'écrit Claude Code
-  (`mcp__github`), désigne tous ses outils : c'est `mcp__github__*` ;
-- sur `web_fetch`, une règle `deny` ou `ask` n'accepte que `domain:` : une adresse écrite
-  en entier (`web_fetch(https://site/*)`) y est refusée, car le même site s'écrit de bien
-  des façons (casse, port, point final) et la règle ne protégerait rien. Dans `allow` elle
-  est acceptée, et comparée à l'adresse qui sera réellement demandée, telle que l'analyseur
-  d'URL l'écrit : `https://site/docs/../admin` y est `https://site/admin`, que
-  `web_fetch(https://site/docs/*)` n'autorise pas. Au pire la règle ne correspond pas, et
-  l'appel t'est demandé ;
-- sur un outil qui ne prend ni chemin ni adresse (`web_search`, `todo`…), le motif est
-  comparé aux arguments écrits en JSON : dans `deny` et `ask` il doit commencer et finir
-  par `*` (`web_search(*mot*)`), sinon il est refusé.
+- a directory named without a glob covers its contents: `read(secrets)` is equivalent to
+  `read(secrets/**)` for a `deny` or `ask` rule;
+- `domain:` expects a hostname, which covers its subdomains (`domain:exemple.fr`, not
+  `domain:*.exemple.fr`, which is rejected); an accented name is compared in punycode form;
+- in `deny` and `ask`, `domain:` is accepted only for a tool taking an address:
+  `web_fetch`, a tool from an MCP server or another extension, or a tool-name pattern.
+  On `bash`, file tools, `web_search`, `todo`, `ask_user`, `agent`, `send_message`,
+  `list_agents`, `stop_agent`, and `exit_plan_mode`, the rule is rejected when loaded:
+  it would match no call. In `allow`, it is accepted; at worst, it does not match, and
+  the call requires your approval;
+- a path pattern on `grep`, `find`, or `ls` (`Grep(**/.env)`) is a rule for reading those
+  files, like `read(**/.env)`;
+- an MCP server's tool is written with the server name as you declared it:
+  `mcp__my-db__*` does identify the tools pi names `mcp__my_db__…` (it replaces everything
+  other than a letter or digit with `_`). When pi cannot use that name as written
+  (over 64 characters, or when two tools would have the same name), it truncates it and
+  appends a marker. Write the full tool name as its server names it: the rule finds it
+  under the marked name. A `deny` or `ask` rule's pattern also applies to a marked name,
+  up to where pi truncated it; an `allow` rule's pattern applies only to the name as pi
+  writes it. The server alone, as Claude Code writes it (`mcp__github`), identifies all
+  its tools: it means `mcp__github__*`;
+- on `web_fetch`, a `deny` or `ask` rule accepts only `domain:`: a full address
+  (`web_fetch(https://site/*)`) is rejected, because the same site can be written in many
+  ways (case, port, trailing dot), and the rule would protect nothing. In `allow`, it is
+  accepted and compared with the address that will actually be requested, as written by
+  the URL parser: `https://site/docs/../admin` becomes `https://site/admin`, which
+  `web_fetch(https://site/docs/*)` does not allow. At worst, the rule does not match, and
+  the call requires your approval;
+- on a tool taking neither a path nor an address (`web_search`, `todo`…), the pattern
+  is compared with the arguments written as JSON: in `deny` and `ask`, it must begin
+  and end with `*` (`web_search(*mot*)`), or it is rejected.
 
-Un fichier de règles ou de configuration enregistré avec une marque d'ordre d'octets (BOM,
-ce que font certains éditeurs sous Windows) est lu comme pi le lit : la marque est ignorée.
+A rules or configuration file saved with a byte order mark (BOM, as some Windows editors
+do) is read as pi reads it: the mark is ignored.
 
-Le fichier de règles est validé strictement : une clé inconnue, une règle mal formée, un
-motif de chemin qui ne peut rien reconnaître (accolades, classe de caractères, `!`, espace
-en bord) ou une borne absurde est refusé avec un message, plutôt que chargé comme une règle
-qui ne protège rien. Tant que le fichier n'est pas corrigé, la session est verrouillée : ses
-règles `deny` et `ask` lisibles restent appliquées, ses règles `allow` et son mode sont
-ignorés, et chaque action te demande ton accord. `task apply` signale un tel fichier.
+The rules file is validated strictly: an unknown key, a malformed rule, a path pattern
+that cannot match anything (braces, a character class, `!`, leading or trailing space),
+or a nonsensical bound is rejected with a message, rather than loaded as a rule that
+protects nothing. Until the file is corrected, the session is locked: its readable `deny`
+and `ask` rules still apply, its `allow` rules and mode are ignored, and every action
+requires your approval. `task apply` reports such a file.
 
-Une règle fait au plus 4096 caractères ; au-delà elle est refusée au chargement (dans le
-fichier d'un projet elle est signalée et les autres restent appliquées ; dans le tien, c'est
-le verrouillage ci-dessus). Une règle `deny` ou `ask` sur un chemin se lit comme un fichier
-d'ignore : elle couvre ce qu'elle désigne et tout ce que contient un dossier qu'elle désigne
-(`read(**/.env)` cache aussi `envdir/.env/DATABASE_URL`) ; une règle `allow` reste stricte.
-Sur un outil qui ne prend ni chemin, ni commande, ni adresse (un outil MCP, `web_search`,
-`todo`), le motif d'une règle `deny` ou `ask` est comparé aux arguments écrits en JSON et doit
-commencer et finir par `*` (`mcp__db__query(*DROP*)`), sinon la règle est refusée. Dans
-`allow`, une adresse se lit partie par partie : l'hôte s'écrit en entier ou avec `*.` devant
-un nom (`https://*.github.io/*`) ; toute autre étoile dans l'hôte n'autorise rien.
+A rule is at most 4096 characters long; beyond that, it is rejected when loaded (in a
+project file, it is reported and the others still apply; in yours, the lock described
+above applies). A `deny` or `ask` rule on a path is read like an ignore file: it covers
+what it names and everything inside a directory it names (`read(**/.env)` also hides
+`envdir/.env/DATABASE_URL`); an `allow` rule remains strict. On a tool taking neither a
+path, command, nor address (an MCP tool, `web_search`, `todo`), a `deny` or `ask` pattern
+is compared with the arguments written as JSON and must begin and end with `*`
+(`mcp__db__query(*DROP*)`), or the rule is rejected. In `allow`, an address is read part
+by part: the host is written in full or with `*.` before a name (`https://*.github.io/*`);
+any other star in the host allows nothing.
 
-Une règle `deny` ou `ask` qui commence par `**` désigne ses fichiers par leur nom seul : elle
-se lit depuis la racine où se trouve le chemin (le projet, un dossier de
-`additionalDirectories`, ton dossier personnel pour ce qui s'y trouve hors du projet, la plus
-profonde des trois ; ailleurs, la racine du disque). Le nom du projet et des dossiers au-dessus
-de lui ne lui est pas opposé : un projet rangé dans `kubeconfig-tools/` ou sous `clients.pem/`
-se travaille comme un autre, alors qu'un dossier `deploy/kubeconfigs/` à l'intérieur reste
-caché. Pour viser un nom partout, au-dessus du projet aussi, écris la règle depuis la racine du
-disque : `read(/**/*kubeconfig*)`. Une règle qui commence par un lieu (`read(~/.ssh/**)`,
-`read(deploy/secrets/**)`, un chemin absolu) est inchangée.
+A `deny` or `ask` rule beginning with `**` identifies its files by name alone: it is
+read from the root containing the path (the project, an `additionalDirectories`
+directory, your home directory for anything inside it but outside the project, whichever
+of these three is deepest; elsewhere, the disk root). The project name and the directories
+above it are not matched against it: a project stored in `kubeconfig-tools/` or under
+`clients.pem/` can be worked on like any other, while a `deploy/kubeconfigs/` directory
+inside it remains hidden. To target a name everywhere, including above the project,
+write the rule from the disk root: `read(/**/*kubeconfig*)`. A rule beginning with a
+location (`read(~/.ssh/**)`, `read(deploy/secrets/**)`, an absolute path) is unchanged.
 
-Pour une telle règle, un dossier au-dessus d'un chemin ne compte que s'il existe (un lien vers
-un dossier compte, un dossier qu'on ne peut pas examiner aussi) : `sed -n '/.env/p' Dockerfile`
-n'est pas refusé parce que `/.env/p` ressemble à un chemin sous un dossier `.env`. Les outils
-`write` et `edit` restent tenus par la règle avant que le dossier n'existe (`write
-envdir/.env/URL` est refusé). Pour une ligne de shell, cela dépend de la règle. Sous une règle
-de lecture (`read(…)`, celles d'une installation neuve), elle est jugée sur les dossiers
-présents, et ce qu'on écrit ensuite dans un dossier qu'elle a créé est couvert. Sous une règle
-d'écriture (`edit(…)`, `write(…)`), une ligne qui peut écrire est tenue comme l'outil `write`,
-que le dossier existe ou non (`mkdir -p gen/secret/sub` est refusé sous `edit(**/secret)`). Et
-derrière une commande qui peut écrire sur la même ligne, ou un autre appel du même message, un
-dossier compte qu'il existe ou non, puisqu'il a pu être créé entre-temps, lui ou un lien vers
-lui : `ln -s deploy d && cat d/kubeconfigs/prod.yaml` est refusé.
+For such a rule, a directory above a path counts only if it exists (a link to a directory
+counts, as does a directory that cannot be examined): `sed -n '/.env/p' Dockerfile` is not
+refused because `/.env/p` looks like a path under an `.env` directory. The `write` and
+`edit` tools remain bound by the rule before the directory exists (`write envdir/.env/URL`
+is refused). For a shell line, it depends on the rule. Under a read rule (`read(…)`, those
+of a fresh installation), it is judged on existing directories, and anything subsequently
+written in a directory it created is covered. Under a write rule (`edit(…)`, `write(…)`),
+a line that can write is bound like the `write` tool, whether the directory exists or not
+(`mkdir -p gen/secret/sub` is refused under `edit(**/secret)`). And behind a command that
+can write on the same line, or another call in the same message, a directory counts
+whether it exists or not, since it or a link to it could have been created in the
+meantime: `ln -s deploy d && cat d/kubeconfigs/prod.yaml` is refused.
 
-Ce refus vaut pour un mot qui nomme un fichier à coup sûr : ce que reçoit comme fichier un
-programme que sepia sait lire (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`,
-`mv`, `ln`), la cible d'une redirection, ce que bash ouvre lui-même (`source`, `test -f`, `cd`,
-un motif, un mot entre `[[` et `]]`) : `tar xf backup.tar; cat d/kubeconfigs/prod.yaml` est
-refusé. Le script d'un `sed` et le programme d'un `perl` (`-e`, `-E`) sont lus : un `sed`
-nomme un fichier par ses commandes `r`, `R`, `w` et `W` et par le drapeau `w` ou `W` d'un `s`
-(`sed '1r .env' README.md`, `sed 's/a/b/w .env' README.md`, `perl -pi -e '…' .env` sont
-refusés), et rien d'autre de son script n'est un chemin : `sed -i 's/server.pem/tls.pem/'
-nginx.conf` n'est pas refusé sous `read(**/*.pem)`, ni `perl -pi -e 's/secret/public/g'
-Makefile` sous `edit(**/secret)`. La commande qu'un `xargs` ou un `find -exec` lancent est
-jugée comme une ligne, et son script de `sed` y est du texte aussi. Un mot dont rien ne dit
-qu'il nomme un fichier (le programme d'un `awk`, l'argument d'un programme que sepia ne
-connaît pas, une valeur passée dans son environnement, ce que `xargs` lui donne) n'est refusé
-que si le dossier existe (`awk 'envdir/.env/URL' Makefile` quand `envdir/.env/` existe). S'il
-n'existe pas mais que la ligne, ou un autre appel du même message, peut le créer, la règle ne
-tient que par un doute : la ligne t'est demandée dans tous les modes, `bypass` compris, et
-refusée en mode `plan`. C'est le cas de `npm test && awk '/.env/p' Dockerfile`, de `npm test
-&& KUBECONFIG=d/kubeconfigs/prod.yaml kubectl get pods`, ou de `tsc --outFile
-gen/secret/app.js` sous `edit(**/secret)`. La
-question nomme le mot (« May reach a file that rule read(**/.env) denies: /.env/p reads as a
-path under a folder that is not there, which a command of the line may make ») et revient à
-chaque fois : elle ne propose pas de règle, et une règle `allow` pour la ligne exacte ne
-l'éteint pas. Limite : un script confié à un shell par son chemin est l'argument d'un programme
-que sepia ne lit pas, si bien que `tar xf backup.tar; bash d/kubeconfigs/run.sh` est demandé
-et non refusé (`tar xf backup.tar; bash -c 'cat d/kubeconfigs/prod.yaml'`, lui, est refusé).
-Autre limite, dans l'autre sens : derrière `xargs` ou `find -exec`, le motif donné à `grep`
-compte comme un fichier que `grep` reçoit. Sous les règles d'origine, `git ls-files | xargs
-grep -n '.env'`, `find . -name '*.md' -exec grep -n '.env' {} +` et `xargs grep -ln 'id_rsa'`
-sont refusés dans tous les modes, alors que `grep -n '.env' Dockerfile` ne l'est pas.
+This refusal applies to a word that definitely names a file: what a program sepia can
+read receives as a file (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`, `mv`,
+`ln`), a redirection target, or what bash opens itself (`source`, `test -f`, `cd`, a
+pattern, a word between `[[` and `]]`): `tar xf backup.tar; cat d/kubeconfigs/prod.yaml`
+is refused. A `sed` script and a `perl` program (`-e`, `-E`) are read: `sed` names a file
+through its `r`, `R`, `w`, and `W` commands and the `w` or `W` flag of an `s`
+(`sed '1r .env' README.md`, `sed 's/a/b/w .env' README.md`, `perl -pi -e '…' .env` are
+refused), and nothing else in its script is a path: `sed -i 's/server.pem/tls.pem/' nginx.conf`
+is not refused under `read(**/*.pem)`, nor is `perl -pi -e 's/secret/public/g' Makefile`
+under `edit(**/secret)`. The command launched by `xargs` or `find -exec` is judged as a
+line, and its `sed` script is text there too. A word with no indication that it names a
+file (an `awk` program, an argument to a program sepia does not know, a value passed in
+its environment, or what `xargs` passes to it) is refused only if the directory exists
+(`awk 'envdir/.env/URL' Makefile` when `envdir/.env/` exists). If it does not exist but the
+line, or another call in the same message, could create it, the rule rests only on a
+possibility: the line requires your approval in every mode, including `bypass`, and is
+refused in `plan`. This applies to `npm test && awk '/.env/p' Dockerfile`,
+`npm test && KUBECONFIG=d/kubeconfigs/prod.yaml kubectl get pods`, or
+`tsc --outFile gen/secret/app.js` under `edit(**/secret)`. The question names the word
+(“May reach a file that rule read(**/.env) denies: /.env/p reads as a path under a folder
+that is not there, which a command of the line may make”) and returns every time: it
+does not offer a rule, and an `allow` rule for the exact line does not suppress it.
+Limitation: a script passed to a shell by path is an argument to a program sepia does
+not read, so `tar xf backup.tar; bash d/kubeconfigs/run.sh` requires approval rather than
+being refused (`tar xf backup.tar; bash -c 'cat d/kubeconfigs/prod.yaml'` is refused).
+Another limitation, in the other direction: behind `xargs` or `find -exec`, the pattern
+given to `grep` counts as a file received by `grep`. Under the default rules,
+`git ls-files | xargs grep -n '.env'`, `find . -name '*.md' -exec grep -n '.env' {} +`, and
+`xargs grep -ln 'id_rsa'` are refused in every mode, while `grep -n '.env' Dockerfile` is not.
 
-« Derrière » ne se lit pas dans le seul ordre du texte : une commande compte comme placée
-derrière ce qui peut démarrer avant qu'elle ait fini. C'est ce qui est écrit avant elle ; dans
-une boucle (`for`, `while`, `until`, `select`), toutes les commandes de la boucle, elle-même
-comprise ; dans le corps d'une fonction, toute la ligne ; pour une tâche en arrière-plan (`&`,
-`coproc`, `<(…)`, `>(…)`), ce qui est écrit derrière la tâche. Dans une même commande, bash
-développe d'abord ses mots, puis les affectations placées devant elle, puis ses redirections
-dans l'ordre où elles sont écrites (la cible, le corps d'un here-document, une here-string),
-puis lance la commande ; pour une commande composée (`{ … }`, `( … )`, `if`, `while`, `for`,
-`case`, `[[ … ]]`), ses redirections passent avant tout ce qu'elle contient. `{ cat
-made/.env/token; } 2>$(tar xf backup.tar; echo /dev/null)` est donc refusé comme `tar xf
-backup.tar; cat made/.env/token`, alors que `{ tar xf backup.tar; } 2>$(cat made/.env/token)`
-et `echo $(cat made/.env/token) >$(tar xf backup.tar; echo /dev/null)` ne le sont pas : la
-lecture y passe la première. Un programme qui relance la commande qu'on lui donne (`watch`,
-`xargs`, `parallel`, `find -exec`) compte comme une boucle ; un programme qui rend la main
-avant la fin de sa commande (`setsid` sans `-w`, `sudo -b`, `systemd-run` sans `--wait` ni
-`--scope`, `timeout` devant un programme qui en lance un autre — là seulement avec
-`--foreground`, ou sans lui quand ce programme quitte le groupe (`setsid`) ou ignore le signal
-(`nohup` et un `HUP`)) compte comme une tâche en arrière-plan. `until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` est refusé, comme
-`cat d/kubeconfigs/prod.yaml & tar xf backup.tar` et `setsid cat d/kubeconfigs/prod.yaml; tar
-xf backup.tar` ; `cat d/kubeconfigs/prod.yaml; tar xf backup.tar` ne l'est pas, ni `sed -n
-'/.env/p' Dockerfile; for f in *.txt; do wc -l "$f"; done`.
+“Behind” is not read solely in text order: a command counts as behind anything that
+could start before it finishes. This includes what is written before it; in a loop
+(`for`, `while`, `until`, `select`), all commands in the loop, including itself; in a
+function body, the entire line; for a background task (`&`, `coproc`, `<(…)`, `>(…)`),
+what is written after the task. Within a command, bash first expands its words, then
+the assignments preceding it, then its redirections in written order (the target, the
+body of a here-document, a here-string), then starts the command; for a compound command
+(`{ … }`, `( … )`, `if`, `while`, `for`, `case`, `[[ … ]]`), its redirections run before
+anything it contains. `{ cat made/.env/token; } 2>$(tar xf backup.tar; echo /dev/null)`
+is therefore refused like `tar xf backup.tar; cat made/.env/token`, while
+`{ tar xf backup.tar; } 2>$(cat made/.env/token)` and
+`echo $(cat made/.env/token) >$(tar xf backup.tar; echo /dev/null)` are not: the read
+happens first there. A program that reruns the command passed to it (`watch`, `xargs`,
+`parallel`, `find -exec`) counts as a loop; a program returning before its command
+finishes (`setsid` without `-w`, `sudo -b`, `systemd-run` without `--wait` or `--scope`,
+`timeout` before a program that starts another—only with `--foreground` in that case,
+or without it when that program leaves the group (`setsid`) or ignores the signal
+(`nohup` and a `HUP`)) counts as a background task.
+`until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` is refused, as are
+`cat d/kubeconfigs/prod.yaml & tar xf backup.tar` and
+`setsid cat d/kubeconfigs/prod.yaml; tar xf backup.tar`;
+`cat d/kubeconfigs/prod.yaml; tar xf backup.tar` is not, nor is
+`sed -n '/.env/p' Dockerfile; for f in *.txt; do wc -l "$f"; done`.
 
-Ne peuvent pas écrire : l'en-tête d'une boucle ou d'un `case`, `do`, `done`, `then`, `else`,
-`fi`, `esac`, une affectation seule, et les commandes internes `:`, `true`, `false`, `break`,
-`continue`, `wait`, `shift`, `return`, `read` (sans `-u`), un test (`[ … ]`, `test`), `let`,
-`unset`, `export`, `declare`, `typeset`, `local`, `readonly` et `command -v`, sauf quand une
-redirection vers un fichier les accompagne (`: > sortie.txt`) ; `while`, `until` et `if` valent
-ce que vaut la commande qui les suit. `ls *.pem 2>/dev/null || echo aucun; for f in src/*.ts;
-do echo "$f"; done` n'est donc pas refusé, ni `[ -d certs ] && ls certs/*.pem`, qui est une
-commande ordinaire comme `if true; then ls certs/*.pem; fi` (demandée en `default` et
-`acceptEdits`, jugée par le classifieur en `auto`, refusée en `plan`). `set`, `shopt`, `hash`,
-`alias` et `enable` n'en font pas partie : ils changent ce qu'un motif désigne ou le programme
-qu'un nom lance, et `set -e; ls certs/*.pem` est refusé. Le nom d'une fonction écrite `f() { …
-}` compte encore comme une commande qui peut écrire : `f() { :; }; ls *.pem` est refusé, pas
-`function f { :; }; ls *.pem 2>/dev/null`.
+The following cannot write: a loop or `case` header, `do`, `done`, `then`, `else`, `fi`,
+`esac`, an assignment alone, and the built-ins `:`, `true`, `false`, `break`, `continue`,
+`wait`, `shift`, `return`, `read` (without `-u`), a test (`[ … ]`, `test`), `let`, `unset`,
+`export`, `declare`, `typeset`, `local`, `readonly`, and `command -v`, except when
+accompanied by a file redirection (`: > sortie.txt`); `while`, `until`, and `if` depend
+on the command following them. `ls *.pem 2>/dev/null || echo aucun; for f in src/*.ts; do echo "$f"; done`
+is therefore not refused, nor is `[ -d certs ] && ls certs/*.pem`, which is an ordinary
+command like `if true; then ls certs/*.pem; fi` (requires approval in `default` and
+`acceptEdits`, judged by the classifier in `auto`, refused in `plan`). `set`, `shopt`,
+`hash`, `alias`, and `enable` are not among them: they change what a pattern matches or
+the program a name starts, and `set -e; ls certs/*.pem` is refused. The name of a function
+written `f() { … }` still counts as a command that can write: `f() { :; }; ls *.pem` is
+refused, but `function f { :; }; ls *.pem 2>/dev/null` is not.
 
-Les limites de cet ordre. Un tube est lu dans l'ordre du texte alors que ses commandes tournent
-en même temps : en `bypass`, un fichier qu'une règle refuse par le nom d'un dossier est lu à
-travers un dossier que l'autre côté du tube crée (`cat d/kubeconfigs/prod.yaml | tar xf
-backup.tar` passe) ; compter un tube comme une boucle ferait demander `sed -n '/.env/p'
-Dockerfile | tee out.txt` dans tous les modes, `bypass` compris, comme l'est `sed -n '/.env/p'
-Dockerfile & tee out.txt </dev/null`. Un programme que sepia ne connaît pas et qui relance sa
-commande ou la laisse tourner en rendant la main (`sem`, `entr`) n'est pas suivi : les
-commandes de la ligne sont lues dans l'ordre du texte. Et le prix de ce qui est suivi. Derrière
-`find -exec`, `xargs` ou `watch`, un programme qui n'est pas en lecture seule dans les tables
-(`sed`) est une commande qui peut écrire et qui tourne de nouveau ; un de ses mots qui se lit
-comme un chemin sous un dossier qu'une règle nomme (`'/.env/p'`) te vaut donc la question
-décrite plus haut, dans tous les modes, `bypass` compris (`find . -name Dockerfile -exec sed -n
-'/.env/p' {} \;`, `git ls-files '*.yml' | xargs sed -n '/.env/p'`). Un groupe ou une branche
-dont la cible est `"$(mktemp)"` est lu derrière ce `mktemp`, que bash lance avant lui : `{ ls
-*.pem 2>/dev/null; npm run build; } > "$(mktemp)"` est refusé, comme `mktemp; ls *.pem`, alors
-qu'avec `> "$(date +%F).log"` ou `> out.log` il ne l'est pas. Et là où une affectation placée
-devant une commande et un autre de ses mots contiennent chacun une substitution, les deux sont
-lues sans ordre entre elles : `TOKEN=$(sed -n '/.env/p' Dockerfile) npm run build -- "$(date)"`
-t'est demandé dans tous les modes, ce que la même ligne sans `-- "$(date)"` n'est pas.
+The limits of this ordering. A pipeline is read in text order although its commands
+run simultaneously: in `bypass`, a file that a rule forbids by a directory name is read
+through a directory created by the other side of the pipe (`cat d/kubeconfigs/prod.yaml | tar xf backup.tar`
+passes); counting a pipeline as a loop would make `sed -n '/.env/p' Dockerfile | tee out.txt`
+require approval in every mode, including `bypass`, as
+`sed -n '/.env/p' Dockerfile & tee out.txt </dev/null` does. An unknown program that
+reruns its command or leaves it running when returning (`sem`, `entr`) is not followed:
+the line's commands are read in text order. And the cost of what is followed: behind
+`find -exec`, `xargs`, or `watch`, a program not listed as read-only in the tables (`sed`)
+is a command that can write and runs again; one of its words reading as a path under a
+directory named by a rule (`'/.env/p'`) therefore triggers the question described above,
+in every mode, including `bypass` (`find . -name Dockerfile -exec sed -n '/.env/p' {} \;`,
+`git ls-files '*.yml' | xargs sed -n '/.env/p'`). A group or branch whose target is
+`"$(mktemp)"` is read behind that `mktemp`, which bash runs before it:
+`{ ls *.pem 2>/dev/null; npm run build; } > "$(mktemp)"` is refused, like `mktemp; ls *.pem`,
+whereas with `> "$(date +%F).log"` or `> out.log` it is not. And where an assignment
+preceding a command and another of its words each contain a substitution, both are read
+without an order between them: `TOKEN=$(sed -n '/.env/p' Dockerfile) npm run build -- "$(date)"`
+requires your approval in every mode, unlike the same line without `-- "$(date)"`.
 
-Un dossier dont le nom n'est pas du texte valide compte toujours. Une règle `ask` sur un chemin
-vaut aussi pour les fichiers qu'une ligne de shell nomme (`cp charge.js greffons/x.js` sous
-`edit(greffons/**)`).
+A directory whose name is not valid text always counts. An `ask` rule on a path also
+applies to files named by a shell line (`cp charge.js greffons/x.js` under `edit(greffons/**)`).
 
-git n'est en lecture seule que dans le dépôt du projet : un `.git` trouvé en remontant, un
-dossier git dans le projet, ou celui que git tient pour un worktree qu'il y a ajouté. Un
-fichier ou un lien nommé `.git` qui mène au dépôt d'un autre projet, ou un lien qui sort du
-dossier `.git` (une bissection, un rebase en cours, un dossier d'objets…), fait demander
-chaque commande git. Dans un dépôt qui signe ses commits (`commit.gpgsign`, `tag.gpgsign`),
-une ligne git qui écrit est demandée dès qu'une règle refuse une commande : elle lance un
-programme de signature qui n'est pas sur la ligne.
+Git is read-only only in the project's repository: a `.git` found by walking up, a git
+directory inside the project, or the one git recognizes for a worktree it added there.
+A file or link named `.git` leading to another project's repository, or a link leaving
+the `.git` directory (a bisect, an ongoing rebase, an objects directory…), makes every
+git command require approval. In a repository signing its commits (`commit.gpgsign`,
+`tag.gpgsign`), a git line that writes requires approval whenever a rule forbids a
+command: it runs a signing program that is not on the line.
 
-Une commande git qui demande une signature par ses propres mots (`-S`, `--gpg-sign`, `git tag
--s` ou `-u`, `git push --signed`, `--verify-signatures`, `-c commit.gpgsign=true`) lance le
-programme de signature avec ta clé : elle est demandée dans tous les modes, `bypass` compris,
-et refusée en mode `plan`, que la commande soit nommée directement, par un alias défini sur la
-ligne, par `git-commit`, ou dans une ligne que git lance (`rebase --exec`). De même pour toute
-commande git qui écrit quand `branch.<nom>.mergeoptions` contient autre chose que `--ff`,
-`--no-ff`, `--ff-only`, `--commit`, `--no-commit`, `--squash`, `--no-squash`, `--log`,
-`--no-log`, `--stat`, `--no-stat`, `--summary`, `--no-summary`, `-n` et `--no-edit` : `--edit`
-ouvre l'éditeur, et une valeur attachée (`--log=5`) n'est pas lue. Le dépôt distant d'une
-branche écrit comme un chemin (`branch.<nom>.remote`, `pushremote`) est un fichier de la
-commande : une règle de refus sur ce chemin refuse `git fetch`, `git pull`, `git push`. Un
-dépôt distant gardé dans `.git/remotes/` ou `.git/branches/` fait demander toute commande git
-qui écrit.
+A git command requesting a signature in its own words (`-S`, `--gpg-sign`, `git tag -s`
+or `-u`, `git push --signed`, `--verify-signatures`, `-c commit.gpgsign=true`) runs the
+signing program with your key: it requires approval in every mode, including `bypass`,
+and is refused in `plan`, whether the command is named directly, through an alias defined
+on the line, through `git-commit`, or in a line run by git (`rebase --exec`). The same
+applies to any git command that writes when `branch.<nom>.mergeoptions` contains anything
+other than `--ff`, `--no-ff`, `--ff-only`, `--commit`, `--no-commit`, `--squash`,
+`--no-squash`, `--log`, `--no-log`, `--stat`, `--no-stat`, `--summary`, `--no-summary`,
+`-n`, and `--no-edit`: `--edit` opens the editor, and an attached value (`--log=5`) is not
+read. A branch's remote written as a path (`branch.<nom>.remote`, `pushremote`) is a
+file of the command: a deny rule on that path refuses `git fetch`, `git pull`, and
+`git push`. A remote kept in `.git/remotes/` or `.git/branches/` makes any git command
+that writes require approval.
 
-Avec Git LFS installé chez toi, git lance git-lfs dès un `git status`, et git-lfs lit les clés
-`lfs.*` du dépôt. Sont tenues pour inertes celles que git-lfs écrit lui-même ou accepte d'un
-fichier du projet sans nommer d'autre machine : `lfs.repositoryformatversion`,
-`lfs.<url>.access`, `lfs.<url>.locksverify`, `lfs.locksverify`, `lfs.fetchinclude`,
-`lfs.fetchexclude`, `lfs.allowincompletepush`, `lfs.skipdownloaderrors`. Toute autre clé
-`lfs.*` dans `.git/config` (`lfs.url`, `lfs.storage`, une extension, un agent de transfert)
-fait demander chaque commande git, refusée en mode `plan`. Le nom `git-lfs` que ta
-configuration donne au filtre (ce que `git lfs install` y écrit) est cherché dans le `PATH`
-de la session : s'il y mène à un fichier du projet, chaque commande git est demandée, et
-refusée en mode `plan` (voir plus haut « Ce que git et rg lancent d'eux-mêmes »).
+With Git LFS installed on your machine, git runs git-lfs even for `git status`, and
+git-lfs reads the repository's `lfs.*` keys. Those git-lfs writes itself or accepts
+from a project file without naming another machine are considered inert:
+`lfs.repositoryformatversion`, `lfs.<url>.access`, `lfs.<url>.locksverify`,
+`lfs.locksverify`, `lfs.fetchinclude`, `lfs.fetchexclude`, `lfs.allowincompletepush`, and
+`lfs.skipdownloaderrors`. Any other `lfs.*` key in `.git/config` (`lfs.url`, `lfs.storage`,
+an extension, a transfer agent) makes every git command require approval, and be refused
+in `plan`. The `git-lfs` name your configuration gives the filter (what `git lfs install`
+writes there) is looked up in the session's `PATH`: if it leads to a project file,
+every git command requires approval and is refused in `plan` (see “What git and rg start
+by themselves” above).
 
-Un lien du dépôt qui passe par `/proc` (`/proc/self/cwd`, `/dev/fd`, `/dev/stdin`) mène chaque
-processus ailleurs : un tel dépôt fait demander chaque commande git. Dans une ligne de shell,
-`/proc/self/cwd/…` est lu depuis le dossier où la commande s'exécute, et comme un chemin
-relatif quand ce dossier n'est pas connu. Un chemin qui continue sous un descripteur (`cat
-/dev/fd/3/secrets/jeton 3<deploy`), où qu'il soit nommé sur la ligne (`dd if=/dev/fd/3/…`, ce
-qu'un `xargs` reçoit), ne désigne aucun endroit connu : dès qu'une règle `deny` porte sur un
-chemin, la ligne te revient dans tous les modes, `bypass` compris (en mode `plan`, celle qui
-fait plus que lire est refusée), de même qu'un `cd` dans un descripteur. Un descripteur nommé
-seul (`/dev/fd/3`, `/dev/stdin`) est ce que la ligne a ouvert : les règles `deny` le jugent là
-où elle l'ouvre, et hors `bypass` son nom te vaut la question d'une lecture hors du projet.
+A repository link passing through `/proc` (`/proc/self/cwd`, `/dev/fd`, `/dev/stdin`)
+leads each process somewhere different: such a repository makes every git command require
+approval. In a shell line, `/proc/self/cwd/…` is read from the directory where the command
+runs, and as a relative path when that directory is unknown. A path continuing below a
+descriptor (`cat /dev/fd/3/secrets/jeton 3<deploy`), wherever named on the line
+(`dd if=/dev/fd/3/…`, what `xargs` receives), does not identify a known location: whenever
+a `deny` rule concerns a path, the line requires your approval in every mode, including
+`bypass` (in `plan`, a line doing more than reading is refused), as does a `cd` into a
+descriptor. A descriptor named alone (`/dev/fd/3`, `/dev/stdin`) is what the line opened:
+`deny` rules judge it where the line opens it, and outside `bypass`, its name triggers
+the question for a read outside the project.
 
-Une session lancée dans le dossier d'un sous-module que git a extrait y lit git sans question.
-Restent demandés : un arbre de travail d'un dépôt nu, un dépôt créé avec `--separate-git-dir`,
-un dépôt dont le magasin Git LFS compte plus de 30 000 dossiers d'objets (vers 40 000 objets).
+A session started in the directory of a submodule checked out by git reads git there
+without approval. These still require approval: a bare repository's working tree, a
+repository created with `--separate-git-dir`, and a repository whose Git LFS store contains
+more than 30,000 object directories (around 40,000 objects).
 
-Ce que pi chargera à son prochain démarrage est le code de l'agent, qu'il existe déjà ou
-non : pour un projet qui se nomme lui-même comme paquet ou comme extension, son
-`package.json`, son `index` et ses dossiers `extensions/`, `skills/`, `prompts/`, `themes/` ;
-le `package.json` d'un dossier d'extensions ; ce que nomme le manifeste d'un dossier passé à
-`-e`. Y écrire est demandé dans tous les modes sauf `bypass`.
+What pi will load on its next startup is agent code, whether or not it already exists:
+for a project naming itself as a package or extension, its `package.json`, its `index`,
+and its `extensions/`, `skills/`, `prompts/`, and `themes/` directories; an extension
+directory's `package.json`; and what the manifest of a directory passed to `-e` names.
+Writing there requires approval in every mode except `bypass`.
 
-`/permissions rules` liste les règles en vigueur, chacune sous son origine : livrées avec
-sepia (le binaire autonome), ton fichier, le projet, intégrées, pour cette session.
+`/permissions rules` lists the rules in effect, each under its origin: shipped with
+sepia (the standalone binary), your file, the project, built-in, or for this session.
 
-Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
-dans la liste des options sûres de cette commande ; à la moindre option inconnue, elle te
-revient (elle est refusée en mode `plan`, qui ne pose pas de question). C'est volontairement
-étroit : `jq`, `ps`, `gh`, `grep -r`, `npm ls`, `go env`, `docker ps` ou `git config`, par
-exemple, ne passent pas d'office (`npm` et `go` obéissent aux fichiers du projet, jusqu'à
-contacter un registre ou télécharger un outil). Ajoute une règle `allow` pour celles dont tu
-te sers souvent.
+A shell command is considered “read-only” only if every one of its options appears in
+that command's list of safe options; at the first unknown option, it requires your
+approval (it is refused in `plan`, which asks no questions). This is deliberately narrow:
+`jq`, `ps`, `gh`, `grep -r`, `npm ls`, `go env`, `docker ps`, and `git config`, for example,
+do not pass automatically (`npm` and `go` obey project files, potentially contacting a
+registry or downloading a tool). Add an `allow` rule for those you use often.
 
-Ce qui est jugé, c'est la commande telle que bash la lance. Un glob non protégé (`*.txt`)
-compte pour tous les fichiers qu'il désigne : chacun est vérifié contre les règles et le
-projet, y compris pour une commande qui n'ouvre rien (`echo ~/.ssh/*` liste un dossier). Un
-glob placé en début de mot (`*.md`, `?x`) te revient toujours : il peut désigner, maintenant
-ou au moment où la commande s'exécute, un fichier dont le nom commence par un tiret, que le
-programme lirait comme une option. Écris `./*.md` ou `src/*.md` : ceux-là restent libres.
-Cela vaut aussi sous une règle `allow` de famille sur un programme qui lit (`bash(grep:*)`,
-`bash(rg:*)`, `bash(ls:*)`…) : elle est jugée sur les mots que bash passe au programme, pas
-sur le motif écrit. `grep -n mot *` te revient donc malgré la règle, comme `uniq sub/*` si
-le motif désigne deux fichiers (le second serait écrit) ; `grep -n mot ./*` reste libre.
-De même, ce qui suit les liens en parcourant un dossier (`du -L`, `find -L`, `ls -LR`) te
-revient : un lien du projet peut mener ailleurs.
+What is judged is the command as bash starts it. An unquoted glob (`*.txt`) counts for
+every file it matches: each is checked against the rules and the project, including for
+a command opening nothing (`echo ~/.ssh/*` lists a directory). A glob at the start of a
+word (`*.md`, `?x`) always requires your approval: it may match, now or when the command
+runs, a file whose name starts with a dash, which the program would read as an option.
+Write `./*.md` or `src/*.md`: those remain unrestricted. This also applies under an
+`allow` family rule on a program that reads (`bash(grep:*)`, `bash(rg:*)`, `bash(ls:*)`…):
+it is judged on the words bash passes to the program, not on the written pattern.
+`grep -n mot *` therefore requires approval despite the rule, as does `uniq sub/*` if
+the pattern matches two files (the second would be written); `grep -n mot ./*` remains
+unrestricted. Likewise, anything following links while traversing a directory (`du -L`,
+`find -L`, `ls -LR`) requires your approval: a project link can lead elsewhere.
 
-`git` est un cas à part : ce qu'il lance ne se lit pas sur la ligne mais dans le dépôt
-qu'il trouve depuis le dossier où il démarre (un moniteur de fichiers, un pilote de diff, un
-programme de signature, un hook). `git status`, `git log`, `git diff` et les autres ne sont
-donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où toute écriture te
-revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer,
-ne lire aucun fichier de leur choix et ne joindre aucune autre machine, sans hook
-`post-index-change` ni `reference-transaction`. Il en va de même de chaque dépôt extrait à
-l'intérieur (un sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`,
-extrait ou non,
-où que son nom mène (sous le dépôt d'un autre sous-module aussi) : git y regarde avec la
-configuration et les hooks de ce dépôt-là. Un dépôt ne doit rien lire non plus qui ne soit
-pas à lui : s'il emprunte ses objets à un autre dépôt (`objects/info/alternates`, ce que
-laissent `git clone --shared` et `--reference`), ou si ses objets, ses refs, une branche,
-son index sont un lien qui sort de son dossier git, `git log -p` afficherait l'historique
-de cet autre dépôt. Les chemins qu'un dépôt nomme (un fichier `.git`, `commondir`,
-`core.worktree`, `core.hooksPath`) sont suivis comme git les suit, liens compris, et lus
-comme git les lit : un blanc que git garde fait partie du nom, `~` est ton dossier
-personnel, `~autre` celui d'un autre compte, que sepia ne cherche pas. Un dossier `.git`
-que git lui-même écarterait (sans `refs`, avec un `HEAD` qui ne nomme rien ou dont le nom de
-branche commence au-delà de ce que git en lit, avec un `objects` ou un `refs` où l'on ne
-peut pas entrer) n'est pas tenu pour le dépôt : git irait en chercher un autre autour. Une
-option ou une clé qui fait regarder dans les sous-modules (`--submodule`, `diff.submodule`,
-`--recurse-submodules`) n'est pas de la lecture seule. Sinon chaque
-commande git te revient, dans tous les modes, `bypass` compris, et elle est refusée en mode
-`plan` ; la raison affichée nomme ce qui gêne (« its configuration holds core.fsmonitor »).
-C'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs installé
-avec `--local`), `core.fsmonitor`, un pager, un fichier à lire (`core.excludesFile`,
-`blame.ignoreRevsFile`) ou une clé que sepia ne connaît pas ; d'un clone partiel
-(`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un clone
-qui emprunte ses objets (`--shared`, `--reference`) ; d'un index scindé ; et de tout dossier
-git écrit ailleurs que sous `.git`. Les clés qui ne servent
-qu'à écrire ou à ouvrir un outil (`credential.helper`, `core.editor`, `core.sshCommand`,
-`diff.tool`, `merge.tool`, un alias, un pilote de merge) ne gênent pas
-une commande qui lit. Elles comptent pour les autres : dans un dépôt dont la configuration
-locale en porte une, une commande git qui fait plus que lire (`git commit`, `git fetch`,
-`git x` pour un alias) te revient dans tous les modes, `bypass` compris, dès qu'une règle
-`deny` porte sur une commande, parce que le programme nommé là pourrait être celle-ci ; la
-question nomme la clé. Ne comptent pas un alias d'un seul mot (`co = checkout`, qui n'est
-qu'une autre sous-commande) ni une façon de mettre à jour un sous-module qui est celle de
-git (`rebase`, `merge`). La question est posée pour toute commande git qui écrit, pas
-seulement pour celles qui lanceraient le programme : c'est large, et connu. D'autres clés
-nomment un fichier ou un dépôt du disque qu'une telle commande ouvre : `commit.template`,
-un dépôt distant qui est un chemin (`remote.<nom>.url`, `pushurl`, l'URL d'un sous-module,
-la base d'un `url.<base>.insteadOf`). Ce fichier ou ce dépôt compte alors parmi ceux que
-la commande touche : une règle `deny` de lecture qui le couvre refuse la commande. Limite
-ouverte : écrite sur deux lignes (une barre oblique inverse en fin de ligne), une telle
-valeur n'est pas lue, et la règle ne refuse pas la commande ; toute commande git est alors
-demandée, dans tous les modes (« … its configuration holds a value that goes on over the
-next line »). De
-même `git commit`, `git tag` ou `git notes` ne prennent ce que la ligne leur donne en
-entrée pour un message que si chaque mot de la ligne est connu pour n'ouvrir aucun
-éditeur : le message donné (`-m`, `-F`, `-C` ; `--no-edit` pour `git commit`) et les
-options courantes (`-a`, `-q`, `-s`, `--amend`, `--allow-empty`, `--author`…). Avec tout
-autre mot (`-e` ou `--edit` même abrégé, `-p`, `--interactive`, `git tag --no-edit` sans
-message) un éditeur peut s'ouvrir, et un éditeur exécute ce que les touches qu'on lui
-envoie composent : la ligne te revient alors dès qu'une règle `deny` ou `ask` porte sur
-une commande. Ta configuration globale, elle, n'est pas tenue à cette liste de clés : elle
-est lue à chaque ligne git pour ce qu'elle nomme, et c'est un nom qui mène à un fichier du
-projet qui fait demander la ligne (voir plus haut « Ce que git et rg lancent d'eux-mêmes »).
-`git remote show origin` interroge l'autre machine : il te
-revient, `git remote show -n origin` non. De même, une variable ou une option qui envoie
-git lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
-dans tous les modes, `bypass` compris, parce qu'un alias défini là-bas pourrait lancer une
-commande qu'une règle `deny` interdit. Le prix : une ligne qui contient `git rev-parse
---git-dir` et qui n'est pas faite seulement de commandes en lecture seule te revient de même
-(`npm test 2> "$(git rev-parse --git-dir)/x.log"` ; avec `--show-toplevel`, non).
+`git` is a special case: what it starts cannot be read from the line but from the
+repository it finds from its starting directory (a file monitor, a diff driver, a
+signing program, a hook). `git status`, `git log`, `git diff`, and the others are
+therefore read-only only if that repository is indeed under a `.git` directory, where
+all writes require your approval, and if its local configuration contains only keys
+known to start nothing, read no file of their choosing, and contact no other machine,
+with no `post-index-change` or `reference-transaction` hook. The same applies to every
+repository checked out inside it (a submodule) and every submodule repository kept under
+`.git/modules`, checked out or not, wherever its name leads (including under another
+submodule's repository): git looks there with that repository's configuration and hooks.
+A repository must not read anything belonging to another either: if it borrows objects
+from another repository (`objects/info/alternates`, left by `git clone --shared` and
+`--reference`), or if its objects, refs, a branch, or index are a link leaving its git
+directory, `git log -p` would show that other repository's history. Paths named by a
+repository (a `.git` file, `commondir`, `core.worktree`, `core.hooksPath`) are followed
+as git follows them, including links, and read as git reads them: whitespace retained
+by git is part of the name, `~` is your home directory, `~autre` another account's,
+which sepia does not look up. A `.git` directory that git itself would reject (without
+`refs`, with a `HEAD` naming nothing or whose branch name starts beyond what git reads,
+with an `objects` or `refs` that cannot be entered) is not considered the repository:
+git would look for another around it. An option or key that makes git look in submodules
+(`--submodule`, `diff.submodule`, `--recurse-submodules`) is not read-only. Otherwise,
+every git command requires your approval, in every mode, including `bypass`, and is
+refused in `plan`; the displayed reason names the obstacle (“its configuration holds
+core.fsmonitor”). This applies to a repository whose local configuration holds filters
+(git-lfs installed with `--local`), `core.fsmonitor`, a pager, a file to read
+(`core.excludesFile`, `blame.ignoreRevsFile`), or a key sepia does not know; a partial
+clone (`git clone --filter=…`), which fetches what it lacks as soon as it is read; a
+clone borrowing objects (`--shared`, `--reference`); a split index; and any git directory
+written outside `.git`. Keys used only to write or open a tool (`credential.helper`,
+`core.editor`, `core.sshCommand`, `diff.tool`, `merge.tool`, an alias, a merge driver)
+do not affect a command that reads. They count for the others: in a repository with
+one in its local configuration, a git command doing more than reading (`git commit`,
+`git fetch`, `git x` for an alias) requires your approval in every mode, including
+`bypass`, whenever a `deny` rule concerns a command, because the program named there
+could be that command; the question names the key. A single-word alias (`co = checkout`,
+which is just another subcommand) and a submodule update method built into git (`rebase`,
+`merge`) do not count. The question is asked for every git command that writes, not just
+those that would start the program: this is broad, and known. Other keys name a file
+or repository on disk opened by such a command: `commit.template`, a remote repository
+that is a path (`remote.<nom>.url`, `pushurl`, a submodule's URL, the base of a
+`url.<base>.insteadOf`). That file or repository then counts among those the command
+touches: a read `deny` rule covering it refuses the command. An open limitation: written
+over two lines (a backslash at the end of a line), such a value is not read, and the
+rule does not refuse the command; every git command then requires approval, in every
+mode (“… its configuration holds a value that goes on over the next line”). Likewise,
+`git commit`, `git tag`, and `git notes` treat what the line passes as input as a message
+only if every word on the line is known to open no editor: the supplied message (`-m`,
+`-F`, `-C`; `--no-edit` for `git commit`) and common options (`-a`, `-q`, `-s`, `--amend`,
+`--allow-empty`, `--author`…). With any other word (`-e` or `--edit`, even abbreviated,
+`-p`, `--interactive`, `git tag --no-edit` without a message), an editor may open, and an
+editor executes what the keystrokes sent to it compose: the line then requires your
+approval whenever a `deny` or `ask` rule concerns a command. Your global configuration
+is not bound by this list of keys: it is read on every git line for the names it
+contains, and a name leading to a project file makes the line require approval (see
+“What git and rg start by themselves” above). `git remote show origin` queries the other
+machine: it requires your approval; `git remote show -n origin` does not. Likewise, a
+variable or option sending git to read elsewhere (`GIT_DIR=…`, `HOME=…`, `--git-dir`,
+`-C` to another repository) requires your approval in every mode, including `bypass`,
+because an alias defined there could start a command forbidden by a `deny` rule. The
+cost: a line containing `git rev-parse --git-dir` and not made up solely of read-only
+commands similarly requires your approval (`npm test 2> "$(git rev-parse --git-dir)/x.log"`;
+with `--show-toplevel`, it does not).
 
-Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
-et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
-chaque programme, des milliers d'écritures d'un même chemin, des globs, des opérateurs) dans
-un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté. Pour git, il
-règle chaque clé tenue pour inoffensive sur des valeurs qui se verraient si git en tenait
-compte, plante tous les hooks, un sous-module, un clone partiel, et relance les commandes
-git de la liste. Il compare aussi, sur 2 432 états d'un dossier `.git`, le dépôt que sepia
-trouve avec celui que git lui-même annonce.
+This list is not maintained from memory: `task guarantee` actually runs, under `strace`
+and without network access, every line the engine allows without approval (every option
+of every program, thousands of ways to write the same path, globs, operators) in a
+booby-trapped project, and checks what it actually opened, wrote, and executed. For git,
+it sets each key considered harmless to values that would be visible if git used them,
+plants every hook, a submodule, and a partial clone, then reruns the listed git commands.
+It also compares, across 2,432 states of a `.git` directory, the repository sepia finds
+with the one git itself reports.
 
-Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
-`diff` entre deux dossiers) n'est jamais en lecture seule : sa sortie ne peut pas être
-filtrée, et `rg -g '*'` ou un fichier `.ignore` suffisent à lui faire lire les fichiers
-cachés. Elle te revient en mode `default`, passe par le classifieur en `auto`, et est refusée
-en `plan`. L'outil `grep` de pi, lui, retire de ses résultats les lignes des fichiers
-interdits : c'est lui que l'agent est invité à utiliser. La recherche d'un seul fichier
-n'est pas filtrée : ses lignes sont les siennes, et un fichier interdit n'est pas ouvert.
-Le filtre lit les noms comme pi
-les imprime : le nom seul pour un fichier sous un dossier dont le nom commence par deux
-points (`..services/…` : une ligne `token.txt:1: …` est alors retirée dès qu'un fichier
-interdit de ce nom s'y trouve), un nom coupé par un saut de ligne. Quand ripgrep échoue,
-pi renvoie tout ce qu'il a écrit sur sa sortie d'erreur : sepia n'en garde que ce qui
-nomme un chemin de la recherche ou le motif de l'appel, car ripgrep y cite les lignes des
-fichiers `.gitignore`, `.ignore` et `.rgignore` qu'il n'a pas su lire comme motifs, y
-compris quand l'un d'eux est un lien vers un autre fichier. Limite assumée : ripgrep et fd
-ouvrent ces fichiers-là (et ton `~/.config/git/ignore`) pour savoir quoi sauter ; rien de
-leur contenu ne revient, mais un lien nommé `.ignore` les leur fait lire. `rg` sur des fichiers nommés reste
-libre. Si tu préfères la vitesse, `bash(rg:*)` dans `allow` rend `rg` libre partout, pipes
-compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime. Cette règle de
-famille (c'est celle que « Toujours autoriser » propose pour une recherche) couvre les
-options de recherche de `rg`, pas celles qui exécutent un programme ou suivent les liens
-(`--pre`, `-L`) : celles-là te reviennent toujours. Il en va de même de toute règle de
-famille sur un programme qui lit (`bash(du:*)`, `bash(ls:*)`, `bash(grep:*)`,
-`bash(find:*)`, `bash(git log:*)`) : elle libère ce que ce programme lit, hors du projet
-aussi, pas ses options qui suivent les liens, écrivent ou lancent autre chose (`du -L`,
-`find -delete`, `find -exec`). Une famille qui fait plus que lire (`bash(git commit:*)`,
-`bash(make:*)`) couvre, elle, toute commande qui commence par ces mots.
+A content search run from the shell on a directory (`rg motif`, `rg motif src`, `diff`
+between two directories) is never read-only: its output cannot be filtered, and `rg -g '*'`
+or an `.ignore` file is enough to make it read hidden files. It requires your approval
+in `default`, goes through the classifier in `auto`, and is refused in `plan`. Pi's
+`grep` tool removes lines from forbidden files from its results: the agent is encouraged
+to use it. A search of a single file is not filtered: its lines are its own, and a
+forbidden file is not opened. The filter reads names as pi prints them: the name alone
+for a file under a directory whose name starts with two dots (`..services/…`: a line
+`token.txt:1: …` is then removed whenever a forbidden file of that name exists there),
+or a name split by a newline. When ripgrep fails, pi returns everything it wrote to
+standard error: sepia retains only what names a search path or the call's pattern,
+because ripgrep quotes lines from `.gitignore`, `.ignore`, and `.rgignore` files it
+could not read as patterns, including when one is a link to another file. An accepted
+limitation: ripgrep and fd open those files (and your `~/.config/git/ignore`) to determine
+what to skip; none of their contents comes back, but a link named `.ignore` makes them
+read it. `rg` on named files remains unrestricted. If you prefer speed, `bash(rg:*)` in
+`allow` lets `rg` run freely everywhere, including pipes: `deny` rules no longer apply
+to what it prints. This family rule (the one “Always allow” offers for a search) covers
+`rg`'s search options, not those that execute a program or follow links (`--pre`, `-L`):
+those always require your approval. The same applies to any family rule on a program
+that reads (`bash(du:*)`, `bash(ls:*)`, `bash(grep:*)`, `bash(find:*)`, `bash(git log:*)`):
+it frees what the program reads, including outside the project, but not its options
+that follow links, write, or start something else (`du -L`, `find -delete`, `find -exec`).
+A family doing more than reading (`bash(git commit:*)`, `bash(make:*)`) covers every
+command beginning with those words.
 
-Limites à connaître. Ces contrôles décident ce qui demande ton accord, ils ne confinent pas
-un processus :
+Limitations to know. These checks decide what requires your approval; they do not
+confine a process:
 
-- une commande qui transporte son contenu (`git apply`, `tar x`, `patch`, `git checkout`) peut
-  écrire dans `.pi/` ou `.git/` sans les nommer : elle t'est soumise comme une commande shell
-  ordinaire, pas comme un changement de configuration ;
-- un fichier interdit qui a été commité reste lisible par l'historique (`git log -p`,
-  `git grep`) ;
-- en mode `bypass`, une commande déguisée par ce que le texte ne montre pas (variables, `eval`,
-  substitution de commande) échappe aux règles `deny` sur bash, qui lisent le texte de la
-  commande ; de même une recherche récursive (`grep -r motif ~`) ou une copie par un autre
-  outil que `mv` et `cp` (`rsync`, `tar`) atteignent des fichiers interdits sans les nommer ;
-  un texte assemblé à partir de plusieurs variables (`z=$x$y; echo $((z))`), une commande
-  interne nommée par une variable ou reçue par une fonction (`m=mapfile; $m -C '…'`) ne sont
-  pas lus non plus ;
-- lancer un autre agent te revient toujours quand son programme ou son paquet est reconnu
-  (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
-  agent inconnu d'elle passe pour une commande ordinaire, de même qu'un agent nommé, comme
-  commande de la ligne, par un chemin qui contient un blanc (`'my tools/pi' -p tâche` ;
-  derrière `env` ou `find -exec`, il est reconnu). Un lanceur de sepia n'est pas reconnu
-  quand le binaire ou le paquet porte un autre nom (`sepia-copy self gui`), quand une
-  variable le nomme, quand la même ligne fait le checkout qu'elle lance, quand seul le PATH
-  trouve son nom (`pi-store`), derrière un interpréteur que le moteur ne connaît pas écrit
-  seul (`tsx gui/server.ts`), dans ce qu'un `find` parti d'un dossier au-dessus du paquet
-  trouve, dans une copie sous un autre nom (`cp gui/server.ts x.ts && node x.ts`), par un
-  lien que la ligne ne crée pas elle-même par `ln` (un lien dur, `cp -s`, un `ln` lancé par
-  `find` ou `xargs`, un autre appel), ni dans ce que `xargs` reçoit d'une commande qui ne
-  nomme rien de tel (`cat liste | xargs node`) ou d'un fichier (`xargs -a`). En retour, dans
-  un checkout de sepia, `npx prettier`, `npx eslint` ou `npx tsc` sur un de ces fichiers
-  (`cd gui && npx prettier --check server.ts` compris), `node --check gui/server.ts`, `bash
-  -n bin/pi-store`, un `find` qui lance sur ce qu'il trouve, depuis la racine, `gui` ou
-  `bin`, un programme hors des tables de lecture (`-exec node --check {} \;`, `-exec bash -n
-  {}`, `-exec node --test {} +`, `find . -name '*.test.ts' | xargs node --test`), et un
-  programme des tables de lecture derrière un autre programme que `env`, `stdbuf`, `nice` ou
-  `timeout` (`sudo -E cat gui/server.ts`, `flock verrou cat …`, `nohup cat …`, `strace -o t
-  cat …`, `/usr/bin/env cat …`) te sont posés en `auto` ; dans n'importe quel projet, un
-  `find -files0-from` qui lance ce qu'il trouve l'est aussi. Restent invisibles : un tilde
-  entre guillemets ou échappé, que node ouvre comme un dossier `~` (`node '~/gui/server.ts'`,
-  le même donné à `xargs`), ce qu'un tuyau donne à `script` (`echo 'node gui/server.ts' |
-  script -q /dev/null`), un motif extglob après `shopt -s extglob`, et `env -S` collé à sa
-  chaîne (`env -S'node gui/server.ts' cat`), un mot qui peut ne rien donner devant le programme
-  lu (`env -u $X cat node gui/server.ts` avec `X` vide), un `env` du projet trouvé par le PATH
-  sous ce nom nu (`bin/env` dans un dossier du PATH que tu gardes), et un `find` que `xargs`
-  construit à partir de mots imprimés (`echo -files0-from liste | xargs find -exec node {}
-  \;`). Lire un fichier qu'un autre processus tient sous
-  bail coûte une seule attente (`lease-break-time`, 45 s ici) par décision, par réponse
-  « que change cette ligne » et par démarrage de session ; au-delà, le fichier tenu sous bail
-  est traité comme présent mais illisible : ce qu'il nomme est demandé (refusé en mode plan),
-  et un démarrage qui le rencontre s'arrête en demandant de corriger puis de recharger.
-  Le reste (boîte d'équipe, pages de l'interface, empreinte du store) attend comme avant ;
-- `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
-  en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
-  `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
-  (`unshare -w dossier commande`). Le `cd` est suivi comme bash le fait (`lien/..` ramène
-  au dossier qui contient le lien) et comme le noyau le ferait ; `cd -`, `popd`, un `cd`
-  vers un motif (`cd sr*`) et `CDPATH` mènent à des dossiers connus, et un tilde en début
-  de mot est lu comme bash le lit (`~+` le dossier courant, `~-` celui d'avant, `~toi` ton
-  dossier personnel, `~0` le dossier courant), y compris dans la cible d'une redirection
-  (`cat < ~/…`), dans la valeur d'un opérande écrit `nom=valeur` (`dd if=~/…`) et dans un
-  `CDPATH` posé sur la ligne. Des accolades comptent pour chacun des mots que bash en tire
-  (`cat {.env,}` nomme `.env`, `cd {dossier,}` y va, `{pi,} auth` lance `pi auth`). Un tilde
-  entre guillemets, ou ailleurs qu'en début de mot, n'est que du texte (`grep '~>' fichier`).
-  Un crochet ouvrant que rien ne ferme avant la barre oblique suivante n'est que lui-même,
-  comme pour bash : `[ -e fichier ]` et `[[ … ]]` sont des commandes ordinaires.
-  Ce que bash compare à du texte sans le développer n'est que du texte : entre `[[` et `]]`
-  seul ce qu'un test de fichier reçoit (`-f`, `-r`, `-nt`…) est un fichier de la ligne, et
-  les motifs des branches d'un `case` ne sont ni des commandes ni des fichiers. La valeur
-  d'une affectation n'est pas un glob (`DEBUG=* npm run dev`), et `${VAR}` n'est pas une
-  liste entre accolades. Pour une commande de lecture de la table, un glob qui ne correspond
-  à rien ne nomme aucun fichier (`ls *.pem` dans un projet sans `.pem`, y compris dans le
-  corps d'une boucle : `for f in a b; do ls *.pem 2>/dev/null; done`), sauf si une
-  commande d'avant sur la ligne a pu en créer un ; le dossier que bash parcourt pour
-  chercher reste lu. Pour les autres programmes le texte du glob est jugé comme un chemin,
-  parce qu'ils peuvent le faire correspondre eux-mêmes : `rm -f *.pem`, `git diff -- '*.pem'`
-  et `--exclude=*.pem` d'un programme inconnu sont refusés là où une règle couvre ce texte.
-  Un script confié à un shell est lu comme la ligne elle-même, de quelque façon qu'il lui
-  arrive : `bash -c '…'`, un here-document ou une here-string, `eval`, `trap`, `source
-  /dev/stdin`, la chaîne de `env -S` ; la ligne de commande qu'une commande interne de bash
-  reçoit par une option (`mapfile -C '…'`, `readarray -C`, `compgen -C`, `complete -C`, `bind
-  -x`, `fc -e`, `history -s`), que sa valeur soit un mot à part, collée à l'option ou derrière
-  un groupe de lettres (`mapfile -tC'…'`) ; ce qu'un `echo` ou un `printf` de la ligne lui
-  envoie par un tube (`echo 'cat .env' | bash`, que le shell soit juste derrière le tube, dans
-  un groupe, une boucle, ou derrière un saut de ligne) ou par une substitution de processus
-  (`bash <(echo …)`, `{ bash; } < <(echo …)`) ; ce qu'une substitution de commande met parmi
-  ses mots (`bash -c "$(echo …)"`, `eval "$(…)"`) ; la valeur d'une variable ou d'un réglage de
-  git qu'un programme peut exécuter (`GIT_SSH_COMMAND='…'`, `EDITOR='…'`, `git -c
-  core.sshCommand='…'`, un alias qui commence par `!`) dès qu'elle contient une ligne de
-  commande ; la ligne que `tmux`, `screen`, `rsync -e`, `watch`, `su -c`, `flock -c` donnent à
-  un shell ; les recettes données à `make -f -` ; la valeur d'une variable que la ligne lance
-  elle-même (`cmd='…'; $cmd`, `eval "$x"`). Un programme dont le nom finit par `sh` (`rbash`,
-  `busybox sh`) ou nommé par un lien que sepia ne peut pas suivre (`/proc/self/exe`) est tenu
-  pour un shell ; un script du projet nommé avec une extension (`./scripts/release.sh "…"`)
-  n'en est pas un, ses arguments sont les siens, et plus loin sur la ligne un mot qui finit par
-  `sh` n'est un shell que s'il reçoit une ligne par `-c` ou lit son entrée (`timeout 5 rbash -c
-  '…'`, pas `npx vsce publish -m "…"`). Les mots qu'`echo` ou `printf` envoient à `xargs` ou
-  `parallel` sont des fichiers de la ligne (`echo .env | xargs cat`). Les commandes d'une
-  substitution sont lues qu'elle soit entre guillemets ou non (`echo "$(cat .env)"`), dans un
-  here-document dont le délimiteur n'est pas entre guillemets, entre accents graves. Les
-  fichiers qu'un script nomme, où il va et ce qu'il déplace sont ceux de la ligne.
-  Un texte que bash peut évaluer après avoir lu la ligne n'est pas un script certain : un mot
-  resté tel quel (entre apostrophes, derrière une barre oblique inverse, dans `$'…'`) qui
-  contient `$(…)` ou des accents graves. Un tel texte ne compte que là où bash lui-même peut
-  l'évaluer : la valeur d'une affectation, écrite seule ou devant un programme (`FOO='…' node
-  x.js`), un mot d'une commande que bash exécute lui-même (`test`, `[[`, `let`, `declare` ; une
-  fonction de la ligne ; une commande nommée par une variable), une valeur de tableau, la cible
-  d'une redirection, un here-document que bash garde (lu par `read` ou `mapfile`, ou repris
-  dans une variable par une substitution). bash l'évalue s'il devient une invite (`PS4`,
-  `${x@P}`) ou un nombre (un indice, `$((x))`, `$[…]`, `test -v`), et sepia ne cherche pas
-  quel mot de la ligne le fait. Quand les commandes d'un tel texte nomment un fichier qu'une
-  règle `deny` couvre, la ligne t'est soumise dans tous les modes, `bypass` compris, et elle
-  est refusée en mode `plan` (« May reach a file that rule read(**/.env) denies: a text of the
-  line holds a command that bash runs once it evaluates that text ») ; elle n'est jamais
-  refusée d'office. Il en va de même de la ligne qu'une variable exécutée reçoit autrement que
-  par une affectation écrite (`read -r cmd <<< '…'; $cmd`, `printf -v PROMPT_COMMAND …`,
-  `x=$(cat <<'EOF' … EOF); $x`, `eval "$(cat <<'EOF' … EOF)"`), et d'une lecture sous un
-  dossier qu'une règle nomme quand un tel texte peut créer ce dossier, qu'il soit écrit avant
-  ou après elle (`x='$(tar xf backup.tar)'; echo "${x@P}"; cat made/.env/token`).
-  Un mot confié à un programme (`git commit -m '…'`, `gh pr create --body '…'`, `node -e '…'`,
-  `grep '…' fichier`) et le texte qu'`echo` ou `printf` écrivent dans un fichier sont des
-  données : la ligne ne t'est pas soumise pour eux. Elle l'est encore si ce que le programme
-  affiche peut revenir à bash : la ligne contient une substitution (`$(…)`, des accents graves,
-  un calcul `$((…))`) ou une commande interne qui range ce qu'elle lit dans une variable
-  (`read`, `mapfile`). C'est le prix qui reste : ``gh pr create --title "$(git log -1
-  --format=%s)" --body 'Use `cat .env` to check'`` est demandé, comme un message de commit
-  gardé dans une variable (`msg=$(…); git commit -m "$msg"`). Ce qu'un programme fait lui-même
-  de ses mots (`ssh hôte '…'`, `make VAR='$(shell …)'`) n'est pas lu.
-  `{nom[indice]}` collé devant `<` ou `>` est la variable à laquelle bash donne un descripteur,
-  quels que soient les guillemets de l'indice : bash calcule l'indice, et exécute les
-  substitutions qu'il contient. Leurs commandes sont lues comme celles de la ligne (`echo x
-  {a['$(cat .env)']}>/dev/null` est refusé), et une telle ligne n'est jamais une ligne de
-  simple lecture. Écrit avec un blanc devant l'opérateur (`{a['…']} >/dev/null`), le mot n'est
-  qu'un argument.
-  Restent du texte : le message d'un commit, d'un tag ou d'une note (`git commit -m "retire
-  config/.env"`) ; une adresse (`curl https://exemple.org/.env`), sauf `file://`, qui nomme le
-  fichier, et sauf si un dossier nommé comme son schéma (`https:`) existe ou est nommé sur la
-  ligne. Ne sont pas lus comme des commandes, mais restent des mots de la ligne, dont chacun
-  peut nommer un fichier : ce qu'on donne à un programme qui n'est pas un shell, derrière `-c`
-  compris (un motif de recherche, `psql -c '…'`, `python3 -c "…"`) ; la valeur d'une variable
-  qu'aucun programme connu n'exécute et que la ligne ne lance pas (`msg="corrige .env"; git
-  commit -m "$msg"`, du JSON, un motif) ; la ligne de `ssh hôte '…'`, qui s'exécute ailleurs ;
-  les valeurs d'un tableau (`fichiers=(src/*.ts)`). Un tel mot est refusé quand, lu comme un
-  chemin, il tombe sous une règle : `psql -c 'cat config/.env'`, `ssh hôte 'cat
-  /srv/app/.env'`, `msg="corrige config/.env"`. Quand le programme garde un téléchargement sous
-  le nom de son adresse (`curl -O`, `wget` sans `-O`), ce nom est un fichier que la ligne écrit
-  (`curl -O https://exemple.org/.env` est refusé), et un fichier passé par une marque (`curl -d
-  @.env`, `-F champ=@.env`) est un fichier de la ligne. Une expression arithmétique faite de
-  noms, de nombres et d'opérateurs (`$((2*3))`, `((i++))`, `for ((i = 0; i < n; i++))`) ne
-  lance rien.
-  Une ligne qui lie un nom à un programme (`hash -p`, `BASH_CMDS`, un `alias` là où bash les
-  développe) peut lancer n'importe lequel : une règle sur une commande te la fait demander.
-  Copier ou déplacer un arbre (`cp -r modèle/. .`, `mv dossier nom`) écrit chaque fichier qu'il
-  apporte : s'il apporte du code de l'agent ou un fichier qu'une règle couvre, la ligne est
-  demandée ou refusée comme si chacun était écrit par son nom, et lu là où il est (`cp -r
-  sauvegarde/agent copie` est refusé s'il contient un fichier qu'une règle couvre par le nom
-  qu'il a là). Cela vaut pour `mv` et `cp` écrits avec les options que sepia connaît. `mv -t
-  dossier source`, `cp -t`, `--target-directory` : le dossier nommé est la destination. Avec
-  une option que `cp` et `mv` acceptent mais qu'un mode d'édition n'autorise pas (`--backup`,
-  `-L`), derrière un autre programme (`env cp -r`, `nice mv`), ou quand l'opérande écrit ne se
-  lit pas sur la ligne (un mot avec `$`, un motif pour la destination), les fichiers que
-  l'arbre apporte ne sont pas jugés là où la copie les écrirait, mais chaque fichier des arbres
-  qu'elle peut prendre est lu là où il est : `cp -rL sauvegarde/agent copie`, `env cp -r
-  sauvegarde/agent copie`, `cp -r --backup sauvegarde/agent copie` et `cp -r sauvegarde/agent
-  "$d"` sont refusés si l'arbre contient un fichier qu'une règle couvre par son nom. Un arbre
-  de plus de 2000 entrées n'est pas lu : la ligne est alors une commande ordinaire (demandée en
-  `default` et `acceptEdits`, jugée par le classifieur en `auto`), et en `bypass` elle passe.
-  Avec `cp -L`, `-H` ou `--dereference`, les liens de l'arbre copié sont suivis, et ce vers
-  quoi chacun mène est un fichier de la ligne : un tel arbre de plus de 2000 entrées te vaut
-  une question dans tous les modes, `bypass` compris, et un refus en mode `plan`. Une source
-  qu'une variable cache (`cp -r "$src" copie`) n'est pas lue, et `rsync` et `tar` restent des
-  programmes ordinaires : en mode `bypass`, ils sortent un fichier du nom sous lequel une règle
-  le couvre. Ce qu'un `find` fait exécuter (`-exec`, `-execdir`, `-ok`) est lu comme un
-  déplacement, une copie ou un lien quand c'en est un, avec le point de départ du `find` à la
-  place de `{}`. Ce qu'il trouve peut n'avoir rien à voir avec la règle : quand ce point de
-  départ est au-dessus des fichiers d'une règle écrite par leur lieu
-  (`read(later/secrets/**)`), `find later -maxdepth 0 -exec mv {} old \;` est demandé dans tous
-  les modes, `bypass` compris, et refusé en mode `plan` (« … find is told to move, copy or link
-  what reads as …/later with its starting point in the place of {}, a folder above the files of
-  the rule »), là où `mv later old` est refusé. Sous les règles d'origine (`read(~/.ssh/**)`),
-  cela vaut pour tout `find` de ce genre lancé depuis ton répertoire personnel (`find . -name
-  '*.bak' -exec mv {} {}.old \;` ; `find . -name '*.bak' -exec rm {} \;` n'est pas concerné).
-  Les fichiers de l'arbre sous ce que `find` a trouvé ne sont pas listés : en mode `bypass`,
-  `find conf -maxdepth 0 -exec cp -r {} out \;` copie `conf/.secrets/`, là où `cp -r conf out`
-  est refusé. Autre limite, dans l'autre sens : une copie ou un déplacement dont les rôles ne
-  se lisent pas, vers un dossier situé au-dessus des fichiers d'une règle, est refusé, parce
-  que sa destination est prise pour ce qu'il emporte. Sous `read(~/.ssh/**)`, `env cp a.txt ~`,
-  `timeout 5 cp a.txt ~` et `find . -name '*.md' -exec cp {} ~ \;` sont refusés dans tous les
-  modes, alors que `cp a.txt ~` ne l'est pas. La cible d'un `ln -s` relatif est lue depuis le
-  dossier du lien, et un lien vers un dossier situé au-dessus des fichiers d'une règle (`ln
-  -s ~ h`, `ln -s deploy d` sous `read(deploy/secrets/**)`, `ln -s sub s2` sous
-  `read(sub/*.txt)`) est refusé comme le déplacement de ce dossier : ses fichiers seraient
-  lus sous un autre nom. `ln` crée son lien dans le dossier qu'on lui donne en dernier ou par
-  `-t`, sous le nom que porte sa cible (`ln -s ../modèle/AGENTS.md src` crée
-  `src/AGENTS.md`), et dans le dossier où la commande s'exécute quand il n'a qu'un opérande :
-  cette entrée, qu'aucun mot de la ligne ne nomme, compte parmi ce que la ligne écrit, pour
-  les règles sur un chemin comme pour ce qui protège la configuration de l'agent ; sous
-  `edit(sub/data.txt)`, `ln -sf ../data.txt sub` est refusé dans tous les modes. Avec `-T`,
-  l'entrée est le dernier opérande lui-même ; avec `-n`, un lien vers un dossier placé là est
-  remplacé au lieu d'être traversé ; avec `-b` ou `-S suffixe`, ce qui se trouvait là est
-  gardé à côté sous le nom suivi de `~` ou du suffixe donné, et ce nom compte aussi. Ne sont
-  pas lus : un nom de sauvegarde numéroté (`--backup=numbered` est pris pour `~`), un suffixe
-  que l'environnement donne (`export SIMPLE_BACKUP_SUFFIX=.bak` plus tôt sur la ligne), les
-  sauvegardes que font `cp`, `mv` et `install`. Une cible donnée par une variable (`ln -s
-  $CIBLE src`) laisse le nom de l'entrée inconnu : la ligne est une commande ordinaire, que
-  le classifieur juge en `auto`. `install`, `rsync`, `tar`, `unzip` et `git mv` restent des
-  programmes ordinaires : sous une règle qui interdit d'écrire l'entrée qu'ils créent, ils
-  passent en mode `bypass`, comme `cp --backup` qui copie dans un dossier (`cp --backup
-  data.txt sub/x` sous `edit(sub/*/data.txt)`, là où `cp data.txt sub/x` est refusé).
-  Un mot dont sepia ne sait pas dire où il mène te vaut une question dès qu'une règle
-  `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
-  (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
-  mots, un tilde ou un `cd` sans dossier sur une ligne qui change `HOME`, un `cd -` ou un
-  `~-` sur une ligne qui change `OLDPWD`, un glob sur une ligne qui change la façon dont
-  bash lit les globs (`shopt`, `BASHOPTS`). Quand le dossier ne
-  peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
-  dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
-  une règle `deny`, dans tous les modes ; un glob relatif aussi, puisque les noms qu'il
-  désigne là-bas ne sont pas connus. De même un glob dont sepia ne peut pas dresser la
-  liste des noms, parce qu'il en désigne plus de 500 ou que le dossier contient un nom qui
-  n'est pas du texte valide : la ligne te revient dans tous les modes dès qu'une règle
-  `deny` porte sur un chemin (`cat node_modules/*` dans un gros projet). Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
-  pas suivi : comme tout chemin écrit avec une variable, il échappe aux règles `deny` en
-  mode `bypass` ;
-- ne sont pas suivis : un fichier de script que la ligne écrit puis lance (`echo 'cat .env' >
-  s.sh; bash s.sh`) ; ce qu'exécute l'interpréteur d'un autre langage (`python3 -c
-  "…os.system(…)"`, `perl -e`, `awk 'BEGIN{system(…)}'`) ; un programme hors de la liste qui
-  passe sa ligne à un shell (`outil -c 'cat .env'`) ; une variable que la ligne ne pose pas
-  (`bash -c "$x"`) ou que seul un autre programme exécute (`CC='…' make`) ; derrière un autre
-  programme, un shell dont le nom ne finit pas par `sh` (`env nu -c '…'`) ou qui reçoit une
-  autre option avant `-c`. Le prix de ce qui est suivi : dès qu'un tube précède un shell
-  sur une ligne, ce que les `echo` et `printf` d'avant impriment est lu comme son script (`echo
-  "voir .env" | tee journal; bash run.sh` est refusé) ; `rsync -e "ssh -i ~/.ssh/clé"` est
-  refusé comme `ssh -i ~/.ssh/clé` ; un téléchargement gardé sous un nom qu'une règle couvre
-  est refusé (`curl -O …/ca.pem`, `wget …/.env.example`, avec les règles d'origine). Une ligne
-  où un `[[` reste ouvert, imbriquée sur plus de 256 niveaux, ou dont les `((` obligent à lire
-  trop loin, te revient dans tous les modes dès qu'une règle `deny` existe ;
-- un hook du dépôt qu'une commande git qui écrit déclenche (`pre-commit`, `commit-msg`,
-  `pre-push`, ceux de husky) est du code du projet, comme un `Makefile` : `git commit` le
-  lance sans autre question que celle de la commande elle-même, et en mode `bypass` une
-  règle `deny` sur une commande ne voit pas ce qu'il exécute ;
-- git peut prendre sa configuration ailleurs que sur la ligne (variables `GIT_CONFIG…`,
-  `-c include.path=…`, `--config-env`) : ce qu'il lance alors n'est pas connu, et la ligne te
-  revient dès qu'une règle `deny` ou `ask` porte sur une commande ;
-- hors du projet, l'agent ne lit sans question que ses propres ressources et les fichiers de
-  sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire, sauf ce
-  qu'une règle `allow` libère (`bash(cat:*)` rend `cat ../ailleurs/fichier` libre).
+- a command carrying its own content (`git apply`, `tar x`, `patch`, `git checkout`) can
+  write into `.pi/` or `.git/` without naming them: it is presented to you as an ordinary
+  shell command, not as a configuration change;
+- a forbidden file that has been committed remains readable through history (`git log -p`,
+  `git grep`);
+- in `bypass`, a command disguised by what the text does not show (variables, `eval`,
+  command substitution) escapes bash `deny` rules, which read the command text; likewise,
+  a recursive search (`grep -r motif ~`) or copying with a tool other than `mv` and `cp`
+  (`rsync`, `tar`) reaches forbidden files without naming them; text assembled from
+  multiple variables (`z=$x$y; echo $((z))`), or a built-in named by a variable or received
+  by a function (`m=mapfile; $m -C '…'`), is not read either;
+- starting another agent always requires your approval when its program or package is
+  recognized (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…): this is a list of
+  names; an agent absent from it is treated as an ordinary command, as is an agent named
+  as the line's command by a path containing whitespace (`'my tools/pi' -p tâche`; behind
+  `env` or `find -exec`, it is recognized). A sepia launcher is not recognized when the
+  binary or package has another name (`sepia-copy self gui`), when a variable names it,
+  when the same line checks out what it starts, when only the PATH finds its name
+  (`pi-store`), behind an unknown interpreter written alone (`tsx gui/server.ts`), in
+  what a `find` started from a directory above the package finds, in a copy under another
+  name (`cp gui/server.ts x.ts && node x.ts`), through a link not created by the line
+  itself with `ln` (a hard link, `cp -s`, an `ln` started by `find` or `xargs`, another
+  call), or in what `xargs` receives from a command naming nothing of the kind
+  (`cat liste | xargs node`) or from a file (`xargs -a`). Conversely, in a sepia checkout,
+  `npx prettier`, `npx eslint`, or `npx tsc` on one of these files (including
+  `cd gui && npx prettier --check server.ts`), `node --check gui/server.ts`,
+  `bash -n bin/pi-store`, a `find` starting from the root, `gui`, or `bin` and running
+  a program outside the read-only tables on what it finds (`-exec node --check {} \;`,
+  `-exec bash -n {}`, `-exec node --test {} +`, `find . -name '*.test.ts' | xargs node --test`),
+  and a program from the read-only tables behind a program other than `env`, `stdbuf`,
+  `nice`, or `timeout` (`sudo -E cat gui/server.ts`, `flock verrou cat …`, `nohup cat …`,
+  `strace -o t cat …`, `/usr/bin/env cat …`) are presented to you in `auto`; in any
+  project, a `find -files0-from` that runs what it finds is too. These remain invisible:
+  a quoted or escaped tilde that node opens as a directory named `~`
+  (`node '~/gui/server.ts'`, or the same passed to `xargs`), what a pipe passes to
+  `script` (`echo 'node gui/server.ts' | script -q /dev/null`), an extglob pattern after
+  `shopt -s extglob`, `env -S` attached to its string (`env -S'node gui/server.ts' cat`),
+  a word that may expand to nothing before the program being read
+  (`env -u $X cat node gui/server.ts` with an empty `X`), a project `env` found by the PATH
+  under that bare name (`bin/env` in a PATH directory you retain), and a `find` constructed
+  by `xargs` from printed words (`echo -files0-from liste | xargs find -exec node {} \;`).
+  Reading a file held under lease by another process costs a single wait (`lease-break-time`,
+  45 s here) per decision, per “what does this line change” answer, and per session
+  startup; beyond that, the leased file is treated as present but unreadable: what it
+  names requires approval (is refused in plan mode), and a startup encountering it stops,
+  asking you to correct it and reload. The rest (team mailbox, interface pages, store
+  fingerprint) waits as before;
+- `cd dossier && commande` is not recognized as read-only; its relative paths are,
+  however, read from `dossier` for `deny` rules, as with `env -C`, `git -C`, or `make -C`,
+  and from any directory given to a program that starts another
+  (`unshare -w dossier commande`). `cd` is followed as bash follows it (`lien/..` returns
+  to the directory containing the link) and as the kernel would; `cd -`, `popd`, a `cd`
+  to a pattern (`cd sr*`), and `CDPATH` lead to known directories, and a tilde at the
+  start of a word is read as bash reads it (`~+` the current directory, `~-` the previous
+  one, `~toi` your home directory, `~0` the current directory), including in a redirection
+  target (`cat < ~/…`), in the value of an operand written as `nom=valeur` (`dd if=~/…`),
+  and in a `CDPATH` set on the line. Braces count for each word bash expands them into
+  (`cat {.env,}` names `.env`, `cd {dossier,}` goes there, `{pi,} auth` runs `pi auth`).
+  A quoted tilde, or one anywhere other than the start of a word, is just text
+  (`grep '~>' fichier`). An opening bracket with no closing bracket before the next slash
+  is just itself, as in bash: `[ -e fichier ]` and `[[ … ]]` are ordinary commands.
+  What bash compares with text without expanding is just text: between `[[` and `]]`,
+  only what a file test receives (`-f`, `-r`, `-nt`…) is a file of the line, and `case`
+  branch patterns are neither commands nor files. An assignment's value is not a glob
+  (`DEBUG=* npm run dev`), and `${VAR}` is not a brace list. For a read command in the
+  table, a glob matching nothing names no file (`ls *.pem` in a project without `.pem`,
+  including inside a loop: `for f in a b; do ls *.pem 2>/dev/null; done`), unless a prior
+  command on the line could have created one; the directory bash traverses to search is
+  still read. For other programs, the glob's text is judged as a path, because they may
+  match it themselves: `rm -f *.pem`, `git diff -- '*.pem'`, and an unknown program's
+  `--exclude=*.pem` are refused where a rule covers that text.
+  A script passed to a shell is read like the line itself, however it reaches it:
+  `bash -c '…'`, a here-document or here-string, `eval`, `trap`, `source /dev/stdin`,
+  the string of `env -S`; the command line a bash built-in receives through an option
+  (`mapfile -C '…'`, `readarray -C`, `compgen -C`, `complete -C`, `bind -x`, `fc -e`,
+  `history -s`), whether its value is a separate word, attached to the option, or behind
+  grouped letters (`mapfile -tC'…'`); what an `echo` or `printf` on the line sends to it
+  through a pipe (`echo 'cat .env' | bash`, whether the shell is directly behind the pipe,
+  in a group, a loop, or after a newline) or process substitution (`bash <(echo …)`,
+  `{ bash; } < <(echo …)`); what command substitution places among its words
+  (`bash -c "$(echo …)"`, `eval "$(…)"`); the value of a variable or git setting that a
+  program can execute (`GIT_SSH_COMMAND='…'`, `EDITOR='…'`, `git -c core.sshCommand='…'`,
+  an alias starting with `!`) whenever it contains a command line; the line `tmux`,
+  `screen`, `rsync -e`, `watch`, `su -c`, or `flock -c` passes to a shell; recipes given
+  to `make -f -`; the value of a variable the line itself executes (`cmd='…'; $cmd`,
+  `eval "$x"`). A program whose name ends in `sh` (`rbash`, `busybox sh`), or named by a
+  link sepia cannot follow (`/proc/self/exe`), is considered a shell; a project script
+  named with an extension (`./scripts/release.sh "…"`) is not, its arguments are its own,
+  and further along the line a word ending in `sh` is a shell only if it receives a line
+  through `-c` or reads its input (`timeout 5 rbash -c '…'`, not `npx vsce publish -m "…"`).
+  Words sent by `echo` or `printf` to `xargs` or `parallel` are files of the line
+  (`echo .env | xargs cat`). Commands in a substitution are read whether quoted or not
+  (`echo "$(cat .env)"`), in a here-document with an unquoted delimiter, or between
+  backticks. The files a script names, where it goes, and what it moves belong to the line.
+  Text bash may evaluate after reading the line is not a definite script: a word left
+  unchanged (single-quoted, behind a backslash, in `$'…'`) containing `$(…)` or backticks.
+  Such text counts only where bash itself may evaluate it: the value of an assignment,
+  written alone or before a program (`FOO='…' node x.js`), a word of a command bash
+  executes itself (`test`, `[[`, `let`, `declare`; a function on the line; a command named
+  by a variable), an array value, a redirection target, a here-document retained by bash
+  (read by `read` or `mapfile`, or captured into a variable by substitution). Bash
+  evaluates it if it becomes a prompt (`PS4`, `${x@P}`) or a number (an index, `$((x))`,
+  `$[…]`, `test -v`), and sepia does not determine which word on the line causes that.
+  When commands in such text name a file covered by a `deny` rule, the line is presented
+  to you in every mode, including `bypass`, and refused in `plan` (“May reach a file that
+  rule read(**/.env) denies: a text of the line holds a command that bash runs once it
+  evaluates that text”); it is never automatically refused. The same applies to the
+  line an executed variable receives other than through a written assignment
+  (`read -r cmd <<< '…'; $cmd`, `printf -v PROMPT_COMMAND …`, `x=$(cat <<'EOF' … EOF); $x`,
+  `eval "$(cat <<'EOF' … EOF)"`), and to a read under a directory named by a rule when
+  such text can create the directory, whether written before or after it
+  (`x='$(tar xf backup.tar)'; echo "${x@P}"; cat made/.env/token`).
+  A word given to a program (`git commit -m '…'`, `gh pr create --body '…'`, `node -e '…'`,
+  `grep '…' fichier`) and text that `echo` or `printf` writes to a file are data: the
+  line is not presented to you because of them. It still is if what the program prints
+  can return to bash: the line contains a substitution (`$(…)`, backticks, an arithmetic
+  expression `$((…))`) or a built-in that stores what it reads in a variable (`read`,
+  `mapfile`). This is the remaining cost:
+  ``gh pr create --title "$(git log -1 --format=%s)" --body 'Use `cat .env` to check'``
+  requires approval, as does a commit message held in a variable
+  (`msg=$(…); git commit -m "$msg"`). What a program itself does with its words
+  (`ssh hôte '…'`, `make VAR='$(shell …)'`) is not read.
+  `{nom[indice]}` attached before `<` or `>` is the variable to which bash assigns a
+  descriptor, whatever quoting the index uses: bash computes the index and executes
+  the substitutions it contains. Their commands are read like those of the line
+  (`echo x {a['$(cat .env)']}>/dev/null` is refused), and such a line is never a simple
+  read-only line. Written with whitespace before the operator (`{a['…']} >/dev/null`),
+  the word is just an argument.
+  These remain text: a commit, tag, or note message (`git commit -m "retire config/.env"`);
+  an address (`curl https://exemple.org/.env`), except `file://`, which names the file,
+  and except if a directory named like its scheme (`https:`) exists or is named on the
+  line. These are not read as commands, but remain words of the line, each of which can
+  name a file: what is passed to a program that is not a shell, including behind `-c`
+  (a search pattern, `psql -c '…'`, `python3 -c "…"`); the value of a variable that no
+  known program executes and that the line does not start
+  (`msg="corrige .env"; git commit -m "$msg"`, JSON, a pattern); the line of `ssh hôte '…'`,
+  which runs elsewhere; array values (`fichiers=(src/*.ts)`). Such a word is refused when,
+  read as a path, it falls under a rule: `psql -c 'cat config/.env'`,
+  `ssh hôte 'cat /srv/app/.env'`, `msg="corrige config/.env"`. When the program saves a
+  download under the name from its address (`curl -O`, `wget` without `-O`), that name is
+  a file written by the line (`curl -O https://exemple.org/.env` is refused), and a file
+  passed through a marker (`curl -d @.env`, `-F champ=@.env`) is a file of the line. An
+  arithmetic expression consisting of names, numbers, and operators (`$((2*3))`,
+  `((i++))`, `for ((i = 0; i < n; i++))`) runs nothing.
+  A line binding a name to a program (`hash -p`, `BASH_CMDS`, an `alias` where bash expands
+  aliases) can start any program: a rule on a command makes it require your approval.
+  Copying or moving a tree (`cp -r modèle/. .`, `mv dossier nom`) writes every file it
+  brings: if it brings agent code or a file covered by a rule, the line requires approval
+  or is refused as if each were written by name, and read where it is
+  (`cp -r sauvegarde/agent copie` is refused if it contains a file covered by a rule under
+  its name there). This applies to `mv` and `cp` written with options sepia knows.
+  `mv -t dossier source`, `cp -t`, `--target-directory`: the named directory is the
+  destination. With an option accepted by `cp` and `mv` but not allowed by an editing
+  mode (`--backup`, `-L`), behind another program (`env cp -r`, `nice mv`), or when a
+  written operand cannot be read from the line (a word containing `$`, a destination
+  pattern), the files the tree brings are not judged where the copy would write them,
+  but each file in the trees it could take is read where it is:
+  `cp -rL sauvegarde/agent copie`, `env cp -r sauvegarde/agent copie`,
+  `cp -r --backup sauvegarde/agent copie`, and `cp -r sauvegarde/agent "$d"` are refused
+  if the tree contains a file covered by a rule by name. A tree with more than 2000
+  entries is not read: the line is then an ordinary command (requires approval in
+  `default` and `acceptEdits`, judged by the classifier in `auto`), and passes in `bypass`.
+  With `cp -L`, `-H`, or `--dereference`, links in the copied tree are followed, and each
+  target is a file of the line: such a tree with more than 2000 entries triggers a
+  question in every mode, including `bypass`, and a refusal in `plan`. A source hidden
+  by a variable (`cp -r "$src" copie`) is not read, and `rsync` and `tar` remain ordinary
+  programs: in `bypass`, they move a file out of the name under which a rule covers it.
+  What `find` executes (`-exec`, `-execdir`, `-ok`) is read as a move, copy, or link when
+  that is what it is, with the starting point of `find` in place of `{}`. What it finds
+  may have nothing to do with the rule: when this starting point is above files of a rule
+  written by location (`read(later/secrets/**)`),
+  `find later -maxdepth 0 -exec mv {} old \;` requires approval in every mode, including
+  `bypass`, and is refused in `plan` (“… find is told to move, copy or link what reads
+  as …/later with its starting point in the place of {}, a folder above the files of the
+  rule”), whereas `mv later old` is refused. Under the default rules (`read(~/.ssh/**)`),
+  this applies to any such `find` started from your home directory
+  (`find . -name '*.bak' -exec mv {} {}.old \;`; `find . -name '*.bak' -exec rm {} \;`
+  is not affected). Files in the tree below what `find` found are not listed: in `bypass`,
+  `find conf -maxdepth 0 -exec cp -r {} out \;` copies `conf/.secrets/`, whereas
+  `cp -r conf out` is refused. Another limitation, in the other direction: a copy or move
+  whose roles cannot be read, to a directory above a rule's files, is refused because
+  its destination is taken for what it carries away. Under `read(~/.ssh/**)`,
+  `env cp a.txt ~`, `timeout 5 cp a.txt ~`, and `find . -name '*.md' -exec cp {} ~ \;` are
+  refused in every mode, while `cp a.txt ~` is not. A relative `ln -s` target is read
+  from the link's directory, and a link to a directory above a rule's files (`ln -s ~ h`,
+  `ln -s deploy d` under `read(deploy/secrets/**)`, `ln -s sub s2` under `read(sub/*.txt)`)
+  is refused like moving that directory: its files would be read under another name.
+  `ln` creates its link in the directory given last or with `-t`, under its target's name
+  (`ln -s ../modèle/AGENTS.md src` creates `src/AGENTS.md`), and in the command's working
+  directory when it has only one operand: this entry, which no word on the line names,
+  counts among what the line writes, for path rules and for agent configuration
+  protection alike; under `edit(sub/data.txt)`, `ln -sf ../data.txt sub` is refused in
+  every mode. With `-T`, the entry is the last operand itself; with `-n`, a link to a
+  directory placed there is replaced instead of followed; with `-b` or `-S suffixe`,
+  what was there is kept alongside under its name followed by `~` or the supplied suffix,
+  and that name also counts. These are not read: a numbered backup name
+  (`--backup=numbered` is treated as `~`), a suffix supplied by the environment
+  (`export SIMPLE_BACKUP_SUFFIX=.bak` earlier on the line), and backups made by `cp`,
+  `mv`, and `install`. A target supplied through a variable (`ln -s $CIBLE src`) leaves
+  the entry's name unknown: the line is an ordinary command judged by the classifier
+  in `auto`. `install`, `rsync`, `tar`, `unzip`, and `git mv` remain ordinary programs:
+  under a rule forbidding writes to the entry they create, they pass in `bypass`, like
+  `cp --backup` copying into a directory (`cp --backup data.txt sub/x` under
+  `edit(sub/*/data.txt)`, whereas `cp data.txt sub/x` is refused).
+  A word whose destination sepia cannot determine triggers a question whenever a `deny`
+  rule concerns a path, in every mode: a tilde it cannot identify (`~autre/…`, `~2/…`),
+  braces that are partly quoted or produce more than 512 words, a tilde or a `cd` with
+  no directory on a line changing `HOME`, a `cd -` or `~-` on a line changing `OLDPWD`,
+  or a glob on a line changing how bash reads globs (`shopt`, `BASHOPTS`). When the
+  directory truly cannot be established (more than sixteen directories on a line, a
+  `CDPATH` held in a variable), a relative path triggers a question whenever it could
+  fall under a `deny` rule, in every mode; so does a relative glob, since the names it
+  matches there are unknown. Likewise, a glob whose names sepia cannot list, because
+  it matches more than 500 or the directory contains a name that is not valid text:
+  the line requires your approval in every mode whenever a `deny` rule concerns a path
+  (`cat node_modules/*` in a large project). A `cd` to a variable (`cd "$DOSSIER"`) is not
+  followed: like any path written with a variable, it escapes `deny` rules in `bypass`;
+- these are not followed: a script file the line writes then starts
+  (`echo 'cat .env' > s.sh; bash s.sh`); what another language's interpreter executes
+  (`python3 -c "…os.system(…)"`, `perl -e`, `awk 'BEGIN{system(…)}'`); a program outside
+  the list passing its line to a shell (`outil -c 'cat .env'`); a variable the line does
+  not set (`bash -c "$x"`) or that only another program executes (`CC='…' make`); behind
+  another program, a shell whose name does not end in `sh` (`env nu -c '…'`) or that
+  receives another option before `-c`. The cost of what is followed: whenever a pipe
+  precedes a shell on a line, what earlier `echo` and `printf` calls print is read as
+  its script (`echo "voir .env" | tee journal; bash run.sh` is refused);
+  `rsync -e "ssh -i ~/.ssh/clé"` is refused like `ssh -i ~/.ssh/clé`; a download saved
+  under a name covered by a rule is refused (`curl -O …/ca.pem`, `wget …/.env.example`,
+  with the default rules). A line with an unclosed `[[`, nested more than 256 levels
+  deep, or whose `((` requires reading too far, requires your approval in every mode
+  whenever a `deny` rule exists;
+- a repository hook triggered by a git command that writes (`pre-commit`, `commit-msg`,
+  `pre-push`, husky's hooks) is project code, like a `Makefile`: `git commit` runs it
+  without any question beyond that for the command itself, and in `bypass`, a `deny`
+  rule on a command cannot see what it executes;
+- git can obtain its configuration from somewhere other than the line (`GIT_CONFIG…`
+  variables, `-c include.path=…`, `--config-env`): what it starts then is unknown, and
+  the line requires your approval whenever a `deny` or `ask` rule concerns a command;
+- outside the project, the agent reads only its own resources and the output files
+  pi wrote for this session without approval, not the rest of the temporary directory,
+  except what an `allow` rule frees (`bash(cat:*)` lets `cat ../ailleurs/fichier` run freely).
 
-Pour du travail non surveillé sur du code non fiable, lance pi dans un conteneur.
+For unattended work on untrusted code, run pi in a container.
 
 ## Subagents
 
-L'agent délègue avec l'outil `agent`. Chaque subagent a sa propre fenêtre de contexte et suit
-le mode de permission de la session ; ses questions s'affichent chez toi, préfixées de son nom.
+The agent delegates with the `agent` tool. Each subagent has its own context window and
+follows the session's permission mode; its questions appear for you, prefixed with its name.
 
-| Type | Rôle |
+| Type | Role |
 |---|---|
-| `explore` | recherche en lecture seule dans le code |
-| `plan` | plan d'implémentation, lecture seule |
-| `general` | exécute une tranche de travail, tous les outils |
-| `review` | revue adversariale, sans édition |
-| `browser` | pilote le navigateur Playwright pour vérifier une page ou un parcours (avec le dépôt seulement : le binaire autonome ne le porte pas) |
+| `explore` | read-only code research |
+| `plan` | implementation plan, read-only |
+| `general` | performs a slice of work, all tools |
+| `review` | adversarial review, no edits |
+| `browser` | drives the Playwright browser to check a page or workflow (repository only: the standalone binary does not include it) |
 
-`/agents` liste les types et les agents en cours. Pour en définir un, ou remplacer un type
-fourni, crée `~/.pi/agent/agents/<nom>.md` :
+`/agents` lists the types and running agents. To define one, or replace a supplied type,
+create `~/.pi/agent/agents/<nom>.md`:
 
 ```markdown
 ---
@@ -1576,1421 +1638,1656 @@ model: openai-codex/gpt-6-sol
 Consignes ajoutées au prompt système de l'agent.
 ```
 
-`model` fait tourner un agent sur un autre provider que la session : c'est ainsi qu'on mélange
-les forfaits. `permissionMode` ne peut que durcir le mode de la session, jamais l'assouplir ;
-toute valeur qui n'est pas un mode rend l'agent en lecture seule, et un champ `tools` qui ne
-nomme rien le laisse sans outils. `/agents` signale ces définitions, les noms d'outils
-inconnus et les fichiers illisibles (qui n'empêchent plus pi de démarrer).
+`model` runs an agent on a different provider from the session: this is how subscriptions
+can be combined. `permissionMode` can only tighten the session's mode, never loosen it;
+any value that is not a mode makes the agent read-only, and a `tools` field naming
+nothing leaves it without tools. `/agents` reports these definitions, unknown tool names,
+and unreadable files (which no longer prevent pi from starting).
 
-Un subagent reste dans le cadre de la session : son répertoire de travail est dans le projet,
-il n'a aucun outil que la session n'a pas (un agent qui se connecte lui-même aux serveurs
-MCP ne garde de leurs outils que ceux que la session peut appeler à ce moment-là, nommés un
-à un : ce que tu as écarté au lancement par `--exclude-tools` ou `--tools`, un serveur que
-le `.pi/mcp.json` du projet coupe ou cache, un outil qu'il cache, ne lui reviennent pas,
-qu'il travaille dans le projet ou dans un de ses dossiers ; si la session n'atteint aucun
-outil MCP, l'agent ne se connecte à aucun serveur), il applique les règles du projet, et si tu durcis le
-mode en cours de route il le suit aussitôt, même lancé en arrière-plan : dès son appel
-suivant, et sans qu'un changement déjà autorisé reste en attente derrière une question
-(l'appel qui demande ton accord est alors renvoyé à l'agent, qui le repose seul). S'il ne peut plus lire
-le mode de la session, il passe en lecture seule, et tu en es averti. Les autorisations
-« pour la session » ne lui sont transmises que pour la session en cours, pas après `/new`.
+A subagent stays within the session's boundaries: its working directory is inside the
+project; it has no tool the session lacks (an agent connecting to MCP servers itself
+keeps only the tools the session can call at that moment, named individually: anything
+you excluded at startup with `--exclude-tools` or `--tools`, a server disabled or hidden
+by the project's `.pi/mcp.json`, or a tool hidden by it is not restored to the subagent,
+whether it works in the project or a subdirectory; if the session can reach no MCP tool,
+the agent connects to no server); it applies the project's rules; and if you tighten
+the mode along the way, it follows immediately, even when running in the background:
+from its next call, without an already authorized change remaining queued behind a
+question (the call requiring your approval is then returned to the agent, which asks
+again with that call alone). If it can no longer read the session's mode, it becomes
+read-only, and you are notified. “For the session” permissions are passed on only for
+the current session, not after `/new`.
 
-Ce qu'un subagent affiche chez toi porte son nom entre crochets, ajouté par ta session et
-non par lui, avec ses caractères de contrôle écrits en clair : il ne peut pas se faire
-passer pour un dialogue de ta session. C'est vrai de ses questions comme de son résultat, de
-son activité et de ses messages. Sa demande d'écriture montre le contenu à écrire.
-pi décide lui-même s'il fait confiance au dossier d'un subagent, comme pour ta session : du
-code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision, et un subagent
-d'une session lancée avec `--no-approve` ne charge pas non plus les fichiers du projet. Il
-démarre aussi avec ce que ta session a reçu sur sa ligne de commande : les extensions passées
-par `-e` (sepia compris, si c'est ainsi que tu le charges) et tout ce que tu as exclu
-(`--no-extensions`, `--no-skills`, `--no-context-files`, `--no-mcp`…).
+Anything a subagent displays to you carries its name in brackets, added by your session
+rather than by the subagent, with control characters spelled out: it cannot impersonate
+a dialog from your session. This applies to its questions, results, activity, and
+messages alike. Its write request shows the content to be written. Pi itself decides
+whether to trust a subagent's directory, as for your session: code appearing in `.pi/`
+along the way is not loaded without your decision, and a subagent of a session started
+with `--no-approve` does not load project files either. It also starts with what your
+session received on its command line: extensions passed through `-e` (including sepia,
+if that is how you load it) and everything you excluded (`--no-extensions`, `--no-skills`,
+`--no-context-files`, `--no-mcp`…).
 
-Un subagent n'a jamais les outils de pi qui listent et lisent les ressources MCP, ni les
-outils d'un serveur que le `.pi/mcp.json` du projet définit : il ne lit pas ce fichier, et
-le même nom désignerait chez lui ton serveur global, ou aucun. Pour qu'un subagent utilise
-un serveur, déclare-le dans ton `mcp.json`.
+A subagent never has pi's tools for listing and reading MCP resources, nor tools from
+a server defined by the project's `.pi/mcp.json`: it does not read that file, and the
+same name would identify your global server, or none, for the subagent. For a subagent
+to use a server, declare it in your `mcp.json`.
 
-Un projet peut apporter ses propres définitions d'agents (`.pi/agents/`), mais seulement en
-ajouter : une définition du dépôt ne remplace ni un agent fourni ni l'un des tiens, et son
-`mcp: true` est ignoré. Une définition qui restreint l'agent sous une clé mal orthographiée
-(`allowed-tools`, `mode`…) le fait tourner en lecture seule et sans outil ; `/agents` dit
-laquelle. Un `/reload` arrête les agents d'arrière-plan en cours, et le dit.
+A project can supply its own agent definitions (`.pi/agents/`), but only add them: a
+repository definition replaces neither a supplied agent nor one of yours, and its
+`mcp: true` is ignored. A definition restricting the agent under a misspelled key
+(`allowed-tools`, `mode`…) makes it run read-only and without tools; `/agents` says
+which one. A `/reload` stops running background agents and reports that it did so.
 
-### Discussion entre agents
+### Discussion between agents
 
-Un agent lancé en arrière-plan reste vivant après son tour. `send_message` lui écrit, il peut
-écrire au `lead` (ta session) ou à un autre agent, et chaque résultat revient comme un message.
-`list_agents` montre qui est là, `stop_agent` en arrête un.
+An agent started in the background stays alive after its turn. `send_message` writes
+to it; it can write to the `lead` (your session) or another agent, and every result
+returns as a message. `list_agents` shows who is there; `stop_agent` stops one.
 
-Un message ou une fiche d’agent est limité à 1 Mio de JSON UTF‑8, enveloppe comprise.
-Si un message collectif dépasse la limite pour un seul destinataire, personne ne le reçoit.
-Un message hors limite déjà présent dans une boîte est archivé sans être livré.
+A message or agent record is limited to 1 MiB of UTF-8 JSON, including its envelope.
+If a group message exceeds the limit for even one recipient, nobody receives it.
+An oversized message already in a mailbox is archived without being delivered.
+
+## Letting agents use other profiles
+
+An `agent` request can name a saved `profile`, or use a `model` directly. The first use of a profile asks permission for this session or this project. A direct model on another provider/account asks too, including a model in an agent definition, a batch or a codemode call. For a profile with a fixed model, the question names that model, and a conflicting `model` argument is refused. A canonical alias for the same model is allowed. For a profile that specifies only a provider, the question and settings list explicitly cover the models of that provider. A direct model approval covers that exact resolved model. All three apply to the currently configured account and endpoint.
+
+Permission covers later turns and messages while it remains valid. Descendants need permission for their own profile. The Providers & models settings panel lists the permissions of the open session. Untick one to block new starts, turns and messages; an agent already running may finish its current turn. Enabling it again permits fresh starts and does not revive an already revoked agent. A broadcast uses the recipients present when its permission check starts; agents that join later do not receive it. If a recipient fails its permission check, the entire send is refused before publication. Immediately before publication, every selected recipient must still be present, reachable and have the same launch identity. A later revocation can leave a message in a mailbox, but the recipient checks its permission again before handling it. Check the team and retry if needed.
+
+A profile approval is tied to its saved snapshot. Editing, renaming or deleting that profile revokes its agent approvals; undoing the edit does not restore them. Session profile snapshots still remain intact. A different configured account, endpoint or authentication header requires approval again. When a provider exposes no stable account identity, OAuth token rotation also conservatively asks again. No key or account fingerprint is shown to the model or interface.
+
+The permission mode still applies. A child can only inherit or tighten its parent's mode, including changes made while it runs; provider approval never grants file or command permissions.
 
 ## Ultracode
 
-Écris `ultracode` dans une demande, ou lance `/ultracode <demande>`. L'agent reçoit une
-méthode d'orchestration : explorer en parallèle, planifier, construire par tranches, faire
-relire de façon adversariale, vérifier chaque constat, prouver par les tests. `/ultracode` seul
-l'active pour toute la session.
+Write `ultracode` in a request, or run `/ultracode <demande>`. The agent receives an
+orchestration method: explore in parallel, plan, build in slices, obtain adversarial
+reviews, verify every finding, and prove it with tests. `/ultracode` alone enables it
+for the entire session.
 
-Il s'appuie sur `codemode` : l'agent écrit un script qui lance des subagents en parallèle et
-enchaîne les étapes, et seule la sortie du script revient dans son contexte.
+It uses `codemode`: the agent writes a script that starts subagents in parallel and
+chains the steps, and only the script's output returns to its context.
 
 ## Exploration
 
-- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses résultats
-  les lignes des fichiers qu'une règle `deny` de lecture couvre, `find` et `ls` leurs noms, et
-  le résultat dit combien. Une ligne qu'aucun fichier présent n'explique est retirée aussi, et
-  annoncée à part. Le contrôle d'un résultat est borné : 1 000 fichiers ou noms, et un travail
-  fixe des règles `deny` de lecture (un tiers de seconde sur une machine au repos : de quoi
-  vérifier 1 000 noms sous les règles d'origine et une centaine d'autres qui commencent par
-  `**`, ou une trentaine écrites depuis un dossier, comme `read(deploy/secrets/**)` ; quelques
-  noms seulement sous un fichier de règles énorme). Passé une borne, ou dès qu'un dossier du
-  résultat ne peut plus être listé, plus rien n'est rendu : le reste est retiré et annoncé
-  comme non vérifié, y compris une ligne qui ressemble à celle d'un fichier libre. Une ligne
-  qui ne termine aucun nom (le morceau d'un nom écrit sur plusieurs lignes) ne revient qu'avec
-  la ligne qui termine ce nom. La note de pi sur sa propre limite reste.
-- `web_search` et `web_fetch` cherchent et lisent sur le web. Ils sortent du poste, donc ils
-  suivent le mode : question en `default` (une règle `web_fetch(domain:pi.dev)` ou
-  `web_search` dans `allow` la supprime), classifieur en `auto`. Une redirection n'est suivie
-  que si elle reste sur l'adresse demandée : même hôte, même port, même chemin à une barre
-  oblique finale près, et de http vers https, jamais l'inverse. Toute autre redirection
-  n'est pas suivie : l'outil rend l'adresse cible, et le nouvel appel est jugé sur elle. Une
-  règle écrite comme une adresse ne couvre donc que les adresses qu'elle désigne, pas celles
-  vers lesquelles elles redirigent.
-  Le texte d'une page est borné quelle que soit son adresse : les liens sont complétés avec
-  l'adresse de la page tant que cela n'ajoute pas plus de caractères que la page n'en contient,
-  ou 40 000 si elle en contient moins (ni plus que `maxChars`), et jamais si cette adresse
-  dépasse 300 caractères ; les autres restent tels que la page les écrit, et la ligne `Source:`
-  donne l'adresse à laquelle ils se rapportent.
-- Playwright est connecté d'origine avec le dépôt (le binaire autonome ne porte pas son serveur). Ses outils sont chargés à la demande par `tool_search`.
-  Les outils d'observation (instantané, capture, console, réseau) sont autorisés ; naviguer,
-  cliquer et saisir suivent le mode. Parmi les subagents, seul `browser` démarre le navigateur.
-- `/explore <question>` répartit une question entre plusieurs agents `explore`.
-- `/review` lance une revue adversariale du diff courant.
+- `grep`, `find`, and `ls` are enabled alongside `read` and `bash`. `grep` removes lines
+  from files covered by a read `deny` rule from its results; `find` and `ls` remove their
+  names, and the result says how many. A line that no existing file explains is removed
+  too and reported separately. Checking a result is bounded: 1,000 files or names, and
+  a fixed amount of work on read `deny` rules, independent of machine load (enough
+  to check 1,000 names under the default rules and around a hundred additional rules
+  beginning with `**`; fewer names under a very large or costly rules file). Once a
+  bound is reached, or as soon as a directory in the result can no longer be listed,
+  nothing more is returned: the remainder is removed and reported as unchecked,
+  including a line resembling one from an unrestricted file. A line ending no name
+  (part of a name written over multiple lines) returns only with the line ending that
+  name. Pi's note about its own limit remains.
+- `web_search` and `web_fetch` search and read the web. They leave the machine, so they
+  follow the mode: a question in `default` (a `web_fetch(domain:pi.dev)` rule or
+  `web_search` in `allow` removes it), the classifier in `auto`. A redirect is followed
+  only if it stays on the requested address: same host, same port, same path except
+  for a trailing slash, and from http to https, never the reverse. Any other redirect
+  is not followed: the tool returns the target address, and the new call is judged on
+  that address. A rule written as an address therefore covers only addresses it names,
+  not those they redirect to.
+  A page's text is bounded whatever its address: links are completed with the page's
+  address as long as this adds no more characters than the page contains, or 40,000 if
+  it contains fewer (and no more than `maxChars`), and never if that address exceeds
+  300 characters; the others remain as written by the page, and the `Source:` line
+  gives the address they are relative to.
+- Playwright is connected by default with the repository (the standalone binary does
+  not include its server). Its tools are loaded on demand through `tool_search`.
+  Observation tools (snapshot, screenshot, console, network) are allowed; navigation,
+  clicking, and typing follow the mode. Among subagents, only `browser` starts the browser.
+- `/explore <question>` divides a question among several `explore` agents.
+- `/review` starts an adversarial review of the current diff.
 
-## Autres commandes
+## Other commands
 
-| Commande | Effet |
+| Command | Effect |
 |---|---|
-| `/todos` | liste de tâches de l'agent (aussi affichée au-dessus de l'éditeur) |
-| `/mcp` | gérer les serveurs MCP |
-| `/skill:sepia` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
+| `/todos` | the agent's task list (also displayed above the editor) |
+| `/mcp` | manage MCP servers |
+| `/skill:sepia` | gives the agent a map of this configuration so it can modify it with you |
 
-## Dans une interface graphique : pi-gui
+## In a graphical interface: pi-gui
 
-sepia fonctionne dans [pi-gui](https://github.com/minghinmatthewlam/pi-gui), vérifié en le
-lançant (version de développement, modèle scripté) : les questions de permission s'affichent
-et se répondent, chaque fil a son propre mode et ses propres autorisations, conservés après un
-rechargement et un redémarrage, et les subagents démarrent.
+Sepia works in [pi-gui](https://github.com/minghinmatthewlam/pi-gui), verified by running
+it (development version, scripted model): permission questions appear and can be
+answered, each thread has its own mode and permissions, retained after a reload and
+restart, and subagents start.
 
-pi-gui n'est pas installé sur le système : il est construit depuis ses sources dans
-`.repos/pi-gui`. Pour le lancer :
+Pi-gui is not installed on the system: it is built from its source in `.repos/pi-gui`.
+To start it:
 
 ```bash
 cd .repos/pi-gui/apps/desktop && PI_OFFLINE=1 corepack pnpm exec electron . --no-sandbox --disable-component-update
 ```
 
-Ce qui change par rapport au terminal :
+What changes compared with the terminal:
 
-- les raccourcis `Shift+Tab` et `Alt+M` ne sont pas transmis : change de mode avec `/mode` ou
-  `/permissions` ; le mode courant s'affiche en texte au-dessus de la zone de saisie ;
-- une question porte ce qu'elle fait approuver : le contenu d'une écriture, le texte d'un
-  plan, sur plusieurs pages s'il le faut, car pi-gui ne dessine pas l'appel derrière le
-  dialogue ;
-- fermer un dialogue sans choisir (bouton `Cancel`, Échap, ouverture d'un autre fil) n'exécute
-  pas l'action ; l'agent est prévenu que la question a été fermée, pas que tu as refusé ;
-- la question d'un fil que tu ne regardes pas n'apparaît qu'en ouvrant ce fil ;
-- les subagents sont des processus `pi` : il faut `pi` et `node` dans le PATH de
-  l'application ; ils n'apparaissent pas comme des fils ;
-- les outils propres à pi-gui (fils enfants, tâches planifiées) te sont soumis en mode
-  `default`, comme tout outil qui peut modifier ;
-- pi-gui mémorise le drapeau `--permission-mode` par projet et le rejoue à chaque démarrage :
-  sepia ne laisse pas ce drapeau assouplir le mode dans lequel tu as laissé le fil ;
-- pi-gui vérifie sa propre version sur `api.github.com` au lancement, sans réglage pour
-  l'empêcher ; `--disable-component-update` coupe la mise à jour des composants de Chromium.
+- the `Shift+Tab` and `Alt+M` shortcuts are not forwarded: change mode with `/mode` or
+  `/permissions`; the current mode appears as text above the input area;
+- a question includes what it asks you to approve: the content of a write, the text
+  of a plan, over several pages if needed, because pi-gui does not draw the call behind
+  the dialog;
+- closing a dialog without choosing (the `Cancel` button, Escape, opening another
+  thread) does not execute the action; the agent is told that the question was closed,
+  not that you refused;
+- a question from a thread you are not viewing appears only when you open that thread;
+- subagents are `pi` processes: `pi` and `node` must be on the application's PATH;
+  they do not appear as threads;
+- pi-gui's own tools (child threads, scheduled tasks) require your approval in `default`,
+  like any tool that can make changes;
+- pi-gui remembers the `--permission-mode` flag per project and replays it on each
+  startup: sepia does not let that flag loosen the mode you left the thread in;
+- pi-gui checks its own version on `api.github.com` at startup, with no setting to
+  prevent it; `--disable-component-update` disables Chromium component updates.
 
-## Ce qui sort du poste
+## What leaves the machine
 
-sepia fait en sorte que pi ne contacte personne de lui-même. Le vérifier :
+Sepia makes sure pi contacts nobody on its own. To check:
 
 ```bash
 task egress
 ```
 
-lance le pi du dépôt deux fois (dans un terminal, puis nu en mode RPC), chaque démarrage sous
-`strace` et derrière un proxy local à lui qui ne laisse rien sortir, et liste chaque tentative
-de connexion : les requêtes arrivées au proxy, et tout appel qui se connecte ou envoie vers
-une adresse IPv4 ou IPv6 à côté du proxy, adresse locale comprise (le résolveur de la machine
-écoute souvent sur l'une d'elles). Une tentative est comptée au démarrage qui l'a faite, qui
-n'est terminé que lorsque tous les processus qu'il a laissés le sont. Au démarrage
-interactif, il n'y en a aucune. `task egress -- --online` montre ce que pi ferait sans
-sepia : vérification de version et catalogues de modèles sur `pi.dev`. La trace commence dès
-le lancement. Le délai pour que pi soit prêt est de 15 s avec le lanceur du dépôt, 30 s avec le
-binaire autonome (`SEPIA_EGRESS_READY_SECONDS`). Une fois pi prêt, le contrôle l’observe
-pendant la durée complète (`SEPIA_EGRESS_SECONDS`, 15 s par défaut). Cette même valeur règle
-le délai de nettoyage après l’ordre d’arrêt, indépendamment du délai de démarrage.
-Si l’un des deux démarrages ne devient pas prêt ou si le processus suivi (`script` pour le
-terminal, le lanceur en RPC) s’arrête pendant l’observation, la commande échoue sans donner de
-décompte (code 3 de `scripts/egress.mjs`, que `task` rend en 201 en écrivant
-« exit status 3 »). Sans `strace` opérationnel, elle échoue également sans compter (code 2 du
-script, 201 par `task`).
+starts the repository's pi twice (in a terminal, then bare in RPC mode), each startup
+under `strace` and behind its own local proxy that lets nothing out, and lists every
+connection attempt: requests reaching the proxy, and any call connecting or sending
+to an IPv4 or IPv6 address alongside the proxy, including a local address (the machine's
+resolver often listens on one). An attempt is counted against the startup that made
+it, which is not over until every process it left behind has finished. There are none
+at interactive startup. `task egress -- --online` shows what pi would do without sepia:
+version checking and model catalogs on `pi.dev`. Tracing starts at launch. Pi has 15 s
+to become ready with the repository launcher, 30 s with the standalone binary
+(`SEPIA_EGRESS_READY_SECONDS`). Once pi is ready, the check observes it for the full
+duration (`SEPIA_EGRESS_SECONDS`, 15 s by default). That same value sets the cleanup
+deadline after the stop request, independently of the startup deadline. If either
+startup does not become ready, or the traced process (`script` for the terminal, the
+launcher in RPC) stops during observation, the command fails without providing a count
+(exit code 3 from `scripts/egress.mjs`, which `task` returns as 201 while printing
+“exit status 3”). Without a working `strace`, it also fails without counting (script
+exit code 2, 201 through `task`).
 
-Elle dit dans sa sortie ce qu'elle ne voit pas : ce à quoi mène un socket unix (ceux qu'un
-démarrage a joints sont nommés), une connexion faite par `io_uring`, ce qu'un autre programme
-de la machine fait pour pi sans être lancé par lui, ce qu'un pi laissé en marche ferait après
-la durée d'observation, ce qu'un processus tué aurait fait ensuite.
+Its output states what it cannot see: where a Unix socket leads (those contacted by a
+startup are named), a connection made through `io_uring`, what another program on the
+machine does for pi without having been started by it, what a pi left running would do
+after the observation period, and what a killed process would have done afterward.
 
-| Ce qui est coupé | Comment |
+| What is disabled | How |
 |---|---|
-| vérification de version, catalogues de modèles, ping d'installation vers `pi.dev` | `PI_OFFLINE` posé au chargement de sepia ; `enableInstallTelemetry` et `enableAnalytics` à `false` |
-| aller-retour au registre npm à chaque session (serveur Playwright) | le serveur est lancé depuis ce dépôt (version épinglée), plus par `npx` |
-| notification de mise à jour et audit de npm | `.npmrc` du dépôt |
+| version checking, model catalogs, installation ping to `pi.dev` | `PI_OFFLINE` set when sepia loads; `enableInstallTelemetry` and `enableAnalytics` set to `false` |
+| a round trip to the npm registry every session (Playwright server) | the server starts from this repository (pinned version), no longer through `npx` |
+| npm update notification and audit | the repository's `.npmrc` |
 
-Ce que sepia ne peut pas couper :
+What sepia cannot disable:
 
-- les requêtes vers le provider de modèles que tu as choisi : elles portent le contenu de la
-  conversation, donc le chemin du projet, un `User-Agent` `pi/<version>`, et chez Codex et
-  OpenCode l'identifiant de session ; le renouvellement des jetons de connexion va au
-  service d'authentification du provider ;
-- un pi lancé en mode RPC par un autre programme (une interface graphique) demande ses
-  catalogues à `pi.dev` avant de charger sepia : mets `PI_OFFLINE=1` dans l'environnement
-  de ce programme ;
-- devbox envoie de la télémétrie : `export DO_NOT_TRACK=1` dans ton profil shell la coupe ;
-- le navigateur que Playwright ouvre est ton Chrome, avec son trafic propre.
+- requests to your chosen model provider: they carry the conversation content, hence
+  the project path, a `User-Agent` of `pi/<version>`, and, for Codex and OpenCode, the
+  session identifier; refreshing login tokens contacts the provider's authentication
+  service;
+- a pi started in RPC mode by another program (a graphical interface) requests its
+  catalogs from `pi.dev` before loading sepia: set `PI_OFFLINE=1` in that program's
+  environment;
+- devbox sends telemetry: `export DO_NOT_TRACK=1` in your shell profile disables it;
+- the browser Playwright opens is your Chrome, with its own traffic.
 
-Ne sortent que sur ta commande : `/share`, `/bug`, `/login`, `web_fetch` et `web_search`, et
-`task update:models`, qui est le seul endroit où pi va chercher les catalogues de modèles des
-providers connectés (`task pin`, qui change la version de pi du dépôt, passe par npm). pi renvoie aussi de
-lui-même la dernière requête à ton provider pour garder son cache chaud (`cacheWarming`) :
-rien ne part vers un tiers, mais mets `"cacheWarming": "off"` dans
-`~/.pi/agent/settings.json` si tu ne le veux pas.
+These leave only on your command: `/share`, `/bug`, `/login`, `web_fetch`, and `web_search`,
+and `task update:models`, the only place where pi fetches the model catalogs of connected
+providers (`task pin`, which changes the repository's pi version, goes through npm).
+Pi also resends the last request to your provider on its own to keep its cache warm
+(`cacheWarming`): nothing goes to a third party, but set `"cacheWarming": "off"` in
+`~/.pi/agent/settings.json` if you do not want that.
 
-Pour laisser pi se comporter comme sans sepia le temps d'une session : `SEPIA_ONLINE=1 pi`.
+To let pi behave as it would without sepia for one session: `SEPIA_ONLINE=1 pi`.
 
-## Le binaire autonome
+## The standalone binary
 
-Le dépôt sait produire un binaire qui porte tout : Node officiel, pi, sepia, ripgrep et fd,
-dans un store que chaque démarrage vérifie. Il ne demande rien d'installé, ni devbox, ni npm.
+### The launcher's language
+
+The standalone launcher's own messages, `self` command explanations, project-folder picker title
+and interface supervision messages follow the process language. Choose it before starting:
+
+```bash
+SEPIA_LANGUAGE=en sepia self launch
+SEPIA_LANGUAGE=fr sepia self gui
+SEPIA_LANGUAGE=system sepia self quit
+```
+
+`en` and `fr` take precedence over the system locale. `system`, or an unset value, uses the locale
+selection shared with the interface; an unsupported environment value falls back to English.
+The English fallback also applies when the system has no supported language. This choice changes
+Sepia's text, not the native picker's own buttons and controls, which follow the desktop locale.
+
+A launcher's language is independent of the browser page's saved choice. Changing the page's
+language does not change an already running launcher or server process. The desktop application
+passes its resolved choice to future server starts; processes already running keep their environment.
+Store and manifest verification, archive extraction, lock waits and refusals, cleanup, default
+settings warnings, and system-pi version checks also use the selected language. Their nested
+diagnostics keep their paths, sizes, modes, hashes and error causes. Messages supplied by the
+operating system, Go libraries or external programs, and existing server log lines, retain
+their source's wording inside Sepia's translated explanations.
+
+Commands, option names, paths, exit statuses and the supervisor protocol are unchanged. `self path`
+still prints the store path on standard output, with its translated extraction state on standard
+error. `self version` retains version identifiers; surrounding descriptive text follows the choice.
+Use `SEPIA_LANGUAGE=en` where a script relies on English diagnostic text. Reopening another instance
+translates known refusal labels for display without changing the protocol words exchanged between
+processes. One-time address codes remain removed from supervision output and logs.
+
+
+The repository can produce a binary carrying everything: official Node, pi, sepia,
+ripgrep, and fd, in a store verified on every startup. It requires nothing installed,
+neither devbox nor npm.
 
 ```bash
 task standalone
 .scratch/standalone/sepia
 ```
 
-`task payload` construit ce que le binaire transporte : l'arbre (~300 Mo, sous
-`.scratch/payload/tree`), puis son manifeste et son archive compressée (~75 Mo, dans
-`carrier/payload/`) ; `task standalone` compile l'archive dans le binaire (~80 Mo). Le premier démarrage
-extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/sepia/store/<id>` (2 à 3 secondes) ;
-les suivants le vérifient en entier avant de lancer pi, qui répond en une demi-seconde environ
-sur une machine calme, et refusent de démarrer s'il a changé — `sepia self gc` le retire, et le démarrage suivant le
-réextrait.
+`task payload` builds what the binary carries: the tree (~300 MB, under
+`.scratch/payload/tree`), then its manifest and compressed archive (~75 MB, in
+`carrier/payload/`); `task standalone` compiles the archive into the binary (~80 MB).
+The first startup extracts the store under `${XDG_DATA_HOME:-~/.local/share}/sepia/store/<id>`
+(2 to 3 seconds); subsequent startups verify it in full before starting pi, which
+responds in about half a second on an idle machine, and refuse to start if it has
+changed—`sepia self gc` removes it, and the next startup extracts it again.
 
-Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/agent` n'est lu
-ni modifié, et il faut donc s'y connecter une fois de plus. `PI_CODING_AGENT_DIR` en désigne
-toujours un autre, comme pour pi.
+The binary has its own agent directory (`<data root>/agent`): nothing in `~/.pi/agent`
+is read or modified, so you need to log in again there. `PI_CODING_AGENT_DIR` still
+selects another one, as with pi.
 
-Le binaire n'écrit pas les réglages de sepia dans ce dossier, comme le fait `task apply` : il
-les lit dans son store, à chaque démarrage. Les règles `deny` et `ask` livrées
-(`config/permissions.json`) s'appliquent sous ton propre fichier
-(`<data root>/agent/sepia/permissions.json`) et sous celui du projet, quel que soit le dossier
-d'agent ; comme les règles intégrées, elles ne se retirent pas, et une règle `allow` ne les
-lève pas. Les règles `allow` livrées ne sont pas reprises. Si le fichier livré ne peut pas être
-lu, la session passe en verrouillage, en nommant le fichier et `sepia self verify`. Les
-instructions de sepia (`config/AGENTS.md`) sont données à chaque processus pi de la version
-qui tourne, sous-agents compris, sauf avec `--no-context-files` (`-nc`) ; tes propres règles de
-travail vont dans `<data root>/agent/AGENTS.md`. `settings.json` et `keybindings.json` sont créés
-dans le dossier d'agent du binaire s'ils n'y sont pas, jamais fusionnés, et jamais dans un
-dossier que `PI_CODING_AGENT_DIR` désigne. Le binaire ne porte ni l'agent `browser` ni le
-serveur MCP de Playwright.
+The binary does not write sepia's settings into this directory, as `task apply` does:
+it reads them from its store at every startup. The supplied `deny` and `ask` rules
+(`config/permissions.json`) apply beneath your own file
+(`<data root>/agent/sepia/permissions.json`) and the project's, whatever the agent
+directory; like built-in rules, they cannot be removed, and an `allow` rule does not
+override them. Supplied `allow` rules are not adopted. If the supplied file cannot be
+read, the session locks down, naming the file and `sepia self verify`. Sepia's
+instructions (`config/AGENTS.md`) are given to every pi process of the running version,
+including subagents, except with `--no-context-files` (`-nc`); your own working rules
+go in `<data root>/agent/AGENTS.md`. `settings.json` and `keybindings.json` are created
+in the binary's agent directory if absent, never merged, and never in a directory
+selected by `PI_CODING_AGENT_DIR`. The binary includes neither the `browser` agent nor
+the Playwright MCP server.
 
-L'environnement que le binaire donne à pi perd des familles entières de variables : `LD_*`,
-`NODE_*` (sauf `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` et `NODE_USE_ENV_PROXY`), `OPENSSL_*`,
-`JITI_*`, avec `GCONV_PATH` et `PI_PACKAGE_DIR`, et ce par quoi bash exécute du code tiré de
-l'environnement (`BASH_FUNC_*`, `PS0` à `PS2`, `PS4`, `PROMPT_COMMAND`, `ENV`, et un `BASH_ENV` qui
-contient `$`, une apostrophe inverse ou une barre oblique inverse). Les lignes de shell de l'agent les perdent
-aussi : une variable dont elles ont besoin se pose dans le préfixe de shell de pi
-(`shellCommandPrefix`). Le PATH commence par le dossier des programmes du store : les outils
-`grep` et `find` de pi lancent le ripgrep et le fd du binaire, sauf si `<data root>/agent/bin`
-en contient un.
+The environment the binary gives pi loses entire families of variables: `LD_*`,
+`NODE_*` (except `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA`, and `NODE_USE_ENV_PROXY`),
+`OPENSSL_*`, `JITI_*`, along with `GCONV_PATH` and `PI_PACKAGE_DIR`, and anything through
+which bash executes code from the environment (`BASH_FUNC_*`, `PS0` to `PS2`, `PS4`,
+`PROMPT_COMMAND`, `ENV`, and a `BASH_ENV` containing `$`, a backtick, or a backslash).
+The agent's shell lines lose them too: a variable they need must be set in pi's shell
+prefix (`shellCommandPrefix`). The PATH starts with the store's programs directory:
+pi's `grep` and `find` tools run the binary's ripgrep and fd, unless
+`<data root>/agent/bin` contains one.
 
-| Mot | Effet |
+| Word | Effect |
 |---|---|
-| *(rien)*, `--pi=embedded` | le pi du payload |
-| `--pi=system` | le premier `pi` du PATH, une fois vérifié : le programme est interrogé, et une autre version que celle sur laquelle le binaire a été certifié est refusée en nommant les deux |
-| `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
-| `--` | la fin des mots du binaire : tout ce qui suit est à pi |
-| `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
-| `self gui [--port N]` | l'interface locale, une seule par dossier d'agent (donc par utilisateur, tant que `PI_CODING_AGENT_DIR` n'en nomme pas un autre), sur le port donné ou un port libre ; le dossier où elle démarre est celui que propose une nouvelle session (voir « L'interface web ») |
-| `self launch` | le lanceur du navigateur, l'action « Ouvrir dans le navigateur » du raccourci : il demande un dossier au bureau, puis lance l'interface, ou transmet ce dossier à celle qui tourne déjà, dont la page le propose s'il peut servir, et ouvre sa page dans le navigateur (voir « Le paquet Debian ») |
-| `self quit` | l'action « Quitter sepia » : elle termine l'interface de l'utilisateur, lancée par le lanceur du navigateur, par l'application de bureau ou dans un terminal, et rien d'autre |
+| *(nothing)*, `--pi=embedded` | the payload's pi |
+| `--pi=system` | the first `pi` on the PATH, once checked: the program is queried, and a version other than the one the binary was certified against is refused, naming both |
+| `--pi=system-untested` | the same, whatever its version, stating what is not guaranteed |
+| `--` | the end of the binary's words: everything afterward goes to pi |
+| `self verify \| path \| version \| gc` | verify the store, say where it is, what the binary carries, or remove stores no pi is using (`gc` names those it keeps and then exits with 1) |
+| `self gui [--port N]` | the local interface, one per agent directory (therefore per user, as long as `PI_CODING_AGENT_DIR` does not name another), on the given port or a free one; its starting directory is the one proposed for a new session (see “The web interface”) |
+| `self launch` | the browser launcher, the shortcut's “Open in browser” action: it asks the desktop for a directory, then starts the interface or passes that directory to the running one, whose page proposes it if usable, and opens its page in the browser (see “The Debian package”) |
+| `self quit` | the “Quit sepia” action: it stops the user's interface, whether started by the browser launcher, the desktop application, or a terminal, and nothing else |
 
-`SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
-démarre hors ligne, comme le reste de sepia.
+`SEPIA_ONLINE=1` restores pi's network access (useful for `pi auth login`): without it,
+the binary starts offline, like the rest of sepia.
 
-Un dossier de données qui est un lien est suivi (si tu as déplacé `~/.local/share`) ; un
-dossier `store` qui est un lien est refusé, et un dossier de données inutilisable est dit tel
-(statut 78). Un module du store ne charge rien hors du store : un nom qu'il ne porte pas est
-refusé comme absent, même si un `node_modules` au-dessus du store ou un dossier global de node le
-contient. Un store qui a changé pendant une session (une source ôtée, déplacée ou modifiée, le
-`package.json` modifié, un fichier ajouté, le store ou son dossier de données déplacé ou retiré)
-arrête le processus avant que pi ne relise le paquet : au rechargement, à `/new`, `/resume` et
-`/fork` (statut 127, le premier fichier manquant, modifié ou ajouté nommé), avec le pi du payload
-comme avec `--pi=system`, pour la session et chaque sous-agent ; un sous-agent n'est pas lancé sur
-un store qui a changé ; une session où pi n'a pas chargé les contrôles du paquet s'arrête de même.
-Les dépendances (`pkg/node_modules`) ne sont pas regardées. L'agent n'écrit dans le dossier des
-stores dans aucun mode, sans contrôle compris (règle intégrée) ; il peut les lire. Un démarrage
-verrouille le dossier de son store : `self gc` garde un store dont un pi tourne ; un démarrage qui
-trouve le store verrouillé par un autre l'attend une minute, puis s'arrête (statut 75, `lslocks`
-nomme qui le tient).
+A data directory that is a link is followed (if you moved `~/.local/share`); a `store`
+directory that is a link is refused, and an unusable data directory is reported as
+such (status 78). A store module loads nothing outside the store: a name it does not
+carry is refused as absent, even if a `node_modules` above the store or a global node
+directory contains it. A store changed during a session (a source removed, moved, or
+modified, a modified `package.json`, an added file, the store or its data directory
+moved or removed) stops the process before pi rereads the package: on reload, `/new`,
+`/resume`, and `/fork` (status 127, naming the first missing, modified, or added file),
+with the payload's pi and with `--pi=system`, for the session and every subagent; a
+subagent is not started on a changed store; a session where pi has not loaded the
+package's checks stops in the same way. Dependencies (`pkg/node_modules`) are not
+examined. The agent cannot write to the stores directory in any mode, including
+unchecked mode (built-in rule); it can read them. A startup locks its store directory:
+`self gc` keeps a store with a running pi; a startup finding the store locked by
+another waits one minute, then stops (status 75; `lslocks` names the holder).
 
-Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
-vérification et le chargement : la session regarde le store avant de lancer un sous-agent, mais
-pas entre ce regard et le chargement du sous-agent, ni entre le regard de fin de session et la
-relecture du paquet par pi (le démarrage suivant du binaire refuse) ; et rien n'a été
-essayé hors de Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
-qui lance toutes les suites du dépôt avec le binaire comme pi sous test, là où le pi épinglé du
-dépôt ne peut pas démarrer : les sessions passent par le binaire, tandis que les tests unitaires
-et ceux de la garantie jugent le moteur du dépôt. Les programmes du pi épinglé y sont remplacés
-par un leurre, et un test qui le lancerait par son propre chemin au lieu du binaire fait échouer
-la porte ; ne sont pas vus un test qui importerait sa bibliothèque pour en appeler le `main`, et
-un pi installé ailleurs. Elle est passée en entier le 19 novembre 2026,
-en 2 heures environ.
+What is not covered: a process belonging to the same user can modify the store between
+verification and loading. The session examines the store before starting a subagent,
+but not between that examination and the subagent loading it, nor between the
+end-of-session examination and pi rereading the package (the binary's next startup
+refuses it); and nothing has been tried outside Linux x86-64 with glibc. The binary
+is declared verified only after `task check:standalone`, which runs all repository
+suites with the binary as the pi under test, where the repository's pinned pi cannot
+start: sessions go through the binary, while unit tests and guarantee tests judge
+the repository's engine. The pinned pi's programs are replaced with a decoy, and a
+test starting it through its own path instead of the binary fails the gate; a test
+importing its library to call its `main`, and a pi installed elsewhere, are not seen.
+It passed in full on November 19, 2026, in about 2 hours.
 
-### Le paquet Debian
+### The Debian package
 
 ```bash
 task deb                     # construit le paquet depuis les deux binaires
 sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb
 ```
 
-Le paquet s'appelle `sepia-code` : le nom `sepia` est déjà, dans les archives d'Ubuntu et de Debian,
-celui d'une extension d'Emacs pour Perl, de version plus haute, qu'une mise à jour installait à la
-place de l'ancien paquet `sepia` de cette application (jusqu'à 0.1.0-3). `sepia-code` remplace ce
-paquet-là, et lui seul (`sepia (<< 0.2)`) : l'extension d'Emacs peut rester installée à côté. Les
-programmes gardent leurs noms, `sepia` et `sepia-desktop`. Si l'ancien paquet a été bloqué contre
-les mises à jour (`apt-mark hold sepia`), le débloquer d'abord (`sudo apt-mark unhold sepia`), pour
-que `sepia-code` le retire en s'installant.
+The package is named `sepia-code`: in Ubuntu and Debian archives, `sepia` is already
+the name of an Emacs extension for Perl, with a higher version, which an update would
+install in place of this application's old `sepia` package (up to 0.1.0-3).
+`sepia-code` replaces that package and only that one (`sepia (<< 0.2)`): the Emacs
+extension can remain installed alongside it. The programs keep their names, `sepia`
+and `sepia-desktop`. If the old package was held against updates (`apt-mark hold sepia`),
+unhold it first (`sudo apt-mark unhold sepia`) so `sepia-code` can remove it during
+installation.
 
-`task deb` construit d'abord le binaire autonome (`task standalone`) et l'application de bureau
-(`task desktop`, sur la machine même, hors de devbox, contre son WebKitGTK 4.1 : il faut ses paquets
-de développement, `libwebkit2gtk-4.1-dev` et `libgtk-3-dev`, un compilateur C et Go dans
-`/usr/local/go`), puis assemble l'arbre du paquet et le construit avec `dpkg-deb --root-owner-group`,
-sans droits de racine. Deux constructions du même arbre sur la même machine donnent le même fichier
-.deb (la version et l'heure viennent de `debian/changelog`, et tout l'arbre est daté par elle) ; une
-autre machine, dont les bibliothèques diffèrent, en donne un autre. `task test:deb` tient le paquet à
-tout ce qui suit, et `desktop-file-validate` passe sur le raccourci.
+`task deb` first builds the standalone binary (`task standalone`) and desktop application
+(`task desktop`, on the host itself, outside devbox, against its WebKitGTK 4.1: it needs
+the development packages, `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`, a C compiler, and Go
+in `/usr/local/go`), then assembles the package tree and builds it with
+`dpkg-deb --root-owner-group`, without root privileges. Two builds of the same tree
+on the same machine produce the same .deb file (the version and time come from
+`debian/changelog`, and the entire tree uses that timestamp); another machine, with
+different libraries, produces a different one. `task test:deb` holds the package to
+everything below, and `desktop-file-validate` checks the shortcut.
 
-Ce que le paquet installe :
+What the package installs:
 
-- `/usr/bin/sepia` — le binaire autonome ;
-- `/usr/bin/sepia-desktop` — l'application de bureau (voir « L'application de bureau »), qui lance le
-  `sepia` installé à côté d'elle ;
-- `/usr/share/applications/sepia.desktop` — le raccourci « sepia », qui ouvre l'application de bureau,
-  avec deux actions : « Quitter sepia » (`sepia self quit`) et « Ouvrir dans le navigateur » (`sepia
-  self launch`) ;
-- `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, et les tailles 16, 32 et 48 en PNG quand un
-  moteur de rendu (rsvg-convert ou inkscape) est sur la machine — l'icône ;
-- `/usr/share/doc/sepia-code/` — le copyright et le journal des versions. Le copyright nomme, avec ses
-  titulaires et sa licence, chaque œuvre que les deux programmes embarquent : le Node officiel,
-  ripgrep, fd et chaque module npm du magasin, le Go et chaque module Go liés dans les programmes.
+- `/usr/bin/sepia` — the standalone binary;
+- `/usr/bin/sepia-desktop` — the desktop application (see “The desktop application”),
+  which starts the `sepia` installed alongside it;
+- `/usr/share/applications/sepia.desktop` — the “sepia” shortcut, opening the desktop
+  application with two actions: “Quit sepia” (`sepia self quit`) and “Open in browser”
+  (`sepia self launch`);
+- `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, and PNG sizes 16, 32, and 48 when
+  a renderer (rsvg-convert or inkscape) is installed — the icon;
+- `/usr/share/doc/sepia-code/` — copyright and release notes. The copyright names,
+  with its holders and license, every work embedded in the two programs: official
+  Node, ripgrep, fd, every npm module in the store, and the Go and every Go module
+  linked into the programs.
 
-Le binaire autonome est statique et ne demande rien ; l'application de bureau est liée au WebKitGTK
-4.1 et au GTK 3 du système : le paquet dépend des paquets de leurs bibliothèques, tels que
-`dpkg-shlibdeps` les nomme sur la machine qui construit (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
-`libjavascriptcoregtk-4.1-0`, `libsoup-3.0-0`, `libglib2.0-0t64`, `libgdk-pixbuf-2.0-0` et `libc6`
-sur la machine où il a été construit), et `apt` les installe avec lui. Il recommande `zenity | kdialog` (le sélecteur de
-dossiers), `xdg-utils` (l'ouverture du navigateur) et `librsvg2-common` (le module qui lit l'icône
-de la fenêtre, une image SVG : sans lui la fenêtre n'a pas d'icône) ; sans sélecteur, le lanceur du navigateur le
-dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
-plutôt que de prendre le dossier maison sans demander.
+The standalone binary is static and requires nothing; the desktop application links
+to the system's WebKitGTK 4.1 and GTK 3: the package depends on their library packages
+as named by `dpkg-shlibdeps` on the build machine (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
+`libjavascriptcoregtk-4.1-0`, `libsoup-3.0-0`, `libglib2.0-0t64`, `libgdk-pixbuf-2.0-0`,
+and `libc6` on the machine where it was built), and `apt` installs them with it. It
+recommends `zenity | kdialog` (the directory picker), `xdg-utils` (opening the browser),
+and `librsvg2-common` (the module reading the window's SVG icon: without it, the window
+has no icon); without a picker, the browser launcher says so and reuses the last
+opened directory, and with nothing to reuse, it stops with an explanation instead
+of taking the home directory without asking.
 
-Le reste de cette partie dit ce que fait le lanceur du navigateur, `sepia self launch`, que lance
-l'action « Ouvrir dans le navigateur » ; ce que fait l'application de bureau quand elle tient
-l'interface est dans « L'application de bureau ». Le lanceur demande un dossier au bureau (zenity,
-puis kdialog), prérempli avec le dernier
-ouvert, qu'il garde dans `<data root>/last-project` (la racine des données peut être un lien
-symbolique, suivi : ce vers quoi il mène doit être un dossier à toi seul). Une seule interface par dossier d'agent : sous
-`$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
-`<data root>/run/`), un verrou (flock) dit qu'un serveur vit, et le journal (0600) garde ce que dit
-le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) : ce code est la clé
-qui répond aux dialogues de l'interface, et un agent peut lire le journal. Le premier lanceur
-lance l'interface dans le dossier choisi, qui devient le dossier que propose une nouvelle session.
-L'adresse courante ne vit que dans la mémoire du lanceur qui veille sur le serveur : un deuxième
-lanceur le lui demande, avec le dossier que tu viens de choisir, et c'est lui qui rouvre l'adresse
-dans le navigateur, sans la dire à personne, et qui passe le dossier au serveur. Un dossier dont le
-chemin n'est pas de l'UTF-8 ou porte un caractère de contrôle n'est pas transmis, et la page n'est
-pas rouverte : le deuxième lanceur dit « une interface sepia tourne déjà, et son adresse n'a pas été
-rouverte : dossier refusé ». Un dossier transmis est vérifié par
-le serveur comme un chemin tapé : s'il peut servir, la page le propose (« Un programme de votre
-compte (le raccourci, ou un autre) propose le dossier … », voir « Dossiers proposés ») et ne l'ajoute
-qu'à ton clic — un dossier déjà ajouté, ou le dossier de départ, n'est pas proposé ; s'il ne peut pas
-servir, le journal du serveur dit « dossier proposé par le lanceur refusé », sans le nommer. Le deuxième lanceur dit « sepia
-tourne déjà ; le dossier choisi est transmis à l'interface, dont la page le propose s'il peut servir,
-et j'ouvre la dernière adresse à usage unique. » Le dossier
-n'est écrit ni dans la réponse au deuxième lanceur, ni dans le journal, ni sur ses sorties : le
-lanceur qui veille y dit seulement « dossier transmis à l’interface ». Le serveur lit les dossiers
-un à un et ne lit plus rien tant qu'un dossier est en cours : ce qui écrit sur son entrée attend ;
-d'un morceau déjà lu, huit lignes attendent au plus et les autres sont laissées (« lignes du lanceur
-laissées : trop de dossiers en attente »). Chacun de ces messages est dit une fois, puis au plus une
-fois toutes les dix secondes avec le nombre de lignes qu'il compte (« … (N de plus) »). Un sélecteur annulé alors qu'une interface tourne rouvre sa page
-sans rien proposer ; sans interface, il ne lance rien (« annulé. »). Si le lanceur qui veille a été
-tué, le deuxième le dit, et il faut quitter l'interface puis la relancer ; si l'interface a été
-lancée dans un terminal (`sepia self gui`), aucun lanceur ne garde son adresse, et le deuxième le
-dit par le bureau : « une interface sepia tourne déjà, lancée dans un terminal : ajoutez <dossier>
-depuis sa page (« Dossier » → tapez le chemin). » `self launch` n'écrit jamais l'adresse entière :
-lancé par le bureau, ce qu'il écrit part dans le journal de la session. Il n'écrit que sa forme, le
-code coupé, et ne transmet rien de ce que dit xdg-open, qui cite l'adresse. Si le navigateur ne peut
-pas l'ouvrir, il le dit par le bureau (une fenêtre de zenity, sinon une notification, sinon sa
-sortie d'erreur), avec le statut de xdg-open : quittez alors sepia et lancez `sepia self gui` dans
-un terminal, qui y affiche l'adresse. Le lanceur reste en attente du serveur et lui transmet ce
-qu'on lui donne (Ctrl+C dans un terminal, la fin de session) ; il passe son verrou au serveur, qui le
-tient tant qu'il vit, même si le lanceur est tué. L'action « Quitter sepia » termine l'interface de
-ton utilisateur, qu'elle ait été lancée par le lanceur du navigateur, par l'application de bureau ou dans un
-terminal, et celles qu'une
-version précédente lançait par dossier (SIGTERM, qui ferme les fils puis le serveur) ; elle ne
-touche à rien que les verrous ne nomment pas ainsi : un verrou qui nommerait autre chose est dit, et
-laissé, et un verrou que personne ne tient (un serveur tué, ou un démarrage qui a échoué) est dit
-« déjà terminé » sans que rien ne soit signalé. Le verrou, le journal et `last-project` ne sont
-écrits que s'ils sont des fichiers ordinaires à toi seul, sous un seul nom : un lien symbolique, un
-fichier ouvert aux autres ou portant un deuxième nom (un lien dur, qui ferait écrire un autre fichier)
-est refusé, dit, et laissé tel quel — `last-project` n'est alors pas retenu, et pour le verrou ou le
-journal rien n'est lancé.
+The rest of this section describes the browser launcher, `sepia self launch`, started
+by the “Open in browser” action; what the desktop application does when it owns the
+interface is in “The desktop application”. The launcher asks the desktop for a
+directory (zenity, then kdialog), prefilled with the last one opened, which it keeps
+in `<data root>/last-project` (the data root can be a symbolic link, followed: its
+target must be a directory private to you). One interface per agent directory: under
+`$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (without `XDG_RUNTIME_DIR`,
+under `<data root>/run/`), a lock (flock) indicates a live server, and the log (0600)
+keeps what the server says, with each address's code removed (`http://127.0.0.1:<port>/#…`):
+that code is the key used to answer interface dialogs, and an agent can read the log.
+The first launcher starts the interface in the chosen directory, which becomes the
+directory proposed for a new session. The current address lives only in the memory
+of the launcher supervising the server: a second launcher asks it, with the directory
+you just chose, and the supervising launcher reopens the address in the browser,
+without revealing it to anyone, and passes the directory to the server. A directory
+whose path is not UTF-8 or contains a control character is not passed on, and the page
+is not reopened: the second launcher says “a sepia interface is already running, and
+its address was not reopened: directory refused”. The server checks a passed directory
+like a typed path: if usable, the page proposes it (“A program on your account (the
+shortcut, or another) proposes the directory …”, see “Proposed directories”) and adds
+it only when you click—a directory already added, or the starting directory, is not
+proposed; if unusable, the server log says “directory proposed by the launcher refused”,
+without naming it. The second launcher says “sepia is already running; the chosen
+directory is passed to the interface, whose page proposes it if usable, and I am
+opening the latest single-use address.” The directory is written neither in the
+response to the second launcher, nor in the log, nor in its output: the supervising
+launcher says only “directory passed to the interface”. The server reads directories
+one at a time and reads nothing more while one is being handled: anything writing
+to its input waits; from an already read chunk, at most eight lines wait, and the
+others are discarded (“launcher lines discarded: too many directories pending”).
+Each of these messages is emitted once, then at most once every ten seconds with
+the number of lines it counts (“… (N more)”). Canceling a picker while an interface
+is running reopens its page without proposing anything; without an interface, it
+starts nothing (“canceled.”). If the supervising launcher was killed, the second
+says so, and you must quit the interface and restart it; if the interface was started
+in a terminal (`sepia self gui`), no launcher keeps its address, and the second says
+so through the desktop: “a sepia interface is already running, started in a terminal:
+add <directory> from its page (‘Directory’ → type the path).” `self launch` never
+writes the full address: started by the desktop, what it writes goes to the session
+log. It writes only the address's shape, with the code removed, and forwards nothing
+said by xdg-open, which quotes the address. If the browser cannot open it, it says so
+through the desktop (a zenity window, otherwise a notification, otherwise standard
+error), with xdg-open's status: quit sepia and run `sepia self gui` in a terminal,
+which displays the address there. The launcher waits for the server and forwards
+what it receives (Ctrl+C in a terminal, session termination); it passes its lock to
+the server, which holds it while alive, even if the launcher is killed. “Quit sepia”
+stops your user's interface, whether started by the browser launcher, desktop
+application, or a terminal, and those an earlier version started per directory
+(SIGTERM, which closes threads then the server); it touches nothing the locks do
+not identify as such: a lock naming something else is reported and left alone, and
+an unheld lock (a killed server, or a failed startup) is reported as “already stopped”
+without signaling anything. The lock, log, and `last-project` are written only if
+they are ordinary files private to you, under a single name: a symbolic link, a file
+open to others or having a second name (a hard link, which would make another file
+be written) is refused, reported, and left unchanged—`last-project` is then not
+remembered, and for the lock or log, nothing is started.
 
-Limites connues : l'adresse entière figure dans la ligne de commande de xdg-open, et dans celle
-d'un navigateur qu'il démarre ; un autre utilisateur de la machine peut la lire dans `/proc` là où
-il n'est pas monté avec `hidepid`, et le port local de l'interface lui est joignable. `self quit`
-lit le pid du verrou puis le signale par son numéro : un pid repris par un autre processus entre
-les deux serait signalé sans avoir été regardé.
+Known limitations: the full address appears on xdg-open's command line and that of a
+browser it starts; another user on the machine can read it in `/proc` where it is
+not mounted with `hidepid`, and can reach the interface's local port. `self quit`
+reads the pid from the lock then signals it by number: a pid reused by another
+process between these steps would be signaled without inspection.
 
-Où vivent les fichiers : le store et le dossier d'agent du binaire sous `<data root>`, l'état de
-l'application de bureau sous `<data root>/desktop/` ; le verrou, le journal et la prise de
-réouverture (`reopen`) de l'interface sous
-`$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` — un dossier que `$XDG_RUNTIME_DIR`
-nettoie à la fin de session. Un dossier ou un journal accessible au-delà de son propriétaire est refusé : rien
-n'est lancé, et la raison dit le `chmod` qui le rend privé.
+Where files live: the binary's store and agent directory under `<data root>`, desktop
+application state under `<data root>/desktop/`; the interface's lock, log, and reopen
+socket (`reopen`) under `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/`—a
+directory `$XDG_RUNTIME_DIR` cleans up at session end. A directory or log accessible
+to anyone other than its owner is refused: nothing starts, and the reason gives
+the `chmod` that makes it private.
 
-Un agent ne peut lancer ni le lanceur du navigateur ni l'action « Quitter sepia » : `bash(sepia
-self:*)` est refusée dans tous les modes, et une ligne qui lance sepia ou sepia-desktop est celle
-d'un autre agent à démarrer. Le raccourci et ses actions, eux, sont lancés par le bureau, hors de
-toute session d'agent.
+An agent cannot start either the browser launcher or the “Quit sepia” action:
+`bash(sepia self:*)` is refused in every mode, and a line starting sepia or
+sepia-desktop counts as starting another agent. The shortcut and its actions are
+started by the desktop, outside any agent session.
 
-Un agent n'écrit pas non plus dans les dossiers que tiennent l'interface et l'application de
-bureau : `$XDG_RUNTIME_DIR/sepia/` (le verrou, le journal et la prise de réouverture, quand
-`XDG_RUNTIME_DIR` est un chemin absolu), `<data root>/run/` (les mêmes sans `XDG_RUNTIME_DIR`) et
-`<data root>/desktop/` (l'état de l'application de bureau). Des règles intégrées le refusent à toute
-ligne et à tout outil qui les nomme, dans tous les modes, `bypass` compris ; il peut les lire. Elles
-sont écrites depuis l'environnement de la session (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`), lu
-comme le binaire le lit, chaque dossier tel que le noyau l'atteint : un dossier `sepia/run` ou
-`sepia-desktop` d'un projet reste au projet. Là où cet environnement ne nomme pas de data root (un
-`XDG_DATA_HOME` ou un `HOME` qui n'est pas un chemin absolu, pas de `HOME`), la session le dit à son
-démarrage, et `run/` et `desktop/` ne sont pas protégés ; une interface lancée avec un autre
-environnement que celui de la session garde ses fichiers à des endroits que ces règles ne nomment
-pas. Comme pour `holds/`, une ligne qui y écrit sans nommer ces chemins passe en `bypass` (`find
-<data root>/sepia -name lock -delete`, `tar -C <data root>/sepia -x`), comme celle qui les nomme par
-une variable de l'environnement (`echo x > "$XDG_RUNTIME_DIR/sepia/…"`, `"$HOME/.local/share/sepia/…"`)
-ou que fait écrire un interprète (`python3 -c 'open(…, "w")'`) ; `acceptEdits` la demande.
+An agent also cannot write to directories owned by the interface and desktop
+application: `$XDG_RUNTIME_DIR/sepia/` (the lock, log, and reopen socket, when
+`XDG_RUNTIME_DIR` is an absolute path), `<data root>/run/` (the same without
+`XDG_RUNTIME_DIR`), and `<data root>/desktop/` (desktop application state). Built-in
+rules refuse this for any line or tool naming them, in every mode, including
+`bypass`; the agent can read them. They are built from the session's environment
+(`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`), read as the binary reads it, each
+directory as the kernel reaches it: a project's `sepia/run` or `sepia-desktop`
+directory remains part of the project. Where that environment names no data root
+(an `XDG_DATA_HOME` or `HOME` that is not an absolute path, or no `HOME`), the session
+says so at startup, and `run/` and `desktop/` are not protected; an interface started
+with an environment different from the session's keeps its files in locations these
+rules do not name. As with `holds/`, a line writing there without naming these paths
+passes in `bypass` (`find <data root>/sepia -name lock -delete`, `tar -C <data root>/sepia -x`),
+as does one naming them through an environment variable
+(`echo x > "$XDG_RUNTIME_DIR/sepia/…"`, `"$HOME/.local/share/sepia/…"`) or making an
+interpreter write them (`python3 -c 'open(…, "w")'`); `acceptEdits` requires approval.
 
-## L'interface web (première version)
+## The web interface (first version)
 
 ```bash
 node gui/server.ts
 ```
 
-démarre, avec le dépôt, une interface web locale (`--port N` pour choisir le port) : ouvre
-l'adresse complète qu'il affiche. Elle porte un code à usage unique, que la page échange une
-fois contre une clé qu'elle garde en mémoire seulement : l'historique du navigateur ne garde
-qu'un code déjà dépensé. Une page rechargée a perdu sa clé : ouvre-la de nouveau, dans le même
-onglet ou un autre, à l'adresse suivante que le serveur affiche. Les commandes, les règles
-proposées et les appels d'outils s'affichent dans l'ordre du texte ; un enregistrement trop long
-pour un fil est sauté (le fil continue), et une commande sans réponse au bout de 60 s échoue sans
-arrêter le fil. Le serveur n'écoute que sur
-`127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne et sans MCP, dans le
-mode que donne ton `defaultMode`, comme une session du terminal, dans le dossier de sa session
-(voir « Une interface pour tous les dossiers » plus bas) ; sa session est enregistrée sur disque,
-dans un dossier du serveur (voir « Sessions enregistrées »).
-Le bouton « Mode », sous la zone de saisie, ouvre la question du mode : la page ne change jamais le
-mode autrement.
-La page affiche le texte de la réponse pendant sa rédaction et retrouve cet aperçu à la
-reconnexion. L’aperçu conserve jusqu’à 32 Kio de texte UTF‑8 et 128 blocs ; s’il est tronqué
-ou incomplet, la page le signale. Certains fournisseurs envoient du texte initial que pi ne
-transmet pas dans les fragments : il apparaît à la fin du bloc. Seule la réponse finale entre
-dans l’historique.
-Les questions en attente reviennent quand la page se reconnecte. Fermer l'onglet laisse les fils
-actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termine tous ; leurs sessions
-restent enregistrées et se rouvrent ensuite. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
-caractères invisibles et de contrôle écrits en clair, comme dans les dialogues du terminal ; la
-sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette version n'a
-ni panneau de fichiers, ni terminal.
+starts a local web interface with the repository (`--port N` to choose the port):
+open the full address it displays. It carries a single-use code, which the page
+exchanges once for a key kept only in memory: browser history retains only a spent
+code. A reloaded page has lost its key: open it again, in the same tab or another,
+at the next address the server displays. Commands, proposed rules, and tool calls
+appear in text order; a record too long for a thread is skipped (the thread continues),
+and a command unanswered after 60 s fails without stopping the thread. The server
+listens only on `127.0.0.1`. Each thread has its own pi process, starting offline and
+without MCP, in the mode given by your `defaultMode`, like a terminal session, in its
+session's directory (see “One interface for all directories” below); its session is
+saved to disk in a server directory (see “Saved sessions”).
+The “Mode” button beneath the input area opens the mode question: the page never
+changes the mode any other way.
+The page shows response text while it is being written and restores this preview
+on reconnection. The preview retains up to 32 KiB of UTF-8 text and 128 blocks; if
+truncated or incomplete, the page says so. Some providers send initial text that pi
+does not forward in fragments: it appears at the end of the block. Only the final
+response enters the history.
+Pending questions return when the page reconnects. Closing the tab leaves threads
+active; “End thread” stops its thread, and stopping the server ends them all; their
+sessions remain saved and can be reopened afterward. Anything written by the model,
+a tool, or an extension appears as text, with invisible and control characters
+spelled out, as in terminal dialogs; a thread's standard error goes to the server's
+terminal, prefixed with “[Thread N]”. This version has neither a file panel nor a
+terminal.
 
-Le texte d'une réponse se lit comme du Markdown : titres, listes, citations, blocs de code,
-tableaux, emphase, code et liens. Le HTML reste du texte, une image (`![…](…)`) aussi : la page
-ne charge rien de ce qu'écrit une réponse. Un lien n'en est un que pour une adresse `http` ou
-`https` complète, sans nom d'utilisateur ni mot de passe, dont chaque caractère s'affiche tel
-quel ; il s'ouvre dans un autre onglet, et son hôte est écrit à côté. Toute autre adresse reste le
-texte écrit. Ce qu'écrit l'utilisateur, le résultat d'un outil, une notification, un raisonnement
-et les questions restent du texte, sans Markdown ni lien. Un bloc de code garde ses tabulations :
-« Copier » copie le code tel qu'il est affiché, « Copier la réponse » le texte de la réponse ; la
-copie est refusée, avec sa raison, quand le texte contient un caractère que la page écrit en clair
-(autre qu'une tabulation ou un saut de ligne), puisque ce qui serait collé ne serait pas ce qui
-est lu.
+A response's text is read as Markdown: headings, lists, quotations, code blocks,
+tables, emphasis, code, and links. HTML remains text, as does an image (`![…](…)`):
+the page loads nothing written by a response. A link is a link only for a complete
+`http` or `https` address, without a username or password, every character of which
+displays as itself; it opens in another tab, and its host is written beside it.
+Any other address remains the written text. User text, tool results, notifications,
+reasoning, and questions remain plain text, without Markdown or links. A code block
+keeps its tabs: “Copy” copies the code as displayed, “Copy response” the response's
+text; copying is refused, with a reason, when the text contains a character the
+page spells out (other than a tab or newline), since what would be pasted would
+not be what you read.
 
-La page tient en trois colonnes. À gauche, le panneau des sessions de tous les dossiers (voir « Le
-panneau des sessions » plus bas) et, à son pied, la roue des réglages (voir « Les réglages » plus
-bas) ; au centre, le fil, sous une barre
-dont le titre dit le dossier et la session (« sepia › Titre ») et une ligne où elle travaille
-(« Travaille dans ~/… », ou « un dossier privé ») ; à droite, « l'atelier » : ce qui tourne en arrière-plan (les
-agents lancés en arrière-plan, avec ce qu'ils font en dernier, et « Commandes qui tournent », dont
-une commande silencieuse depuis longtemps, `tail -f` par exemple, qui dit depuis quand et ce qu'elle
-a écrit en dernier), les tâches de l'agent, les modifications de la session et le contexte (sa
-jauge, les jetons, le coût, les compactages). En
-haut du fil, une barre dit où en est l'exécution (« En cours · 14 min · 2 commandes tournent… ») ;
-« Question » mène à la question qui attend, « Erreur suivante » et « Attente suivante » à l'appel
-suivant qui a échoué ou qui attend, « Détails » ouvre ou referme d'un coup tout ce qui est replié,
-« Atelier » (ou « Replier », en tête de l'atelier) réduit la colonne de droite à une bande
-d'icônes ou la rouvre, « Terminer » arrête le fil. Le panneau fait 304 px de large ; de 720 à 1199 px, il devient une
-bande de 64 px : « Nouvelle session », la recherche, un signe par session « À traiter » (avec
-l'initiale de son dossier), et « Tout », qui ouvre le panneau entier en feuille de 320 px ; sous
-720 px, une seule colonne reste : « Sessions » ouvre en feuille, sur toute la largeur, le panneau
-puis l'atelier, et ce que compte l'atelier se lit dans une rangée de pastilles sous la barre.
+The page has three columns. On the left, the sessions panel for all directories
+(see “The sessions panel” below) and, at its foot, the settings gear (see “Settings”
+below); in the center, the thread, beneath a bar whose title gives the directory
+and session (“sepia › Title”) and a line showing where it works (“Working in ~/…”,
+or “a private directory”); on the right, the “workshop”: background activity (agents
+started in the background, with their latest activity, and “Running commands”,
+including a command silent for a long time, such as `tail -f`, showing since when
+and what it last wrote), the agent's tasks, session changes, and context (its
+gauge, tokens, cost, compactions). At the top of the thread, a bar states the
+execution's progress (“Running · 14 min · 2 commands running…”); “Question” leads
+to the pending question, “Next error” and “Next waiting” to the next failed or
+waiting call, “Details” expands or collapses everything at once, “Workshop” (or
+“Collapse”, at the top of the workshop) reduces the right column to an icon strip
+or reopens it. The “Session” menu groups Rename, Restart from a message, Compact and End. The panel is 304 px wide; from 720 to
+1199 px, it becomes a 64 px strip: “New session”, search, one sign per “Needs
+attention” session (with its directory's initial), and “All”, which opens the
+full panel as a 320 px sheet; below 720 px, only one column remains: “Sessions”
+opens a full-width sheet with the panel followed by the workshop, and the
+workshop's nonempty counts appear in a row of badges beneath the bar. Empty workshop panels start collapsed.
 
-Chaque appel d'outil est une ligne repliée : une icône, son genre en français (« Commande »,
-« Lecture », « Écriture », « Modification », « Recherche », « Page web », « Agents », « Script »…),
-son argument principal (la commande, le chemin, l'adresse), sa mesure (durée, lignes, « +6 −2 ») et
-son état, en mots et par un signe, jamais par la couleur seule. Dépliée, elle montre les arguments
-tels que le modèle les a écrits, la fin de sa sortie en cours et son résultat. Les états :
-« Prévu » ; « En attente de décision » dès que pi lance l'appel, ce qu'il fait avant la question de
-permission (la ligne dit alors que le changement à approuver est dans la question, sous le fil) ;
-« En cours » à sa première sortie ; « En attente » quand un appel en cours n'a rien écrit depuis
-une minute, avec, hors du repli, depuis quand et sa dernière ligne ; « Terminé » ; « Erreur » ;
-« Refusé » pour un appel que l'extension de permissions n'a pas laissé tourner, dont le résultat est
-la raison du refus ; « Interrompu » quand le processus du fil s'arrête avant ; « Annulé » pour un
-appel d'un script que le script a terminé avant lui. Un script (codemode) montre ses appels,
-imbriqués sous lui dans l'ordre où ils ont commencé, et dit quand pi n'en a pas gardé toute la liste.
-Plusieurs lectures terminées à la suite (lecture, recherche, liste d'un dossier) se replient en une
-ligne, « 3 lectures terminées », qui se déplie en chacune ; un appel en cours, en attente ou en échec
-n'y entre jamais. Chaque tour de la conversation est un groupe dont l'en-tête le résume (« Tour fini ·
-9 activités · 2 commandes · … · 2 min 05 ») : le tour en cours et le dernier fini sont ouverts, les
-plus anciens repliés. La sortie en cours montre ses 64 derniers Kio et dit combien d'octets la
-précèdent ; une page qui se reconnecte la retrouve pour les quatre appels en cours mis à jour en
-dernier. Le raisonnement du modèle est replié lui aussi. Quand tu as remonté le fil, « Revenir à la
-fin » dit combien de lignes sont arrivées depuis. Un message affiche ses 100 000 premiers caractères
-et dit qu'il est coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question
-en attente d'abord.
+Each tool call is a collapsed row: an icon, its kind in the page's language (“Command”, “Read”,
+“Write”, “Edit”, “Search”, “Web page”, “Agents”, “Script”…), its main argument (the
+command, path, address), its measurement (duration, lines, “+6 −2”), and its state,
+in words and with a sign, never by color alone. Expanded, it shows the arguments
+as the model wrote them, the tail of its ongoing output, and its result. The
+states: “Planned”; “Awaiting decision” as soon as pi launches the call, which it
+does before the permission question (the row then says the change to approve is
+in the question beneath the thread); “Running” at its first output; “Waiting”
+when a running call has written nothing for a minute, showing since when and
+its last line outside the collapsed content; “Done”; “Error”; “Refused” for a
+call the permissions extension did not let run, whose result is the refusal's
+reason; “Interrupted” when the thread's process stops first; “Canceled” for a
+script's call ended by the script before it finished. A script (codemode) shows
+its calls nested beneath it in start order, and says when pi did not retain the
+entire list. Several consecutive completed reads (reading, searching, listing
+a directory) collapse into one row, “3 reads completed”, which expands into
+each one; a running, waiting, or failed call never enters it. Each conversation
+turn is a group with a summary header (“Turn finished · 9 activities · 2 commands
+· … · 2 min 05”): the current turn and last finished turn are open, earlier ones
+collapsed. Ongoing output shows its last 64 KiB and says how many bytes precede
+them; a reconnecting page restores it for the four most recently updated running
+calls. The model's reasoning is collapsed too. When you have scrolled up the
+thread, “Back to the end” says how many lines have arrived since. A message
+displays its first 100,000 characters and says it was cut; on reconnection, a
+long conversation displays in chunks, with the pending question first.
 
-Une question s'affiche sous le fil, au-dessus de la zone de saisie : son en-tête dit l'appel qu'elle
-concerne et combien de questions attendent (« Question 1 sur 2 · la suivante attend derrière »), ses
-choix sont numérotés pour s'y repérer, et seul un clic y répond : aucune touche, pas même un numéro.
-Une question de 200 000 caractères au plus arrive entière dans la page, sans « Suite » : la page
-défile, et les choix viennent sous tout ce qu'ils approuvent. Une plus longue (l'écriture d'un
-fichier de plusieurs mégaoctets, par exemple) arrive en pages de 200 000 caractères au plus,
-chacune sous l'en-tête de la question et son numéro de page, avec « Suite » ; seule la dernière
-propose d'autoriser, refuser reste possible à chaque page, et aucune question n'est refusée pour
-sa longueur. Le serveur marque pour cela le pi de chaque fil
-(`SEPIA_GUI_HOST=1`, dans l'environnement du fil seulement, jamais dans le sien) ; un pi qu'un agent
-lance depuis le shell d'un fil hérite de la marque, qui ne change que le découpage de ses propres
-questions, jamais une décision. Le terminal de pi garde ses pages, marque ou non. Pour une édition
-ou une écriture, l'extension de permissions du pi du fil publie à côté de sa question le changement
-qu'elle demande d'approuver (la question d'un subagent, relayée par le fil, reste son texte) : les remplacements tels que pi les exécutera (une paire donnée à côté de la
-liste comprise), ou le contenu écrit, avec le titre exact de la question ; un modèle n'écrit pas
-sur ce canal. La page dessine ce changement en différence de lignes (les lignes communes au début et
-à la fin, puis les lignes retirées, « - », et ajoutées, « + » ; une écriture en lignes toutes
-ajoutées) pour la seule question dont le titre est celui du changement : toute autre question reste
-son texte, y compris une question du modèle (`ask_user`) qui imiterait un changement. Les
-caractères y sont écrits en clair comme dans le texte de la question, sauf une tabulation, qui
-s'affiche en retrait de quatre colonnes.
-Un changement de plus de 4000 lignes, ou trop long pour être publié (128 000 caractères), est
-montré comme le texte de la question, qui le contient en entier, page après page quand elle en a
-plusieurs.
+A question appears beneath the thread, above the input area: its header identifies
+the call it concerns and how many questions are pending (“Question 1 of 2 · the
+next waits behind”), its choices are numbered for reference, and only a click
+answers it: no key, not even a number. A question of at most 200,000 characters
+arrives whole, without “Next”: the page scrolls, and choices appear beneath
+everything they approve. A longer one (writing a file of several megabytes,
+for example) arrives in pages of at most 200,000 characters, each beneath the
+question's header and page number, with “Next”; only the last offers approval,
+refusal remains possible on every page, and no question is refused because of
+its length. The server marks each thread's pi for this purpose (`SEPIA_GUI_HOST=1`,
+in the thread's environment only, never its own); a pi started by an agent from
+a thread's shell inherits the marker, which changes only how its own questions
+are split, never a decision. Pi's terminal keeps its pages, marked or not. For
+an edit or write, the thread's pi permissions extension publishes the change
+it asks to approve alongside its question (a subagent's question, relayed by
+the thread, remains its text): replacements as pi will execute them (including
+a pair supplied alongside the list), or the content written, with the question's
+exact title; a model cannot write to this channel. The page draws this change
+as a line diff (common lines at the start and end, then removed lines, “-”, and
+added lines, “+”; a write as entirely added lines) only for the question whose
+title matches the change: every other question remains its text, including a
+model question (`ask_user`) imitating a change. Characters are spelled out as
+in the question's text, except a tab, displayed as four columns of indentation.
+A change exceeding 4000 lines, or too long to publish (128,000 characters), is
+shown as the question's text, which contains it in full, page after page when
+there is more than one.
 
-Le panneau « Modifications » de l'atelier liste ce que pi a
-modifié : pour chaque édition, la différence qu'il a calculée lui-même sur les arguments qu'il a
-exécutés, sous le fichier que nomme le patch de son résultat, jamais les arguments écrits par le
-modèle ; pour une écriture, dont pi ne dit rien de plus, le fichier et le nombre de lignes que
-donnent les arguments de l'appel, ce que le volet signale (« Fichier selon les arguments de
-l'appel »), comme pour une édition dont le résultat ne nomme pas son fichier. Les fichiers sont
-groupés, le dernier modifié d'abord, et pour chacun ses modifications les plus récentes d'abord ;
-un appel refusé ou en échec n'y figure pas. La page garde les 200 dernières modifications (les plus
-anciennes sont comptées), coupe une différence à 100 000 caractères et le dit, et dessine 20 000
-lignes et 1 000 000 de caractères de différences au plus, une différence au-delà signalée sans être
-dessinée. Un enregistrement de pi trop long pour la page, qui pourrait porter une modification, y
-est compté ; après une reconnexion qui n'a gardé que les messages récents, le volet dit que les
-modifications des plus anciens ne sont pas listées. Il n'y a ni commentaire de ligne, ni
-modification du contenu proposé.
+The workshop's “Changes” panel lists what pi changed: for each edit, the diff
+pi itself calculated from the arguments it executed, under the file named by
+the patch in its result, never the arguments written by the model; for a write,
+about which pi says no more, the file and line count given by the call's
+arguments, as the panel indicates (“File according to the call's arguments”),
+as for an edit whose result does not name its file. Files are grouped, most
+recently changed first, with each one's latest changes first; a refused or
+failed call does not appear. The page keeps the last 200 changes (older ones
+are counted), cuts a diff at 100,000 characters and says so, and draws at most
+20,000 lines and 1,000,000 characters of diffs; a diff beyond that is reported
+without being drawn. A pi record too long for the page that might contain a
+change is counted there; after a reconnection retaining only recent messages,
+the panel says older messages' changes are not listed. There are no line
+comments or edits to the proposed content.
 
-Dans la zone de saisie, Entrée envoie et Maj+Entrée passe à la ligne ; ↑ dans une zone vide
-reprend le dernier message que le fil a reçu. Pendant une exécution, Entrée (ou « Orienter », le nom que
-prend « Envoyer ») envoie un message que pi remet au modèle après le tour en cours, Alt+Entrée (ou
-« Mettre en file ») un message qu'il remet à la fin de l'exécution ; si l'exécution s'achève entre-temps, pi en démarre une avec ce message, qui
-n'est donc pas perdu. Échap interrompt l'exécution, sauf quand une question attend : interrompre
-annulerait la question, et aucune touche de la zone de saisie n'y répond ; « Interrompre » le fait.
-Une question qui s'ouvre ne prend pas le focus. Les messages en attente chez pi s'affichent sur une
-ligne repliée, « File d'attente · N », au-dessus de la zone de saisie, en lecture seule : la page ne les retire pas, puisque la même file
-porte aussi ce qu'envoient les agents du paquet (le résultat d'un agent en arrière-plan, les
-messages d'équipe). « Interrompre » arrête l'exécution sans les retirer : ils partent avec
-l'exécution suivante.
+In the input area, Enter sends and Shift+Enter inserts a newline; ↑ in an empty
+area recalls the last message the thread received. During execution, Enter
+(or “Steer”, the name “Send” takes) sends a message pi gives the model after
+the current turn; Alt+Enter (or “Queue”) sends one it gives at the end of the
+execution; if execution finishes in the meantime, pi starts one with this
+message, so it is not lost. Escape interrupts execution, except when a question
+is pending: interrupting would cancel the question, and no input-area key
+answers it; “Interrupt” does. An opening question does not take focus. Messages
+waiting in pi appear in a collapsed, read-only row, “Queue · N”, above the
+input area: the page does not remove them, since the same queue also carries
+what the package's agents send (a background agent's result, team messages).
+“Interrupt” stops execution without removing them: they go with the next execution.
 
-Un `@` en début de mot, dans la zone de saisie, ouvre la liste des chemins que le fil a déjà
-montrés : ceux que nomment ses appels d'outils (leurs arguments `path` et `file_path`, tels que le
-modèle les a écrits) et ceux que tu as déjà mentionnés dans tes messages. La page ne demande rien
-au serveur et ne lit rien du projet : un chemin est proposé parce que le fil l'a montré, pas parce
-qu'il existe encore, et le résultat d'un outil (la sortie de `ls`, `find` ou `grep`) n'est pas lu.
-La liste se filtre à mesure que tu tapes, sans tenir compte des majuscules, douze à la fois : en
-tête le chemin qui est exactement ce que tu as tapé, s'il a été vu, puis le dernier vu. ↑ et ↓
-choisissent, Entrée ou Tab (ou un clic) écrit le chemin choisi. Ce que montre la liste ne change
-que lorsque tu tapes : Entrée écrit le chemin surligné, jamais un autre arrivé entre-temps (un
-chemin que le fil montre pendant ce temps apparaît au caractère suivant que tu tapes). Quand le
-chemin surligné est déjà ce que tu as tapé (aux majuscules près), Entrée n'écrit rien : elle ferme
-la liste et envoie le message tel quel ; il en va de même quand la liste ne propose rien, ou quand
-le curseur a quitté le mot. Tab écrit une complétion et n'est rendu au navigateur que quand il n'y
-en a pas. Quand Entrée écrit un chemin, le message ne part pas (Alt+Entrée, si) ; Échap ferme la
-liste sans rien interrompre, où que soit le curseur. Le chemin s'écrit comme du
-texte, `@chemin`, ou `@"chemin"` s'il contient une espace (de toute sorte) ou une ponctuation
-chinoise, japonaise ou coréenne, comme l'écrit l'éditeur de pi : pi ne lit aucun fichier pour
-autant, le modèle reçoit ce texte. Un nom dont un caractère ne s'affiche pas tel quel (caractère
-invisible, de contrôle, non attribué ou incomplet), trop long (plus de 4096 caractères), qui
-commence par un guillemet, ou qui contient un guillemet alors qu'il s'écrit entre guillemets,
-n'est jamais proposé : la liste dit combien elle en écarte. La page garde les 500 derniers chemins
-vus du fil affiché ; quand tu y reviens, elle les retrouve parmi les messages que le serveur garde
-encore pour ce fil.
+An `@` at the start of a word in the input area opens the list of paths the
+thread has already shown: those named by its tool calls (their `path` and
+`file_path` arguments, as the model wrote them) and those you already mentioned
+in messages. The page asks the server for nothing and reads nothing from the
+project: a path is proposed because the thread showed it, not because it still
+exists, and tool results (output of `ls`, `find`, or `grep`) are not read.
+The list filters as you type, ignoring case, twelve at a time: first a path
+exactly matching what you typed, if seen, then the most recently seen. ↑ and ↓
+select; Enter or Tab (or a click) writes the chosen path. The displayed list
+changes only when you type: Enter writes the highlighted path, never another
+that arrived meanwhile (a path shown by the thread during that time appears
+at the next character you type). When the highlighted path already matches
+what you typed (ignoring case), Enter writes nothing: it closes the list and
+sends the message as is; the same applies when the list offers nothing or the
+cursor has left the word. Tab inserts a completion and is returned to the
+browser only when there is none. When Enter writes a path, the message is not
+sent (Alt+Enter does send it); Escape closes the list without interrupting
+anything, wherever the cursor is. The path is written as text, `@chemin`, or
+`@"chemin"` if it contains whitespace (of any kind) or Chinese, Japanese, or
+Korean punctuation, as pi's editor writes it: pi reads no file as a result;
+the model receives that text. A name with a character that does not display
+as itself (invisible, control, unassigned, or incomplete), too long (over 4096
+characters), starting with a quote, or containing a quote when written in
+quotes, is never proposed: the list says how many it excludes. The page keeps
+the displayed thread's 500 most recently seen paths; when you return, it
+recovers them from messages the server still keeps for that thread.
 
-Sous la zone de saisie, une ligne donne l'état du fil : son mode (celui qu'affiche l'extension de
-permissions ; un clic ouvre sa question), son modèle et son niveau de réflexion, la part de la
-fenêtre de contexte qu'occupe la conversation (« Contexte : inconnu » quand pi n'en donne pas la
-mesure, comme juste après un compactage), et le coût que pi a compté, quand le fournisseur le donne ;
-les jetons sont dans le panneau « Contexte » de l'atelier. Sous 720 px de large, cette ligne et les
-boutons de la session se replient derrière « … », pour que la zone de saisie et « Interrompre »
-restent à l'écran, une question ouverte comprise. Un clic sur le modèle liste ceux pour lesquels pi a des identifiants, un clic
-sur le niveau ceux que prend le modèle : le choix part tel que pi l'a listé, et la ligne se met à
-jour quand pi a répondu. Pi ne signale pas de lui-même un changement de modèle : le serveur lui
-redemande son état à l'ouverture d'un fil, à la fin de chaque exécution et de chaque compactage,
-et après chaque choix ; ce que pi n'a pas répondu est écrit dans le terminal du serveur. La page ne
-reçoit d'un modèle que son fournisseur, son identifiant, son nom et s'il raisonne : jamais son
-adresse ni ses en-têtes, qui peuvent porter une clé. « Compacter… » ouvre un panneau qui dit ce que
-fait le compactage (pi résume la conversation pour libérer du contexte, et le modèle ne voit plus
-que ce résumé à la place des messages anciens) et qu'il interrompt l'exécution en cours, avec des
-consignes facultatives pour le résumé (2000 caractères au plus) : il est refusé pendant une
-exécution ou quand une question attend, avec sa raison, et la page attend sa fin jusqu'à dix
-minutes. Une barre oblique au début des consignes ne lance aucune commande : ce texte va au résumé.
+Beneath the input area, a line gives the thread's state: its mode (as displayed
+by the permissions extension; a click opens its question), its model and
+thinking level, the share of the context window occupied by the conversation
+(“Context: unknown” when pi supplies no measurement, as just after compaction),
+and the cost counted by pi, when the provider supplies it; tokens are in the
+workshop's “Context” panel. Below 720 px wide, this line and the session buttons
+collapse behind “…” so the input area and “Interrupt” stay on screen, even
+with an open question. Clicking the model lists those for which pi has
+credentials; clicking the level lists those the model accepts: the choice
+is sent as pi listed it, and the line updates when pi responds. Pi does not
+report a model change on its own: the server requests its state when a thread
+opens, at the end of every execution and compaction, and after every choice;
+anything pi did not answer is written to the server terminal. The page
+receives only a model's provider, identifier, name, and whether it reasons:
+never its address or headers, which may contain a key. “Compact…” opens a
+panel explaining what compaction does (pi summarizes the conversation to free
+context, and the model sees only that summary instead of old messages) and
+that it interrupts current execution, with optional summary instructions
+(at most 2000 characters): it is refused during execution or while a question
+is pending, with a reason, and the page waits up to ten minutes for it to
+finish. A slash at the start of the instructions runs no command: that text
+goes to the summary.
 
-La liste de tâches de l'agent (l'outil `todo`) s'affiche dans le panneau « Tâches » de l'atelier,
-avec une règle d'avancement, et non parmi les autres états des extensions ; elle y reste pendant
-qu'une question attend, puisque la question est ailleurs, sous le fil. La carte d'un appel `agent` porte une ligne par agent lancé : son nom, son type, l'état de
-son exécution et, tant qu'il travaille, ce qu'il a fait en dernier, ou son erreur ; seize au plus,
-les autres comptés. Un agent laissé en arrière-plan le dit : son rapport arrive plus tard, comme un
-message à part (« Rapport d'un agent en arrière-plan »), et un message d'équipe sous « Message d'un
-agent ». La page n'arrête aucun agent.
+The agent's task list (the `todo` tool) appears in the workshop's “Tasks” panel,
+with a progress indicator, rather than among the other extension states; it
+stays there while a question is pending, since the question is elsewhere,
+beneath the thread. An `agent` call card has one row per agent started: its
+name, type, execution state, and, while working, its latest activity or error;
+at most sixteen, with the others counted. An agent left in the background
+says so: its report arrives later as a separate message (“Background agent
+report”), and a team message under “Agent message”. The page stops no agent.
 
-Une image se colle ou se dépose sur la zone de saisie, quatre au plus par message ; un fichier ou
-un lien déposé ailleurs sur la page est refusé (le navigateur l'ouvrirait à la place de la page, qui
-perdrait sa clé). Un lien déposé sur la zone de saisie est refusé et la page le dit (« Un lien déposé
-ne s’ajoute pas au message : collez son adresse. »). La page lit l'image dans le navigateur, la
-dessine à 2000 pixels au plus sur son grand côté, et l'encode en PNG, ou en JPEG (sur fond blanc)
-quand le PNG dépasse sa part d'un message ; au besoin elle la réduit encore, et la refuse si elle
-reste trop lourde. L'aperçu est ce dessin même : la page ne charge aucune image. Un message ne part
-pas sans texte, ni pendant qu'une image se prépare. Le serveur vérifie chaque image (PNG ou JPEG,
-ses premiers octets, 3 Mio de base64 pour un message) avant de la transmettre à pi, et ne garde ni
-ne renvoie à la page les données d'aucune image : dans la conversation, une image est dite par sa
-taille (« Image de N Kio, non affichée »).
+An image can be pasted or dropped onto the input area, at most four per message;
+a file or link dropped elsewhere on the page is refused (the browser would
+open it in place of the page, which would lose its key). A link dropped onto
+the input area is refused, and the page says so (“A dropped link is not added
+to the message: paste its address.”). The page reads the image in the browser,
+draws it at at most 2000 pixels on its longest side, and encodes it as PNG,
+or JPEG (on a white background) when the PNG exceeds its share of a message;
+if needed, it shrinks it further, and refuses it if still too large. The
+preview is that very drawing: the page loads no image. A message is not sent
+without text or while an image is being prepared. The server checks every
+image (PNG or JPEG, its first bytes, 3 MiB of base64 per message) before
+passing it to pi, and neither retains nor sends back to the page any image's
+data: in the conversation, an image is described by size (“Image of N KiB,
+not displayed”).
 
-Le panneau dit, en mots à côté du nom de chaque session vivante (celle qu'un fil tient), ce
-qu'elle attend de toi : « question en attente », « en cours », « fini, non vu » (une exécution s'est
-achevée alors qu'aucune page n'affichait ce fil ; ouvrir le fil efface la marque, même après une page
-rechargée, puisque c'est le serveur qui la garde), « arrêté », avec le code ou le signal de son
-processus, ou « ouvert » pour un fil au repos. La couleur n'est qu'un second signe. Ces états viennent
-de ce que le serveur sait du fil (une question en attente, une exécution en cours, la fin de son
-processus), jamais du texte du modèle ; la page les suit pour tous les fils de tous les dossiers sur
-une seule connexion au serveur, quel que soit leur nombre, et huit pages au plus peuvent les suivre
-à la fois.
-Dans les réglages, l'onglet « Notifications » porte le bouton « Activer les notifications », qui
-demande au navigateur s'il laisse la page notifier : seulement quand tu
-cliques, jamais à l'ouverture de la page, et le bouton dit ensuite sa réponse. Une fois permis, le
-navigateur affiche une notification quand un fil que la page n'affiche pas (un autre fil est
-sélectionné, ou l'onglet est caché) pose une question, termine une exécution ou voit son processus
-s'arrêter pendant l'une d'elles : son titre est « sepia · Fil N · » suivi du nom du dossier, ou de
-« un dossier » quand ce nom dépasse 80 caractères ou contient un caractère qui ne s'affiche pas tel
-quel, son texte une phrase fixe (« Une question attend votre réponse. », « L’exécution est
-terminée. », « Le processus du fil s’est arrêté. ») ; elle ne reprend rien de ce qu'écrit le modèle,
-et rien n'est notifié pour le fil affiché dans un onglet visible. Un onglet caché qui affiche un fil
-compte comme l'affichant : sa fin d'exécution n'y laisse pas la marque « fini, non vu », mais la
-notification la signale. Le titre de l'onglet ne change pas.
+Beside each live session's name (one held by a thread), the panel states
+in words what it needs from you: “question pending”, “running”, “finished,
+unseen” (execution finished while no page displayed this thread; opening the
+thread clears the marker, even after reloading a page, because the server
+keeps it), “stopped”, with its process's code or signal, or “open” for an idle
+thread. Color is only a secondary sign. These states come from what the
+server knows about the thread (a pending question, ongoing execution, its
+process ending), never from model text; the page follows them for all threads
+in all directories over a single server connection, whatever their number,
+and at most eight pages can follow them at once.
+In settings, the “Notifications” tab has an “Enable notifications” button,
+which asks the browser whether the page may notify: only when you click,
+never when the page opens, and the button then states its response. Once
+permitted, the browser displays a notification when a thread the page does
+not display (another thread is selected, or the tab is hidden) asks a
+question, finishes execution, or has its process stop during either: its
+title is “sepia · Thread N ·” followed by the directory name, or “a directory”
+when the name exceeds 80 characters or contains a character that does not
+display as itself; its text is a fixed sentence (“A question awaits your
+answer.”, “Execution has finished.”, “The thread's process has stopped.”).
+It repeats nothing written by the model, and nothing is notified for the
+thread displayed in a visible tab. A hidden tab displaying a thread counts
+as displaying it: execution finishing leaves no “finished, unseen” marker,
+but the notification reports it. The tab title does not change.
 
-Dans les réglages, l'onglet « Apparence » porte trois boutons qui choisissent le thème : « Système » suit le réglage
-clair ou sombre du système (c'est le choix par défaut), « Clair » et « Sombre » s'y tiennent quel
-que soit ce réglage. Le navigateur garde ce choix un an, dans un cookie `sepia-theme` de
-l'adresse 127.0.0.1, le même pour tous ses ports : la page s'ouvre ensuite dans ce thème, rechargée
-comme au démarrage suivant de l'interface, même sur un autre port (sans `--port`, le système en
-choisit un à chaque démarrage). Un onglet qui revient à l'écran prend le thème choisi entre-temps
-dans un autre. C'est la seule chose que la page garde dans le navigateur, et ce n'est pas un secret
-(la clé de la page reste en mémoire) : le serveur ne lit pas ce cookie, et toute page servie sur
-127.0.0.1 peut le lire ou l'écrire ; une valeur autre que les trois est lue comme « Système ». Un
-navigateur qui refuse les cookies à la page la laisse en « Système » ; un thème choisi alors
-s'applique à la page ouverte, et la page dit qu'il n'est pas gardé. Les deux palettes, papier ivoire
-et or doux en clair, anthracite chaud et ambre doux en sombre, gardent pour chaque texte un
-contraste d'au moins 4,5:1 sur chacun de ses fonds, bouton survolé ou pressé et fil affiché compris,
-et pour le bord d'un champ de saisie 3:1 (le niveau AA des règles d'accessibilité WCAG). La réponse
-en cours d'écriture se distingue par une bordure en pointillés, sans être pâlie.
+In settings, the “Appearance” tab has three buttons choosing the theme:
+“System” follows the system's light or dark setting (the default choice);
+“Light” and “Dark” stick to theirs regardless of that setting. The browser
+keeps this choice for a year in a `sepia-theme` cookie for 127.0.0.1, shared
+across all its ports: the page then opens in this theme, on reload and on
+the interface's next startup, even on another port (without `--port`, the
+system chooses one at every startup). A tab returning to view adopts the
+theme chosen meanwhile in another. The language choice is kept in a separate cookie with the same scope. These preferences are not secrets (the page key stays in memory): the
+server does not read this cookie, and any page served on 127.0.0.1 can read
+or write it; any value other than the three is read as “System”. A browser
+refusing the page's cookies leaves it on “System”; a theme chosen then
+applies to the open page, and the page says it is not saved. Both palettes,
+ivory paper and soft gold in light mode, warm charcoal and soft amber in
+dark mode, maintain text contrast of at least 4.5:1 on every background,
+including hovered or pressed buttons and the displayed thread, and 3:1
+for input borders (WCAG accessibility level AA). A response being written
+is distinguished by a dotted border, without being faded.
 
-### Les réglages
+### Settings
 
-La roue au pied du panneau (en bas de la colonne d'icônes dans une fenêtre moyenne), ou Ctrl+, de
-partout dans la page, ouvre les réglages par-dessus la page. Leurs onglets sont en colonne :
-« Apparence » (le thème, ci-dessus), « Langue » (« Système », « English », « Français » : la page
-parle aussitôt la langue choisie, sans être rechargée, et le choix est gardé comme le thème),
-« Notifications » (dans un navigateur seulement : dans la fenêtre de l'application, c'est elle qui
-notifie), « Raccourcis clavier » (chaque raccourci que la page entend, et ce qu'il fait) et « À
-propos » (les versions de sepia et de pi, la licence MIT, et où lire les mentions des œuvres que sepia
-embarque : `/usr/share/doc/sepia-code/copyright` une fois le paquet installé). « Fournisseurs et
-modèles » viendra avec l'assistant de fournisseurs. Les flèches ↑ ↓, Début et Fin passent d'un onglet
-à l'autre, Tab fait le tour de leurs boutons sans en sortir ; Échap, « Fermer » ou un clic à côté les
-ferment, et le focus revient où il était. Tant qu'ils sont ouverts, la page derrière eux ne prend ni
-clic ni focus, et aucune de ses touches n'y agit ; ce qui arrive entre-temps (une session qui pose
-une question, une session ouverte au démarrage) s'y affiche sans les fermer.
+The gear at the foot of the panel (at the bottom of the icon column in a medium-sized
+window), or Ctrl+, anywhere on the page, opens settings over the page. Their tabs
+form a column: “Appearance” (the theme, above), “Language” (“System”, “English”,
+“Français”: the page immediately speaks the chosen language, without reloading, and
+the choice is saved like the theme), “Notifications” (in a browser only: in the
+application window, the application notifies), “Providers & models” (providers, imports, profiles and agent permissions), “Keyboard shortcuts” (every shortcut
+the page handles, and what it does), and “About” (sepia and pi versions, the MIT
+license, and where to read notices for works sepia embeds:
+`/usr/share/doc/sepia-code/copyright` once the package is installed). The ↑ ↓ arrows, Home, and End
+switch tabs; Tab cycles through their buttons without leaving settings; Escape,
+“Close”, or clicking outside closes them, and focus returns where it was. While
+open, the page behind them receives neither clicks nor focus, and none of its
+keys acts there; anything arriving meanwhile (a session asking a question, a
+session opened at startup) appears there without closing settings.
 
-### Une interface pour tous les dossiers
+### The language of questions and messages
 
-Une seule interface sert tous tes dossiers : chaque fil travaille dans le dossier de sa session,
-avec son propre processus pi, démarré dans ce dossier et qui sait pour quel dossier le serveur l'a
-lancé. Une interface tourne par dossier d'agent, donc une par utilisateur tant que
-`PI_CODING_AGENT_DIR` ne nomme pas un autre dossier : le serveur tient, tant qu'il vit, un socket
-`server` dans `<dossier d'agent>/sepia/holds/`, un dossier à toi seul (0700) où un autre utilisateur
-ne peut rien créer ; celui qu'un serveur tué a laissé est repris au démarrage suivant. Un deuxième serveur pour le
-même dossier d'agent, par quelque chemin qu'il le nomme, ne démarre pas (statut 1) : « Une interface
-sepia tourne déjà pour ce dossier d’agent (…) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis
-sa page (« Dossier » → tapez <dossier>), ou quittez-la d’abord. » Avec le binaire, un deuxième
-`sepia self gui` lancé avec le même `XDG_RUNTIME_DIR` est refusé plus tôt encore, avant de toucher au
-store (voir « Avec le binaire autonome »). L'interface tient seize fils au plus, tous dossiers confondus : « Terminez un fil avant
-d’en créer un autre (limite : 16). »
+The language setting also changes Sepia's own words in an open question, including its choices,
+and the frames around agent messages. The choice still answers the same original question.
+File contents, commands, names, model answers and text supplied by a provider remain as written.
+The permission engine keeps its original English reasons for tools and models; their presentation
+to you uses the page's language.
 
-Le dossier où démarre le serveur est celui que propose une nouvelle session ; il ne devient un groupe
-du panneau qu'à sa première session. Un dossier de départ qui ne peut pas servir (`/`, un dossier du
-système, un dossier de sepia) est dit, et la page propose un autre dossier.
+Reconnecting the page keeps the presentation of pending questions. Older messages without this
+information remain in their original language. A very long question is split into pages without
+changing its literal content. If its translated presentation exceeds the allowed size, the
+original paged question remains available; its length alone never refuses the requested action.
 
-### Le panneau des sessions
+### One interface for all directories
 
-Le panneau, à gauche, liste ensemble les sessions vivantes, qu'un fil tient (un signe et un mot
-disent leur état, voir plus haut), et les sessions enregistrées (ni signe ni mot, l'heure ou la date de
-leur dernière modification), de tous les dossiers. De haut en bas :
+One interface serves all your directories: each thread works in its session's
+directory, with its own pi process, started there and aware of the directory
+the server started it for. One interface runs per agent directory, therefore
+one per user as long as `PI_CODING_AGENT_DIR` names no other directory: while
+alive, the server holds a `server` socket in `<dossier d'agent>/sepia/holds/`,
+a directory private to you (0700) where another user can create nothing; one
+left by a killed server is reclaimed at the next startup. A second server for
+the same agent directory, whatever path names it, does not start (status 1):
+“A sepia interface is already running for this agent directory (…): one per
+agent directory. Add this directory from its page (‘Directory’ → type
+<directory>), or quit it first.” With the binary, a second `sepia self gui`
+started with the same `XDG_RUNTIME_DIR` is refused even earlier, before
+touching the store (see “With the standalone binary”). The interface holds
+at most sixteen threads across all directories: “End a thread before
+creating another (limit: 16).”
 
-- « À traiter » : ce qui attend ta réponse, dans tous les dossiers — d'abord les questions, puis les
-  fils arrêtés que tu n'as pas vus, puis les exécutions finies non vues ; dans chaque genre, celle qui
-  attend depuis le plus longtemps d'abord ; chaque ligne nomme son dossier. Une ligne s'en va quand sa
-  cause s'en va : la question répondue, le fil affiché, le fil terminé. Ce qui tourne n'y est que
-  compté, avec les noms de ses dossiers (« 2 en cours — sepia, iterion · voir », qui applique le filtre
-  « En cours ») ; un appel d'outil en erreur n'y entre jamais (« Erreur suivante », dans la barre du
-  fil, le trouve).
-- « Épinglées » : les sessions épinglées, qui ne figurent alors que là ; leur groupe le dit (« + 1
-  épinglée plus haut »). 64 sessions au plus s'épinglent (« Trop de sessions épinglées (64 au
-  plus). »).
-- « Dossiers » : un groupe par dossier — les dossiers épinglés d'abord, puis les autres, le plus
-  récemment actif d'abord, et « Sans dossier » toujours en dernier. Un groupe montre ses sessions
-  vivantes, puis ses cinq sessions enregistrées les plus récentes, puis « Afficher N de plus » ; son
-  chemin s'affiche sous son nom quand le nom n'est pas celui du dossier, ou que deux dossiers portent
-  le même. Son « + » ouvre une nouvelle session dans ce dossier ; son « … » propose « Renommer… »,
-  « Épingler » ou « Désépingler », « Replier » ou « Déplier », et « Retirer de la liste ». Un nom fait
-  80 caractères au plus, sans caractère de contrôle ; un nom vide rend celui du dossier. Un groupe
-  replié dit ce qui y compte encore (« 1 question », « 1 arrêtée », « 1 finie, non vue », « 1 en
-  cours »). Un groupe vide dit « Aucune session dans ce dossier. », avec « Nouvelle session ici ».
-  « Retirer de la liste » ne supprime rien : les sessions du dossier restent sur disque, et ajouter le
-  dossier de nouveau les retrouve ; c'est refusé tant qu'une session de ce dossier est ouverte dans un
-  fil (« Une session de ce dossier est ouverte : terminez-la avant de retirer le dossier. »). « Sans
-  dossier » ne se renomme ni ne se retire, mais s'épingle et se replie. Un dossier qui n'est plus à
-  son chemin, ou dont le chemin mène maintenant ailleurs par un lien, le dit, et une nouvelle session y
-  est refusée : retire-le de la liste et ajoute-le de nouveau.
-- Le « … » d'une session propose « Ouvrir », « Épingler » ou « Désépingler », « Renommer… » et, pour une
-  session enregistrée de « Sans dossier », « Supprimer… » (voir « Sans dossier » plus bas).
+The server's starting directory is the one proposed for a new session; it
+becomes a panel group only with its first session. An unusable starting
+directory (`/`, a system directory, a sepia directory) is reported, and the
+page proposes another directory.
 
-Le nom, l'épinglage et le repli d'un dossier, et les sessions épinglées, sont gardés par le serveur :
-une autre page, ou la page rechargée, les voit tels quels.
+### The sessions panel
 
-« Chronologique », à côté de « Par dossier », liste toutes les sessions sous le jour de leur dernière
-modification — « Aujourd’hui », « Hier », « Cette semaine », « Plus tôt » —, chacune avec le nom de
-son dossier.
+The panel on the left lists live sessions held by a thread (a sign and a
+word indicate their state, see above) together with saved sessions (no sign
+or word, the time or date of their last modification), from all directories.
+From top to bottom:
 
-« Filtre » montre quatre pastilles, chacune avec son compte : « Une question attend », « En cours »,
-« Fini, non vu », « Arrêté ». Plusieurs pastilles s'ajoutent les unes aux autres : une session reste
-quand elle est de l'une d'elles. Le filtre ne garde que des sessions vivantes et ne s'applique pas à
-« À traiter » ; une ligne dit ce qu'il cache, « Filtre : En cours · 3 dossiers sans session de ce
-filtre · Effacer ».
+- “Needs attention”: anything awaiting your answer, across all directories—
+  questions first, then stopped threads you have not seen, then unseen
+  finished executions; within each kind, the longest waiting first; each
+  row names its directory. A row leaves when its cause leaves: the question
+  answered, the thread displayed, the thread ended. Running activity is
+  only counted there, with directory names (“2 running — sepia, iterion ·
+  view”, which applies the “Running” filter); a failed tool call never
+  enters it (“Next error”, in the thread bar, finds it).
+- “Pinned”: pinned sessions, which then appear only there; their group
+  says so (“+ 1 pinned above”). At most 64 sessions can be pinned (“Too
+  many pinned sessions (at most 64).”).
+- “Directories”: one group per directory—pinned directories first, then
+  others, most recently active first, and “No directory” always last. A
+  group shows its live sessions, then its five most recent saved sessions,
+  then “Show N more”; its path appears beneath its name when the name is
+  not the directory's own, or when two directories have the same name.
+  Its “+” opens a new session in that directory; its “…” offers “Rename…”,
+  “Pin” or “Unpin”, “Collapse” or “Expand”, and “Remove from list”. A
+  name is at most 80 characters, without control characters; an empty
+  name restores the directory's own. A collapsed group says what still
+  matters there (“1 question”, “1 stopped”, “1 finished, unseen”, “1
+  running”). An empty group says “No session in this directory.” with
+  “New session here”. “Remove from list” deletes nothing: the directory's
+  sessions remain on disk, and adding it again finds them; this is refused
+  while a session from that directory is open in a thread (“A session from
+  this directory is open: end it before removing the directory.”). “No
+  directory” cannot be renamed or removed, but can be pinned and collapsed.
+  A directory no longer at its path, or whose path now leads elsewhere
+  through a link, says so, and a new session there is refused: remove it
+  from the list and add it again.
+- A session's “…” offers “Open”, “Pin” or “Unpin”, “Rename…”, and, for
+  a saved session from “No directory”, “Delete…” (see “No directory” below).
 
-Le champ « Rechercher partout… » (Ctrl+K, 200 caractères au plus) cherche, sans tenir compte de la
-casse, dans les titres des sessions de tous les dossiers — 500 fichiers au plus par dossier et 2 000
-en tout, les plus récents d'abord — et dans les noms des dossiers : un dossier dont le nom contient
-la recherche montre ses cinq premières sessions. Les résultats restent groupés par dossier, le
-passage trouvé souligné, et l'en-tête dit ce qui a été cherché : « 4 sessions dans 3 dossiers, sur
-les titres et les noms de dossiers · 2 000 cherchées, 340 non cherchées ». Entrée ouvre le premier
-résultat de ce qui est tapé, la réponse du serveur attendue d'abord si elle n'est pas encore là ; si le
-texte change pendant ce temps, Entrée n'ouvre rien. ↓ descend dans la liste.
+A directory's name, pinning, and collapsed state, and pinned sessions,
+are kept by the server: another page, or the reloaded page, sees them
+unchanged.
 
-Le titre d'une session est le nom qu'on lui a donné, sinon son premier message, 200 caractères au plus.
-La vue d'ensemble lit au plus cinq sessions par dossier (et ses sessions épinglées), 400 débuts de
-fichiers en tout, 50 000 entrées des dossiers de sessions, et deux secondes : un groupe qu'elle n'a pas
-lu le dit (« Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. La
-liste se relit d’elle-même : à la fin d’un fil, au changement d’un dossier, à une recherche. »),
-et « Afficher N de plus » lit un dossier seul, jusqu'à 200 sessions. La liste se relit d'elle-même
-(voir « Sessions enregistrées »).
+“Chronological”, beside “By directory”, lists all sessions under the day
+of their last modification—“Today”, “Yesterday”, “This week”, “Earlier”—
+each with its directory's name.
 
-### Une nouvelle session, et son dossier
+“Filter” shows four badges, each with its count: “Question pending”,
+“Running”, “Finished, unseen”, “Stopped”. Multiple badges combine: a
+session remains if it matches any one. The filter keeps only live
+sessions and does not apply to “Needs attention”; a line says what it
+hides: “Filter: Running · 3 directories with no session matching this
+filter · Clear”.
 
-À l'ouverture de la page (la première fois qu'elle reçoit sa clé, pas à une reconnexion), une fois les
-dossiers et les fils connus, la page s'ouvre sur un brouillon de nouvelle session, dans le dossier
-pour lequel l'interface a été lancée, sinon dans le dernier dossier utilisé, sinon dans « Sans
-dossier » ; Ctrl+O en change. Ce qui a déjà été choisi l'emporte : une session ouverte dans le panneau
-ou par la recherche pendant le démarrage, ou, dans la fenêtre de l'application, une notification
-cliquée. Si une session de « À traiter » attend ta réponse à une question, la page s'ouvre sur elle
-plutôt que sur un brouillon, pour que la question se voie. Le brouillon de l'ouverture ne prend pas
-le focus à une recherche tapée entre-temps, ni aux réglages s'ils sont ouverts. Au tout premier
-démarrage, le panneau dit à côté de ce brouillon ce qu'est le dossier d'une session.
+The “Search everywhere…” field (Ctrl+K, at most 200 characters) searches,
+ignoring case, session titles across all directories—at most 500 files
+per directory and 2,000 overall, most recent first—and directory names:
+a directory whose name contains the search shows its first five sessions.
+Results remain grouped by directory, the matching passage underlined,
+and the header says what was searched: “4 sessions in 3 directories,
+in titles and directory names · 2,000 searched, 340 not searched”. Enter
+opens the first result for the typed text, waiting for the server's
+response first if it has not arrived; if the text changes meanwhile,
+Enter opens nothing. ↓ moves down into the list.
 
-« Nouvelle session » (Alt+N) ouvre un brouillon dans le dossier de la session affichée, ou dans celui
-dont tu as pressé le « + », même quand la page ne le connaît pas encore (le groupe « Dossier inconnu » :
-la ligne sous le titre dit alors « Travaillera dans un dossier que la page ne connaît pas encore : le
-serveur le vérifie à l’envoi. ») ; sans session affichée, dans le dossier où le serveur a démarré tant qu'il
-n'est pas encore un groupe, sinon dans le dernier dossier utilisé, sinon dans « Sans dossier ». La
-ligne « Nouvelle session — brouillon, pas encore envoyée » se met en tête de son groupe, le titre de la
-barre dit « <dossier> › Nouvelle session », et la ligne en dessous « Travaillera dans ~/… » ou
-« Travaillera dans un dossier privé, créé à l’envoi ». Rien n'est créé sur le serveur avant le
-premier envoi : c'est lui qui crée le fil, dans le dossier choisi, puis envoie le message et ses
-images. Pendant que le fil se crée, la ligne sous la zone de saisie dit « La session se crée : le
-message part dès qu’elle existe. », et un autre envoi du même brouillon est refusé avec ce même texte :
-Entrée ou « Envoyer » de nouveau ne crée pas un second fil. Dans un fil aussi, un message n'est envoyé
-qu'une fois tant que pi ne l'a pas pris (« Un envoi est en cours dans ce fil : attendez qu’il soit
-parti. »). Une nouvelle session ouverte pendant ce temps est un autre brouillon, qui part tout de suite.
+A session title is its assigned name, otherwise its first message, at
+most 200 characters. The overview reads at most five sessions per
+directory (and its pinned sessions), 400 file beginnings overall,
+50,000 session-directory entries, and two seconds: a group it did not
+read says so (“This directory was not read this time: the server read
+what its time allowed. The list refreshes itself: when a thread ends,
+a directory changes, or a search runs.”), and “Show N more” reads a
+single directory, up to 200 sessions. The list refreshes itself (see
+“Saved sessions”).
 
-Une fois le message pris par pi, son texte quitte la zone de saisie — sauf si vous l'avez modifié
-entre-temps : la ligne dit alors « Message parti. Le champ a changé pendant l’envoi : son texte est
-resté tel quel. » —, et les images envoyées la quittent. Un envoi refusé (« Pas envoyé : … ») laisse
-tout en place. Un envoi resté sans réponse (« Peut-être parti : … ») aussi : regardez la conversation ;
-renvoyer ce même texte ne l'écrit pas une seconde fois, le serveur reconnaît l'envoi. Au-delà de
-10 s, la ligne dit depuis combien de temps l'envoi attend ; la page cesse d'attendre au-delà de 90 s
-pour créer le fil et de 75 s pour le message (le temps ne court pas pendant qu'une question du fil
-attend votre réponse).
+### A new session and its directory
 
-Ce que vous ne retrouveriez pas autrement s'affiche au-dessus de la zone de saisie, dans « Envois en
-suspens » : le message d'un fil dont l'envoi tarde ou n'a pas abouti (« Ouvrir »), un brouillon de
-nouvelle session qui part encore, n'a pas pu créer son fil ou a été mis de côté (« Reprendre » le
-rouvre et met de côté le brouillon qu'il remplace : rien n'est effacé), ce que vous aviez écrit dans un
-fil terminé ailleurs ou par « Terminer » (à copier, ses images visibles, jamais envoyé). « Copier »
-copie le texte ; « Retirer », une fois l'envoi fini, l'ôte de la liste (le message d'un fil reste dans
-son fil). Huit envois en suspens au plus : au-delà, un envoi est refusé en disant pourquoi, et rien
-n'est jamais retiré à votre place. La liste vit avec la page : la recharger la perd, comme les
-brouillons.
+When the page opens (the first time it receives its key, not on
+reconnection), once directories and threads are known, it opens on a
+new-session draft, in the directory for which the interface was started,
+otherwise the last directory used, otherwise “No directory”; Ctrl+O
+changes it. A choice already made takes precedence: a session opened
+in the panel or through search during startup, or, in the application
+window, a clicked notification. If a “Needs attention” session is
+awaiting your answer to a question, the page opens it instead of a
+draft so the question is visible. The startup draft does not take
+focus from a search typed meanwhile, or from open settings. On the
+very first startup, beside this draft the panel explains what a
+session's directory is.
 
-Le bouton « Dossier : … », au début de la rangée sous la zone de saisie, ouvre le choix du dossier
-(Ctrl+O, ou Alt+O si le navigateur garde Ctrl+O) : un champ « Filtrer, ou taper un chemin : ~/… »,
-« Récents » (les dossiers ajoutés, le dernier utilisé d'abord, celui qui est choisi coché),
-« Choisir un dossier… », qui donne le focus au champ (une page ne peut pas ouvrir le sélecteur de
-dossiers du système), et « Sans dossier — un dossier privé, créé pour cette session ». Il le rappelle :
-« Une session reste dans le dossier où elle commence : pi la reprend toujours là. » Un texte qui ne
-commence ni par `/` ni par `~` filtre les dossiers connus, par leur nom ou leur chemin, et Entrée
-prend le premier. Un chemin qui commence par `/` ou `~` est vérifié par le serveur à Entrée : un
-chemin absolu, ou `~` et `~/…` pour ton dossier personnel (`~nom` est refusé), de 4 096 octets au plus,
-sans caractère de contrôle, d'un dossier qui existe et que tu peux lire et traverser. Le serveur le
-rend réel (les liens suivis) et garde ce chemin réel ; la page ne reçoit que lui et son nom, et le
-serveur ne liste jamais le contenu d'un dossier. Sont refusés, avec la raison :
+“New session” (Alt+N) opens a draft in the displayed session's directory,
+or the one whose “+” you pressed, even when the page does not know it
+yet (the “Unknown directory” group: the line beneath the title then
+says “Will work in a directory the page does not know yet: the server
+checks it when sending.”); with no displayed session, in the server's
+starting directory while it is not yet a group, otherwise the last
+directory used, otherwise “No directory”. The row “New session — draft,
+not sent yet” moves to the top of its group, the bar title says
+“<directory> › New session”, and the line below says “Will work in ~/…”
+or “Will work in a private directory, created when sending”. Nothing
+is created on the server before the first send: the server creates
+the thread in the chosen directory, then sends the message and images.
+While the thread is being created, the line beneath the input area
+says “The session is being created: the message will be sent as soon
+as it exists.”, and another send from the same draft is refused with
+that same text: Enter or “Send” again creates no second thread. In a
+thread too, a message is sent only once until pi accepts it (“A send
+is in progress in this thread: wait until it has gone.”). A new
+session opened meanwhile is another draft, which can send immediately.
 
-- « Chemin invalide : donnez un chemin absolu, qui commence par / ou ~. » ;
-- « Chemin trop long (4 096 octets au plus). » ;
-- « Ce chemin n’existe pas. », « Ce chemin n’est pas un dossier. », « Ce dossier ne vous est pas
-  lisible. » ;
-- « Ce dossier est un dossier interne de sepia : il ne peut pas servir de dossier de session. » : le
-  dossier d'agent et le dossier de données de sepia (`${XDG_DATA_HOME:-~/.local/share}/sepia`, qui
-  tient ses magasins, les dossiers privés et, pour le binaire, le dossier d'agent), ce qu'ils
-  contiennent, et tout dossier qui contient l'un d'eux (`~/.local`, `~/.local/share`, `~/.pi`…), ton
-  dossier personnel excepté, qui est demandé ;
-- « Ce dossier est trop large pour une session : choisissez le dossier d’un projet. » : `/`, `/bin`,
-  `/boot`, `/dev`, `/etc`, `/lib…`, `/proc`, `/run`, `/sbin`, `/sys`, `/usr`, `/usr/bin`, `/usr/sbin`,
-  `/usr/lib…`, `/var`, et tout dossier qui contient ton dossier personnel (`/home`…).
+Once pi accepts the message, its text leaves the input area—unless
+you edited it meanwhile: the line then says “Message sent. The field
+changed during sending: its text was left unchanged.”—and the sent
+images leave it. A refused send (“Not sent: …”) leaves everything
+in place. So does an unanswered send (“May have been sent: …”):
+check the conversation; resending the same text does not write it
+twice, because the server recognizes the send. After 10 s, the line
+says how long the send has waited; the page stops waiting after 90 s
+to create the thread and 75 s for the message (time does not run
+while a thread question awaits your answer).
 
-Ton dossier personnel ne sert qu'une fois confirmé : la page pose la question qui montre son chemin
-entier, « Ouvrir une session dans tout votre dossier personnel (/home/…) ? », avec « Oui, commencer
-ici » et « Non ». Elle la pose aussi quand le dossier personnel arrive autrement : pour une
-proposition et pour les anciens dossiers, dans leur bande ou leur carte, avec « Oui, ajouter » et
-« Non » ; pour le dossier où le serveur a démarré, au premier envoi du brouillon, dans le choix du
-dossier, qui s'ouvre sur la question — « Oui, commencer ici », puis envoie de nouveau. Un chemin tapé
-dont le serveur connaît déjà le dossier devient ce dossier, avec le nom que le serveur en donne. Un chemin tapé devient un groupe du panneau
-quand le fil de sa première session est accepté, une seule fois même si deux pages l'ajoutent
-ensemble. Le dossier ajouté est celui qui a été vérifié, par son chemin réel : si un lien a pris sa
-place entre-temps, il n'est pas ajouté (« Ce dossier n’existe plus là, ou son chemin mène maintenant
-ailleurs (un lien) : … »), qu'il vienne d'un chemin tapé, d'une proposition ou d'un ancien dossier.
+Anything you could not otherwise recover appears above the input
+area in “Pending sends”: a thread message whose send is slow or did
+not complete (“Open”); a new-session draft still sending, unable to
+create its thread, or set aside (“Resume” reopens it and sets aside
+the draft it replaces: nothing is erased); anything you wrote in a
+thread ended elsewhere or through “End” (available to copy, its images
+visible, never sent). “Copy” copies the text; “Remove”, once sending
+has finished, removes it from the list (a thread message remains in
+its thread). At most eight pending sends: beyond that, a send is
+refused with an explanation, and nothing is ever removed on your
+behalf. The list lives with the page: reloading loses it, like drafts.
 
-Une fois le fil créé, le bouton disparaît : une session reste dans le dossier où elle commence, pi la
-reprend toujours là, et repartir d'un message reste dans ce dossier. Il n'y a pas de moyen de déplacer
-une session.
+The “Directory: …” button at the start of the row beneath the input
+area opens directory selection (Ctrl+O, or Alt+O if the browser keeps
+Ctrl+O): a “Filter, or type a path: ~/…” field, “Recent” (added
+directories, last used first, the selected one checked), “Choose a
+directory…”, which focuses the field (a page cannot open the system's
+directory picker), and “No directory — a private directory, created
+for this session”. It reminds you: “A session stays in the directory
+where it starts: pi always resumes it there.” Text beginning with
+neither `/` nor `~` filters known directories by name or path, and
+Enter selects the first. A path beginning with `/` or `~` is checked
+by the server on Enter: an absolute path, or `~` and `~/…` for your
+home directory (`~nom` is refused), at most 4,096 bytes, without
+control characters, naming an existing directory you can read and
+traverse. The server resolves it (following links) and keeps that
+real path; the page receives only it and its name, and the server
+never lists directory contents. Refused with a reason:
 
-Au premier lancement (aucun dossier ajouté, rien de proposé, aucune session), le panneau dit « Pas
-encore de session. », ce qu'est le dossier d'une session, ce que fait « Sans dossier », ce que
-rassemble « À traiter », et les touches ; le bouton « Dossier » est alors marqué d'un bord de
-couleur, pour qu'on le voie avant le premier envoi.
+- “Invalid path: provide an absolute path, starting with / or ~.”;
+- “Path too long (at most 4,096 bytes).”;
+- “This path does not exist.”, “This path is not a directory.”,
+  “You cannot read this directory.”;
+- “This is an internal sepia directory: it cannot be used as a session
+  directory.”: the agent directory and sepia's data directory
+  (`${XDG_DATA_HOME:-~/.local/share}/sepia`, holding its stores, private
+  directories, and, for the binary, the agent directory), their contents,
+  and any directory containing either (`~/.local`, `~/.local/share`,
+  `~/.pi`…), except your home directory, which requires confirmation;
+- “This directory is too broad for a session: choose a project directory.”:
+  `/`, `/bin`, `/boot`, `/dev`, `/etc`, `/lib…`, `/proc`, `/run`, `/sbin`,
+  `/sys`, `/usr`, `/usr/bin`, `/usr/sbin`, `/usr/lib…`, `/var`, and any
+  directory containing your home directory (`/home`…).
 
-### « Sans dossier »
+Your home directory is used only after confirmation: the page asks
+a question showing its full path, “Open a session in your entire
+home directory (/home/…)?”, with “Yes, start here” and “No”. It also
+asks when the home directory arrives another way: for a proposal
+or legacy directory, in its banner or card, with “Yes, add” and “No”;
+for the server's starting directory, on the draft's first send, in
+the directory selector, which opens on the question—“Yes, start here”,
+then send again. A typed path whose directory the server already knows
+becomes that directory, with the name the server gives it. A typed
+path becomes a panel group when its first session's thread is accepted,
+only once even if two pages add it together. The added directory is
+the one checked, by its real path: if a link has replaced it meanwhile,
+it is not added (“This directory is no longer there, or its path now
+leads elsewhere (a link): …”), whether it came from a typed path,
+a proposal, or a legacy directory.
 
-Une session « Sans dossier » travaille dans un dossier privé que le serveur crée pour elle à son
-premier envoi, sous `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/<identifiant>/` : mode 0700, un
-nom tiré au hasard, jamais donné par la page, que l'interface tourne depuis le binaire ou depuis le
-dépôt. Ses sessions sont enregistrées sous `<dossier d'agent>/sepia/gui-sessions/private/`. L'agent y
-travaille comme dans tout dossier, avec les mêmes outils, le même mode et les mêmes règles : c'est
-l'espace de travail de la session (en `acceptEdits`, il y écrit sans demander). Un fil refusé avant
-d'avoir démarré rend son dossier privé, encore vide ; rouvrir une session dont le dossier privé a
-disparu le recrée, vide, sous le même nom ; repartir d'un message reste dans le même dossier privé :
-la session d'avant et celle qui en repart travaillent alors dans un seul dossier.
+Once the thread is created, the button disappears: a session stays
+in its starting directory, pi always resumes it there, and restarting
+from a message stays there too. There is no way to move a session.
 
-« Supprimer… », dans le « … » d'une session enregistrée de « Sans dossier » (jamais d'une session d'un
-dossier ajouté, que l'interface ne supprime pas), demande d'abord au serveur ce que la suppression
-emporte, puis : « Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits
-(N fichiers, taille) partent avec. Cette action ne s’annule pas. », avec « Supprimer » et « Garder »,
-le focus sur « Garder ». La confirmation s'en va dès que la ligne de la session enregistrée n'est plus
-affichée (la session ouverte dans un fil, filtrée, repliée) : « Supprimer… » de nouveau compte de
-nouveau. Quand le dossier privé reste, parce qu'un fil ou une autre session y travaille, la
-confirmation le dit : « Supprimer cette session ? Son dossier privé reste : un fil ou une autre session
-y travaille. Cette action ne s’annule pas. » Une fois la session supprimée, le panneau dit ce qui est
-parti : « Session supprimée, avec son dossier privé (N fichiers, taille). », ou « Session supprimée.
-Son dossier privé reste : un fil ou une autre session y travaille. » ; Échap hors de la zone de
-saisie, ou une autre suppression demandée, efface cette ligne. Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
-« au moins ». C'est refusé tant qu'un fil tient la session, ou qu'un fil repart d'un message (« Cette
-session est ouverte dans un fil : terminez-le avant de la supprimer. »), et tant qu'une autre
-interface la tient. Si ce que la confirmation annonçait n'est plus vrai au moment de supprimer (une
-autre session qui nommait le dossier privé a été supprimée entre-temps, depuis un autre onglet, ou le
-fil qui y travaillait s'est terminé), rien n'est supprimé : la confirmation le dit (« Ce que cette
-suppression emporte a changé depuis sa confirmation (son dossier privé reste, ou part avec elle) :
-rien n’a été supprimé. »), compte de nouveau et se redessine. Pendant qu'une session est supprimée,
-l'ouvrir, la compter ou la supprimer de nouveau répond « Cette session est en cours de suppression. »
+On the first launch (no added directory, no proposal, no session),
+the panel says “No session yet.”, explains a session's directory,
+what “No directory” does, what “Needs attention” gathers, and the
+keys; the “Directory” button then has a colored border so you see
+it before the first send.
 
-Le dossier privé part avec la dernière session qui y travaille : tant qu'un fil travaille dedans, ou
-qu'une autre session enregistrée le nomme (celle qui repart d'un message travaille dans le dossier de
-celle d'avant), seule la session est supprimée et le dossier reste, avec ce qu'il tient. Une session dont le début ne peut pas être lu compte comme une
-qui le nomme, et plus de 10 000 sessions « Sans dossier » aussi : le dossier reste.
+### “No directory”
 
-Le serveur retire d'abord le dossier privé, puis le fichier de la session, et son épinglage ; si
-l'épinglage ne peut pas être écrit, la suppression est faite quand même, et le panneau le dit jusqu'à
-la prochaine écriture réussie. Un lien dans le dossier est retiré comme lien, jamais suivi ; un point
-de montage dans le dossier, un dossier remplacé par un lien pendant la suppression, une entrée qui ne
-peut être ni ouverte ni retirée, plus de 64 niveaux de dossiers, plus de 1 000 000 d'entrées, ou
-l'arrêt de l'interface, arrêtent la suppression, qui dit ce qui reste (« La suppression s’est arrêtée
-(…) : … ») : la session reste alors listée, et peut être supprimée de nouveau ; un dossier de plus de
-64 niveaux ne se supprime pas depuis l'interface (il s'arrête au même endroit à chaque fois). Le
-serveur continue de répondre pendant la mesure et la suppression : il lit chaque dossier quelques
-entrées à la fois, jamais en entier. Rien hors du dossier privé et du fichier de la session n'est
-atteint.
+A “No directory” session works in a private directory the server creates for it on
+its first send, under `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/<identifiant>/`:
+mode 0700, a randomly chosen name, never supplied by the page, whether the interface
+runs from the binary or the repository. Its sessions are saved under
+`<dossier d'agent>/sepia/gui-sessions/private/`. The agent works there as in any
+directory, with the same tools, mode, and rules: it is the session's workspace
+(in `acceptEdits`, it writes there without asking). A thread refused before
+starting releases its still-empty private directory; reopening a session whose
+private directory has disappeared recreates it, empty, under the same name;
+restarting from a message stays in the same private directory: the previous
+session and the one branching from it then work in a single directory.
 
-### Dossiers proposés, anciens dossiers
+“Delete…”, in the “…” of a saved “No directory” session (never one from an added
+directory, which the interface does not delete), first asks the server what
+deletion removes, then asks: “Delete this session and its private directory?
+Files the agent wrote there (N files, size) will go with it. This cannot be
+undone.”, with “Delete” and “Keep”, focus on “Keep”. The confirmation disappears
+as soon as the saved-session row is no longer displayed (session opened in a
+thread, filtered out, collapsed): choosing “Delete…” again recounts. When the
+private directory stays because a thread or another session works there, the
+confirmation says so: “Delete this session? Its private directory stays: a
+thread or another session works there. This cannot be undone.” Once the
+session is deleted, the panel says what was removed: “Session deleted, with
+its private directory (N files, size).”, or “Session deleted. Its private
+directory stays: a thread or another session works there.”; Escape outside
+the input area, or another deletion request, clears this line. Counting stops
+at 10,000 entries and 64 directory levels, then says “at least”. Deletion is
+refused while a thread holds the session, or a thread is restarting from a
+message (“This session is open in a thread: end it before deleting it.”),
+and while another interface holds it. If what the confirmation described is
+no longer true at deletion time (another session naming the private directory
+was deleted meanwhile from another tab, or the thread working there ended),
+nothing is deleted: the confirmation says so (“What this deletion removes
+has changed since confirmation (its private directory stays, or goes with
+it): nothing was deleted.”), recounts, and redraws. While a session is being
+deleted, opening, counting, or deleting it again answers “This session is
+being deleted.”
 
-L'action « Ouvrir dans le navigateur » du raccourci, pendant que l'interface tourne, lui passe le
-dossier choisi (voir « Le paquet Debian »), comme un `sepia-desktop` lancé avec des dossiers (voir
-« L'application de bureau ») : la page le propose dans une bande au-dessus du panneau, « Un programme
-de votre compte (le raccourci, ou un autre) propose le dossier ~/… — », avec « Ajouter » et « Ignorer »,
-et ne l'ajoute qu'à ton clic. Le clic est nécessaire : ce qui tient l'interface (le lanceur du
-navigateur ou l'application de bureau) sait quel utilisateur se connecte à lui, pas quel programme, et ne distingue donc pas ton sélecteur de dossiers d'un autre programme de ton
-compte, un agent compris ; un dossier qui entrerait seul dans la liste pourrait venir de lui. Le
-serveur vérifie le dossier proposé comme un chemin tapé, ne propose ni un dossier déjà ajouté ni celui
-où il a démarré, garde huit propositions au plus (la plus ancienne part au-delà), et seulement en
-mémoire : elles ne survivent pas à son arrêt.
+The private directory goes with the last session working there: while a
+thread works inside it, or another saved session names it (one restarting
+from a message works in the preceding session's directory), only the session
+is deleted, and the directory and its contents stay. A session whose
+beginning cannot be read counts as one naming it, as do more than 10,000
+“No directory” sessions: the directory stays.
 
-Les versions précédentes de l'interface gardaient les sessions de chaque dossier de projet sous
-`<dossier d'agent>/sepia/gui-sessions/<empreinte du dossier>`, où elles restent. Tant que tu n'as pas
-répondu, chaque démarrage les cherche une fois (256 entrées au plus) : un dossier dont la session la
-plus récente nomme un dossier qui existe encore, n'est pas encore ajouté et peut servir est proposé
-dans une carte, « Des sessions d’anciens dossiers ont été retrouvées », chacun avec son nombre de
-sessions et « Ajouter », puis « Tout ajouter » et « Ignorer ». Rien n'est ajouté sans ton clic :
-l'en-tête d'une session est un fichier qu'un agent a pu écrire. La carte revient au démarrage suivant
-jusqu'à « Tout ajouter » ou « Ignorer » ; un dossier ignoré garde ses sessions sur disque, et l'ajouter
-plus tard en tapant son chemin les retrouve.
+The server first removes the private directory, then the session file and
+its pin; if pinning cannot be written, deletion still happens, and the
+panel says so until the next successful write. A link inside the directory
+is removed as a link, never followed; a mount point inside it, a directory
+replaced by a link during deletion, an entry that can be neither opened
+nor removed, more than 64 directory levels, more than 1,000,000 entries,
+or the interface stopping halts deletion, which says what remains
+(“Deletion stopped (…): …”): the session then stays listed and can be
+deleted again; a directory deeper than 64 levels cannot be deleted from
+the interface (it stops at the same place every time). The server keeps
+responding during measurement and deletion: it reads each directory a
+few entries at a time, never in full. Nothing outside the private
+directory and session file is touched.
 
-### Les touches du panneau
+### Proposed directories, legacy directories
 
-Le panneau entend ses touches avant le reste de la page, et une touche qu'il prend ne va pas plus
-loin :
+The shortcut's “Open in browser” action, while the interface runs,
+passes it the chosen directory (see “The Debian package”), as does
+a `sepia-desktop` started with directories (see “The desktop application”):
+the page proposes it in a banner above the panel, “A program on your
+account (the shortcut, or another) proposes the directory ~/… —”,
+with “Add” and “Ignore”, and adds it only when you click. The click
+is necessary: what owns the interface (the browser launcher or desktop
+application) knows which user connects, not which program, so it
+cannot distinguish your directory picker from another program on your
+account, including an agent; a directory entering the list by itself
+could come from that agent. The server checks a proposed directory
+like a typed path, proposes neither one already added nor its starting
+directory, keeps at most eight proposals (the oldest is dropped beyond
+that), and only in memory: they do not survive its shutdown.
 
-| Touche | Effet |
+Earlier interface versions kept each project directory's sessions under
+`<dossier d'agent>/sepia/gui-sessions/<empreinte du dossier>`, where they
+remain. Until you answer, each startup looks for them once (at most
+256 entries): a directory whose most recent session names a directory
+that still exists, is not already added, and is usable is proposed
+in a card, “Sessions from legacy directories were found”, each with
+its session count and “Add”, then “Add all” and “Ignore”. Nothing is
+added without your click: a session header is a file an agent could
+have written. The card returns at the next startup until “Add all”
+or “Ignore”; an ignored directory keeps its sessions on disk, and
+adding it later by typing its path finds them.
+
+### Panel keys
+
+The panel handles its keys before the rest of the page, and a key
+it takes goes no further:
+
+| Key | Effect |
 |---|---|
-| Ctrl+, | les réglages |
-| Alt+N | une nouvelle session (le navigateur garde Ctrl+N pour ses fenêtres) |
-| Ctrl+K | la recherche dans tous les dossiers ; Entrée y ouvre le premier résultat |
-| Alt+Maj+↓, Alt+Maj+↑ | la session suivante ou précédente de « À traiter », en boucle |
-| F2 | renommer le dossier ou la session qui a le focus dans le panneau |
-| Maj+F10, touche Menu | le « … » du dossier ou de la session qui a le focus dans le panneau |
-| Ctrl+O, Alt+O | le choix du dossier d'un brouillon |
-| Échap | ferme le choix du dossier ; hors de la zone de saisie, ferme un menu, un renommage ou une confirmation du panneau ; dans la recherche, l'efface, ou, déjà vide, rend la main à la zone de saisie ; il n'interrompt alors rien |
-| ↑ ↓ Début Fin | dans le panneau ou dans « À traiter », d'une ligne à l'autre ; → et ← déplient et replient un dossier, ← sur une session remonte à son dossier, Entrée ouvre |
+| Ctrl+, | settings |
+| Alt+N | a new session (the browser keeps Ctrl+N for its windows) |
+| Ctrl+K | search all directories; Enter opens the first result |
+| Alt+Shift+↓, Alt+Shift+↑ | the next or previous “Needs attention” session, wrapping around |
+| F2 | rename the directory or session focused in the panel |
+| Shift+F10, Menu key | the “…” of the directory or session focused in the panel |
+| Ctrl+O, Alt+O | select a draft's directory |
+| Escape | closes directory selection; outside the input area, closes a panel menu, rename, or confirmation; in search, clears it or, if already empty, returns focus to the input area; it then interrupts nothing |
+| ↑ ↓ Home End | in the panel or “Needs attention”, move between rows; → and ← expand and collapse a directory, ← on a session moves up to its directory, Enter opens |
 
-Ctrl+, ouvre les réglages de partout dans la page, zone de saisie comprise. Tant qu'ils sont ouverts,
-aucune touche de la page n'agit derrière eux : Ctrl+K, Ctrl+O, Alt+N, Alt+Maj+↓, F2… ne font rien,
-Échap les ferme sans rien interrompre, et dans la fenêtre de l'application Ctrl+Q quitte toujours.
+Ctrl+, opens settings anywhere on the page, including the input area.
+While open, no page key acts behind them: Ctrl+K, Ctrl+O, Alt+N,
+Alt+Shift+↓, F2… do nothing; Escape closes them without interrupting
+anything, and in the application window Ctrl+Q still quits.
 
-Dans la zone de saisie, Échap interrompt l'exécution comme avant, quand ni le choix du dossier ni une
-question ne sont ouverts.
+In the input area, Escape interrupts execution as before when neither
+directory selection nor a question is open.
 
-Alt+N et Alt+O sont pris quand la touche donne la lettre n ou o, ou ne donne aucun caractère : un
-caractère qu'Alt (Option sur un Mac) écrit avec ces touches, comme « ~ » ou « œ », reste du texte. Sur
-une disposition qui ne donne pas ces lettres (cyrillique, par exemple), Alt+N et Alt+O ne sont pas
-pris : le bouton « Nouvelle session » et Ctrl+O restent.
+Alt+N and Alt+O are handled when the key produces the letter n or o,
+or no character: a character Alt (Option on a Mac) produces with
+these keys, such as “~” or “œ”, remains text. On a layout that does
+not produce these letters (Cyrillic, for example), Alt+N and Alt+O
+are not handled: the “New session” button and Ctrl+O remain.
 
-Ctrl+K et Ctrl+O sont pris par la lettre que donne la touche, ou par la place de la touche quand elle
-ne donne aucun caractère ASCII (une disposition cyrillique ou grecque) : une touche qui donne une autre
-lettre ou un signe ASCII reste cette lettre ou ce signe, où qu'elle soit (sur un clavier Dvorak, la
-touche à la place du K donne « t », et Ctrl avec elle n'est pas Ctrl+K).
+Ctrl+K and Ctrl+O are handled by the letter produced by the key,
+or by the key's position when it produces no ASCII character (a
+Cyrillic or Greek layout): a key producing another letter or ASCII
+sign remains that letter or sign wherever it is (on a Dvorak keyboard,
+the key in K's position produces “t”, and Ctrl with it is not Ctrl+K).
 
-### Ce que l'interface garde, et où
+### What the interface keeps, and where
 
-- `<dossier d'agent>/sepia/gui-folders.json` (0600) : les dossiers ajoutés, leur nom, leur épinglage,
-  leur repli, l'heure de leur dernière activité et de leur dernier usage, les sessions épinglées (par
-  le nom de leur fichier), et si la carte des anciens dossiers a eu sa réponse. Il n'est écrit qu'au
-  premier changement, d'un bloc (un brouillon écrit en entier puis renommé), les heures d'activité au
-  plus cinq secondes après. Un fichier qui n'est pas du JSON, ou pas de ce format, est mis de côté sous
-  `gui-folders.json.illisible-<heure>` et la liste repart de zéro ; un fichier qui ne peut pas être lu
-  (un lien, un tube, plus de 3 Mio, tenu par un autre programme) est laissé tel quel, et rien n'y est
-  écrit tant que l'interface tourne ; un fichier d'une version plus récente de sepia est lu, jamais
-  écrit. Chaque fois, la page le dit en tête du panneau.
-- `<dossier d'agent>/sepia/holds/` (0700) : les sockets que tiennent l'interface de ce dossier
-  d'agent (`server`) et chaque fil (`session-…`), le temps qu'ils vivent. Un dossier ouvert à
-  d'autres que toi, un lien à sa place ou un fichier à la place d'un socket empêche le démarrage ou
-  l'ouverture : retire-le, l'interface le refait.
-- `<dossier d'agent>/sepia/gui-sessions/` : les sessions de chaque dossier, et celles de « Sans
-  dossier » sous `private/` ; `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/` : les dossiers
-  privés.
-- En mémoire seulement : le dossier de départ tant qu'il n'est pas un groupe, et les propositions.
+- `<dossier d'agent>/sepia/gui-folders.json` (0600): added directories,
+  their names, pinning, collapsed state, last-activity and last-use
+  times, pinned sessions (by filename), and whether the legacy-directory
+  card has been answered. It is written only on the first change,
+  atomically (a draft written in full, then renamed), with activity
+  times at most five seconds later. A file that is not JSON, or not
+  in this format, is set aside as `gui-folders.json.illisible-<heure>`
+  and the list starts from scratch; a file that cannot be read
+  (a link, pipe, over 3 MiB, held by another program) is left unchanged,
+  and nothing is written to it while the interface runs; a file from
+  a newer sepia version is read, never written. Each time, the page
+  says so at the top of the panel.
+- `<dossier d'agent>/sepia/holds/` (0700): sockets held by this agent
+  directory's interface (`server`) and each thread (`session-…`) while
+  alive. A directory open to others, a link in its place, or a file
+  in place of a socket prevents startup or opening: remove it, and
+  the interface recreates it.
+- `<dossier d'agent>/sepia/gui-sessions/`: each directory's sessions,
+  and “No directory” sessions under `private/`;
+  `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/`: private directories.
+- In memory only: the starting directory until it becomes a group,
+  and proposals.
 
-Aucune ligne de shell ni aucun outil d'un agent qui nomme `gui-folders.json`, ses brouillons
-(`gui-folders.json.*`) ou ce que tient `holds/` ne l'écrit, dans aucun mode, `bypass` compris : des
-règles intégrées le refusent pour le dossier d'agent de la session, par son chemin, et pour tout autre
-dossier d'agent, par le nom (`/**/sepia/gui-folders.json`, `/**/sepia/holds/**`). Un agent peut les
-lire. Seule la page, par tes clics, change la liste des dossiers. Ces règles jugent ce qu'une ligne
-nomme : en `bypass`, un programme qui y écrit sans nommer ces chemins passe (`find <dossier
-d'agent>/sepia -name server -delete`, `tar -C <dossier d'agent>/sepia -xf …`), et un programme que
-l'agent lance et qui crée lui-même un socket dans `holds/` n'y est vu dans aucun mode : il empêche
-l'interface ou une session de démarrer tant qu'il le tient, comme tout programme à ton nom.
+No agent shell line or tool naming `gui-folders.json`, its drafts
+(`gui-folders.json.*`), or what `holds/` contains can write it, in
+any mode, including `bypass`: built-in rules refuse this for the
+session's agent directory by path, and for any other agent directory
+by name (`/**/sepia/gui-folders.json`, `/**/sepia/holds/**`). An agent
+can read them. Only the page, through your clicks, changes the
+directory list. These rules judge what a line names: in `bypass`,
+a program writing there without naming these paths passes
+(`find <dossier d'agent>/sepia -name server -delete`, `tar -C <dossier d'agent>/sepia -xf …`),
+and a program the agent starts that creates its own socket in
+`holds/` is not detected in any mode: it prevents the interface
+or a session from starting while it holds it, like any program
+running as you.
 
-### Sessions enregistrées
+### Saved sessions
 
-Pi enregistre la session de chaque fil dans un dossier que le serveur choisit pour le dossier de la
-session : `<dossier d'agent>/sepia/gui-sessions/<empreinte du chemin réel du dossier>`, ou
-`gui-sessions/private` pour « Sans dossier » (le dossier d'agent est `~/.pi/agent`, ou celui que nomme
-`PI_CODING_AGENT_DIR`, lu comme pi le lit : `~` au début, une adresse `file://` ; le serveur le prend
-une fois, à son démarrage, par son chemin réel, et le donne tel quel à chaque fil, quel que soit son
-dossier). Le serveur crée un dossier de sessions à sa première utilisation, chaque dossier du chemin
-qui manque sous le dossier d'agent en mode 0700 : les transcriptions ne sont lisibles que par toi. Il
-refuse de démarrer, ou de se servir de ce dossier, si l'un d'eux est un lien, un fichier ou
-appartient à un autre utilisateur. Il le donne à chaque fil (`--session-dir`, avec le fichier de sa
-session) : le réglage `sessionDir` du projet et la variable `PI_CODING_AGENT_SESSION_DIR` n'y changent
-rien, et le serveur ne lit aucun autre dossier. Les transcriptions y sont entières, images collées
-comprises : pi les enregistre telles qu'il les a reçues.
+Pi saves each thread's session in a directory the server chooses
+for the session's directory:
+`<dossier d'agent>/sepia/gui-sessions/<empreinte du chemin réel du dossier>`,
+or `gui-sessions/private` for “No directory” (the agent directory
+is `~/.pi/agent`, or the one named by `PI_CODING_AGENT_DIR`, read
+as pi reads it: a leading `~`, a `file://` address; the server
+takes it once at startup by its real path and gives it unchanged
+to every thread, whatever its directory). The server creates a
+sessions directory on first use, every missing directory on the
+path beneath the agent directory in mode 0700: only you can read
+the transcripts. It refuses to start, or use this directory, if
+any is a link, a file, or belongs to another user. It passes it
+to every thread (`--session-dir`, with its session file): the
+project's `sessionDir` setting and `PI_CODING_AGENT_SESSION_DIR`
+variable change nothing, and the server reads no other directory.
+Transcripts are complete there, including pasted images: pi saves
+them as received.
 
-Dans le panneau, les sessions enregistrées d'un dossier viennent la plus récemment modifiée d'abord,
-chacune par le nom qu'on lui a donné ou, à défaut, par son premier message, avec l'heure ou la date de
-sa dernière modification. Sous un groupe, le panneau dit combien de fichiers il n'a pas lus (plus
-anciens, ou au-delà du temps d'une lecture), combien il a écartés (un lien, un tube, un dossier, un nom
-qui n'est pas du texte, un fichier qui n'est pas une session, la session d'un autre dossier), et
-combien d'entrées du dossier il n'a pas examinées : il en regarde 10 000 au plus, dans l'ordre que donne
-le dossier, récentes ou non. Pour un titre, le serveur lit le début de chaque fichier (32 Kio) et,
-pour un nom donné plus tard, sa fin : 1 Mio par fichier tant que la liste a lu moins de 64 Mio de fins
-de fichiers, 8 Kio au-delà. Un nom donné entre les deux n'est pas vu : le panneau dit combien de
-sessions longues ont un titre peut-être pas à jour. Le serveur n'attend jamais un fichier qu'un autre
-programme tient (un tel fichier est écarté). La liste se relit à chaque recherche, quand un fil se
-termine, quand la liste des dossiers change, à la reconnexion de la page, et après une session
-ouverte, renommée, reprise d'un message, épinglée ou supprimée, une proposition ou la carte des
-anciens dossiers répondues.
+In the panel, a directory's saved sessions appear most recently
+modified first, each under its assigned name or, failing that,
+its first message, with its last-modification time or date.
+Beneath a group, the panel says how many files it did not read
+(older, or beyond a read's time limit), how many it excluded
+(a link, pipe, directory, non-text name, file that is not a
+session, or another directory's session), and how many directory
+entries it did not examine: it examines at most 10,000, in the
+directory's order, recent or not. For a title, the server reads
+each file's beginning (32 KiB) and, for a name assigned later,
+its end: 1 MiB per file while the list has read less than 64 MiB
+of file tails, 8 KiB thereafter. A name assigned between the
+two is not seen: the panel says how many long sessions may have
+an outdated title. The server never waits for a file held by
+another program (such a file is excluded). The list refreshes
+on every search, when a thread ends, when the directory list
+changes, on page reconnection, and after a session is opened,
+renamed, restarted from a message, pinned, or deleted, or a
+proposal or legacy-directory card is answered.
 
-Un clic ouvre la session dans un fil à elle, dans le dossier de la session, ou sélectionne le fil qui
-la tient : une session ne s'ouvre que dans un fil vivant à la fois, deux pages qui l'ouvrent ensemble
-comprises (« Cette session est déjà ouverte dans un fil de cette interface : une session ne s’ouvre
-que dans un fil à la fois. »), et un autre programme aussi (« Un autre programme tient cette session
-(une autre interface sepia de ce dossier d’agent) : une session ne s’ouvre que dans un fil à la
-fois. ») : le fil tient le fichier jusqu'à la fin de
-son processus pi, au moyen d'un socket de `<dossier d'agent>/sepia/holds/`, à toi seul ; celui
-qu'un serveur tué a laissé est repris par le suivant. La page désigne la session par un identifiant que
-le serveur lui a donné, jamais par un chemin. Le serveur refuse une session enregistrée pour un autre
-dossier que celui de son groupe (pi la ferait tourner dans ce dossier), la session d'un dossier qui
-n'est plus à son chemin, un fichier qui n'est pas une session, une
-session de plus de 256 Mio (pi la lit entière), un fichier qu'un autre programme tient en ce moment
-(réessaie), et toute ouverture pendant qu'un fil repart d'un message. Il vérifie ensuite que pi tient
-bien la session demandée et que le fichier est toujours celui qu'il a regardé (le même fichier, dont
-l'en-tête donne la même session et ce dossier : pi le relit par son nom), et arrête le fil sinon. Le
-processus pi de chaque fil sait en plus pour quel dossier le serveur l'a lancé : une session qui
-tourne dans un autre dossier, parce que l'en-tête de son fichier a changé entre la vérification du
-serveur et la lecture de pi, ou au moment d'en repartir, n'exécute rien, et le fil le dit.
+A click opens the session in its own thread, in the session's
+directory, or selects the thread holding it: a session opens
+in only one live thread at a time, including two pages opening
+it together (“This session is already open in a thread of this
+interface: a session opens in only one thread at a time.”),
+and another program too (“Another program holds this session
+(another sepia interface for this agent directory): a session
+opens in only one thread at a time.”): the thread holds the
+file until its pi process ends, through a socket in
+`<dossier d'agent>/sepia/holds/`, private to you; one left by a
+killed server is reclaimed by the next. The page identifies
+the session by an identifier the server supplied, never a path.
+The server refuses a session saved for a directory other than
+its group's (pi would run it in that directory), a session
+whose directory is no longer at its path, a file that is not
+a session, a session over 256 MiB (pi reads it in full), a
+file currently held by another program (try again), and any
+opening while a thread is restarting from a message. It then
+checks that pi holds the requested session and that the file
+is still the one it examined (the same file, whose header
+gives the same session and directory: pi rereads it by name),
+and otherwise stops the thread. Each thread's pi process
+also knows the directory the server started it for: a session
+running in another directory because its file header changed
+between the server's check and pi's read, or when restarting
+from it, executes nothing, and the thread says so.
 
-Le fil repris affiche la fin de son histoire, lue par le serveur dans le fichier comme pi la lit : les
-200 derniers messages de la branche que pi reprend, dans les 8 derniers Mio du fichier, en disant
-combien de messages plus anciens il n'affiche pas. La dernière compaction de cette branche y est
-marquée là où pi la place, avec son résumé : au-dessus de ce point, le modèle ne voit plus les
-messages, seulement ce résumé. Le résumé d'une branche quittée de la conversation est montré aussi,
-car le modèle le lit. Un message trop imbriqué pour être transmis est signalé à sa place.
+The resumed thread displays the end of its history, read by
+the server from the file as pi reads it: the last 200 messages
+of the branch pi resumes, within the file's last 8 MiB, stating
+how many older messages it does not display. The branch's
+last compaction is marked where pi places it, with its summary:
+above that point, the model no longer sees the messages, only
+that summary. A summary from a conversation branch left behind
+is also shown, because the model reads it. A message too deeply
+nested to transmit is reported in its place.
 
-Une session reprise est la conversation du modèle telle que pi la reconstruit à partir du fichier, et
-c'est ce que lit le juge du mode auto, comme le reste de la conversation : le résumé de la dernière
-compaction et les messages qu'elle garde, les messages qui la suivent, les résumés des branches
-quittées, et les messages qu'une extension ajoute sans les afficher (la page, comme le terminal de pi,
-ne les montre pas) ; un message dont une extension a remplacé le contenu, le modèle le lit remplacé,
-la page tel qu'il a été écrit. Un tour « de l'utilisateur » écrit dans ce fichier pèse comme un tour
-tapé : n'ouvre que des sessions dont tu connais l'origine.
+A resumed session is the model's conversation as pi reconstructs
+it from the file, and that is what the auto-mode judge reads,
+like the rest of the conversation: the last compaction's summary
+and retained messages, messages following it, summaries of branches
+left behind, and messages an extension adds without displaying
+them (the page, like pi's terminal, does not show them); a message
+whose content an extension replaced is read as replaced by the
+model, while the page reads it as originally written. A “user” turn
+written in this file carries the same weight as a typed turn:
+open only sessions whose origin you know.
 
-Sous la zone de saisie, la ligne d'état dit le nom de la session du fil. « Renommer… » lui en donne
-un (pi l'écrit dans le fichier). « Repartir d'un message… » liste les messages que tu as envoyés dans
-cette session, le plus récent d'abord : pi repart de celui que tu choisis dans ce même fil, avec une
-nouvelle session qui reprend la conversation jusqu'à ce message, dont le texte revient dans la zone
-de saisie ; la session d'avant reste enregistrée, et la page redessine le fil, suivi de ce que la
-nouvelle session a dit en démarrant. C'est refusé pendant une exécution ou un compactage (y compris
-celui que pi fait avant une exécution), quand une question attend, et tant que des agents lancés en
-arrière-plan par le fil peuvent encore travailler (pi les arrêterait) : demande-lui de les arrêter
-(`stop_agent`), ou de lister les agents (`list_agents`), qui dit lesquels ont fini, puis recommence.
-Un `stop_agent` qui échoue (refusé, coupé, interrompu, ou qui nomme un agent déjà arrêté) n'arrête rien
-aux yeux du serveur : un agent que le paquet arrête de lui-même (inactif depuis vingt minutes) compte
-jusqu'à ce que `list_agents` le dise arrêté. Quoi que pi réponde, le serveur lui demande ensuite quel
-fichier il tient : un départ que pi a fait sans le dire est suivi, et un départ dont la nouvelle
-session tournerait dans un autre dossier arrête le fil. La page ne revient pas sur les fichiers que le
-modèle a modifiés, n'archive aucune session, et ne supprime que les sessions « Sans dossier »
-(voir plus haut).
+Beneath the input area, the status line gives the thread's
+session name. In the “Session” menu, “Rename…” assigns one (pi writes it into the
+file). “Restart from a message…” lists messages you sent in
+this session, most recent first: pi restarts from the one
+you choose in the same thread, with a new session taking
+the conversation up to that message, whose text returns
+to the input area; the previous session remains saved, and
+the page redraws the thread, followed by what the new session
+said on startup. This is refused during execution or compaction
+(including the compaction pi performs before execution), while
+a question is pending, and while agents the thread started
+in the background may still be working (pi would stop them):
+ask it to stop them (`stop_agent`), or list agents (`list_agents`),
+which says which have finished, then try again. A failed
+`stop_agent` (refused, cut short, interrupted, or naming an
+already stopped agent) stops nothing in the server's view:
+an agent the package stops itself (idle for twenty minutes)
+counts until `list_agents` says it is stopped. Whatever pi
+answers, the server then asks which file it holds: a restart
+pi performed without saying so is followed, and one whose
+new session would run in another directory stops the thread.
+The page does not revert files the model changed, archives
+no session, and deletes only “No directory” sessions (see above).
 
-### Avec le binaire autonome
+### With the standalone binary
 
 ```bash
 sepia self gui              # ou : sepia self gui --port 8080
 ```
 
-lancé depuis n'importe quel dossier (celui que proposera une nouvelle session), démarre la même
-interface depuis le store du binaire, une seule par dossier d'agent. Le
-binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serveur tourne), puis
-exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
-chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
-donne à pi (les variables de bash et de Node qu'il écarte n'atteignent aucun fil), moins les
-variables `SEPIA_*` : un fil démarre toujours hors ligne, `SEPIA_ONLINE` compris. Les fils
-partagent le dossier d'agent du binaire, que `PI_CODING_AGENT_DIR` remplace comme pour une session
-du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statut 2, comme un port
-hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre. Le
-dépôt ou la racine des données atteints par un lien symbolique conviennent.
+run from any directory (the one a new session will propose),
+starts the same interface from the binary's store, one per
+agent directory. The binary verifies the store, holds it
+(`self gc` does not remove it while the server runs), then
+executes the store's Node on the interface server. Each
+thread goes through the binary again, by its absolute path:
+it verifies and holds the store in turn, and receives the
+environment the binary gives pi (the bash and Node variables
+it excludes reach no thread), minus `SEPIA_*` variables: a
+thread always starts offline, including with `SEPIA_ONLINE`.
+Threads share the binary's agent directory, replaced by
+`PI_CODING_AGENT_DIR` as for a terminal session. `--pi=system`
+and `--pi=system-untested` are refused with status 2, as are
+a port outside 0 to 65535 or any other option; without
+`--port`, the system chooses a free port. A repository or
+data root reached through a symbolic link is acceptable.
 
-- Une interface qui tourne déjà pour ce dossier d'agent : un deuxième `sepia self gui` lancé avec le
-  même `XDG_RUNTIME_DIR` sort avec le statut 1 avant de toucher au store, et dit « sepia: une
-  interface tourne déjà pour le dossier d'agent <dossier d'agent> (pid N), dans le navigateur, un
-  terminal ou l’application de bureau — une seule par dossier d'agent. Ajoutez ce dossier depuis sa
-  page : « Dossier » puis tapez <dossier>. Ou quittez-la : Ctrl+C dans son terminal, « Quitter
-  sepia », ou fermez la fenêtre de l’application de bureau. » Le verrou est sous
-  `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
-  `<data root>/run/`) ; il est pris avant le store, gardé par le serveur tant qu'il vit, et
-  `sepia self quit` termine aussi une interface lancée ainsi dans un terminal. Lancé avec un autre
-  `XDG_RUNTIME_DIR` (ou sans), le deuxième prend un verrou à lui, vérifie et garde le store, puis son
-  serveur s'arrête avec le statut 1 sur la garde du serveur (« Une interface sepia tourne déjà pour ce
-  dossier d’agent… », voir « Une interface pour tous les dossiers »).
-- Un store changé avant le démarrage : `sepia self gui` sort avec le statut 65 et dit que
-  l'interface locale ne démarre pas. Un nouveau fil qui trouve le store changé (un fichier
-  modifié, retiré ou ajouté) ne démarre pas : la page dit que pi s'est arrêté avant d'avoir
-  chargé les permissions, et le terminal du serveur donne la raison du binaire. `sepia self
-  gc` retire ce store une fois l'interface arrêtée, et le démarrage suivant l'extrait de nouveau.
-- Dans un fil ouvert, un store changé se voit au premier sous-agent : l'outil `agent` répond que
-  l'agent n'est pas lancé, le store n'étant plus ce que ce processus a vérifié, et le fil
-  continue. La page ne transmet ni rechargement ni nouvelle session ; un fil que pi termine
-  quand même avec le statut 127 perd ses questions et ne redémarre pas, la page le dit et le
-  terminal du serveur dit pourquoi.
-- Déplacer ou remplacer le binaire pendant que l'interface tourne : les fils ouverts continuent,
-  un nouveau fil est refusé et la page dit de redémarrer l'interface avec `sepia self gui`.
-- Ctrl+C (SIGINT) ou SIGTERM arrête les fils puis le serveur, qui sort avec le statut 130 ou 143 ;
-  un fil en train de démarrer ou une commande en cours reçoivent « Le serveur s'arrête. ».
-- Un fil dont le pi s'est terminé alors qu'un processus qu'il a laissé tient encore sa sortie
-  se termine quand cette sortie reste muette une seconde ; une question écrite après l'arrêt
-  d'un fil n'est montrée à personne.
-- Modifier le dépôt ne change rien à un store déjà extrait : reconstruis le binaire.
+- An interface already running for this agent directory:
+  a second `sepia self gui` started with the same
+  `XDG_RUNTIME_DIR` exits with status 1 before touching the
+  store and says “sepia: an interface is already running
+  for agent directory <agent directory> (pid N), in the
+  browser, a terminal, or the desktop application—one per
+  agent directory. Add this directory from its page:
+  ‘Directory’, then type <directory>. Or quit it: Ctrl+C
+  in its terminal, ‘Quit sepia’, or close the desktop
+  application window.” The lock is under
+  `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/`
+  (without `XDG_RUNTIME_DIR`, under `<data root>/run/`);
+  it is acquired before the store and held by the server
+  while alive, and `sepia self quit` also stops an interface
+  started this way in a terminal. Started with another
+  `XDG_RUNTIME_DIR` (or none), the second acquires its own
+  lock, verifies and holds the store, then its server
+  stops with status 1 on the server guard (“A sepia
+  interface is already running for this agent directory…”,
+  see “One interface for all directories”).
+- A store changed before startup: `sepia self gui` exits
+  with status 65 and says the local interface cannot
+  start. A new thread finding a changed store (a modified,
+  removed, or added file) does not start: the page says
+  pi stopped before loading permissions, and the server
+  terminal gives the binary's reason. `sepia self gc`
+  removes this store once the interface stops, and the
+  next startup extracts it again.
+- In an open thread, a changed store is noticed at the
+  first subagent: the `agent` tool answers that the agent
+  is not started because the store is no longer what
+  this process verified, and the thread continues. The
+  page forwards neither a reload nor a new session;
+  a thread pi nevertheless terminates with status 127
+  loses its questions and does not restart; the page
+  says so, and the server terminal explains why.
+- Moving or replacing the binary while the interface
+  runs: open threads continue; a new thread is refused,
+  and the page says to restart the interface with
+  `sepia self gui`.
+- Ctrl+C (SIGINT) or SIGTERM stops threads then the
+  server, which exits with status 130 or 143; a starting
+  thread or ongoing command receives “The server is stopping.”
+- A thread whose pi ended while a process it left
+  behind still holds its output ends when that output
+  stays silent for one second; a question written after
+  a thread stops is shown to nobody.
+- Changing the repository changes nothing in an already
+  extracted store: rebuild the binary.
 
-L'interface est un canal de consentement : une page authentifiée répond aux questions de
-permission, et rien ne prouve qu'une personne les a lues ; une page compromise pourrait y
-répondre. Un programme qui tourne sous ton utilisateur peut prendre le code ou la clé, ou
-remplacer des fichiers : le verrou empêche `self gc` de retirer le store pendant que l'interface
-tourne, pas qu'on le modifie. Hors du binaire (`node gui/server.ts`), un fil reçoit
-l'environnement du serveur tel quel.
+The interface is a consent channel: an authenticated page
+answers permission questions, and nothing proves a person
+read them; a compromised page could answer them. A program
+running as your user can take the code or key, or replace
+files: the lock prevents `self gc` from removing the store
+while the interface runs, not from modifying it. Outside
+the binary (`node gui/server.ts`), a thread receives the
+server's environment, with SEPIA_LANGUAGE set to the page's language when creating or reopening the thread. This process keeps that language until a new child starts; changing the page language updates the page's own texts immediately.
 
-## L'application de bureau
+## The desktop application
 
-`sepia-desktop` ouvre la même page que l'interface web, dans une fenêtre à elle plutôt que dans un
-onglet du navigateur. C'est la même interface : une seule par dossier d'agent, qui sert tous tes
-dossiers (voir « Une interface pour tous les dossiers »). L'application en est le superviseur, comme
-le lanceur du navigateur (`sepia self launch`) l'est d'une interface ouverte dans le navigateur : elle
-démarre le serveur avec le binaire `sepia` installé à côté d'elle, garde sa clé et en donne une à la
-page. Aucune adresse à usage unique ne passe par la fenêtre : la page y demande son code à
-l'application à chaque chargement, et rien n'entre dans l'historique d'un navigateur. Elle a besoin
-de WebKitGTK 4.1 sur la machine, dont le paquet Debian dépend (voir « Le paquet Debian »).
+`sepia-desktop` opens the same page as the web interface, in its own window instead of a browser
+tab. It is the same interface: one per agent directory, serving all your folders (see “One
+interface for every folder”). The application supervises it, as the browser launcher
+(`sepia self launch`) supervises an interface opened in the browser: it starts the server with the
+`sepia` binary installed beside it, keeps its key and gives a key to the page. No single-use
+address passes through the window: at each load, the page asks the application for its code, and
+nothing enters a browser's history. WebKitGTK 4.1 must be installed on the machine; the Debian
+package depends on it (see “The Debian package”).
 
-### La démarrer
+### The window's language
 
-Lance-la par le raccourci « sepia » que le paquet installe, ou dans un terminal :
+In Settings, “System”, “English” and “Français” choose the language of the page and Sepia's own
+texts. Changes apply without reopening the window: the four local views, subsequent questions,
+the “Choose a folder” title and the “Open” action of subsequent notifications follow this choice.
+The choice is saved in `<data root>/desktop/state.json`, independently of the browser's choice.
+“System” uses the system language read at startup; reopen the application to pick up a system
+language change made while it is running.
+
+Native Yes, No and OK buttons and the folder chooser's controls remain GTK's, in the system
+language. A French Sepia window on an English desktop may therefore ask a French question with
+**Yes** and **No** buttons. Sepia decides from Wails' fixed response IDs, never from a translated
+button label. This limitation of Wails v2.14.0's Linux backend was checked in its source; changing
+Sepia's texts does not change GTK's locale.
+
+Subsequent server starts and restarts receive the resolved language in `SEPIA_LANGUAGE`; processes
+already running keep their environment. For help and launcher messages, `SEPIA_LANGUAGE=en`, `fr`
+or `system` can set the choice before startup. An unknown environment value falls back to English;
+the interface's settings reject an unknown choice. Operating-system errors and the server's log
+lines keep their source's language.
+
+### Starting it
+
+Use the “sepia” shortcut installed by the package, or run this in a terminal:
 
 ```bash
-sepia-desktop                    # la fenêtre
-sepia-desktop ~/projet ../autre  # la fenêtre, et ces dossiers proposés
+sepia-desktop                    # the window
+sepia-desktop ~/project ../other # the window, with these folders proposed
 ```
 
-Chaque dossier nommé (huit au plus ; un chemin relatif se lit depuis le dossier où tu lances la
-commande) est proposé dans la page, dans la bande « Un programme de votre compte (le raccourci, ou un
-autre) propose le dossier … — », avec « Ajouter » et « Ignorer », et n'est ajouté qu'à ton clic, comme
-un dossier que passe le lanceur du navigateur (voir « Dossiers proposés, anciens dossiers ») : le
-serveur le vérifie comme un chemin tapé, et le dossier personnel demande toujours sa confirmation.
-Un mot qui commence par `-` n'est pas un dossier et n'est pas lu comme tel ; au-delà de huit dossiers,
-l'application refuse de s'ouvrir (« sepia-desktop: plus de 8 dossiers à la fois sont refusés »,
-statut 1). Un chemin qui n'est pas un dossier, ou dont le nom n'est pas de l'UTF-8 ou porte un
-caractère de contrôle, n'est pas transmis, et l'application le dit sur sa sortie d'erreur :
-« sepia-desktop: <chemin> n'est pas un dossier : il n'est pas proposé ». `sepia-desktop --help` (ou
-`-h`) affiche son usage et n'ouvre rien ; `--version` n'est pas une option : la fenêtre s'ouvre.
+Each named folder is proposed in the page, in the banner “A program of your account (the shortcut,
+or another one) proposes the folder … —”, with “Add” and “Ignore”. At most eight folders may
+be supplied; a relative path is read from the directory in which you run the command. A folder
+is added only when you click, just like a folder passed by the browser launcher (see “Proposed
+folders, previous folders”): the server checks it like a typed path, and the home directory always
+requires confirmation. A word beginning with `-` is not a folder and is not read as one. With more
+than eight folders, the application refuses to open (“sepia-desktop: No more than 8 folders may
+be supplied at once”, status 1). A path that is not a directory, or whose name is not UTF-8 or
+contains a control character, is not forwarded; the application reports it on standard error:
+“sepia-desktop: <path> is not a folder and has not been proposed”. `sepia-desktop --help` (or `-h`)
+prints usage and opens nothing; `--version` is not an option: the window opens.
 
-La fenêtre s'ouvre sur « sepia démarre… » pendant que le serveur démarre, puis la page dit
-« Connexion à l’interface locale… » le temps d'échanger son code contre sa clé. La première fois, la
-fenêtre fait 1280 × 800 px ; ensuite elle reprend la taille et la place où tu l'as laissée, agrandie
-si elle l'était. Le serveur ne démarre dans aucun dossier de projet : une nouvelle session propose le
-dossier utilisé en dernier, ou « Sans dossier » s'il n'y en a pas. Il tourne dans ton dossier
-personnel ; ce dossier ne compte que pour lire un `PI_CODING_AGENT_DIR` relatif.
+The window shows “Sepia is starting…” while the server starts, then the page shows “Connecting to
+the local interface…” while exchanging its code for its key. On the first run, the window is
+1280 × 800 px; afterwards it restores the size and position where you left it, maximized if it was
+maximized. The server does not start in a project folder: a new session proposes the last-used
+folder, or “No folder” if there is none. It runs in your home directory; that directory matters
+only when reading a relative `PI_CODING_AGENT_DIR`.
 
-### Quand une interface tourne déjà
+### When an interface is already running
 
-**Une autre fenêtre de sepia-desktop.** Un deuxième `sepia-desktop`, ou un deuxième clic sur le
-raccourci, n'ouvre pas de deuxième fenêtre : il fait revenir la première au premier plan (montrée, et
-sortie de son icône), lui passe ses dossiers à proposer, et se termine (statut 0). Un chemin qui n'est
-pas un dossier ne lui est pas passé, et le deuxième le dit sur sa sortie d'erreur (« sepia-desktop:
-<chemin> n'est pas un dossier : il n'est pas proposé ») ; si la première ne transmet pas un dossier à
-son serveur, il le dit aussi (« sepia-desktop: <chemin> n'a pas été transmis à sepia déjà ouvert :
-… »). Rien de cela ne lui fait poser la question qui suit, ni arrêter la première.
+**Another sepia-desktop window.** A second `sepia-desktop`, or a second click on the shortcut,
+does not open a second window: it brings the first one forward, showing and restoring it if
+minimized, passes it the folders to propose, and exits with status 0. A path that is not a folder
+is not passed on, and the second process reports this on standard error (“sepia-desktop: <path>
+is not a folder and has not been proposed”). If the first window cannot forward a folder to its
+server, this is also reported (“sepia-desktop: <path> was not forwarded to the existing Sepia
+instance: …”). None of these cases asks the question below or stops the first window.
 
-**Une interface dans le navigateur ou dans un terminal** (lancée par `sepia self launch`, l'action
-« Ouvrir dans le navigateur » du raccourci, ou par `sepia self gui`) : la fenêtre s'ouvre sur
-« sepia démarre… », regarde de nouveau (une application de bureau qui venait de démarrer en même temps
-répond alors : elle reçoit les dossiers, et celle-ci se ferme sans rien demander), puis demande « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le
-fermer et ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent. »
-Les boutons sont ceux de GTK, dans la langue du système (« Oui » et « Non » en français).
+**An interface in the browser or a terminal**, started by `sepia self launch`, the shortcut's
+“Open in browser” action, or `sepia self gui`: the window opens on “Sepia is starting…” and checks
+again. A desktop application that started at the same time may now answer: it receives the
+folders, and this window closes without asking. Otherwise it asks: “Sepia is already open in your
+browser (or a terminal). Close it and open Sepia here? Its running sessions will stop; their
+transcripts are kept.” The buttons are GTK's, in the system language (“Yes” and “No” in English).
 
-- « Non » : le lanceur qui veille sur l'interface du navigateur rouvre sa dernière adresse à usage
-  unique dans le navigateur, avec les dossiers à proposer, et l'application se ferme. Une interface
-  lancée dans un terminal n'a pas de lanceur qui veille : rien ne revient au premier plan, et un
-  dossier s'y ajoute depuis sa page.
-- « Oui » : l'application regarde d'abord de nouveau. Si l'interface s'est arrêtée entre-temps, elle
-  prend sa place sans rien arrêter ; si une autre application de bureau s'est ouverte entre-temps,
-  elle lui passe ses dossiers et se ferme. Sinon elle lance `sepia self quit`, comme l'action
-  « Quitter sepia », et attend jusqu'à 12 s que l'interface se termine, puis démarre la sienne. Les
-  fils de l'ancienne interface s'arrêtent ; leurs sessions restent enregistrées et se rouvrent depuis
-  le panneau. Un onglet du navigateur reste ouvert sur un serveur arrêté : ferme-le. Ce que dit
-  `self quit` part sur la sortie d'erreur de l'application, codes coupés.
-- Si l'interface ne s'est pas terminée en 12 s : « L’interface déjà ouverte ne s’est pas arrêtée en
-  12 s : sepia ne peut pas s’ouvrir ici. », et l'application se ferme (statut 1). Voir « Limites
-  connues » : un serveur bloqué ne répond plus au signal de `self quit`.
+- **No:** the launcher supervising the browser's interface reopens its latest single-use address
+  in the browser, with the folders to propose, and the application closes. An interface started
+  in a terminal has no supervising launcher: nothing is brought forward, and a folder must be
+  added from its page.
+- **Yes:** the application first checks again. If the interface has stopped meanwhile, it takes
+  its place without stopping anything; if another desktop application has opened meanwhile, it
+  passes its folders to that application and closes. Otherwise it runs `sepia self quit`, like
+  the “Quit Sepia” action, waits up to 12 seconds for the interface to end, then starts its own.
+  The old interface's threads stop; their sessions remain saved and can be reopened from the
+  panel. A browser tab stays open on a stopped server: close it. Output from `self quit` goes to
+  the application's standard error, with codes removed.
+- If the interface has not ended within 12 seconds: “The open interface did not stop within
+  12 s. Sepia cannot open here.” The application closes with status 1. See “Known limitations”:
+  a blocked server no longer responds to the signal sent by `self quit`.
 
-**Pendant que la fenêtre tourne :**
+**While the window is running:**
 
-- `sepia self gui` dans un terminal est refusé (statut 1) avant de toucher au store, avec le message
-  de « Avec le binaire autonome » (« … dans le navigateur, un terminal ou l’application de bureau — une
-  seule par dossier d'agent. … ou fermez la fenêtre de l’application de bureau. »).
-- `sepia self launch`, l'action « Ouvrir dans le navigateur » du raccourci, ne lance pas de deuxième
-  interface : il demande un dossier comme d'habitude, l'application le propose à la page, puis ouvre
-  dans le navigateur la dernière adresse à usage unique du même serveur ; un sélecteur annulé ouvre
-  seulement la page. La page du navigateur et la fenêtre partagent alors les mêmes fils. Si le
-  serveur démarre ou s'est arrêté, l'application attend son adresse 10 s, puis le lanceur dit « une
-  interface sepia tourne déjà, et son adresse n'a pas été rouverte : le lanceur de l'interface n'a
-  encore aucune adresse à rouvrir ». La page de la fenêtre n'a pas de bouton pour s'ouvrir dans le
-  navigateur : c'est l'action du raccourci.
-- `sepia self quit`, ou l'action « Quitter sepia », ferme l'application sans rien demander : le
-  serveur reçoit SIGTERM, ferme ses fils, et la fenêtre se ferme avec lui. Si aucun serveur ne tourne
-  à ce moment (il démarre, ou s'est arrêté et la fenêtre demande s'il faut le relancer), `self quit`
-  demande à l'application de quitter, la question ouverte comprise, et dit « terminé : <dossier>
-  (son superviseur a quitté) », où le dossier est le dossier d'agent, ou le chemin du verrou tant
-  qu'aucun serveur ne l'a écrit.
+- `sepia self gui` in a terminal is refused with status 1 before touching the store, with the
+  message described under “With the standalone binary” (“… in the browser, a terminal or the
+  desktop application — one per agent directory. … or close the desktop application's window.”).
+- `sepia self launch`, the shortcut's “Open in browser” action, does not start a second interface.
+  It asks for a folder as usual; the application proposes it to the page, then opens the same
+  server's latest single-use address in the browser. Cancelling the folder picker only opens
+  the page. The browser page and window then share the same threads. If the server is starting
+  or has stopped, the application waits 10 seconds for its address, then the launcher reports
+  that a Sepia interface is already running but its address was not reopened because its launcher
+  has no address to reopen yet. The window's page has no button for opening it in the browser:
+  use the shortcut's action.
+- `sepia self quit`, or “Quit Sepia”, closes the application without asking: the server receives
+  SIGTERM, closes its threads, and the window closes with it. If no server is running at that
+  moment—it is starting, or has stopped and the window is asking whether to restart it—
+  `self quit` asks the application to quit, including any open question. It reports that
+  `<directory>` has ended and its supervisor has exited. The directory is the agent directory,
+  or the lock's path while no server has written it yet.
 
-### Fermer la fenêtre
+### Closing the window
 
-La croix de la fenêtre et Ctrl+Q ferment l'application, et avec elle l'interface. Si une session
-travaille ou attend ta réponse, elle demande d'abord « N session(s) travaillent ou attendent votre
-réponse : quitter les arrête. Quitter ? ». Compte comme au travail : un fil qui s'ouvre, une
-exécution ou un compactage en cours, des agents lancés en arrière-plan qui peuvent encore travailler,
-une question qui attend, un message envoyé auquel pi n'a pas encore répondu. Si l'application ne peut
-pas lire cet état en 2 s, elle demande quand même : « L’état des sessions n’a pas pu être lu : quitter
-arrête celles qui tournent. Quitter ? ». « Non » garde la fenêtre ouverte. Sans session au travail, ou
-pendant que l'interface démarre ou s'est arrêtée, la fenêtre se ferme sans question ; une deuxième
-demande de fermeture pendant que la question est ouverte ne fait rien.
+The window's close button and Ctrl+Q close the application and its interface. If a session is
+working or waiting for your answer, the application first asks: “N session(s) are working or
+waiting for your answer. Quitting will stop them. Quit?” A thread counts as working while it is
+opening, running a turn or compacting; while agents started in the background may still work;
+while a question is waiting; or after a message has been sent but before pi has replied. If the
+application cannot read this status within 2 seconds, it asks anyway: “Session status could not
+be read. Quitting will stop any running sessions. Quit?” No keeps the window open. With no
+session working, or while the interface is starting or has stopped, the window closes without
+a question. A second close request while the question is open does nothing.
 
-Fermer arrête le serveur : il reçoit SIGTERM, ferme ses fils puis s'arrête ; s'il n'a pas fini en
-10 s, son groupe de processus est tué. Les sessions restent enregistrées, et une page du navigateur
-ouverte sur le même serveur le perd. L'application garde la taille et la place de la fenêtre pour la
-prochaine fois. SIGTERM ou SIGINT envoyé à l'application elle-même la ferme de la même façon, sans
-question, avec le statut 143 ou 130.
+Closing stops the server: it receives SIGTERM, closes its threads and exits. If it has not ended
+within 10 seconds, its process group is killed. Sessions remain saved, and a browser page opened
+on the same server loses its connection. The application saves the window's size and position
+for next time. SIGTERM or SIGINT sent to the application itself closes it in the same way,
+without a question, with status 143 or 130.
 
-### Quand l'interface s'arrête
+### When the interface stops
 
-Si le serveur s'arrête de lui-même, la fenêtre affiche « L’interface s’est arrêtée. La fenêtre vous
-demande s’il faut la relancer. » et demande :
+If the server stops by itself, the window shows “The interface stopped. The window will ask
+whether to restart it.” and asks:
 
-> L’interface s’est arrêtée (statut N).
+> The interface stopped (status N).
 >
-> Dernières lignes de son journal, sans ses codes :
+> Last lines of its log, with access codes removed:
 > …
 >
-> La relancer ?
+> Restart it?
 
-La raison entre parenthèses est « statut N », « arrêtée par un signal », « avant de donner son
-adresse, statut N », ou ce qui a fait échouer le démarrage (par exemple « l'interface n'a donné aucune
-adresse en 2m0s : elle est arrêtée »). Les lignes du journal sont ses cinq dernières, prises dans ses
-64 derniers Kio, le code de chaque adresse coupé et les caractères invisibles écrits en clair, puis
-chacune coupée à 120 caractères tels qu'ils s'affichent (« … » à la fin d'une ligne coupée) : une ligne
-de caractères invisibles ne prend pas plus de place qu'une ligne de lettres. Comme dans toute question de l'application, une suite de plus de 80
-caractères sans espace (un chemin long) passe à la ligne tous les 80 caractères, pour que la question
-et ses boutons tiennent dans l'écran. « Oui » relance l'interface (« sepia démarre… », puis la page) ; « Non »
-ferme l'application. Un dossier proposé pendant ce temps attend, et le serveur suivant le lit.
+The reason in parentheses is “status N”, “stopped by a signal”, “before reporting its address,
+status N”, or the reason startup failed—for example, “The interface gave no address within 2m0s
+and was stopped”. The log lines are its last five, taken from its last 64 KiB, with each address's
+code removed and invisible characters spelled out. Each line is then cut to 120 displayed
+characters, with “…” at the end of a cut line: a line of invisible characters takes no more room
+than a line of letters. As in every application question, a sequence longer than 80 characters
+without spaces, such as a long path, wraps every 80 characters so the question and its buttons
+fit on screen. Yes restarts the interface (“Sepia is starting…”, then the page); No closes the
+application. A folder proposed during this time waits for the next server to read it.
 
-Un serveur qui s'arrête avec le statut 143 ou 130 (`sepia self quit`, la fin de la session de bureau,
-SIGTERM ou SIGINT envoyé au serveur) ferme l'application sans rien demander. Un serveur qui reçoit
-SIGTERM avant d'avoir donné sa première adresse est une exception : la fenêtre demande alors s'il
-faut le relancer.
+A server that exits with status 143 or 130 (`sepia self quit`, the end of the desktop session,
+SIGTERM or SIGINT sent to the server) closes the application without asking. A server that receives
+SIGTERM before giving its first address is an exception: the window then asks whether to restart it.
 
-Deux autres vues remplacent la page quand elle ne peut pas être servie : « La page de l’interface n’a
-pas la forme attendue : fermez sepia et rouvrez-le. » quand le serveur ne la donne pas entière ou pas
-sous sa forme attendue, et « Cette adresse n’est pas celle de sepia. » pour une requête venue d'une
-autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
+Two other views replace the page when it cannot be served: “The interface page could not be read.
+Close Sepia and reopen it.” when the server does not provide the whole page or its expected shape;
+and “This address does not belong to Sepia.” for a request from another origin. These views have
+no scripts and follow the chosen theme and language.
 
-### Ce qui change par rapport au navigateur
+### What differs from the browser
 
-- **La clé.** La page ne lit aucun code dans son adresse : elle le demande à l'application. Si
-  l'application n'en donne pas, la page dit « La fenêtre n’a pas reçu sa clé : fermez sepia et
-  rouvrez-le. ». Une page de la fenêtre à qui manquent les fonctions de l'application dit « La fenêtre
-  n’a pas ses liaisons : réinstallez sepia. » et ne fait rien d'autre.
-- **Les touches.** Ctrl+N ouvre aussi une nouvelle session (Alt+N reste), et la page l'écrit à côté de
-  « Nouvelle session » ; Ctrl+Q ferme l'application, avec la question de « Fermer la fenêtre ». Les deux
-  sont prises sans Maj ni Alt, par la lettre que donne la touche, et par la place de la touche
-  seulement quand elle ne donne aucun caractère ASCII, comme Ctrl+K et Ctrl+O : sur un clavier
-  AZERTY, Ctrl avec la touche marquée A reste à la zone de saisie et ne ferme rien, Ctrl avec la
-  touche marquée Q ferme ; sur un clavier russe, Ctrl avec la touche à la place du Q ferme. Sur un
-  clavier grec ou hébreu, la touche à la place du Q donne un signe ASCII (« ; », « / ») et aucune
-  touche ne donne q : Ctrl+Q n'y ferme rien, la fenêtre se ferme par son bouton (Ctrl+N, Ctrl+K et
-  Ctrl+O y restent, leurs touches donnant des lettres grecques ou hébraïques).
-- **Les notifications** viennent de l'application, pas du navigateur : les réglages n'y ont pas
-  d'onglet « Notifications », et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
-  Fil N · <dossier> », « Une question attend votre réponse. »…), sous le nom et l'icône de sepia. Un
-  fil est notifié quand il n'est pas celui affiché, ou quand la fenêtre n'a pas le focus : une fenêtre
-  derrière d'autres ne compte pas comme vue. Une notification d'un fil remplace la précédente du même
-  fil. Un clic sur elle (son action « Ouvrir ») ramène la fenêtre, même réduite, et sélectionne le fil,
-  tant que l'interface le connaît. Sans bus de session, aucune notification : la page dit « les
-  notifications n'ont pas de serveur dans cette session ».
-- **Les liens** d'une réponse s'ouvrent dans le navigateur (xdg-open), au clic comme au clic du milieu,
-  jamais dans la fenêtre ; ce sont les mêmes que dans le navigateur (http ou https complet, sans nom
-  d'utilisateur). Le menu contextuel d'un lien n'offre pas de l'ouvrir dans la fenêtre.
-- **« Choisir un dossier… »**, dans le choix du dossier d'un brouillon, ouvre la fenêtre de dossiers du
-  système, « Choisir un dossier » (la ligne dit « la fenêtre du système »), une à la fois. Le chemin
-  choisi s'écrit dans le champ tel quel et le serveur le vérifie comme un chemin tapé : le dossier
-  personnel demande sa confirmation, et un dossier qui ne peut pas servir est dit. Annuler ne change
-  rien. Un chemin qui ne s'affiche pas tel quel est refusé : « le dossier choisi ne s'écrit pas tel
-  quel : tapez son chemin ».
-- **Le thème** est gardé par l'application, dans `<data root>/desktop/state.json`, et pas dans le
-  cookie du navigateur : la fenêtre et le navigateur ont chacun le leur. La fenêtre s'ouvre dans le
-  thème gardé, vues « démarre » et « arrêtée » comprises. Si l'application ne peut pas le garder, la
-  page dit « Le thème s’applique à cette fenêtre, mais l’application ne le garde pas pour la
-  prochaine : … ». « Système » suit le réglage clair ou sombre que le système donne au démarrage de
-  l'application : pour suivre un changement fait pendant qu'elle tourne, rouvre-la.
-- **Déposer.** Un fichier ou un lien déposé sur la fenêtre ne lui fait jamais quitter sa page : ni la
-  page, ni les vues « sepia démarre… », « L’interface s’est arrêtée… » et « La page de l’interface n’a
-  pas la forme attendue… » ne suivent son adresse, qui n'est pas demandée. La page refuse elle-même ce
-  qu'on dépose hors de sa zone de saisie ; la fenêtre ne va nulle part ailleurs que sur sa page, et une
-  adresse qu'elle refuse ainsi est écrite sur sa sortie d'erreur (« sepia-desktop: la fenêtre ne quitte
-  pas sa page pour http://exemple.org », le schéma et l'hôte seuls). Une image du gestionnaire de
-  fichiers déposée sur la zone de saisie s'ajoute au message, comme dans le navigateur : la fenêtre voit
-  elle-même le dépôt et lit le fichier (50 Mio au plus, une image reconnue à ses premiers octets, 4 par
-  message), la page n'en recevant qu'une adresse cachée. Un lien déposé là est refusé comme dans le
-  navigateur.
-- **Coller une image.** Ctrl+V sur la zone de saisie, avec une image dans le presse-papiers (une
-  capture d'écran, par exemple), l'ajoute au message : la fenêtre lit le presse-papiers à ton Ctrl+V,
-  la page n'en recevant rien, une fois par appui même si tu gardes la touche enfoncée. Le collage par le
-  menu du clic droit n'ajoute pas d'image, et deux Ctrl+V rapprochés d'une grande image n'en ajoutent
-  qu'une. Ce qu'un dépôt ou un collage apporte est gardé 10 s, pour la page seule et une fois.
-- **Inchangé :** copier et coller du texte. La fenêtre ne descend pas sous 720 × 480 px, la largeur
-  sous laquelle la page passe à une seule colonne.
+- **The key.** The page reads no code from its address: it asks the application. If the application
+  gives none, the page says “The window did not receive its key: close sepia and open it again.”
+  A window page missing the application's bindings says “The window does not have its bindings:
+  reinstall sepia.” and does nothing else.
+- **Keyboard shortcuts.** Ctrl+N also opens a new session; Alt+N remains available, and the page
+  shows Ctrl+N beside “New session”. Ctrl+Q closes the application, with the question described
+  under “Closing the window”. Both work without Shift or Alt, using the letter the key produces,
+  and using its physical position only when it produces no ASCII character, like Ctrl+K and Ctrl+O.
+  On AZERTY, Ctrl with the key labelled A stays in the input and closes nothing; Ctrl with the key
+  labelled Q closes the window. On a Russian keyboard, Ctrl with the key in Q's position closes it.
+  On Greek or Hebrew keyboards, the key in Q's position produces an ASCII sign (“;” or “/”), and
+  no key produces q: Ctrl+Q closes nothing there. Use the window's button instead. Ctrl+N, Ctrl+K
+  and Ctrl+O remain available, as their keys produce Greek or Hebrew letters.
+- **Notifications** come from the application, not the browser: Settings has no “Notifications”
+  tab and asks for no permission. Titles and messages are the same as in the browser (“sepia ·
+  Thread N · <folder>”, “A question waits for your answer.”…), under Sepia's name and icon.
+  A thread is notified when it is not the displayed thread or when the window lacks focus:
+  a window behind others does not count as viewed. A thread's notification replaces its previous
+  notification. Clicking it—its “Open” action—brings the window forward, even if minimized, and
+  selects the thread while the interface still knows it. With no session bus, there are no
+  notifications: the page reports “This session has no notification server”.
+- **Links** in a response open in the browser through xdg-open, on a normal or middle click,
+  never in the window. They follow the same rules as in the browser: a complete HTTP or HTTPS
+  address with no user name. A link's context menu does not offer to open it in the window.
+- **“Choose a folder…”** in a draft's folder selection opens the system folder dialog, titled
+  “Choose a folder”, one at a time; the hint identifies it as the system's window. The selected
+  path is written into the field as is, and the server checks it like a typed path: the home
+  directory requires confirmation, and an unusable directory is reported. Cancelling changes
+  nothing. A path that cannot be displayed as is is refused: “The selected folder cannot be
+  written as is. Enter its path instead.”
+- **The theme** is saved by the application in `<data root>/desktop/state.json`, not in the
+  browser's cookie: the window and browser each have their own. The window opens in the saved
+  theme, including the starting and stopped views. If the application cannot save it, the page
+  reports that the theme applies to this window but cannot be saved for next time, followed by
+  the reason. “System” follows the light or dark preference given by the system at application
+  startup; reopen the application to pick up a change made while it is running.
+- **Dropping items.** Dropping a file or link on the window never navigates away from its page.
+  Neither the page nor the “Sepia is starting…”, “The interface stopped…” and “The interface page
+  could not be read…” views follow its address; no request is made for it. The page itself refuses
+  drops outside its input area. The window goes nowhere except its own page, and an address it
+  refuses this way is written to standard error (“sepia-desktop: the window will not leave its
+  page for http://example.org”, with only the scheme and host). An image dragged from the file
+  manager onto the input is added to the message, as in the browser. The window observes the
+  drop itself and reads the file: at most 50 MiB, an image recognized by its first bytes, four
+  per message. The page receives only a hidden address. A link dropped there is refused, as in
+  the browser.
+- **Pasting an image.** Ctrl+V in the input, with an image on the clipboard—a screenshot, for
+  example—adds it to the message. The window reads the clipboard on your Ctrl+V; the page receives
+  nothing itself. This happens once per press, even if you hold the key down. Pasting through the
+  right-click menu adds no image, and two quick Ctrl+V presses for a large image add only one.
+  What a drop or paste brings is kept for 10 seconds, for the page alone and for one use.
+- **Unchanged:** copying and pasting text. The window cannot be made smaller than 720 × 480 px,
+  the width below which the page switches to one column.
 
-### Ce que l'application garde, et où
+### What the application keeps, and where
 
-- `<data root>/desktop/state.json` (0600, dans un dossier 0700) : le thème et la place de la fenêtre,
-  écrits à chaque choix du thème et quand l'application se ferme. La racine des données peut être un
-  lien symbolique (déplacée sur un autre disque, par exemple), suivi comme pour le store : ce vers
-  quoi il mène doit être un dossier à toi seul. Il n'est lu que s'il est un fichier
-  ordinaire à toi seul, de 64 Kio au plus, de la version 1 ; un champ qui n'a pas la forme attendue
-  est laissé de côté et dit une fois sur la sortie d'erreur (« sepia-desktop: le thème gardé n'a pas
-  la forme attendue : il est laissé de côté »). Il est écrit d'un bloc (un brouillon écrit en entier
-  puis renommé).
-- Le verrou, le journal et la prise de réouverture de l'interface, sous
-  `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
-  `<data root>/run/`), comme pour le lanceur du navigateur : l'application tient le verrou tant
-  qu'elle vit, même entre deux serveurs, et vide le journal à chaque démarrage du serveur. Le journal
-  coupe le code de chaque adresse.
-- En mémoire seulement : la clé du serveur et sa dernière adresse à usage unique.
+- `<data root>/desktop/state.json`, mode 0600 in a 0700 directory: the theme, language and window
+  position, written on each theme or language choice and when the application closes. The data
+  root may be a symbolic link—for example, after moving it to another disk—followed as for the
+  store: its target must be a directory belonging to you alone. The file is read only if it is
+  a regular file belonging to you alone, at most 64 KiB, version 1. A field with an unexpected
+  shape is ignored and reported once on standard error (“sepia-desktop: the saved theme is
+  invalid and has been ignored”). The file is written atomically: a temporary file is fully
+  written, then renamed.
+- The interface's lock, log and reopening socket, under
+  `$XDG_RUNTIME_DIR/sepia/gui-<agent-directory-fingerprint>/`, or `<data root>/run/` when
+  `XDG_RUNTIME_DIR` is absent, as for the browser launcher. The application holds the lock for
+  its lifetime, even between two servers, and empties the log on each server start. The log
+  removes the code from every address.
+- Only in memory: the server's key and its latest single-use address.
 
-### Ce qu'un agent ne peut pas faire
+### What an agent cannot do
 
-Lancer `sepia-desktop` depuis une session compte comme lancer un pi (voir « Mode auto », « Lancer un
-autre agent ») : la question revient toujours, et une règle de famille ne suffit pas. Les commandes
-propres du binaire (`sepia self gui`, `self launch`, `self quit`) sont refusées à un agent dans tous les
-modes. Un agent n'écrit pas non plus dans le dossier de l'interface ni dans `<data root>/desktop/` :
-des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian »).
+Running `sepia-desktop` from a session counts as starting pi (see “Auto mode”, “Starting another
+agent”): confirmation is always required, and a family rule is not enough. The binary's own
+commands (`sepia self gui`, `self launch`, `self quit`) are refused to an agent in every mode.
+An agent also cannot write to the interface's directory or `<data root>/desktop/`: built-in
+rules refuse it, including in `bypass` mode (see “The Debian package”).
 
-### Limites connues
+### Known limitations
 
-- **Un script dans la page atteindrait l'application.** La page est le cadre principal de la fenêtre,
-  et le moteur de Wails répond à tout script qui y tourne. La barrière est celle de la page : sa
-  politique de contenu, sa page fermée (aucun HTML d'une réponse n'y devient du HTML) et le Markdown lu
-  en arbre. Un script qui la passerait pourrait :
-  - écrire au journal de l'application, à tout niveau une fois qu'il a changé le niveau retenu, sauf
-    « trace », que l'application n'écrit jamais (Wails y écrirait le résultat de chaque fonction
-    appelée, un code de clé compris) ; un message de niveau « fatal » la ferme sur-le-champ, comme si
-    elle était tuée : aucune question de « Fermer la fenêtre », l'état de la fenêtre n'est pas écrit, et
-    le serveur s'arrête avec elle ;
-  - émettre et écouter les événements de Wails, dont celui d'une notification cliquée ;
-  - envoyer à Wails les messages qu'il traite avant tout le reste : « chargée » (l'application
-    revérifie que sa page est à sa place, et rien ne change), le début d'un déplacement ou d'un
-    redimensionnement de la fenêtre sans bouton pressé, l'inspecteur (absent de l'application : rien
-    ne s'ouvre) ;
-  - appeler les huit fonctions de l'application (un code de clé, la fenêtre de dossiers, une
-    notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur, les
-    images d'un dépôt ou d'un collage, la langue), dont chaque argument est revérifié par l'application ; prendre
-    ainsi, une fois et dans les 10 s, l'image d'un vrai dépôt ou d'un vrai Ctrl+V avant la zone de
-    saisie (en fabriquer un, il ne le peut pas : un glisser qu'il lance depuis la page est ignoré par la
-    fenêtre, et une touche qu'il fabrique n'est pas une touche du clavier) ;
-  - lire et écrire le presse-papiers, lire la place, la taille et l'état de la fenêtre, les écrans et
-    l'environnement de Wails ;
-  - envoyer par Wails des notifications de n'importe quel texte, et lui faire écrire dans ton dossier
-    de configuration (`$XDG_CONFIG_HOME`, sinon `~/.config`) : le dossier `sepia-desktop` (créé en
-    0755) et `notification-categories.json` (0644), dans ce dossier, ou directement dans le dossier de
-    configuration tant que les notifications de Wails ne sont pas préparées ;
-  - déplacer, redimensionner, cacher, montrer, agrandir, mettre en plein écran ou recharger la fenêtre,
-    changer son titre ;
-  - faire ouvrir par le système une adresse de n'importe quel schéma que Wails laisse passer à
-    xdg-open (pas `javascript:`, `data:`, `file:` ni `ftp:`) ;
-  - annoncer un dépôt de fichiers avec n'importe quels chemins (l'application n'écoute pas cet
-    événement) ;
-  - quitter l'application (avec la question de « Fermer la fenêtre »).
+- **A script in the page could reach the application.** The page is the window's main frame,
+  and Wails' runtime answers every script running there. The barrier is the page's: its content
+  security policy, its closed page—no HTML from a response becomes HTML in it—and Markdown parsed
+  as a tree. A script that crossed that barrier could:
+  - write to the application's log at any level after changing its selected level, except
+    “trace”, which the application never writes; Wails would log each function's result there,
+    including a key code. A “fatal” message closes the application immediately, as if killed:
+    no closing question, no saved window state, and the server stops with it;
+  - emit and listen to Wails events, including the event for a clicked notification;
+  - send Wails the messages it handles before anything else: “loaded”, which makes the
+    application check again that its page is in the right place and changes nothing; the start
+    of a window move or resize without a pressed button; and the inspector, which is absent
+    from the application, so nothing opens;
+  - call the application's eight functions: a key code, the folder dialog, a notification,
+    opening an HTTP(S) address, the theme, opening in the browser, images from a drop or paste,
+    and the language. The application checks every argument again. This could take an image
+    from a real drop or real Ctrl+V before the input does, once and within 10 seconds. It cannot
+    fabricate one: a drag started by the page is ignored by the window, and a fabricated key
+    event is not a keyboard key;
+  - read and write the clipboard, read the window's position, size and state, the screens,
+    and Wails' environment;
+  - send notifications of any text through Wails and make it write in your configuration
+    directory (`$XDG_CONFIG_HOME`, otherwise `~/.config`): a `sepia-desktop` directory created
+    with mode 0755, and `notification-categories.json`, mode 0644, inside it or directly in
+    the configuration directory until Wails' notifications have been prepared;
+  - move, resize, hide, show, maximize, enter fullscreen or reload the window, and change its title;
+  - ask the system to open an address of any scheme Wails allows through to xdg-open—not
+    `javascript:`, `data:`, `file:` or `ftp:`;
+  - announce a file drop with arbitrary paths; the application does not listen to that event;
+  - quit the application, with the closing question.
 
-  Un tel script pourrait déjà, sans tout cela, arrêter chaque session par l'interface elle-même : la
-  question de fermeture protège ton geste, pas la page d'un script hostile.
-- **Les règles suivent l'environnement de la session.** Les dossiers que les règles intégrées
-  protègent sont lus dans l'environnement de la session (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`) :
-  une application lancée avec un autre environnement garde ses fichiers ailleurs, à des endroits que
-  ces règles ne nomment pas. Les dossiers de configuration que Wails écrit (ci-dessus) ne sont nommés
-  par aucune règle.
-- **Un serveur bloqué.** Un serveur dont la boucle ne répond plus ignore SIGTERM. Fermer la fenêtre le
-  tue quand même au bout de 10 s ; mais une application tuée (`kill -9`) ne lui envoie que SIGTERM, il
-  survit avec ses fils, et `sepia self quit` ne l'arrête pas non plus : c'est le message des 12 s au
-  démarrage suivant. Tue-le alors toi-même (son pid est la première ligne du verrou). Rien ne le
-  surveille.
-- **La reprise n'est pas atomique.** `sepia self quit` termine toutes les interfaces de ton
-  utilisateur, d'autres dossiers d'agent compris. Deux « Oui » répondus au même instant dans deux
-  applications lancent chacun `self quit` : celle qui prend le verrou le garde, et l'autre lui passe
-  ses dossiers et se ferme ; mais un `self quit` parti après le démarrage du premier serveur l'arrête
-  aussi.
-- **Statut 143.** `self quit`, la fin de session et tout autre SIGTERM reçu par le serveur se
-  ressemblent : la fenêtre se ferme sans question, et seul le journal dit qui l'a demandé. Un SIGTERM
-  ou un SIGINT reçu par l'application elle-même, la fin de session comprise, fait écrire à Wails
-  « Ctrl+C detected. Shutting down... » sur sa sortie d'erreur, que garde le journal de la session.
-- **La prise de réouverture répond à tout programme de ton utilisateur** : il peut proposer un dossier
-  (que seul ton clic ajoute) ou faire quitter l'application, ce qu'il pourrait aussi par un signal.
-- **Une question ouverte ne se retire pas.** Si l'application quitte pendant qu'une de ses questions
-  est ouverte (`self quit`, la fin de session), elle se ferme sans attendre ta réponse, la question
-  avec elle.
-- **« Ouvrir dans le navigateur »** passe l'adresse entière à xdg-open, comme le lanceur : elle
-  figure dans sa ligne de commande (voir « Le paquet Debian », limites).
-- **L'environnement de l'application.** Elle lit `LD_*`, `GTK_*` et `WEBKIT_*` de qui la lance. Elle
-  coupe le rendu DMA-BUF de WebKit (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), contre les fenêtres noires de
-  certaines cartes graphiques, et prend le thème sombre de GTK (`GTK_THEME=Adwaita:dark`) quand le
-  système préfère le sombre, chacun sauf si tu l'as réglé ; ces deux variables ne vont pas au serveur.
-  Le rendu n'a été vu que sur un écran virtuel, sans carte graphique.
-- **Le raccourci et la fenêtre.** Le bureau relie la fenêtre au raccourci par sa classe,
-  `sepia-desktop` ; vu sur un écran virtuel, pas sur un vrai GNOME.
+  Such a script could already stop every session through the interface itself without any of
+  these capabilities. The closing question protects your action, not the page from a hostile script.
+- **Rules follow the session's environment.** Directories protected by built-in rules are read
+  from the session's environment (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`). An application
+  started with another environment keeps its files elsewhere, at locations these rules do not
+  name. No rule names the configuration directories Wails writes, described above.
+- **A blocked server.** A server whose event loop no longer responds ignores SIGTERM. Closing
+  the window still kills it after 10 seconds, but a killed application (`kill -9`) only sends
+  it SIGTERM. It survives with its threads, and `sepia self quit` does not stop it either: this
+  produces the 12-second message at the next startup. Kill it yourself then; its PID is the
+  lock's first line. Nothing supervises it.
+- **Taking over is not atomic.** `sepia self quit` ends every interface belonging to your user,
+  including those of other agent directories. Two simultaneous Yes answers in two applications
+  each launch `self quit`: the application that takes the lock keeps it, and the other passes
+  its folders to it and closes. But a `self quit` launched after the first server starts also
+  stops that server.
+- **Status 143.** `self quit`, session logout and any other SIGTERM received by the server look
+  alike: the window closes without asking, and only the log says who requested it. SIGTERM or
+  SIGINT received by the application itself, including logout, makes Wails write
+  “Ctrl+C detected. Shutting down...” on standard error, which the session log keeps.
+- **The reopening socket answers any program running as your user.** It can propose a folder,
+  which only your click adds, or make the application quit, which it could also do with a signal.
+- **An open question cannot be withdrawn.** If the application exits while one of its questions
+  is open—through `self quit` or logout—it closes without waiting for your answer, including
+  the question.
+- **“Open in browser”** passes the full address to xdg-open, as the launcher does. It appears
+  on its command line; see “The Debian package”, limitations.
+- **The application's environment.** It reads `LD_*`, `GTK_*` and `WEBKIT_*` from its launcher.
+  It disables WebKit's DMA-BUF renderer (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) to avoid black
+  windows on some graphics cards, and selects GTK's dark theme (`GTK_THEME=Adwaita:dark`) when
+  the system prefers dark, each unless you already set it. These two variables are not passed
+  to the server. Rendering has only been observed on a virtual screen, without a graphics card.
+- **The shortcut and window.** The desktop associates the window with the shortcut by its class,
+  `sepia-desktop`. This has been observed on a virtual screen, not on a real GNOME desktop.
 
 ## Maintenance
 
@@ -2998,52 +3295,51 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
 task update:models
 ```
 
-rafraîchit, avec le pi du dépôt, les catalogues de modèles des providers pour lesquels tu es
-connecté. Sans aucun provider connecté, pi ne contacte personne et répond quand même
-« Model catalogs refreshed » : connecte-toi d'abord (`/login`).
+refreshes the model catalogs for providers you are signed in to, using the repository's pi.
+With no connected provider, pi contacts nobody and still replies “Model catalogs refreshed”:
+sign in first (`/login`).
 
 ```bash
 task pin -- 1.6.0
 ```
 
-change la version de pi que le dépôt épingle (`-- latest` pour la dernière) : `package.json`,
-son verrou et `node_modules` suivent. Le pi du dépôt ne se met plus à jour tout seul : après
-un changement de version, `task check` dit si sepia tient encore. Aucune des deux ne
-réapplique la configuration, c'est `task apply`. Un pi installé sur ta machine, lui, se met à
-jour par `pi update` tapé hors d'un shell devbox : dans un shell devbox, `pi` est le pi du
-dépôt.
+changes the pi version pinned by the repository (`-- latest` selects the latest release):
+`package.json`, its lockfile and `node_modules` follow. The repository's pi no longer updates
+itself. After a version change, `task check` tells you whether sepia still holds. Neither
+command reapplies the configuration; that is `task apply`. A pi installed on your machine
+updates through `pi update` run outside a devbox shell: inside one, `pi` is the repository's pi.
 
 ```bash
 task check
 ```
 
-lance la vérification complète du dépôt : types, tests unitaires, sessions pi réelles pilotées
-par un modèle scripté.
+runs the repository's complete check: types, unit tests and real pi sessions driven by a
+scripted model.
 
 ```bash
 task test:real
 ```
 
-lance sept sessions contre un vrai modèle (écriture demandée, mode `plan`, mode `auto` avec
-son classifieur, subagent, `web_fetch`, bascule de modèle, navigation par l'agent `browser`).
-Il faut les identifiants d'un provider dans l'environnement (`OPENCODE_API_KEY` pour
-`opencode-go`) et `REAL_MODEL=provider/modèle` pour en changer ; cela consomme un peu de
-quota, et ne fait pas partie de `task check`.
+runs seven sessions against a real model: a requested write, `plan` mode, `auto` mode with
+its classifier, a subagent, `web_fetch`, model switching and navigation by the `browser`
+agent. It requires a provider's credentials in the environment (`OPENCODE_API_KEY` for
+`opencode-go`); set `REAL_MODEL=provider/model` to choose another model. It consumes some
+quota and is not part of `task check`.
 
-`task apply` lit les fichiers de `~/.pi/agent` comme pi les lit. Un `models.json` qui
-contient des commentaires n'est pas réécrit : ce qui lui manque est listé, à ajouter à la main.
+`task apply` reads files in `~/.pi/agent` as pi reads them. A `models.json` containing comments
+is not rewritten: missing entries are listed for you to add manually.
 
-Dès que ton fichier contient une liste qui élargit ce que l'agent peut faire (`allow`,
-`defaultTools`, `mcpServers`), elle est à toi : ce que les défauts contiennent et qu'elle n'a
-pas est signalé (`= kept allow: the defaults also hold: …`) et n'est pas ajouté ;
-`task apply -- --force` le rajoute sans toucher à tes propres entrées. Les listes qui
-resserrent (`ask`, `deny`) sont toujours complétées. Un fichier que `task apply` ne peut pas
-lire, analyser ou écrire est signalé par une ligne `✖ not applied` qui dit pourquoi, sans
-citer son contenu ; les autres sont appliqués et la commande se termine avec le code 1.
+Once your file contains a list that expands what an agent may do (`allow`, `defaultTools`,
+`mcpServers`), that list is yours. Entries present in the defaults but absent from your list
+are reported (`= kept allow: the defaults also hold: …`) and not added. `task apply -- --force`
+adds them without changing your own entries. Restrictive lists (`ask`, `deny`) are always
+completed. A file that `task apply` cannot read, parse or write is reported with a
+`✖ not applied` line explaining why without quoting its contents. Other files are applied,
+and the command exits with status 1.
 
-Les tests font leurs dossiers temporaires dans un dossier créé pour chaque exécution sous
-`/tmp/sepia-scratch/`, retiré à la fin (`scripts/scratch.mjs`) : `task test`,
-`task test:e2e`, `task guarantee` et `task mutate` ne remplissent pas `/tmp`.
+Tests create their temporary directories in a directory made for each run under
+`/tmp/sepia-scratch/`, removed at the end (`scripts/scratch.mjs`). `task test`,
+`task test:e2e`, `task guarantee` and `task mutate` therefore do not fill `/tmp`.
 
-Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au
-prochain `/reload`.
+pi loads the repository from its location: an extension change takes effect at the next
+`/reload`.

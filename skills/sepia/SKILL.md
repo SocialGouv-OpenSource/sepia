@@ -7,6 +7,13 @@ description: How this pi harness is configured (permission modes and rules, suba
 
 This pi installation loads the `sepia` package. Every file below lives in the agent directory, `~/.pi/agent` unless `PI_CODING_AGENT_DIR` says otherwise. Changing these files alters what the agent is allowed to do, so the permission system always asks the user before such an edit. Show the user the exact change you intend.
 
+Sepia's GUI can switch its own words between English and French, including pending questions,
+their choices and new agent-message frames. The original wire answer and permission decision
+stay the same; permission reasons and agent messages delivered to the model remain English.
+File contents, commands, names and model-authored text stay literal. Pending presentations survive
+reconnection. Historical messages without presentation metadata keep their original language.
+Long questions are paginated; oversized presentation metadata falls back to the original text.
+
 ## Permission rules: `sepia/permissions.json`
 
 ```json
@@ -62,13 +69,13 @@ Markdown with frontmatter: `name`, `description`, and optionally `tools`, `profi
 
 Agent requests and definitions may choose a saved `profile`. Using a named profile asks once for session or project consent, tied to the physical project, the profile snapshot and the resolved provider/account/endpoint. A raw `model` on another provider/account needs the same check, including batches, descendants and codemode. A profile with a fixed model rejects contradictory raw or definition overrides (canonical aliases are allowed). A profile with only a provider asks for that provider’s models on the configured account; an unprofiled approval covers the exact resolved model. The child always receives a canonical provider/id and a lease pinned to that model. Profile edits/removal revoke agent approvals, even if an edit is undone; session profile snapshots remain unchanged. OAuth token rotation asks again when the provider exposes no stable account identity.
 
-Consent covers later turns and mailbox traffic. Revoking it in Providers settings blocks new starts, turns and messages, while the current turn may finish. Re-enabling permits fresh starts and never revives a revoked agent. A descendant needs consent for its own profile. A broadcast captures its recipient identities before checking permission and never adds late arrivals. If a checked recipient is removed, stopped, replaced or no longer permitted, it writes no mailbox. These permissions never loosen the inherited permission mode. Private consent and launch-identity files are not readable or writable through model tools.
+Consent covers later turns and mailbox traffic. Revoking it in Providers & models settings blocks new starts, turns and messages, while the current turn may finish. Re-enabling permits fresh starts and never revives a revoked agent. A descendant needs consent for its own profile. A broadcast captures its recipient identities before checking permission and never adds late arrivals. A failed recipient permission check refuses the send before publication. Publication checks that every selected recipient remains reachable with the same launch identity. A later revocation may leave an envelope in its mailbox, but blocks handling when the recipient rechecks its permission. These permissions never loosen the inherited permission mode. Private consent and launch-identity files are not readable or writable through model tools.
 
 `send_message` accepts at most 1 MiB of UTF-8 JSON per message, including its envelope. A broadcast rejected for size deposits no messages. Team member records have the same limit, including the task text.
 
 ## Model endpoints: `models.json`
 
-Custom endpoints and model overrides, in pi's own format. `/provider add` writes an entry interactively; `/provider remove` deletes one. Keys are never written here in clear: use `"apiKey": "$ENV_NAME"` or `/login`. A file that holds `//` comments is read, and not rewritten by these commands or by `task apply`: change it by hand.
+Custom endpoints and model overrides, in pi's own format. `/provider add` writes an entry interactively; `/provider remove` deletes one. The provider writer stores API keys in `auth.json`; environment references and `/login` are also available. Explicit GUI imports can preserve static headers that contain credentials, so agents cannot read the whole `models.json` file. A file that holds `//` comments is read, and not rewritten by these commands or by `task apply`: change it by hand.
 
 ## MCP servers: `mcp.json`
 

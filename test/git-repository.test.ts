@@ -1724,10 +1724,16 @@ describe("the hooks a git line that only reads may start", () => {
 		// The lines a status, a diff, a log, a show and a blame are written as are among them.
 		for (const line of ["git status", "git diff", "git diff HEAD~1", "git log -p", "git log -S two", "git log -G two", "git diff --word-diff HEAD~1", "git log --follow -p a.txt", "git whatchanged -p", "git show", "git blame a.txt"]) assert.equal(reads.includes(line), true, line);
 		const seen = new Map<string, string>();
+		const seenWithTextCache = new Map<boolean, Set<string>>();
 		let at = 0;
 		for (const user of [IDENTITY, `${IDENTITY}${KEEPS_ITS_TEXT}`]) {
 			writeFileSync(path.join(made.home, ".gitconfig"), user);
-			for (const line of reads) for (const hook of startedBy(line, made, at++)) if (!seen.has(hook)) seen.set(hook, `${line}${user === IDENTITY ? "" : ", with a driver that keeps its text"}`);
+			const inThisMode = new Set<string>();
+			seenWithTextCache.set(user !== IDENTITY, inThisMode);
+			for (const line of reads) for (const hook of startedBy(line, made, at++)) {
+				inThisMode.add(hook);
+				if (!seen.has(hook)) seen.set(hook, `${line}${user === IDENTITY ? "" : ", with a driver that keeps its text"}`);
+			}
 		}
 		t.diagnostic(`${reads.length} of ${LINES.length} lines only read, each run twice in a repository of its own; hooks seen to start: ${JSON.stringify([...seen])}`);
 		assert.deepEqual([...seen.keys()].sort(), ["post-index-change", "reference-transaction"], JSON.stringify([...seen]));
@@ -1739,6 +1745,13 @@ describe("the hooks a git line that only reads may start", () => {
 			writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
 			const starts = seen.has(hook) && hook !== WRITES_A_REF;
 			assert.equal(whatGitMayRun(made.repository), starts ? `it has a ${hook} hook` : undefined, `${hook}${seen.has(hook) ? `, which "${seen.get(hook)}" starts` : ""}`);
+			// Check each hook against the real runs in both modes, including hooks
+			// that never run when a driver keeps its text, such as pre-commit.
+			for (const keepsText of [false, true]) {
+				writeFileSync(path.join(made.home, ".gitconfig"), keepsText ? `${IDENTITY}${KEEPS_ITS_TEXT}` : IDENTITY);
+				const observed = seenWithTextCache.get(keepsText)!.has(hook);
+				assert.equal(whatGitMayRun(made.repository, made.home, 0, [made.repository], keepsText), observed ? `it has a ${hook} hook` : undefined, `${hook}, keeps text: ${keepsText}`);
+			}
 			unlinkSync(file);
 		}
 		assert.equal(whatGitMayRun(made.repository), undefined);

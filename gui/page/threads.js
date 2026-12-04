@@ -1,4 +1,5 @@
 import { newProfileChoice } from "/draft-profile.js";
+import { questionWords } from "/question-presentation.js";
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record. A notification clicked — the browser's or
 // the desktop application's — selects its thread, at once where the attention stream lists it,
@@ -365,7 +366,7 @@ function apply(record) {
 	if (record.type === "history_summary") drawSummary(record);
 	if (record.type === "history_nested") drawNested();
 	if (record.type !== "extension_ui_request") return;
-	if (record.method === "notify") drawMessage({ role: "custom", content: record.message });
+	if (record.method === "notify") drawMessage({ role: "custom", content: questionWords(record)?.title ?? record.message });
 	if (record.method === "setTitle") putText($("heading"), record.title);
 	if (record.method === "set_editor_text" && !editorRequests.has(`${selected}:${record.id}`)) {
 		editorRequests.add(`${selected}:${record.id}`);

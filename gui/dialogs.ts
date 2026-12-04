@@ -1,4 +1,5 @@
 import { GuiError, object } from "./protocol.ts";
+import { QUESTION_KEY, questionIn, matchesQuestion, type QuestionPresentation } from "../extensions/shared/question-presentation.ts";
 
 export type RecordData = Record<string, unknown>;
 /** The methods of pi's UI requests that wait for an answer. */
@@ -17,6 +18,7 @@ export class DialogQueue {
 	private pending = new Map<string, Entry>();
 	private bytes = 0;
 	private closed = false;
+	private presentation?: QuestionPresentation;
 	private send: (response: RecordData) => void;
 	private changed: () => void;
 	private refused: (request: RecordData) => void;
@@ -24,12 +26,28 @@ export class DialogQueue {
 	constructor(send: (response: RecordData) => void, changed: () => void, refused: (request: RecordData) => void) { this.send = send; this.changed = changed; this.refused = refused; }
 
 	add(request: RecordData): boolean {
+		if (request.method === "setWidget" && request.widgetKey === QUESTION_KEY) {
+			this.presentation = this.closed ? undefined : questionIn(request.widgetLines);
+			return true;
+		}
+		if (request.method === "notify") {
+			delete request.sepiaPresentation;
+			const presentation = this.presentation;
+			this.presentation = undefined;
+			if (!this.closed && presentation !== undefined && matchesQuestion(request, presentation)) request.sepiaPresentation = presentation;
+			return false;
+		}
 		if (!QUESTIONS.has(String(request.method)) || typeof request.id !== "string") return false;
+		const presentation = this.presentation;
+		this.presentation = undefined;
 		// Taken and not queued: nobody may be shown a question nobody can answer.
 		if (this.closed) return true;
 		if (this.pending.has(request.id)) return true;
 		const id = request.id;
 		const entry: Entry = { request: structuredClone(request), bytes: 0 };
+		// Only the reserved channel can attach a presentation, never a field of an arbitrary UI request.
+		delete entry.request.sepiaPresentation;
+		if (presentation !== undefined && matchesQuestion(request, presentation)) entry.request.sepiaPresentation = presentation;
 		if (typeof request.timeout === "number" && request.timeout > 0) {
 			entry.request.expiresAt = Date.now() + request.timeout;
 			entry.timer = setTimeout(() => this.remove(id, { type: "extension_ui_response", id, cancelled: true }), Math.min(request.timeout, 2_147_483_647));
@@ -86,6 +104,7 @@ export class DialogQueue {
 	}
 
 	cancelAll(): void {
+		this.presentation = undefined;
 		for (const id of [...this.pending.keys()]) this.remove(id, { type: "extension_ui_response", id, cancelled: true });
 	}
 }

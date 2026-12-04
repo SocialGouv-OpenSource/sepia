@@ -134,6 +134,8 @@ export function agentRowsOf(value) {
 		rows: runs.slice(0, MAX_AGENT_ROWS).map((run) => ({
 			name: agentText(run?.name, AGENT_NAME),
 			agent: agentText(run?.agent, AGENT_NAME),
+			...(typeof run?.profile === "string" ? { profile: agentText(run.profile, AGENT_NAME) } : {}),
+			...(typeof run?.model === "string" ? { model: agentText(run.model, AGENT_NAME) } : {}),
 			status: AGENT_STATES.has(run?.status) ? run.status : "unknown",
 			background: run?.background === true,
 			activity: agentText(Array.isArray(run?.activity) ? run.activity.at(-1) : run?.activity, AGENT_TEXT),

@@ -1,4 +1,3 @@
-import { tr } from "../shared/words.ts";
 /**
  * Permission modes for pi, in the style of Claude Code.
  *
@@ -18,6 +17,8 @@ import { tr } from "../shared/words.ts";
  * to the parent session over RPC.
  */
 
+import { tr, processLanguage } from "../shared/words.ts";
+import { text as p, render, joined, visibleText, textBlock, type Value } from "../shared/presentation.ts";
 import { randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -42,11 +43,11 @@ import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isGuiPage, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { CHANGE_KEY, changeMark, publishedChange, replacementsOf } from "../shared/change.ts";
-import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
+import { ask, type Dialogs, notify, distinctLabels } from "../shared/dialogs.ts";
 import { classifierConfigFor } from "../shared/session-profile.ts";
 import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
-import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
-import { runClassifier } from "./classifier.ts";
+import { actsOnScreen, displayWidth, printable, visible, oneItem } from "../shared/visible.ts";
+import { runClassifierPresented } from "./classifier.ts";
 import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
 import {
 	DEFAULT_CONFIG,
@@ -57,7 +58,7 @@ import {
 	saveAllowRule,
 	userConfigPath,
 } from "./config.ts";
-import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ProgramConfiguration, type ToolMeta } from "./engine.ts";
+import { type Change, changeOf, type Decision, decidePresented, type EngineEnv, isMode, type Mode, MODES, type ProgramConfiguration, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { grepErrorWithoutContent, namesAsPrinted, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
@@ -132,24 +133,24 @@ const MODE_LABELS: Record<Mode, string> = {
  * known by. Each choice is read back by its place in its list.
  */
 export const PERMISSION_LABELS = {
-	allowOnce: tr("ext.allowOnce"),
-	deny: tr("ext.deny"),
-	denyWithFeedback: tr("ext.denyFeedback"),
-	alwaysForSession: (rule: string): string => tr("ext.allowSession", { rule }),
-	alwaysSaved: (rule: string): string => tr("ext.allowSaved", { rule }),
+	allowOnce: p("dialog.allowOnce"),
+	deny: p("dialog.deny"),
+	denyWithFeedback: p("dialog.denyFeedback"),
+	alwaysForSession: (rule: Value): Value => p("dialog.allowSession", { rule }),
+	alwaysSaved: (rule: Value): Value => p("dialog.allowSaved", { rule }),
 	/** What a choice calls a rule too wide to be repeated in it. */
-	proposedRule: tr("ext.proposedRule"),
+	proposedRule: p("dialog.proposedRule"),
 	/** The approvals of a plan, the one that asks the most afterwards first, and the way back to planning. */
-	approvals: { default: tr("ext.approveDefault"), acceptEdits: tr("ext.approveEdits"), auto: tr("ext.approveAuto") } as Record<"default" | "acceptEdits" | "auto", string>,
-	keepPlanning: tr("ext.keepPlanning"),
+	approvals: { default: p("dialog.approveDefault"), acceptEdits: p("dialog.approveEdits"), auto: p("dialog.approveAuto") } as Record<"default" | "acceptEdits" | "auto", Value>,
+	keepPlanning: p("dialog.keepPlanning"),
 };
 
-export const MODE_CHOICES: Record<Mode, string> = {
-	default: tr("ext.chooseDefault"),
-	acceptEdits: tr("ext.chooseEdits"),
-	plan: tr("ext.choosePlan"),
-	auto: tr("ext.chooseAuto"),
-	bypass: tr("ext.chooseBypass"),
+export const MODE_CHOICES: Record<Mode, Value> = {
+	default: p("dialog.chooseDefault"),
+	acceptEdits: p("dialog.chooseEdits"),
+	plan: p("dialog.choosePlan"),
+	auto: p("dialog.chooseAuto"),
+	bypass: p("dialog.chooseBypass"),
 };
 
 const MODE_PROMPTS: Record<Mode, string> = {
@@ -526,11 +527,11 @@ export default function (pi: ExtensionAPI) {
 			return git === undefined ? undefined : physicalPath(git);
 		};
 		const candidates = configurationCandidates(inherited, inherited.HOME ?? os.homedir(), [...new Set([ctx.cwd, projectRoot(ctx)])], gitIn);
-		const kept = (what: string, files: readonly string[]): ProgramConfiguration => {
+		const kept = (what: Value, files: readonly string[]): ProgramConfiguration => {
 			const followed = files.map((file) => ({ file, ...placeOf(file) }));
 			return { what, places: [...new Set(followed.flatMap(({ file, physical }) => [file, physical ?? file]))], links: [...new Set(followed.flatMap(({ links }) => links))] };
 		};
-		return [kept("the configuration git reads", candidates.git), kept("the options ripgrep reads", candidates.ripgrep), kept("the file bash reads before each line it runs", candidates.bash)];
+		return [kept(p("reason.configGit"), candidates.git), kept(p("reason.configRipgrep"), candidates.ripgrep), kept(p("reason.configBash"), candidates.bash)];
 	}
 
 	/**
@@ -902,9 +903,9 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function reloadConfig(ctx: ExtensionContext): void {
-		const report = (message: string) => {
+		const report = (message: Value) => {
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`sepia permissions: ${message}`);
+			else console.error(`sepia permissions: ${render(processLanguage(), message)}`);
 		};
 		// A project file can only add deny and ask rules, so it is read whether or not pi
 		// considers the project trusted: tightening needs no trust.
@@ -915,13 +916,13 @@ export default function (pi: ExtensionAPI) {
 		ruleLayers = loaded.layers;
 		lockdown = loaded.lockdown;
 		// A problem may quote text from a repository's file: it is shown, never sent to the terminal as is.
-		for (const problem of loaded.problems) report(tr("ext.permissionsProblem", { detail: printable(problem) }));
+		for (const problem of loaded.problems) report(p("dialog.permissionsProblem", { detail: printable(problem) }));
 		if (lockdown) {
-			report(tr("ext.permissionsInvalid", {}));
+			report(p("dialog.permissionsInvalid", {}));
 		}
 		// The folders of the user's interface, from the environment of pi's process: where it names no data root, the session says so.
 		const ownFolders = interfaceRules(process.env);
-		if (ownFolders.unread !== undefined) report(tr("ext.permissionsFolders", { detail: printable(ownFolders.unread) }));
+		if (ownFolders.unread !== undefined) report(p("dialog.permissionsFolders", { detail: printable(ownFolders.unread) }));
 		const agentDir = realOrSelf(getAgentDir());
 		const projectDir = path.join(root, CONFIG_DIR_NAME);
 		const projectResources = [
@@ -1009,7 +1010,7 @@ export default function (pi: ExtensionAPI) {
 		const selected = state.profileSelection ? classifierConfigFor(state.profileSelection, config.classifier) : config.classifier;
 		const models = [...selected.models];
 		if (selected.useSessionModel && ctx.model) models.push(`${ctx.model.provider}/${ctx.model.id}`);
-		return [...new Set(models)].join(", ") || tr("profiles.noJudge");
+		return [...new Set(models)].join(", ");
 	}
 	// Every new run names its judge after pending profile changes have settled, including startup auto.
 	async function confirmJudge(ctx: ExtensionContext): Promise<void> {
@@ -1017,7 +1018,7 @@ export default function (pi: ExtensionAPI) {
 		if (mode !== "auto" || isSubagent() || !isGuiPage(ctx.mode)) return;
 		const models = judgeLabel(ctx);
 		if (autoConfirmedFor === models) return;
-		const accepted = await ask(ctx, (ui) => ui.confirm(tr("profiles.autoTitle"), tr("profiles.autoJudge", { models })));
+		const accepted = await ask(ctx, (ui) => ui.confirm(p("dialog.profilesAutoTitle"), p("dialog.profilesAutoJudge", { models: models || p("dialog.profilesNoJudge") })));
 		if (accepted) autoConfirmedFor = models;
 		else setMode("default", ctx);
 	}
@@ -1053,7 +1054,7 @@ export default function (pi: ExtensionAPI) {
 				// The agents then read nothing valid and work read-only: say so, since the mode
 				// shown here no longer describes them.
 				const detail = printable(error instanceof Error ? error.message : String(error));
-				if (ctx.hasUI) notify(ctx, tr("ext.modeTransmission", { detail }), "error");
+				if (ctx.hasUI) notify(ctx, p("dialog.modeTransmission", { detail }), "error");
 				else console.error(`sepia permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
 			}
 		}
@@ -1097,9 +1098,9 @@ export default function (pi: ExtensionAPI) {
 				requested ??= value;
 				continue;
 			}
-			const message = tr("ext.modeFlagUnknown", { source, value, modes: MODES.join(", ") });
+			const message = p("dialog.modeFlagUnknown", { source, value, modes: MODES.join(", ") });
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`sepia permissions: ${message}`);
+			else console.error(`sepia permissions: ${render(processLanguage(), message)}`);
 		}
 		return startingMode(requested, config.defaultMode, restoredMode(ctx));
 	}
@@ -1115,9 +1116,9 @@ export default function (pi: ExtensionAPI) {
 			notStarted = undefined;
 		} catch (error) {
 			notStarted = error instanceof Error ? error.message : String(error);
-			const message = tr("ext.permissionsNotStarted", { detail: printable(notStarted) });
+			const message = p("dialog.permissionsNotStarted", { detail: printable(notStarted) });
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`sepia permissions: ${message}`);
+			else console.error(`sepia permissions: ${render(processLanguage(), message)}`);
 		}
 	});
 
@@ -1147,9 +1148,9 @@ export default function (pi: ExtensionAPI) {
 		if (SHIPPED === undefined) return undefined;
 		const read = readRegularFile(SHIPPED.instructions, LARGEST_INSTRUCTIONS);
 		if ("text" in read) return { path: SHIPPED.instructions, content: read.text };
-		const message = tr("ext.instructionsMissing", { file: printable(SHIPPED.instructions), detail: "missing" in read ? tr("ext.absent") : printable(read.detail), verify: `${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify` });
+		const message = p("dialog.instructionsMissing", { file: printable(SHIPPED.instructions), detail: "missing" in read ? p("dialog.absent") : printable(read.detail), verify: `${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify` });
 		if (ctx.hasUI) notify(ctx, message, "warning");
-		else console.error(`sepia permissions: ${message}`);
+		else console.error(`sepia permissions: ${render(processLanguage(), message)}`);
 		return undefined;
 	}
 
@@ -1227,7 +1228,7 @@ export default function (pi: ExtensionAPI) {
 		// action does not run, and the model is not told the user said no.
 		if (how === "dismissed") return { block: true, reason: "The question was closed without an answer, so the action did not run. Ask again if it is still needed." };
 		if (how === "feedback") {
-			const feedback = await ui.input(tr("ext.refusalWhy"));
+			const feedback = await ui.input(p("dialog.refusalWhy"));
 			if (feedback?.trim()) return { block: true, reason: `The user refused this action: ${feedback.trim()}` };
 		}
 		return { block: true, reason: "The user refused this action. Do not retry it; ask what they would prefer." };
@@ -1238,30 +1239,29 @@ export default function (pi: ExtensionAPI) {
 	 * the last page once the user has gone through the others: only that one may offer to
 	 * approve, so nothing is approved that was not on screen.
 	 */
-	function askUser(ctx: ExtensionContext, call: ToolCall, reason: string, suggestedRule: string | undefined, sessionOnly = false): Promise<ToolCallEventResult | undefined> {
+	function askUser(ctx: ExtensionContext, call: ToolCall, reason: Value, suggestedRule: string | undefined, sessionOnly = false): Promise<ToolCallEventResult | undefined> {
 		if (!ctx.hasUI) {
-			return Promise.resolve({ block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` });
+			return Promise.resolve({ block: true, reason: `${render("en", reason)}. This needs the user's approval and no interactive session is attached.` });
 		}
 		// One question at a time: a dialog that opens over another takes the keys meant for it.
 		return ask(ctx, (ui) => question(ctx, ui, call, reason, suggestedRule, sessionOnly));
 	}
 
 	/** One question about a call. `sessionOnly`: the rule it offers is one for this session, and is not offered to be saved in the user's file, which answers in every project. */
-	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: string, suggestedRule: string | undefined, sessionOnly: boolean): Promise<ToolCallEventResult | undefined> {
+	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: Value, suggestedRule: string | undefined, sessionOnly: boolean): Promise<ToolCallEventResult | undefined> {
 		// Nothing is offered to save while the rule file is refused: its allow rules are not read.
 		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
 		const { what, change } = partsOfCall(call, ctx.cwd);
-		const proposed = wide ? tr("ext.proposedRuleText", { rule }) : "";
+		const proposed = wide ? tr("dialog.proposedRuleText", { rule }) : "";
 		// A change is paged under the call it belongs to: every page of it, the one that offers
 		// to allow among them, says which file is written. A call without one is the text itself.
-		const head = tr("ext.permissionHead", { reason: visible(reason), what });
-		const asked = change === "" ? tr("ext.permissionBody", { reason: visible(reason), what, proposed }) : `${head}\n\n${change.slice(1)}${proposed}`;
+		const head = tr("dialog.permissionHead", { reason: visible(render(processLanguage(), reason)), what });
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const labels = PERMISSION_LABELS;
-		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: labels.allowOnce, action: "once" }];
+		const options: { label: Value; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: labels.allowOnce, action: "once" }];
 		if (rule !== undefined) {
 			const named = wide ? labels.proposedRule : rule;
 			options.push({ label: labels.alwaysForSession(named), action: "session" });
@@ -1271,23 +1271,26 @@ export default function (pi: ExtensionAPI) {
 		// Over RPC to the GUI's page the change goes beside the question as well, for the page to
 		// draw it as a change: bound to the dialog that offers to allow, and away once it is answered.
 		// A subagent's question goes whole to its caller, which relays the question alone.
+		const proposedWords = wide ? p("dialog.proposedRuleText", { rule: rule! }) : "";
+		const headWords = p("dialog.permissionHead", { reason: visibleText(reason), what });
+		const titleWords = change === "" ? textBlock(p("dialog.permissionHeading", { reason: visibleText(reason) }), `  ${what}`, proposedWords) : textBlock(headWords, change.slice(1), proposedWords);
+
+		const optionWords = options.map(option => option.label);
 		let published = false;
 		const shows = change === "" || !isGuiPage(ctx.mode) || isSubagent() ? undefined : (): string | undefined => {
 			// The question and its change are bound by an identifier drawn for this question alone, which the title of the dialog that offers to allow ends with.
 			const id = randomUUID();
 			const line = publishedChange(call.toolName, call.input, { id, head: printable(head), foot: printable(proposed) });
-			if (line === undefined) return undefined;
-			ctx.ui.setWidget(CHANGE_KEY, [line]);
-			published = true;
-			return changeMark(id);
+			if (line !== undefined) { ctx.ui.setWidget(CHANGE_KEY, [line]); published = true; }
+			return published ? changeMark(id) : undefined;
 		};
 		let place: number | undefined;
 		try {
 			// A refusal ends the question from any page of it; only the last page offers to allow.
 			place = await ui.choose(
-				asked,
-				options.map((option) => option.label),
-				{ stops: [options.length - 2, options.length - 1], shows },
+				titleWords,
+				optionWords,
+				{ stops: [options.length - 2, options.length - 1], shows, ...(change === "" ? {} : { frame: { head: headWords, foot: proposedWords } }) },
 			);
 		} finally {
 			if (published) ctx.ui.setWidget(CHANGE_KEY, undefined);
@@ -1302,9 +1305,9 @@ export default function (pi: ExtensionAPI) {
 				const file = userConfigPath(getAgentDir());
 				try {
 					saveAllowRule(file, suggestedRule);
-					notify(ctx, tr("ext.ruleSaved", { file }), "info");
+					notify(ctx, p("dialog.ruleSaved", { file }), "info");
 				} catch (error) {
-					notify(ctx, tr("ext.ruleNotSaved", { detail: printable(String(error)) }), "error");
+					notify(ctx, p("dialog.ruleNotSaved", { detail: printable(String(error)) }), "error");
 				}
 			}
 			return undefined;
@@ -1329,23 +1332,25 @@ export default function (pi: ExtensionAPI) {
 		call: ToolCall,
 		decision: Extract<Decision, { action: "classify" }>,
 		toolCallId: string,
+		presentation: Value,
 	): Promise<ToolCallEventResult | undefined> {
 		// The judge is only asked about an action it can be shown whole.
 		if (!actionFitsInFull({ tool: call.toolName, input: call.input })) {
-			return askUser(ctx, call, `${decision.reason}; too long for the classifier to see in full`, decision.suggestedRule);
+			return askUser(ctx, call, p("reason.classifier.tooLong", { reason: presentation }), decision.suggestedRule);
 		}
-		if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", ctx.ui.theme.fg("dim", "classification…"));
-		let outcome: Awaited<ReturnType<typeof runClassifier>>;
+		if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", ctx.ui.theme.fg("dim", tr("dialog.classifierRunning")));
+		let judged: Awaited<ReturnType<typeof runClassifierPresented>>;
 		try {
-			outcome = await runClassifier(ctx, state.profileSelection ? classifierConfigFor(state.profileSelection, config.classifier) : config.classifier, classifierInput(ctx, call, toolCallId));
+			judged = await runClassifierPresented(ctx, state.profileSelection ? classifierConfigFor(state.profileSelection, config.classifier) : config.classifier, classifierInput(ctx, call, toolCallId));
 		} finally {
 			if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", undefined);
 		}
+		const { outcome, presentation: verdictWords } = judged;
 		// The user stopped the agent while the judge was thinking: there is nothing left to ask.
 		if (ctx.signal?.aborted) return { block: true, reason: "The user interrupted the agent before this action was decided." };
 
 		if (outcome.kind === "unavailable") {
-			return askUser(ctx, call, `${decision.reason}; classifier unavailable (${outcome.reason})`, decision.suggestedRule);
+			return askUser(ctx, call, p("reason.classifier.unavailable", { reason: presentation, detail: verdictWords }), decision.suggestedRule);
 		}
 		if (outcome.verdict.decision === "allow") {
 			consecutiveBlocks = 0;
@@ -1361,11 +1366,11 @@ export default function (pi: ExtensionAPI) {
 			return askUser(
 				ctx,
 				call,
-				`auto mode blocked it (${outcome.verdict.reason}) and has now blocked ${totalBlocks} action(s) this session`,
+				p("reason.classifier.escalation", { verdict: verdictWords, count: totalBlocks }),
 				decision.suggestedRule,
 			);
 		}
-		if (ctx.hasUI) notify(ctx, tr("ext.autoBlocked", { reason: outcome.verdict.reason }), "warning");
+		if (ctx.hasUI) notify(ctx, p("dialog.autoBlocked", { reason: verdictWords }), "warning");
 		return {
 			block: true,
 			reason: `Blocked by the auto-mode classifier: ${outcome.verdict.reason}. Do not retry this action and do not work around the block. Take a safer route, or tell the user what you need and why.`,
@@ -1384,7 +1389,7 @@ export default function (pi: ExtensionAPI) {
 		// A call decided while another that may change the files has not run yet: a folder, or a
 		// link to one, may be there by the time this one runs.
 		const env = { ...engineEnv(ctx), foldersMayAppear: [...inFlight.values()].some((other) => other.change !== "nothing") };
-		const decision = decide(active, call, meta, rules(), env);
+		const { decision, presentation } = decidePresented(active, call, meta, rules(), env);
 		if (decision.action === "deny") return { block: true, reason: decision.reason };
 
 		// Calls sent together are all decided before any of them runs. A decision that looked
@@ -1419,11 +1424,11 @@ export default function (pi: ExtensionAPI) {
 		if (!meta.internal) inFlight.set(event.toolCallId, { change, shell, unasked: !slow });
 		let outcome: ToolCallEventResult | undefined;
 		if (lockdown && !meta.internal && decision.action !== "ask") {
-			outcome = await askUser(ctx, call, `${decision.reason}; the permission file is invalid, so every action is confirmed`, undefined);
+			outcome = await askUser(ctx, call, p("reason.invalidPermissions", { reason: presentation }), undefined);
 		} else if (decision.action === "ask") {
-			outcome = await askUser(ctx, call, decision.reason, decision.suggestedRule, decision.sessionOnly === true);
+			outcome = await askUser(ctx, call, presentation, decision.suggestedRule, decision.sessionOnly === true);
 		} else if (decision.action === "classify") {
-			outcome = await classify(ctx, call, decision, event.toolCallId);
+			outcome = await classify(ctx, call, decision, event.toolCallId, presentation);
 		}
 		if (outcome !== undefined) inFlight.delete(event.toolCallId);
 		return outcome;
@@ -1568,12 +1573,12 @@ export default function (pi: ExtensionAPI) {
 			const { approved, feedback } = await ask(ctx, async (ui) => {
 				// pi's own terminal has drawn the plan with the call, unless the plan acts on the terminal.
 				const drawn = isPiTerminal(screenFacts(ctx.mode)) && !actsOnScreen(params.plan);
-				const question = drawn ? tr("ext.planReady") : `${tr("ext.planReady")}\n\n  ${visible(params.plan)}`;
+				const question = drawn ? p("dialog.planReady") : textBlock(p("dialog.planReady"), `  ${visible(params.plan)}`);
 				const labels = PERMISSION_LABELS;
 				// Planning goes on from the last place, which ends the question from any page of it.
 				const place = await ui.choose(question, [...approvals.map((next) => labels.approvals[next]), labels.keepPlanning], { stops: [approvals.length] });
 				const chosen = place === undefined || place >= approvals.length ? undefined : approvals[place];
-				return { approved: chosen, feedback: chosen ? undefined : await ui.input(tr("ext.planFeedback")) };
+				return { approved: chosen, feedback: chosen ? undefined : await ui.input(p("dialog.planFeedback")) };
 			});
 			if (approved) {
 				setMode(approved, ctx);
@@ -1599,29 +1604,29 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	async function pickMode(ui: Dialogs): Promise<Mode | undefined> {
-		const place = await ui.choose(tr("ext.chooseMode", { mode }), MODES.map((name) => MODE_CHOICES[name]));
+		const place = await ui.choose(p("dialog.chooseMode", { mode }), MODES.map((name) => MODE_CHOICES[name]));
 		return place === undefined ? undefined : MODES[place];
 	}
 
 	/** The rules in force, each under where it comes from: a file, this package, this session. */
-	function rulesListed(): string {
-		const groups = (kind: "deny" | "ask" | "allow"): { title: string; rules: string[] }[] => [
-			...ruleLayers.map((layer) => ({ title: `${RULE_ORIGINS[layer.kind]} (${visible(layer.file)})`, rules: layer[kind] })),
-			...(kind === "deny" ? [{ title: tr("ext.rulesBuiltIn"), rules: builtInDeny }] : []),
-			...(kind === "allow" ? [{ title: tr("ext.rulesSession"), rules: sessionAllow.map((rule) => rule.raw) }] : []),
+	function rulesListed(): Value {
+		const groups = (kind: "deny" | "ask" | "allow"): { title: Value; rules: string[] }[] => [
+			...ruleLayers.map((layer) => ({ title: joined([({ shipped: p("dialog.rulesShipped"), user: p("dialog.rulesUser"), project: p("dialog.rulesProject") })[layer.kind], ` (${visible(layer.file)})`]), rules: layer[kind] })),
+			...(kind === "deny" ? [{ title: p("dialog.rulesBuiltIn"), rules: builtInDeny }] : []),
+			...(kind === "allow" ? [{ title: p("dialog.rulesSession"), rules: sessionAllow.map((rule) => rule.raw) }] : []),
 		];
-		const section = (kind: "deny" | "ask" | "allow"): string => {
+		const section = (kind: "deny" | "ask" | "allow"): Value => {
 			const filled = groups(kind).filter((group) => group.rules.length > 0);
 			const count = filled.reduce((sum, group) => sum + group.rules.length, 0);
-			return [`${kind} (${count})`, ...filled.flatMap((group) => [`  ${group.title}`, ...group.rules.map((rule) => `    ${visible(rule)}`)])].join("\n");
+			return joined([`${kind} (${count})`, ...filled.flatMap((group) => [joined(["  ", group.title]), ...group.rules.map((rule) => `    ${visible(rule)}`)])], "\n");
 		};
-		return [
-			tr("ext.modeListed", { mode, warning: lockdown ? tr("ext.rulesInvalidNote") : "" }),
-			tr("ext.filesListed", { files: configSources.map(file => visible(file)).join(", ") || tr("ext.noRuleFiles") }),
+		return joined([
+			p("dialog.modeListed", { mode, warning: lockdown ? p("dialog.rulesInvalidNote") : "" }),
+			p("dialog.filesListed", { files: configSources.map(file => visible(file)).join(", ") || p("dialog.noRuleFiles") }),
 			section("deny"),
 			section("ask"),
 			section("allow"),
-		].join("\n");
+		], "\n");
 	}
 
 	async function chooseMode(args: string, ctx: ExtensionContext): Promise<void> {
@@ -1633,7 +1638,7 @@ export default function (pi: ExtensionAPI) {
 		let next: Mode | undefined;
 		if (requested) {
 			if (!isMode(requested)) {
-				notify(ctx, tr("ext.modeUnknown", { mode: requested, modes: MODES.join(", ") }), "error");
+				notify(ctx, p("dialog.modeUnknown", { mode: requested, modes: MODES.join(", ") }), "error");
 				return;
 			}
 			next = requested;
@@ -1642,11 +1647,11 @@ export default function (pi: ExtensionAPI) {
 			const picked = next ?? (await pickMode(ui));
 			if (picked === "auto" && autoConfirmedFor !== judgeLabel(ctx)) {
 				const models = judgeLabel(ctx);
-				if (!await ui.confirm(tr("profiles.autoTitle"), tr("profiles.autoJudge", { models }))) return undefined;
+				if (!await ui.confirm(p("dialog.profilesAutoTitle"), p("dialog.profilesAutoJudge", { models: models || p("dialog.profilesNoJudge") }))) return undefined;
 				autoConfirmedFor = models;
 			}
 			if (!picked || picked === mode || picked !== "bypass") return picked;
-			const confirmed = await ui.confirm(tr("ext.bypassTitle"), tr("ext.bypassWarning"));
+			const confirmed = await ui.confirm(p("dialog.bypassTitle"), p("dialog.bypassWarning"));
 			return confirmed ? picked : undefined;
 		});
 		if (!chosen || chosen === mode) return;

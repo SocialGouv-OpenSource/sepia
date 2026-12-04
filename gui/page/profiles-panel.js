@@ -13,6 +13,7 @@ let thread;
 let state;
 let generation = 0;
 let editing;
+let offered;
 const listeners = new Set();
 const PROBLEMS = Object.freeze({ unavailable: "profiles.problem.unavailable", applyFailed: "profiles.problem.applyFailed", rollbackFailed: "profiles.problem.rollbackFailed", notSaved: "profiles.problem.notSaved" });
 const FIELD_LABELS = Object.freeze({ name: "profiles.field.name", provider: "profiles.field.provider", model: "profiles.field.model", thinking: "profiles.field.thinking", classifier: "profiles.field.classifier" });
@@ -21,6 +22,12 @@ const button = (label, run) => { const node = make("button", { type: "button" },
 const fieldsOf = (profile) => Object.fromEntries(["name", "provider", "model", "thinking", "classifier"].map((key) => [key, profile[key]]));
 
 export function onProfileChosen(listener) { listeners.add(listener); return () => listeners.delete(listener); }
+/** Saving credentials proposes a profile; it never creates one or changes a session by itself. */
+export function offerProviderProfile(selected) {
+	if (typeof selected?.provider !== "string") return;
+	offered = { provider: selected.provider, ...(typeof selected.model === "string" ? { model: selected.model } : {}) };
+	if (!editing) drawList();
+}
 export function profileControls() {
 	const controls = [];
 	const visit = (node) => { if (["button", "input", "select"].includes(node.localName)) controls.push(node); for (const child of node.children) visit(child); };
@@ -102,6 +109,14 @@ function drawList() {
 		return row;
 	});
 	slot.replaceChildren(make("h3", {}, t("profiles.title")), make("p", { class: "note" }, t("profiles.snapshotNote")), ...rows, button(t("profiles.add"), () => edit()));
+	if (offered) {
+		const choice = offered;
+		slot.append(button(t("profiles.fromProvider", { provider: choice.provider, model: choice.model ?? t("profiles.providerOnly") }), () => {
+			if (offered !== choice || editing) return;
+			offered = undefined;
+			edit(undefined, { name: choice.provider.slice(0, 80), ...choice });
+		}));
+	}
 	if (listing.notices?.length) slot.append(make("div", { role: "status" }, t("profiles.readWarning")));
 	if (state?.selection.profile) slot.append(button(t("profiles.saveSession"), () => {
 		const snapshot = state.selection.profile;
@@ -121,6 +136,10 @@ function edit(expected, initial = expected) {
 		input.value = initial?.[key] ?? ""; inputs[key] = input;
 		const label = make("label"); labels[key] = make("span", {}, t(FIELD_LABELS[key])); label.append(labels[key], input); form.append(label);
 	}
+	const judge = make("p", { class: "note" });
+	const drawJudge = () => putText(judge, t("profiles.classifierPreview", { model: inputs.classifier.value.trim() || defaultClassifierOf(inputs.provider.value.trim()) || t("profiles.globalClassifier") }));
+	inputs.provider.oninput = drawJudge; inputs.classifier.oninput = drawJudge;
+	drawJudge(); form.append(judge);
 	const save = button(t("profiles.save"), async () => {
 		const fields = fieldsOf(Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value.trim() || null])));
 		await api("profiles/save", { fields, ...(expected ? { expected } : {}) });
@@ -128,7 +147,7 @@ function edit(expected, initial = expected) {
 	});
 	const cancel = button(t("dialogs.cancel"), () => { editing = undefined; drawList(); });
 	form.append(save, cancel); slot.replaceChildren(form);
-	editing = () => { for (const [key, label] of Object.entries(labels)) putText(label, t(FIELD_LABELS[key])); putText(save, t("profiles.save")); putText(cancel, t("dialogs.cancel")); };
+	editing = () => { for (const [key, label] of Object.entries(labels)) putText(label, t(FIELD_LABELS[key])); putText(save, t("profiles.save")); putText(cancel, t("dialogs.cancel")); drawJudge(); };
 	inputs.name.focus();
 }
 onLanguage(() => { drawStatus(); if (editing) editing(); else drawList(); });

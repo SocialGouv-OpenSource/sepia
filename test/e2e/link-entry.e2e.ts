@@ -45,7 +45,7 @@ describe("a link made inside a folder under the name of the folder of the projec
 				await session.close();
 			}
 			assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
-			assert.match(transcript.dialogs[0].title, /^Autorisation requise — May change the agent's own configuration \(.*\/project\/\.pi\)\n/);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Peut modifier la configuration de l’agent \(.*\/project\/\.pi\)\n/);
 			assert.match(transcript.dialogs[0].title, /\$ ln -s evil\/\.pi \./);
 			assert.equal(thereWhenAsked, false, "the link was made before the question was answered");
 			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["bash", true]]);

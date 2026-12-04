@@ -1,3 +1,4 @@
+import { text as p } from "./shared/presentation.ts";
 /**
  * Ultracode: opt in to multi-agent orchestration for a request.
  *
@@ -85,7 +86,7 @@ export default function (pi: ExtensionAPI) {
 			if (!request) {
 				sticky = !sticky;
 				showStatus(ctx);
-				notify(ctx, sticky ? tr("ext.ultracodeOn") : tr("ext.ultracodeOff"), "info");
+				notify(ctx, sticky ? p("dialog.ultracodeOn") : p("dialog.ultracodeOff"), "info");
 				return;
 			}
 			nextRun = true;

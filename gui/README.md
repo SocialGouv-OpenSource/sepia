@@ -1419,8 +1419,9 @@ of `text.js`). `Code()` gives `""` (not ready) or 1 to 512 characters of base64u
 gives `""` (cancelled) or an absolute path of 4096 characters at most; `Notify` takes a tag of 80, a
 title of 120 and a body of 300 characters at most; `OpenExternal` takes an http or https address of
 2048 characters at most, written as `URL.parse` writes it back (as `link()` writes every href), with
-no user nor password; `SetTheme` takes one of `THEMES`. A refusal throws a French text, said on the
-error line.
+no user nor password; `SetTheme` takes one of `THEMES`. An owned refusal follows the
+application's current language and is shown on the error line; operating-system causes retain
+their original text (see the [native language contract](../docs/desktop-language.md)).
 
 **The hooks.**
 - The key (`app.js`, `api.js`): in the window the page asks `Code()` at each load and trades it at

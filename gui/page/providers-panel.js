@@ -108,7 +108,7 @@ async function save() {
 	const selected = { provider: draft.id, model: draft.kind === "builtin" ? draft.model : draft.models[0]?.id };
 	await withDestination("providers/save", body, async (result) => {
 		handle = undefined; draft = undefined; confirmation = undefined; secret = undefined;
-		resultMessage(result); await refreshProviders(); await saved?.(selected);
+		resultMessage(result); await saved?.(selected); await refreshProviders();
 	});
 }
 async function discover() {
@@ -185,7 +185,7 @@ async function observeLogin(next, own) {
 	if (flow.status === "complete") {
 		const selected = { provider: flow.provider, model: draft?.kind === "builtin" && draft.id === flow.provider ? draft.model : undefined };
 		if (draft?.id === flow.provider) { draft = undefined; secret = undefined; handle = undefined; confirmation = undefined; }
-		resultMessage(flow); await refreshProviders(); await saved?.(selected);
+		resultMessage(flow); await saved?.(selected); await refreshProviders();
 	}
 	if (own === generation && flow?.status === "pending") schedule(own);
 }
@@ -214,7 +214,16 @@ function drawLogin(root) {
 			set(loginField, "aria-label", t("provider.loginAnswer")); root.append(remember(loginField), btn("provider.continue", async () => { const value = loginField.value; loginField.value = ""; await answerLogin(prompt.id, value); }));
 		}
 	}
-	root.append(btn("provider.cancelLogin", async () => { clearTimeout(poll); const own = ++generation; if (loginField) loginField.value = ""; const next = await request("providers/login/cancel", { id: flow.id }); await observeLogin(next, own); }));
+	root.append(btn("provider.cancelLogin", async () => {
+		clearTimeout(poll); const own = ++generation;
+		if (loginField) loginField.value = "";
+		try { const next = await request("providers/login/cancel", { id: flow.id }); await observeLogin(next, own); }
+		catch (cause) {
+			// A failed request does not say whether the server cancelled or completed the login.
+			if (own === generation && flow?.status === "pending") schedule(own);
+			throw cause;
+		}
+	}));
 }
 export function drawProviders() {
 	const root = $("provider-manager"); if (!root) return;

@@ -1,4 +1,7 @@
 import { profileStatus } from "/profiles-panel.js";
+import { grantsStatus } from "/grants-panel.js";
+import { presentationOf, render } from "../../extensions/shared/presentation.ts";
+import { language } from "/words.js";
 // The conversation of the selected thread: its messages, the answer being written, and the
 // statuses and widgets its extensions set. Of these, the package's mode is drawn in the row under
 // the composer (settings.js), and its task list in the atelier's « Tâches » panel (atelier.js);
@@ -253,6 +256,13 @@ function thoughtCard(text) {
 	return card;
 }
 
+/** New owned messages carry their presentation; historical model text is never parsed to translate it. */
+function messageWords(message) {
+	if (message?.role !== "custom" || !["sepia-agent-result", "sepia-team-message", "sepia-agent-grant-revoked"].includes(message.customType)) return undefined;
+	const value = presentationOf(message.details?.presentation);
+	return value !== undefined && render("en", value) === message.content ? value : undefined;
+}
+
 /** A background agent's report, as one line of the ledger: who reports and its first words, the report whole under its fold. */
 function reportCard(message, text) {
 	const name = typeof message.details?.name === "string" ? message.details.name : "";
@@ -264,7 +274,9 @@ function reportCard(message, text) {
 	kicon.append(icon("report"));
 	const sign = make("span", { class: failed ? "st failed" : "st ended" });
 	sign.append(icon(failed ? "failed" : "tick"), make("span", { class: failed ? "" : "visually-hidden" }, t(failed ? "transcript.reportFailed" : "transcript.reportDone")));
-	const result = /<result>\n?([\s\S]*?)\n?<\/result>/.exec(text)?.[1] ?? text;
+	const frame = messageWords(message);
+	const resultWords = typeof frame === "object" && "key" in frame && (frame.key === "dialog.agentResult" || frame.key === "dialog.agentResultRevoked") ? frame.params.body : undefined;
+	const result = resultWords !== undefined ? render(language(), resultWords) : /<result>\n?([\s\S]*?)\n?<\/result>/.exec(text)?.[1] ?? text;
 	summary.append(chevron, kicon, make("span", { class: "kind" }, t("transcript.report")), make("span", { class: "key literal" }, t("kinds.agentKeyBackground", { name: name || "?", task: result.trim().split("\n", 1)[0] })), make("span", { class: "meta" }), sign);
 	const details = fold(summary);
 	const body = make("div", { class: "body" });
@@ -295,7 +307,8 @@ export function drawMessage(message, target) {
 	const place = preview ? target : notice && turn === undefined ? $("messages") : turnNow().body;
 	if (!preview && message?.role !== "user" && turn !== undefined && at !== undefined) turn.last = at;
 	if (!preview && custom && message.customType === "sepia-agent-result") {
-		const { text } = headOf(typeof message.content === "string" ? message.content : outputOf(message), MESSAGE_LIMIT);
+		const words = messageWords(message);
+		const { text } = headOf(words === undefined ? typeof message.content === "string" ? message.content : outputOf(message) : render(language(), words), MESSAGE_LIMIT);
 		addTo(ledgerNow(place), reportCard(message, text));
 		counted("report");
 		followEnd();
@@ -309,7 +322,8 @@ export function drawMessage(message, target) {
 	let cut = false;
 	const answer = [];
 	let ledger;
-	for (const block of messageBlocks(message)) {
+	const words = messageWords(message);
+	for (const block of messageBlocks(words === undefined ? message : { ...message, content: render(language(), words) })) {
 		if (block.kind === "call" || block.kind === "thinking") {
 			if (ledger === undefined) { ledger = make("div", { class: "ledger" }); article.append(ledger); }
 			if (block.kind === "call") {
@@ -396,9 +410,10 @@ export function drawSkipped(record) {
 
 /** The statuses and widgets of the thread, each in its place. */
 function drawStatuses() {
-	$("status").replaceChildren(...[...statuses].filter(([id]) => id !== MODE && id !== TODO && id !== "setStatus:sepia-profile").map(([, text]) => make("pre", {}, text)));
+	$("status").replaceChildren(...[...statuses].filter(([id]) => id !== MODE && id !== TODO && id !== "setStatus:sepia-profile" && id !== "setStatus:sepia-grants").map(([, text]) => make("pre", {}, text)));
 	modeIs(statuses.get(MODE));
 	profileStatus(statuses.get("setStatus:sepia-profile"));
+	grantsStatus(statuses.get("setStatus:sepia-grants"));
 	const todo = statuses.get(TODO);
 	tasksAre(todo === undefined ? undefined : todo.split("\n"));
 }

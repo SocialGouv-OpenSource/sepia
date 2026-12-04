@@ -35,6 +35,47 @@ async function setup(answer: (url: string, body: Record<string, unknown>) => unk
 const posts = (p: Awaited<ReturnType<typeof page>>, route: string) => p.seen.flatMap((step) => step.fetch?.url === route ? [step.fetch.body as Record<string, unknown>] : []);
 
 describe("the provider settings panel", () => {
+	it("offers the saved provider's selected model as an explicit profile and shows its classifier before saving", async () => {
+		const { p, click, value } = await setup();
+		await click("Ajouter un fournisseur"); value("Clé API ou jeton longue durée", "SYNTHETIC"); await click("Enregistrer");
+		const slot = p.element("provider-profiles");
+		const offer = all(slot).find(node => node.localName === "button" && node.textContent.includes("anthropic") && node.textContent.includes("claude-sonnet"));
+		assert.ok(offer, "the selected model remains available as a profile proposal");
+		assert.equal(posts(p, "/api/profiles/save").length, 0);
+		offer.onclick!(); await delay();
+		const inputs = all(slot).filter(node => node.localName === "input");
+		assert.deepEqual(inputs.slice(0, 3).map(node => node.value), ["anthropic", "anthropic", "claude-sonnet"]);
+		assert.match(slot.textContent, /anthropic\/claude-sonnet-5-5/);
+		inputs[3].value = "other/judge"; inputs[3].oninput!(); assert.match(slot.textContent, /other\/judge/);
+		assert.equal(posts(p, "/api/profiles/save").length, 0, "showing the proposal never writes a profile");
+		all(slot).find(node => node.localName === "button" && node.textContent === "Enregistrer le profil")!.onclick!(); await delay();
+		assert.deepEqual(posts(p, "/api/profiles/save"), [{ fields: { name: "anthropic", provider: "anthropic", model: "claude-sonnet", thinking: null, classifier: "other/judge" } }]);
+	});
+	it("keeps an edited profile when a provider finishes saving and retains its separate proposal", async () => {
+		const { p, click, value } = await setup(); const slot = p.element("provider-profiles");
+		all(slot).find(node => node.localName === "button" && node.textContent === "Créer un profil")!.onclick!(); await delay();
+		const name = all(slot).find(node => node.localName === "input")!; name.value = "My unsaved profile";
+		await click("Ajouter un fournisseur"); value("Clé API ou jeton longue durée", "SYNTHETIC"); await click("Enregistrer");
+		assert.ok(all(slot).includes(name), "the existing editor keeps its own inputs"); assert.equal(name.value, "My unsaved profile");
+		all(slot).find(node => node.localName === "button" && node.textContent === "Annuler")!.onclick!(); await delay();
+		assert.ok(all(slot).some(node => node.localName === "button" && node.textContent.includes("anthropic") && node.textContent.includes("claude-sonnet")));
+		assert.equal(posts(p, "/api/profiles/save").length, 0);
+	});
+	it("resumes login observation after a failed cancellation request", async (t) => {
+		for (const failure of ["http", "transport"]) {
+			let polls = 0;
+			const { p, root, click, button } = await setup(url => {
+				if (url === "/api/providers/login/start") return { status: 200, body: answers.login };
+				if (url === "/api/providers/login/cancel") return failure === "http" ? { status: 503, body: { error: "server.stopping", params: {} } } : Promise.reject(new Error("synthetic transport loss"));
+				if (url === "/api/providers/login/state") { polls++; return { status: 200, body: { ...answers.login, status: "complete", prompt: null, event: null } }; }
+			});
+			t.after(() => p.element("settings-close").onclick!());
+			await click("Ajouter un fournisseur"); await click("Se connecter à ce fournisseur"); await click("Annuler la connexion");
+			await until(() => polls > 0 && button("Ajouter un fournisseur") !== undefined);
+			assert.doesNotMatch(root.textContent, /Annuler la connexion/);
+			p.element("settings-close").onclick!();
+		}
+	});
 	it("invalidates a captured save when capabilities or the model list change", async (t) => {
 		const { p, click, value, input, button } = await setup((url, body) => url === "/api/providers/save" && body.keyInClear !== true ? { status: 428, body: { error: "destination.keyInClear", params: {} } } : undefined);
 		t.after(() => p.element("settings-close").onclick!());
@@ -178,4 +219,44 @@ describe("the provider settings panel", () => {
 		assert.match(root.textContent, /Redémarrez/); assert.equal(posts(p, "/api/providers/credential").length, 0);
 		p.element("settings-close").onclick!(); await delay();
 	});
+});
+
+it("offers the committed provider even when its optional listing refresh fails", async () => {
+    let saved = false;
+    const { p, click, value } = await setup((url) => {
+        if (url === "/api/providers/save") {
+            saved = true;
+            return { status: 200, body: answers.providerSaved };
+        }
+        if (url === "/api/providers" && saved) return { status: 503, body: { error: "server.stopping", params: {} } };
+    });
+    await click("Ajouter un fournisseur");
+    value("Clé API ou jeton longue durée", "SYNTHETIC");
+    await click("Enregistrer");
+    const slot = p.element("provider-profiles");
+    const offered = all(slot).some(node => node.localName === "button" && node.textContent.includes("anthropic") && node.textContent.includes("claude-sonnet"));
+    assert.equal(saved, true);
+    assert.equal(posts(p, "/api/profiles/save").length, 0);
+    assert.equal(offered, true);
+    assert.equal(posts(p, "/api/profiles/save").length, 0);
+});
+
+it("offers the committed provider after login even when the listing refresh fails", async () => {
+    let complete = false;
+    const { p, click } = await setup((url) => {
+        if (url === "/api/providers/login/start") return { status: 200, body: answers.login };
+        if (url === "/api/providers/login/state") {
+            complete = true;
+            return { status: 200, body: { ...answers.login, status: "complete", prompt: null, event: null } };
+        }
+        if (url === "/api/providers" && complete) return { status: 503, body: { error: "server.stopping", params: {} } };
+    });
+    await click("Ajouter un fournisseur");
+    await click("Se connecter à ce fournisseur");
+    await until(() => complete); await delay();
+    const slot = p.element("provider-profiles");
+    const offered = all(slot).some(node => node.localName === "button" && node.textContent.includes(String(answers.login.provider)));
+    p.element("settings-close").onclick!();
+    assert.equal(offered, true);
+    assert.equal(posts(p, "/api/profiles/save").length, 0);
 });

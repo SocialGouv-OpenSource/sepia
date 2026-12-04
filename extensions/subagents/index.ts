@@ -1,3 +1,7 @@
+import { QUESTION_KEY, questionIn, matchesQuestion, type QuestionPresentation } from "../shared/question-presentation.ts";
+import { presentationOf } from "../shared/presentation.ts";
+import { text as p, joined, textBlock, render, type Value } from "../shared/presentation.ts";
+import { processLanguage } from "../shared/words.ts";
 /**
  * Subagents and agent-to-agent messaging.
  *
@@ -14,10 +18,10 @@
  * Adapted from pi's subagent example (MIT, Mario Zechner).
  */
 
-import { tr } from "../shared/words.ts";
 import * as fs from "node:fs";
 import { AgentGrants } from "./grants.ts";
 import { ENV_AGENT_GRANT, GRANTS_COMMAND, GrantError, publishLease, removeLease, type GrantLease } from "../shared/agent-grants.ts";
+import { tr } from "../shared/words.ts";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,7 +138,7 @@ interface AgentRun {
 	 * With `output` and `error`, what the run says of its latest turn.
 	 */
 	notes: string[];
-	skipNotice?: string;
+	skipNotice?: Value;
 	usage: UsageTotals;
 	/** Recent tool calls, for display. */
 	activity: string[];
@@ -162,6 +166,8 @@ interface AgentDetails {
 	runs: AgentRun[];
 }
 
+const noteWords = new WeakMap<AgentRun, Value[]>();
+
 const emptyUsage = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 });
 
 function formatTokens(count: number): string {
@@ -173,7 +179,7 @@ function formatTokens(count: number): string {
 function formatUsage(usage: UsageTotals, model: string | undefined): string {
 	const parts: string[] = [];
 	if (model) parts.push(model);
-	if (usage.turns) parts.push(`${usage.turns} tour${usage.turns > 1 ? "s" : ""}`);
+	if (usage.turns) parts.push(tr("dialog.agentTurns", { count: usage.turns }));
 	if (usage.input) parts.push(`↑${formatTokens(usage.input)}`);
 	if (usage.output) parts.push(`↓${formatTokens(usage.output)}`);
 	if (usage.cost) parts.push(`$${usage.cost.toFixed(4)}`);
@@ -221,6 +227,36 @@ function clipOutput(text: string): string {
 function notesOf(runs: readonly AgentRun[]): string {
 	const notes = runs.flatMap((run) => run.notes);
 	return notes.length ? `\n\n${clipOutput(notes.join("\n"))}` : "";
+}
+
+/** Clip at the original English boundary. Whole owned segments retain identities; a segment
+ * cut in the middle stays a literal excerpt, exactly as the previous result presented it. */
+function clippedWords(parts: readonly Value[]): Value {
+	const english = parts.map(part => render("en", part));
+	const clipped = truncateHead(english.join(""));
+	if (!clipped.truncated) return joined(parts);
+	let remaining = clipped.content.length;
+	const kept: Value[] = [];
+	for (let index = 0; index < parts.length && remaining > 0; index++) {
+		const raw = english[index];
+		kept.push(raw.length <= remaining ? parts[index] : raw.slice(0, remaining)); remaining -= raw.length;
+	}
+	return joined([...kept, p("dialog.outputTruncated", { count: String(clipped.totalBytes - clipped.outputBytes) })]);
+}
+function reportWords(run: AgentRun): Value {
+	const parts: Value[] = run.status === "failed" ? [p("dialog.agentFailed"), run.error === undefined ? p("dialog.noDetails") : printable(run.error), ...(run.output ? ["\n\n", printable(run.output)] : [])] : [run.output ? printable(run.output) : p("dialog.noOutput")];
+	const notes = noteWords.get(run) ?? run.notes;
+	return joined([clippedWords(parts), ...(notes.length ? ["\n\n", clippedWords(notes.flatMap((note, index) => index ? ["\n", note] : [note]))] : [])]);
+}
+function skippedWords(agentName: string, skipped: { type?: unknown; method?: unknown; length: number }): Value | undefined {
+	const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
+	let means: Value = ({ message_end: p("dialog.skipMessage"), response: p("dialog.skipResponse"), agent_settled: p("dialog.skipSettled") } as Record<string, Value>)[kind] ?? p("dialog.skipUnknown");
+	if (kind === "extension_ui_request" && typeof skipped.method === "string") {
+		if (DIALOG_METHODS.has(skipped.method)) means = p("dialog.skipQuestion");
+		else if (skipped.method === "notify") means = p("dialog.skipNotify");
+		else return undefined;
+	}
+	return p("dialog.skippedRecord", { article: /^[aeiou]/i.test(kind) ? p("dialog.articleAn") : p("dialog.articleA"), kind: printable(kind), name: printable(agentName), length: String(skipped.length), max: String(MAX_RECORD), means });
 }
 
 async function mapWithConcurrency<TIn, TOut>(items: TIn[], limit: number, run: (item: TIn, index: number) => Promise<TOut>): Promise<TOut[]> {
@@ -286,7 +322,7 @@ export default function (pi: ExtensionAPI) {
 	let grants: AgentGrants | undefined;
 	let grantPoll: ReturnType<typeof setInterval> | undefined;
 	let receiving: Promise<void> = Promise.resolve();
-	const grantError = (): string => tr("grants.unavailable");
+	const grantError = (): string => tr("grants.unavailable", {}, { SEPIA_LANGUAGE: "en" });
 	function refreshGrants(): void {
 		if (!grants) return;
 		try { grants.publish(); } catch { /* Missing/corrupt state is refused at every use. */ }
@@ -294,7 +330,7 @@ export default function (pi: ExtensionAPI) {
 		for (const agent of live.values()) {
 			if (agent.grantRevoked || grants.stillGranted(agent.grantLease)) continue;
 			agent.grantRevoked = true;
-			if (latestCtx) notify(latestCtx, tr("grants.revokedChild", { name: agent.run.name }), "warning");
+			if (latestCtx) notify(latestCtx, p("dialog.grantsRevokedChild", { name: agent.run.name }), "warning");
 			if (agent.turnEnded) void stopAgent(agent, "stopped");
 		}
 	}
@@ -306,7 +342,7 @@ export default function (pi: ExtensionAPI) {
 			inboundMessages++;
 			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
-				const notice = tr("ext.messagesFull", { max: MAX_INBOUND_MESSAGES });
+				const notice = p("dialog.messagesFull", { max: MAX_INBOUND_MESSAGES });
 				if (latestCtx?.hasUI) notify(latestCtx, notice, "warning");
 				else console.error(`sepia subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
 			}
@@ -315,7 +351,7 @@ export default function (pi: ExtensionAPI) {
 					customType: "sepia-team-message",
 					content: `Message from agent "${printable(message.from)}":\n\n${printable(message.body)}`,
 					display: true,
-					details: { from: message.from },
+					details: { from: message.from, presentation: presentationOf(p("dialog.teamMessage", { from: printable(message.from), body: printable(message.body) })) },
 				},
 				overBudget ? { deliverAs: "nextTurn" } : { deliverAs: "steer", triggerTurn: true },
 			);
@@ -366,9 +402,9 @@ export default function (pi: ExtensionAPI) {
 			return true;
 		} catch (error) {
 			// An update to the mailbox must not interrupt result delivery or process cleanup.
-			const message = tr("ext.memberWrite", { name: agent.run.name, status, detail: String(error) });
+			const message = p("dialog.memberWrite", { name: agent.run.name, status, detail: String(error) });
 			if (latestCtx?.hasUI) notify(latestCtx, message, "warning");
-			else console.error(`sepia subagents: ${printable(message)}`);
+			else console.error(`sepia subagents: ${printable(render(processLanguage(), message))}`);
 			return false;
 		}
 	}
@@ -379,10 +415,27 @@ export default function (pi: ExtensionAPI) {
 	 * where it cannot change it, and control characters are spelled out, so that it can neither
 	 * pass for the session's own dialog nor repaint the screen.
 	 */
+	const relayedPresentations = new Map<string, QuestionPresentation>();
 	function relayDialog(agentName: string, request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> {
+		if (request.method === "setWidget" && request.widgetKey === QUESTION_KEY) {
+			const view = questionIn(request.widgetLines);
+			relayedPresentations.delete(agentName);
+			if (view !== undefined && live.has(agentName)) relayedPresentations.set(agentName, view);
+			return Promise.resolve(undefined);
+		}
+		const rawView = relayedPresentations.get(agentName);
+		relayedPresentations.delete(agentName);
+		const view = rawView !== undefined && matchesQuestion(request as unknown as Record<string, unknown>, rawView) ? rawView : undefined;
 		const ctx = latestCtx;
 		const cancelled: RpcExtensionUIResponse = { type: "extension_ui_response", id: request.id, cancelled: true };
-		const titled = (title: string): string => `[${agentName}] ${printable(title)}`;
+		const titled = (title: string): Value => {
+			const value = view?.title ?? printable(title);
+			// Keep the literal body separate: the parent's screen may need to page a child
+			// question that was sent whole, while translating the header on every page.
+			return typeof value === "object" && "block" in value
+				? textBlock(joined([`[${agentName}] `, value.block.header]), value.block.body, value.block.footer)
+				: joined([`[${agentName}] `, value]);
+		};
 		if (request.method === "notify") {
 			if (ctx?.hasUI) notify(ctx, titled(request.message), request.notifyType ?? "info");
 			return Promise.resolve(undefined);
@@ -398,13 +451,13 @@ export default function (pi: ExtensionAPI) {
 			switch (request.method) {
 				case "select": {
 					// The child gets back the option it sent, found by its place in the list.
-					const place = await ui.choose(titled(request.title), request.options.map(visible), options);
+					const place = await ui.choose(titled(request.title), request.options.map((option, index) => view?.options[index]?.text ?? visible(option)), options);
 					return place === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value: request.options[place] };
 				}
 				case "confirm":
-					return { type: "extension_ui_response", id: request.id, confirmed: await ui.confirm(titled(request.title), printable(request.message), options) };
+					return { type: "extension_ui_response", id: request.id, confirmed: await ui.confirm(titled(request.title), view?.message ?? printable(request.message), options) };
 				case "input": {
-					const value = await ui.input(titled(request.title), request.placeholder === undefined ? undefined : printable(request.placeholder), options);
+					const value = await ui.input(titled(request.title), view?.placeholder ?? (request.placeholder === undefined ? undefined : printable(request.placeholder)), options);
 					return value === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value };
 				}
 				case "editor": {
@@ -470,9 +523,9 @@ export default function (pi: ExtensionAPI) {
 		pi.sendMessage(
 			{
 				customType: "sepia-agent-result",
-				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\n${agent.grantRevoked ? tr("grants.finishedRevoked") : "It is still available: send_message continues the conversation with it, stop_agent ends it."}`,
+				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\n${agent.grantRevoked ? tr("grants.finishedRevoked", {}, { SEPIA_LANGUAGE: "en" }) : "It is still available: send_message continues the conversation with it, stop_agent ends it."}`,
 				display: true,
-				details: { name: run.name, status: run.status },
+				details: { name: run.name, status: run.status, presentation: presentationOf(p(agent.grantRevoked ? "dialog.agentResultRevoked" : "dialog.agentResult", { name: printable(run.name), agent: printable(run.agent), body: reportWords(run) })) },
 			},
 			{ deliverAs: "followUp", triggerTurn: true },
 		);
@@ -490,7 +543,7 @@ export default function (pi: ExtensionAPI) {
 		await agent.process.stop();
 		if (grants) removeLease(grants.agentDir, agent.grantLease.id);
 		const published = updateMember(agent, status);
-		if (live.get(agent.run.name) === agent) live.delete(agent.run.name);
+		if (live.get(agent.run.name) === agent) { live.delete(agent.run.name); relayedPresentations.delete(agent.run.name); }
 		return published;
 	}
 
@@ -610,6 +663,7 @@ export default function (pi: ExtensionAPI) {
 			run.output = "";
 			run.error = undefined;
 			run.notes = [];
+			noteWords.delete(run);
 			run.skipNotice = undefined;
 		};
 		const agent: LiveAgent = {
@@ -669,10 +723,11 @@ export default function (pi: ExtensionAPI) {
 					nextTurn();
 					// What was lost goes with the result to the calling model; the status stays the run's.
 					run.notes.push(note);
+					noteWords.set(run, [...(noteWords.get(run) ?? []), skippedWords(run.name, skipped)!]);
 					const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
-					run.skipNotice = tr("ext.agentRecord", { name: printable(run.name), kind: printable(kind), length: skipped.length, max: MAX_RECORD });
+					run.skipNotice = p("dialog.agentRecord", { name: printable(run.name), kind: printable(kind), length: skipped.length, max: MAX_RECORD });
 					if (latestCtx?.hasUI) notify(latestCtx, run.skipNotice, "warning");
-					else console.error(`sepia subagents: ${run.skipNotice}`);
+					else console.error(`sepia subagents: ${render(processLanguage(), run.skipNotice)}`);
 					onProgress(run);
 				},
 				onUiRequest: (request) => relayDialog(run.name, request),
@@ -893,7 +948,7 @@ export default function (pi: ExtensionAPI) {
 					// Everything below is the agent's own text: its error output, the arguments of
 					// its tool calls, its answer. None of it reaches the terminal as written.
 					if (run.error) container.addChild(new Text(theme.fg("error", `  ${printable(run.error)}`), 0, 0));
-					if (run.skipNotice) container.addChild(new Text(theme.fg("warning", `  ${printable(run.skipNotice)}`), 0, 0));
+					if (run.skipNotice) container.addChild(new Text(theme.fg("warning", `  ${printable(render(processLanguage(), run.skipNotice))}`), 0, 0));
 					const activity = expanded ? run.activity : run.activity.slice(-3);
 					for (const entry of activity) container.addChild(new Text(theme.fg("muted", `  → ${printable(entry)}`), 0, 0));
 					if (expanded && run.output) {
@@ -930,12 +985,13 @@ export default function (pi: ExtensionAPI) {
 			const addressed = params.to === BROADCAST ? listMembers(teamDir).filter((member) => member.name !== selfName && (member.status === "running" || member.status === "idle")) : listMembers(teamDir).filter((member) => member.name === params.to);
 			// Preflight the whole broadcast before writing any mailbox, never deliver only a hidden subset.
 			for (const member of addressed) {
+				if (member.status !== "running" && member.status !== "idle") throw new Error(`Agent "${member.name}" has ended (${member.status}) and cannot receive messages`);
 				if (member.name === LEAD_AGENT_NAME ? member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease || !await grants.destination(member.grantLease)) throw new Error(grantError());
 			}
 			if (!await grants.valid(ctx)) throw new Error(grantError());
 			let sent: TeamMessage[];
 			try { sent = sendMessage(teamDir, selfName, params.to, params.message, addressed.map(({ name, grantLease }) => ({ name, grantLease }))); }
-			catch (error) { if (error instanceof RecipientsChanged) throw new Error(tr("grants.recipientsChanged")); throw error; }
+			catch (error) { if (error instanceof RecipientsChanged) throw new Error(tr("grants.recipientsChanged", {}, { SEPIA_LANGUAGE: "en" })); throw error; }
 			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
 			const recipients = sent.map((message) => message.to);
 			for (const name of recipients) {
@@ -1003,14 +1059,14 @@ export default function (pi: ExtensionAPI) {
 				const members = teamDir ? listMembers(teamDir).filter((member) => member.name !== selfName) : [];
 				const running = members.map((member) => `  ${member.name} [${member.agent}, ${member.status}]`);
 				notify(ctx, 
-					[
-						tr("ext.agentTypes", { count: definitions.length }),
+					joined([
+						p("dialog.agentTypes", { count: definitions.length }),
 						...types,
-						...(issues.length ? ["", tr("ext.agentIssues", { count: issues.length }), ...issues.map((issue) => `  ${printable(issue)}`)] : []),
+						...(issues.length ? ["", p("dialog.agentIssues", { count: issues.length }), ...issues.map((issue) => `  ${printable(issue)}`)] : []),
 						"",
-						tr("ext.sessionAgents", { count: members.length }),
-						...(running.length ? running : [tr("ext.noAgents")]),
-					].join("\n"),
+						p("dialog.sessionAgents", { count: members.length }),
+						...(running.length ? running : [p("dialog.noAgents")]),
+					], "\n"),
 					"info",
 				);
 			},
@@ -1067,7 +1123,7 @@ export default function (pi: ExtensionAPI) {
 		// since the model was last told they were still available.
 		const stopped = [...live.keys()];
 		if (event.reason === "reload" && stopped.length > 0 && latestCtx?.hasUI) {
-			notify(latestCtx, tr("ext.agentsReload", { count: stopped.length, names: stopped.map(name => printable(name)).join(", ") }), "warning");
+			notify(latestCtx, p("dialog.agentsReload", { count: stopped.length, names: stopped.map(name => printable(name)).join(", ") }), "warning");
 		}
 		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
 	});

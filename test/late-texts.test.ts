@@ -661,6 +661,8 @@ describe("a text bash may evaluate after it has read the line", () => {
 			`grep() { test -v "$1"; }; export -f grep; bash -c "grep 'a[\\$(${command} >&2)]'"`,
 			// The words the header of a loop binds a name to, which a builtin of its body is handed by that name.
 			`for x in 'a[$(${command} >&2)]'; do test -v "$x"; done`,
+			// Bash also reads the list after a line break: its `in` begins a separate analyzed segment.
+			`for x\nin 'a[$(${command} >&2)]'; do test -v "$x"; done`,
 			// A reserved word that runs the command behind it, and a prompt set in front of a program while bash traces.
 			`coproc test -v 'a[$(${command} >&2)]'; wait`,
 			`set -x; PS4='+$(${command} >&2) ' env true`,

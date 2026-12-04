@@ -70,3 +70,50 @@ it("keeps public names unchanged across language changes and reports a failed up
 	assert.equal(checkbox(panel).checked, true);
 	assert.match(panel.grantElement.textContent, /arrêt|ferme|arrête/);
 });
+
+it("does not let a detached grant checkbox change a newer snapshot or another session", async () => {
+	const changes: Record<string, unknown>[] = [];
+	const { panel } = await view((url, body) => {
+		if (url === "/api/grants/list") return { status: 200, body: snapshot(3) };
+		if (url === "/api/grants/change") { changes.push(body); return { status: 200, body: snapshot(4, false) }; }
+	});
+	panel.grantsThread("t1"); await panel.refreshGrants();
+	const beforeStream = checkbox(panel);
+	panel.grantsStatus(JSON.stringify(snapshot(8, false)));
+	beforeStream.checked = true; beforeStream.onchange(); await pause();
+	assert.deepEqual(changes, []);
+	const beforeSwitch = checkbox(panel);
+	panel.grantsThread("t2"); await panel.refreshGrants();
+	beforeSwitch.checked = false; beforeSwitch.onchange(); await pause();
+	assert.deepEqual(changes, []);
+	const current = checkbox(panel); current.checked = false; current.onchange(); await pause();
+	assert.deepEqual(changes, [{ thread: "t2", id: "grant1", active: false, revision: 3 }]);
+});
+
+it("mounts the selected session's grants in settings and routes its status away from the raw transcript", async () => {
+	const { panel, p } = await view(url => url === "/api/grants/list" ? { status: 200, body: snapshot(3) } : undefined);
+	const settings = await p.module("settings.js") as { settingsFor(id?: string): void };
+	const modal = await p.module("settings-modal.js") as { openSettings(): void; keyOfTheSettings(event: unknown): (() => void) | undefined };
+	settings.settingsFor("t1"); modal.openSettings(); p.element("tab-providers").onclick!(); await pause();
+	assert.ok(p.element("provider-grants").contains(panel.grantElement));
+	assert.match(p.element("provider-grants").textContent, /Reviewer/);
+	assert.deepEqual(p.seen.flatMap(row => row.fetch?.url === "/api/grants/list" ? [row.fetch.body] : []), [{ thread: "t1" }]);
+	const input = checkbox(panel); input.focus();
+	modal.keyOfTheSettings({ key: "Tab", shiftKey: true, target: input })!();
+	assert.ok(p.focusedElements.at(-1) === panel.grantControls()[0], "Shift+Tab reaches the grants refresh control");
+	const transcript = await p.module("transcript.js") as { takeStatus(record: unknown): void };
+	transcript.takeStatus({ method: "setStatus", statusKey: "sepia-grants", statusText: JSON.stringify(snapshot(9, false, "Revoked")) });
+	assert.match(p.element("provider-grants").textContent, /Revoked/); assert.equal(checkbox(panel).checked, false);
+	assert.doesNotMatch(p.element("status").textContent, /revision|Revoked/);
+	settings.settingsFor(undefined); assert.match(p.element("provider-grants").textContent, /Open a session/);
+});
+
+it("says when a provider-only profile permits its provider's models instead of naming a captured model", async () => {
+	const { panel, p } = await view(); panel.grantsThread("t1");
+	panel.grantsStatus(JSON.stringify({ revision: 1, grants: [{ ...snapshot(1).grants[0], model: "*" }] }));
+	assert.match(panel.grantElement.textContent, /Models of this provider/); assert.doesNotMatch(panel.grantElement.textContent, /\*/);
+	const words = await p.module("words.js") as { useLanguage(language: string): void }; words.useLanguage("fr");
+	assert.match(panel.grantElement.textContent, /Modèles de ce fournisseur/);
+	panel.grantsStatus(JSON.stringify({ revision: 2, grants: [{ ...snapshot(2).grants[0], model: "openai/sol" }] }));
+	assert.match(panel.grantElement.textContent, /openai\/sol/); assert.doesNotMatch(panel.grantElement.textContent, /Modèles de ce fournisseur/);
+});

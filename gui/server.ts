@@ -55,6 +55,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/cards.js", { file: new URL("./page/cards.js", import.meta.url), type: SCRIPT }],
 	["/composer.js", { file: new URL("./page/composer.js", import.meta.url), type: SCRIPT }],
 	["/draft-profile.js", { file: new URL("./page/draft-profile.js", import.meta.url), type: SCRIPT }],
+	["/grants-panel.js", { file: new URL("./page/grants-panel.js", import.meta.url), type: SCRIPT }],
 	["/controls.js", { file: new URL("./page/controls.js", import.meta.url), type: SCRIPT }],
 	["/desktop.js", { file: new URL("./page/desktop.js", import.meta.url), type: SCRIPT }],
 	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
@@ -76,8 +77,8 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/provider-import.js", { file: new URL("./page/provider-import.js", import.meta.url), type: SCRIPT }],
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
+	["/question-presentation.js", { file: new URL("./page/question-presentation.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
-	["/grants-panel.js", { file: new URL("page/grants-panel.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
@@ -97,6 +98,12 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	// The one definition of the change a permission question publishes beside it, which review.js
 	// imports the same way: the extension, the server and the page read one shape.
 	["/extensions/shared/change.ts", { file: new URL("../extensions/shared/change.ts", import.meta.url), type: SCRIPT, strip: true }],
+	["/extensions/shared/presentation.ts", { file: new URL("../extensions/shared/presentation.ts", import.meta.url), type: SCRIPT, strip: true }],
+	["/extensions/shared/question-presentation.ts", { file: new URL("../extensions/shared/question-presentation.ts", import.meta.url), type: SCRIPT, strip: true }],
+	// The shared presentation resolves these relative imports identically in Node and in a page.
+	["/gui/page/words.js", { file: new URL("./page/words.js", import.meta.url), type: SCRIPT }],
+	["/gui/page/en.js", { file: new URL("./page/en.js", import.meta.url), type: SCRIPT }],
+	["/gui/page/fr.js", { file: new URL("./page/fr.js", import.meta.url), type: SCRIPT }],
 ]);
 
 /**

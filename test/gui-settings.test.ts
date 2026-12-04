@@ -151,8 +151,6 @@ describe("the settings of the page", () => {
 		assert.deepEqual(["appearance", "language", "notifications", "providers", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "-1", "0", "-1"]);
 		const down = key(p, { key: "ArrowDown", target: p.element("tab-shortcuts") });
 		await settled();
-		assert.deepEqual(shown(p).tab, ["providers"]);
-		key(p, { key: "ArrowDown", target: p.element("tab-providers") });
 		assert.deepEqual([down.prevented, down.stopped], [true, true]);
 		await settled();
 		assert.deepEqual([shown(p).tab, focusedNow(p) === p.element("tab-about")], [["about"], true]);
@@ -463,7 +461,7 @@ describe("the page as it opens", () => {
 		const { p } = await settingsPage({ threads: [entry("t1", "Fil 1"), entry("t2", "Fil 2", { input: true, lastActivity: 2 }), entry("t3", "Fil 3", { input: true, lastActivity: 1 })] });
 		await until(() => bodies(p, "/api/events").length === 1);
 		await settled();
-		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "t3" }], true]);
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "t3", language: "fr" }], true]);
 	});
 
 	it("leaves a session the user opened during the start, and a notification clicked during it, on screen: the draft is not opened, nor the waiting session", async () => {
@@ -475,7 +473,7 @@ describe("the page as it opens", () => {
 		await until(() => bodies(p, "/api/events").length === 1);
 		attention.push({ type: "snapshot", threads: [entry("opened", "Fil 8"), entry("w", "Fil 1", { input: true })], folders: contract.folders });
 		await settled(); await settled();
-		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "opened" }], true]);
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "opened", language: "fr" }], true]);
 		// In the window, a notification clicked before the stream listed its thread brings it once listed.
 		const late = new Feed();
 		const { p: window, app } = await settingsPage({ window: true, attention: late });
@@ -483,7 +481,7 @@ describe("the page as it opens", () => {
 		late.push({ type: "snapshot", threads: [entry("n", "Fil 3"), entry("w", "Fil 1", { input: true })], folders: contract.folders });
 		await until(() => bodies(window, "/api/events").length === 1);
 		await settled();
-		assert.deepEqual([bodies(window, "/api/events"), window.element("folder-control").hidden], [[{ thread: "n" }], true]);
+		assert.deepEqual([bodies(window, "/api/events"), window.element("folder-control").hidden], [[{ thread: "n", language: "fr" }], true]);
 	});
 
 	it("keeps the settings open, their focus and their tab, whatever the opening shows behind them, and opens the draft without taking the focus from the search typed in", async () => {
@@ -525,7 +523,7 @@ describe("the page as it opens", () => {
 		await until(() => bodies(p, "/api/events").length === 1);
 		late.push({ type: "thread", thread: entry("n", "Fil 3") });
 		await until(() => bodies(p, "/api/events").length === 2);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "w" }, { thread: "n" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "w", language: "fr" }, { thread: "n", language: "fr" }]);
 		// The opening's draft gives way the same; a second click replaces the first.
 		const two = new Feed();
 		const { p: drafted, app: window } = await settingsPage({ window: true, attention: two });
@@ -538,14 +536,14 @@ describe("the page as it opens", () => {
 		assert.deepEqual(bodies(drafted, "/api/events"), []);
 		two.push({ type: "thread", thread: entry("second", "Fil 5") });
 		await until(() => bodies(drafted, "/api/events").length === 1);
-		assert.deepEqual([bodies(drafted, "/api/events"), drafted.element("folder-control").hidden], [[{ thread: "second" }], true]);
+		assert.deepEqual([bodies(drafted, "/api/events"), drafted.element("folder-control").hidden], [[{ thread: "second", language: "fr" }], true]);
 		// After the opening, a click on a thread not listed yet waits; the user then opens another: the click is dropped.
 		window.emit("sepia:fil", "third");
 		drafted.threadRow(0).onclick!();
 		await until(() => bodies(drafted, "/api/events").length === 2);
 		two.push({ type: "thread", thread: entry("third", "Fil 6") });
 		await settled();
-		assert.deepEqual(bodies(drafted, "/api/events").at(-1), { thread: "first" });
+		assert.deepEqual(bodies(drafted, "/api/events").at(-1), { thread: "first", language: "fr" });
 		// A new session opened by the user drops it as well.
 		window.emit("sepia:fil", "fifth");
 		drafted.element("new").onclick!();
@@ -578,7 +576,7 @@ describe("the page as it opens", () => {
 		assert.equal(typeof p.notifications[0].onclick, "function", "a click on the notification is heard");
 		p.notifications[0].onclick!();
 		await until(() => bodies(p, "/api/events").length === 1);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1", language: "fr" }]);
 	});
 
 	it("stops following a thread the attention stream says is gone, says why, and shows what it shows with nothing selected", async () => {
@@ -664,7 +662,7 @@ describe("the order of the user's choices", () => {
 		write(waiting, "ma réponse");
 		second.push({ type: "thread", thread: entry("n", "Fil 3") });
 		await settled();
-		assert.deepEqual([bodies(waiting, "/api/events"), waiting.element("message").value], [[{ thread: "w" }], "ma réponse"]);
+		assert.deepEqual([bodies(waiting, "/api/events"), waiting.element("message").value], [[{ thread: "w", language: "fr" }], "ma réponse"]);
 		// An image pasted in the draft is a writing too.
 		const third = new Feed();
 		const { p: pasted, app: other } = await settingsPage({ window: true, attention: third });
@@ -696,7 +694,7 @@ describe("the order of the user's choices", () => {
 		write(p, "pour le fil cliqué");
 		enter(p);
 		await until(() => commands(p).length === 1);
-		assert.deepEqual([bodies(p, "/api/events"), commands(p)], [[{ thread: "n" }], [{ thread: "n", command: { type: "prompt", message: "pour le fil cliqué" } }]]);
+		assert.deepEqual([bodies(p, "/api/events"), commands(p)], [[{ thread: "n", language: "fr" }], [{ thread: "n", command: { type: "prompt", message: "pour le fil cliqué" } }]]);
 		// A session selected in the panel while /api/open is held keeps the screen.
 		const again = held(OPENED);
 		const { p: row } = await settingsPage({ threads: [entry("t1", "Fil 1")], answer: (url) => (url === "/api/open" ? again.answer : undefined) });
@@ -708,7 +706,7 @@ describe("the order of the user's choices", () => {
 		again.release();
 		await until(() => bodies(row, "/api/sessions").length >= 2);
 		await settled();
-		assert.deepEqual(bodies(row, "/api/events"), [{ thread: "t1" }]);
+		assert.deepEqual(bodies(row, "/api/events"), [{ thread: "t1", language: "fr" }]);
 		// F2 on a saved session opens it to rename it: opened late, after another choice, nothing is renamed.
 		const renaming = held(OPENED);
 		const { p: renamed } = await settingsPage({ threads: [entry("t1", "Fil 1")], answer: (url) => (url === "/api/open" ? renaming.answer : undefined) });
@@ -720,7 +718,7 @@ describe("the order of the user's choices", () => {
 		renaming.release();
 		await until(() => bodies(renamed, "/api/sessions").length >= 2);
 		await settled();
-		assert.deepEqual([bodies(renamed, "/api/events"), renamed.element("picker").hidden], [[{ thread: "t1" }], true]);
+		assert.deepEqual([bodies(renamed, "/api/events"), renamed.element("picker").hidden], [[{ thread: "t1", language: "fr" }], true]);
 		// A saved session clicked during the start, its /api/open held: the opening shows neither the waiting session nor a draft.
 		const start = held(OPENED);
 		const quiet = new Feed();
@@ -733,7 +731,7 @@ describe("the order of the user's choices", () => {
 		assert.deepEqual([bodies(early, "/api/events"), early.element("folder-control").hidden], [[], true]);
 		start.release();
 		await until(() => bodies(early, "/api/events").length === 1);
-		assert.deepEqual(bodies(early, "/api/events"), [{ thread: "opened" }]);
+		assert.deepEqual(bodies(early, "/api/events"), [{ thread: "opened", language: "fr" }]);
 		// The same with nothing waiting: no draft is opened over the session being opened.
 		const later = held(OPENED);
 		const still = new Feed();
@@ -769,7 +767,7 @@ describe("the order of the user's choices", () => {
 		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value, tagged(p.element("images"), "canvas").length], [[], false, "", 0]);
 		late.push({ type: "thread", thread: entry("n", "Fil 3") });
 		await until(() => bodies(p, "/api/events").length === 1);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n", language: "fr" }]);
 		// Written in the draft while its thread is made: the thread is the draft's, shown with that text, which stays once the prompt is sent.
 		const slow = held({ status: 200, body: contract.answers.made });
 		const { p: writing } = await settingsPage({ answer: (url) => (url === "/api/new" ? slow.answer : undefined) });
@@ -781,7 +779,7 @@ describe("the order of the user's choices", () => {
 		slow.release();
 		await until(() => commands(writing).length === 1);
 		await settled();
-		assert.deepEqual([bodies(writing, "/api/events"), commands(writing), writing.element("message").value], [[{ thread: "t7" }], [{ thread: "t7", command: { type: "prompt", message: "premier message" } }], "premier message, et la suite"]);
+		assert.deepEqual([bodies(writing, "/api/events"), commands(writing), writing.element("message").value], [[{ thread: "t7", language: "fr" }], [{ thread: "t7", command: { type: "prompt", message: "premier message" } }], "premier message, et la suite"]);
 	});
 
 	it("keep the repeats of a key held from an earlier opening of the settings dropped once they are open again, its release too, until a press anew", async () => {
@@ -928,7 +926,7 @@ describe("the order of the user's choices", () => {
 			late.push({ type: "thread", thread: entry("n", "Fil 3") });
 			await settled();
 			// Refused, the click stands and its thread is shown; taken, the image is a writing that drops it.
-			assert.deepEqual(bodies(p, "/api/events"), dropped.type === "text/plain" ? [{ thread: "n" }] : [], dropped.name);
+			assert.deepEqual(bodies(p, "/api/events"), dropped.type === "text/plain" ? [{ thread: "n", language: "fr" }] : [], dropped.name);
 		}
 	});
 

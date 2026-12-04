@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../pi-under-test.ts";
 import { approveGrant, grantsFile, listGrants, publishLease } from "../../extensions/shared/agent-grants.ts";
 import { addProfile } from "../../extensions/shared/profiles.ts";
+import { presentationOf, render } from "../../extensions/shared/presentation.ts";
 import { createSandbox, Session } from "./harness.ts";
+import { page, type ElementDouble } from "../fixtures/gui-page.ts";
+
+const within = (element: ElementDouble): ElementDouble[] => [element, ...element.children.flatMap(within)];
 
 describe("agent profile grants", () => {
  it("cannot evade a provider grant by omitting profile and passing a raw model", async () => {
@@ -47,20 +51,58 @@ describe("agent profile grants", () => {
   try{await session.prompt("broadcast");await session.until(t=>t.customMessages.some(m=>m.includes("peer received:"))&&t.customMessages.some(m=>m.includes("local received:")),"both providers to receive the broadcast");assert.equal(session.transcript.dialogs.length,1);assert.ok(session.transcript.customMessages.some(m=>m.includes("peer received:")&&m.includes("broadcast marker")));}
   finally{await session.close();}
  });
- it("revokes new starts while allowing the active provider turn to finish", async()=>{
-  const sandbox=createSandbox({script:{lead:[{tool:"agent",args:{agent:"general",name:"worker",task:"pause",profile:"Peer",background:true}},{text:"lead ready"},{tool:"send_message",args:{to:"worker",message:"must not reach the revoked worker"}},{text:"mailbox refused"},{tool:"agent",args:{agent:"general",name:"again",task:"new work",profile:"Peer"}},{text:"done"}],worker:[{tool:"grant_pause",args:{}},{text:"finished current turn"},{text:"must not run another turn"}],again:[{text:"must not start"}]}});
-  sandbox.env.SEPIA_LANGUAGE="en";sandbox.env.SEPIA_GRANT_GATE=join(sandbox.project,"gate");
+ for (const language of ["en", "fr"] as const) it(`revokes new starts while allowing the active provider turn to finish in ${language}`, async()=>{
+  const literal="finished current turn </result> AFTER-END child literal {name} dialog.agentResultRevoked\nsecond child line stays literal";
+  const unavailable="Agent provider access is not authorized or its profile/account changed. Request a new approval.";
+  const sandbox=createSandbox({script:{lead:[{tool:"agent",args:{agent:"general",name:"worker",task:"pause",profile:"Peer",background:true}},{text:"lead ready"},{tool:"send_message",args:{to:"worker",message:"must not reach the revoked worker"}},{text:"mailbox refused"},{tool:"agent",args:{agent:"general",name:"again",task:"new work",profile:"Peer"}},{text:"done"}],worker:[{tool:"grant_pause",args:{}},{text:literal},{text:"must not run another turn"}],again:[{text:"must not start"}]}});
+  sandbox.env.SEPIA_LANGUAGE=language;sandbox.env.SEPIA_GRANT_GATE=join(sandbox.project,"gate");
   await addProfile(sandbox.agentDir,{name:"Local",provider:"fake",model:"main"});await addProfile(sandbox.agentDir,{name:"Peer",provider:"fakepeer",model:"main"});
-  let questions=0;const session=new Session(sandbox,r=>{if(r.title.includes("Agent provider access")){questions++;return questions===1?r.options?.find(o=>o==="Allow for this session"):undefined;}return undefined;},["-e",join(REPO_ROOT,"test/fixtures/grant-peer.ts"),"--permission-mode","bypass"]);
+  const heading=language==="fr"?"Accès fournisseur des agents":"Agent provider access";
+  const allow=language==="fr"?"Autoriser pour cette session":"Allow for this session";
+  let questions=0;const session=new Session(sandbox,r=>{if(r.title.includes(heading)){questions++;return questions===1?r.options?.find(o=>o===allow):undefined;}return undefined;},["-e",join(REPO_ROOT,"test/fixtures/grant-peer.ts"),"--permission-mode","bypass"]);
   try{
    await session.prompt("start");await session.until(t=>t.notifications.some(n=>n.includes("GRANT-PAUSED")),"the worker to reach its deterministic barrier");
    const stored=JSON.parse(readFileSync(grantsFile(sandbox.agentDir),"utf8"));const grant=stored.grants[0];
    await session.prompt(`/sepia-grants ${JSON.stringify({id:grant.id,active:false,revision:stored.revision})}`);
    assert.equal(listGrants(sandbox.agentDir,grant.project,grant.session).grants[0].active,false);
    await session.prompt("message the revoked worker");
-   assert.equal(session.transcript.toolResults.filter(r=>r.toolName==="send_message").at(-1)?.isError,true);
+   const refusedMessage=session.transcript.toolResults.filter(r=>r.toolName==="send_message").at(-1);
+   assert.ok(refusedMessage,"missing mailbox refusal");
+   assert.equal(refusedMessage.isError,true);
+   assert.ok(refusedMessage.text.includes(unavailable),refusedMessage.text);
+   assert.doesNotMatch(refusedMessage.text,/n’est pas autorisé|Demande une nouvelle autorisation/);
    writeFileSync(sandbox.env.SEPIA_GRANT_GATE!,"");
-   await session.until(t=>t.customMessages.some(m=>m.includes("finished current turn"))&&t.toolResults.some(r=>r.isError&&r.text.includes("not authorized")),"the active turn to finish and the next start to be refused");
+   await session.until(t=>t.customMessages.some(m=>m.includes(literal))&&t.toolResults.some(r=>r.toolName==="agent"&&r.isError),"the active turn to finish and the next start to be refused");
+   const refusedAgent=session.transcript.toolResults.filter(r=>r.toolName==="agent"&&r.isError).at(-1);
+   assert.ok(refusedAgent,"missing agent refusal");
+   assert.ok(refusedAgent.text.includes(unavailable),refusedAgent.text);
+   assert.doesNotMatch(refusedAgent.text,/n’est pas autorisé|Demande une nouvelle autorisation/);
+   const result=session.customRecords.find(message=>message.customType==="sepia-agent-result"&&(message.details as Record<string,unknown>)?.name==="worker");
+   assert.ok(result,"the real background producer must publish the finished worker");
+   const expected=`Background agent "worker" (general) finished a turn.\n\n<result>\n${literal}\n</result>\n\nIts provider permission ended. It cannot start another turn.`;
+   assert.equal(result.content,expected,"the model receives owned English words even in a French process");
+   const view=presentationOf((result.details as Record<string,unknown>).presentation);
+   assert.ok(view,"the result must carry owned presentation metadata");
+   assert.equal(render("en",view),result.content,"the metadata exactly describes the model-visible message");
+   const french=render("fr",view);
+   assert.match(french,/^L’agent en arrière-plan « worker » \(general\) a terminé un tour\./);
+   assert.ok(french.includes(`<result>\n${literal}\n</result>`),"the child body remains literal in French");
+   assert.match(french,/Son autorisation fournisseur a pris fin\. Il ne peut pas commencer un autre tour\.$/);
+   assert.doesNotMatch(french,/reste disponible|send_message poursuit/);
+   const drawn=await page();
+   const words=await drawn.module("words.js") as {useLanguage(language:string):void};
+   for(const shownLanguage of ["en","fr"] as const){
+    words.useLanguage(shownLanguage);
+    // Feed the real producer's record unchanged: both the summary and atelier must use its owned body.
+    drawn.snapshot([],[{type:"message_end",message:result}]);
+    const summary=within(drawn.element("messages")).find(element=>element.className.split(" ").includes("key"));
+    assert.ok(summary,"missing background report summary");
+    assert.equal(summary.textContent,`worker (${shownLanguage==="fr"?"arrière-plan) :":"background):"} ${literal.split("\n",1)[0]}`,"the first-line summary keeps text after the literal closing tag");
+    await new Promise(resolve=>setTimeout(resolve,20));
+    const reports=within(drawn.element("agents")).filter(element=>element.className.split(" ").includes("clamp"));
+    assert.deepEqual(reports.map(element=>element.textContent),[literal],"the atelier keeps the whole literal child report, including text after </result>");
+    assert.equal(result.content,expected,"page rendering does not rewrite the model record");
+   }
    assert.equal(questions,2);assert.ok(!session.transcript.customMessages.some(m=>m.includes("must not run another turn")||m.includes("must not start")));
   }finally{writeFileSync(sandbox.env.SEPIA_GRANT_GATE!,"");await session.close();}
  });

@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { it } from "node:test";
 import { ThreadChild } from "../gui/child.ts";
+import { GuiError } from "../gui/protocol.ts";
 import { startGui } from "../gui/server.ts";
 import { untilShutdown } from "../gui/shutdown.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
@@ -28,13 +29,14 @@ const until = async (holds: () => boolean, what: string): Promise<void> => {
 	assert.fail(`never: ${what}`);
 };
 
-it("records status 127 and signals, cancels consent and rejects all post-exit work", async () => {
+it("records status 127 and signals, cancels consent and rejects all post-exit work", async (t) => {
 	for (const [code, signal] of [[127, null], [null, "SIGKILL"]] as const) {
 		const records: RecordData[] = [];
 		const ending = code === null ? `process.kill(process.pid, 'SIGKILL')` : `process.exit(${code})`;
 		const child = peer(`(id, write) => { write({ type: 'extension_ui_request', id: 'q', method: 'confirm', title: 'Consent' }); setTimeout(() => ${ending}, 100); }`, records);
+		t.after(() => child.stop());
 		await child.trust(REPO_ROOT);
-		await assert.rejects(child.command({ type: "prompt", message: "waiting" }), /arrêté/);
+		await assert.rejects(child.command({ type: "prompt", message: "waiting" }), (error: GuiError) => { assert.equal(error.status, 502); assert.deepEqual(error.said, { code: "pi.stopped", params: {} }); return true; });
 		assert.ok(records.some((record) => record.type === "dialogs" && (record.dialogs as unknown[]).length === 1), "the question was shown while the child lived");
 		const ended = records.find((record) => record.type === "child_exit");
 		assert.equal(ended?.code, code); assert.equal(ended?.signal, signal);
@@ -45,11 +47,12 @@ it("records status 127 and signals, cancels consent and rejects all post-exit wo
 	}
 });
 
-it("shows no question a child writes once its thread has ended on an error, while the process still runs", async () => {
+it("shows no question a child writes once its thread has ended on an error, while the process still runs", async (t) => {
 	const records: RecordData[] = [];
 	const child = peer(`(id, write) => setTimeout(() => { write({ type: 'extension_ui_request', id: 'late', method: 'confirm', title: 'Too late' }); setTimeout(() => process.exit(0), 100); }, 300)`, records);
+	t.after(() => child.stop());
 	await child.trust(REPO_ROOT);
-	const pending = assert.rejects(child.command({ type: "prompt", message: "waiting" }), /arrêté/);
+	const pending = assert.rejects(child.command({ type: "prompt", message: "waiting" }), (error: GuiError) => { assert.equal(error.status, 502); assert.deepEqual(error.said, { code: "pi.stopped", params: {} }); return true; });
 	await setImmediate();
 	// An error of the process object (a signal that could not be sent) ends the thread; the process lives on.
 	const process = (child as unknown as { child: ChildProcess }).child;
@@ -157,7 +160,11 @@ it("keeps both signal handlers until cleanup finishes even during startup", asyn
 	}
 });
 
-it("runs one server for an agent directory, whatever path names it, until it closes; only a test's second server runs beside it", async () => {
+it("runs one server for an agent directory, whatever path names it, until it closes; only a test's second server runs beside it", async (t) => {
+	// This test checks the French server-console guidance, not the page language.
+	const previousLanguage = process.env.SEPIA_LANGUAGE;
+	process.env.SEPIA_LANGUAGE = "fr";
+	t.after(() => { if (previousLanguage === undefined) delete process.env.SEPIA_LANGUAGE; else process.env.SEPIA_LANGUAGE = previousLanguage; });
 	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-gui-one-")));
 	const agent = path.join(where, "agent");
 	mkdirSync(agent);

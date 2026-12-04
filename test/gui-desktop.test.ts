@@ -26,7 +26,7 @@ const OPENED_ON_A_DRAFT = "Nouvelle session : rien n’est créé avant le premi
 const NOTICES = { input: "Une question attend votre réponse.", done: "L’exécution est terminée.", exited: "Le processus du fil s’est arrêté." };
 const EMPTY_THREAD = `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n`;
 const HTML = readFileSync(new URL("../gui/page/index.html", import.meta.url), "utf8");
-const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"];
+const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought", "SetLanguage"];
 
 /** A thread as the attention stream says it, asking nothing unless `fields` say otherwise. */
 /** A thread's name as the server sends it: `Fil N` its said text, any other a text no server sends. */
@@ -81,14 +81,15 @@ describe("the page's desktop mode", () => {
 	it("is the mode of a page of the window that has every binding, and of no page of a browser, even with the bindings planted", async () => {
 		const { p, app } = await inTheWindow();
 		assert.equal((await desktopOf(p)).DESKTOP, true);
-		assert.deepEqual([...p.listened()].filter(([name]) => name === "click" || name === "auxclick"), [["click", 1], ["auxclick", 1]]);
+		assert.deepEqual([...p.listened()].filter(([name]) => name === "click" || name === "auxclick"), [["click", 2], ["auxclick", 1]]);
 		for (const protocol of ["http:", "https:", "file:", "wails", "WAILS:"]) {
 			const { p: browser, app: planted } = await inTheWindow({ protocol, hash: "#browser-code" });
 			const desktop = await desktopOf(browser);
 			assert.deepEqual([desktop.DESKTOP, desktop.IN_THE_WINDOW], [false, false], protocol);
 			assert.deepEqual(planted.calls, [], `${protocol}: no binding and no runtime function is called`);
 			assert.deepEqual(bodies(browser, "/api/key"), [{ code: "browser-code" }], protocol);
-			assert.equal(browser.listened().has("click") || browser.listened().has("auxclick"), false, protocol);
+			// The session menu has one click listener in every page; external-link interception belongs to the window alone.
+			assert.deepEqual([...browser.listened()].filter(([name]) => name === "click" || name === "auxclick"), [["click", 1]], protocol);
 			assert.equal(browser.element("new-key").textContent, "", `${protocol}: the key index.html says is left as it is`);
 			assert.equal(text(browser.element("notify")), "Notifications activées", protocol);
 		}
@@ -257,7 +258,7 @@ describe("the notifications of the window", () => {
 		assert.deepEqual(bodies(p, "/api/events"), []);
 		app.emit("sepia:fil", "u");
 		await until(() => bodies(p, "/api/events").length === 1);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "u" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "u", language: "fr" }]);
 		await until(() => p.threadRow(1).attributes.get("aria-current") === "true");
 	});
 });

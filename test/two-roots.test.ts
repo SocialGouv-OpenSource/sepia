@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 /**
  * This package loaded from two roots in one session, with a pi that records and keeps every
  * extension it is given, as pi does: such a session runs nothing and names both roots.

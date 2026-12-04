@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { answerOf, COMMANDS, FORK_PREVIEW, forwardedCommand, GuiError, MAX_ENTRY_ID, MAX_FORK_MESSAGES, MAX_FORK_TEXT, MAX_INSTRUCTIONS, MAX_MODEL_NAME, MAX_MODELS, MAX_SESSION_NAME, THINKING_LEVELS } from "../gui/protocol.ts";

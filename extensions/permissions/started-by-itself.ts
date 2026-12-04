@@ -1,3 +1,4 @@
+import { text as p, render, englishData, type English, type Value } from "../shared/presentation.ts";
 /**
  * The names a program of the tables starts by itself, with no word of a line to show them.
  *
@@ -56,10 +57,10 @@ import { sourcedOnPath } from "./search-path.ts";
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 /** A word a program may start a file by: a name the PATH resolves, or a path. */
-export interface Named {
+export interface PresentedNamed {
 	word: string;
 	/** What names it, as it is said to the user: the key and its file, the variable, or the program's own default. */
-	by: string;
+	by: Value;
 	/** The word is handed to exec as it stands, by no shell: a tilde at its start is a character of a name, and no home directory. */
 	literal?: true;
 	/** The word is a script an interpreter reads: a regular file suffices, it needs no right to be run. */
@@ -67,9 +68,9 @@ export interface Named {
 }
 
 /** The names a script of git's own and the scripts it reads start, by the folder of git's programs the script is read in: a shell looks each up with that folder in front of the PATH, to start it or to read it as a script. */
-export interface ScriptsOfGit {
+export interface PresentedScriptsOfGit {
 	folder: string;
-	named: Named[];
+	named: PresentedNamed[];
 }
 
 /**
@@ -79,13 +80,13 @@ export interface ScriptsOfGit {
  * its hooks in, each as git reads the value, and `scripts` the names the scripts of its own
  * start.
  */
-export type StartedByItself = {
-	named: Named[];
-	hooks?: Named[];
-	scripts?: ScriptsOfGit[];
+export type PresentedStartedByItself = {
+	named: PresentedNamed[];
+	hooks?: PresentedNamed[];
+	scripts?: PresentedScriptsOfGit[];
 	/** Whether the configuration keeps the text of a driver (`diff.<driver>.cachetextconv`): git then writes a ref on a diff, a log, a show or a blame, which starts the `reference-transaction` hook. */
 	keepsText?: boolean;
-} | { unread: string };
+} | { unread: Value };
 
 /** The programs git starts to check or to make a signature where no key of its configuration names one: OpenPGP, X.509, SSH. */
 export const SIGNATURE_PROGRAMS: readonly string[] = ["gpg", "gpgsm", "ssh-keygen"];
@@ -163,10 +164,10 @@ export function wordsAsBashCuts(text: string): string[] {
  * file such a word names is one whose name this cannot write, and it is not kept.
  */
 interface Names {
-	add: (word: string, by: string, literal?: boolean, asScript?: boolean) => void;
-	list: () => Named[];
+	add: (word: string, by: Value, literal?: boolean, asScript?: boolean) => void;
+	list: () => PresentedNamed[];
 	over: () => boolean;
-	unspelled: () => Named | undefined;
+	unspelled: () => PresentedNamed | undefined;
 }
 
 /**
@@ -177,12 +178,12 @@ interface Names {
 const NO_TEXT = String.fromCharCode(0xfffd);
 
 /** What is said of a word a program may start that holds such a mark. */
-const cannotBeSpelled = ({ word, by }: Named): string => `${word}, ${by}, holds a byte that is no text: the file it names cannot be looked up`;
+const cannotBeSpelled = ({ word, by }: PresentedNamed): Value => p("reason.invalidName", { word, by });
 
 function names(): Names {
-	const kept = new Map<string, Named>();
+	const kept = new Map<string, PresentedNamed>();
 	let over = false;
-	let unspelled: Named | undefined;
+	let unspelled: PresentedNamed | undefined;
 	return {
 		add: (word, by, literal = false, asScript = false) => {
 			if (word === "") return;
@@ -195,7 +196,7 @@ function names(): Names {
 			const key = asItStands ? `\0${word}` : word;
 			if (kept.has(key)) {
 				// The same word, read as a script this time: it needs no right to be run.
-				if (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });
+				if (asScript) kept.set(key, { ...(kept.get(key) as PresentedNamed), asScript: true });
 				return;
 			}
 			if (kept.size >= MOST_NAMES) over = true;
@@ -224,7 +225,7 @@ export function namesIn(folder: string): ReadonlySet<string> | undefined {
 }
 
 /** What is said of a configuration and an environment that name more words than are kept. */
-const TOO_MANY_NAMES = `the configuration and the environment of git name more programs than the ${MOST_NAMES} that are looked up`;
+const TOO_MANY_NAMES = p("reason.tooManyNames", { limit: MOST_NAMES });
 
 /** The mark some editors put at the start of a text, which git passes over there. */
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
@@ -429,7 +430,7 @@ const saysYes = (value: string | undefined): boolean => value !== undefined && !
 /** A key git runs a script of its own for, with that script and the setting that asks for it, as it is said to the user. */
 interface RunsAScript {
 	script: string;
-	what: string;
+	what: Value;
 }
 
 /**
@@ -438,9 +439,9 @@ interface RunsAScript {
  * A key that asks for a script counts unless git reads its value as "no": `false`, `no`,
  * `off`, zero, or nothing behind the `=`; alone, it is "yes".
  */
-function toldBesidesItsValue(name: string, value: string | undefined, from: string, by: string, told: { hooks: Named[]; scripts: RunsAScript[] }): void {
+function toldBesidesItsValue(name: string, value: string | undefined, from: Value, by: Value, told: { hooks: PresentedNamed[]; scripts: RunsAScript[] }): void {
 	if (name === FOLDER_OF_HOOKS) told.hooks.push({ word: value ?? "", by });
-	if (Object.hasOwn(RUNS_A_SCRIPT_OF_GIT, name) && (value === undefined || saysYes(value))) told.scripts.push({ script: RUNS_A_SCRIPT_OF_GIT[name], what: `${name} ${from}` });
+	if (Object.hasOwn(RUNS_A_SCRIPT_OF_GIT, name) && (value === undefined || saysYes(value))) told.scripts.push({ script: RUNS_A_SCRIPT_OF_GIT[name], what: p("reason.settingFrom", { name, from }) });
 }
 
 /** A word of ordinary characters: a shell handed it alone starts it, with nothing to read. */
@@ -491,7 +492,7 @@ function startedByAShell(text: string): { word: string; expanded: boolean; asScr
  * they cannot be told, every word of the value, each both ways. And by exec handed the value
  * whole: one file, the value as it stands.
  */
-function namedByAValue(value: string, by: string, into: Names): void {
+function namedByAValue(value: string, by: Value, into: Names): void {
 	const started = startedByAShell(value);
 	if (started !== undefined) for (const { word, expanded, asScript } of started) into.add(word, by, !expanded, asScript);
 	else {
@@ -599,25 +600,25 @@ function settingsOfAList(list: string): GitSetting[] | undefined {
  * count that is no number, a pair without its key or its value, a key or a list git
  * refuses. git then ends before it starts anything.
  */
-function settingsOfTheEnvironment(environment: Environment): { settings: (GitSetting & { variable: string })[] } | { refused: string } {
+function settingsOfTheEnvironment(environment: Environment): { settings: (GitSetting & { variable: string })[] } | { refused: Value } {
 	const settings: (GitSetting & { variable: string })[] = [];
 	const counted = environment.GIT_CONFIG_COUNT;
 	if (counted !== undefined && counted !== "") {
 		const number = /^[ \t\n\v\f\r]*(\+|-)?([0-9]+)$/.exec(counted);
 		const count = number === null ? Number.NaN : Number(number[2]);
-		if (Number.isNaN(count) || (number?.[1] === "-" && count !== 0)) return { refused: "GIT_CONFIG_COUNT of the environment is no count git reads" };
+		if (Number.isNaN(count) || (number?.[1] === "-" && count !== 0)) return { refused: p("reason.badConfigCount") };
 		for (let index = 0; index < count; index++) {
 			const key = environment[`GIT_CONFIG_KEY_${index}`];
 			const value = environment[`GIT_CONFIG_VALUE_${index}`];
 			const name = key === undefined ? undefined : keyAsGitReads(key);
-			if (name === undefined || value === undefined) return { refused: `GIT_CONFIG_KEY_${index} and GIT_CONFIG_VALUE_${index} of the environment give git no setting it reads` };
+			if (name === undefined || value === undefined) return { refused: p("reason.badConfigPair", { index }) };
 			settings.push({ name, value, variable: `GIT_CONFIG_VALUE_${index}` });
 		}
 	}
 	const listed = environment.GIT_CONFIG_PARAMETERS;
 	if (listed !== undefined) {
 		const given = settingsOfAList(listed);
-		if (given === undefined) return { refused: "GIT_CONFIG_PARAMETERS of the environment is no list of settings git reads" };
+		if (given === undefined) return { refused: p("reason.badConfigParameters") };
 		for (const setting of given) settings.push({ ...setting, variable: "GIT_CONFIG_PARAMETERS" });
 	}
 	return { settings };
@@ -689,12 +690,12 @@ function includedFile(named: string, from: string | undefined, home: string): st
  * `hooks` are the folders the files tell git to keep its hooks in, and `scripts` the scripts
  * of its own they make it run.
  */
-export function readConfigurationOfGit(files: readonly string[], home: string, directory: string): { named: Named[]; read: string[]; hooks: Named[]; scripts: RunsAScript[]; keepsText: boolean } | { unread: string } {
+export function readConfigurationOfGitPresented(files: readonly string[], home: string, directory: string): { named: PresentedNamed[]; read: string[]; hooks: PresentedNamed[]; scripts: RunsAScript[]; keepsText: boolean } | { unread: Value } {
 	const kept = names();
 	const read: string[] = [];
 	// A driver whose text git keeps makes the `reference-transaction` hook one a read starts.
 	let keepsText = false;
-	const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
+	const told: { hooks: PresentedNamed[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 	const pending = files.map((file) => ({ file: path.resolve(directory, file), depth: 0 }));
 	const seen = new Set<string>();
 	/** The characters of the files read: every one of them is read, whatever the files repeat. */
@@ -706,28 +707,28 @@ export function readConfigurationOfGit(files: readonly string[], home: string, d
 		seen.add(file);
 		const found = readRegularFile(file, LARGEST_TEXT);
 		if ("missing" in found) continue;
-		if ("problem" in found) return { unread: `${file}, a configuration git reads, cannot be read: ${found.detail}` };
-		if (read.length >= MOST_FILES) return { unread: `the configuration of git includes more files than the ${MOST_FILES} that are read` };
+		if ("problem" in found) return { unread: p("reason.gitConfigUnread", { file, detail: fileProblem(found) }) };
+		if (read.length >= MOST_FILES) return { unread: p("reason.tooManyConfigs", { limit: MOST_FILES }) };
 		held += found.text.length;
-		if (held > LARGEST_TEXT) return { unread: `the files of the configuration of git hold more than the ${LARGEST_TEXT} characters that are read` };
+		if (held > LARGEST_TEXT) return { unread: p("reason.configTooLong", { limit: LARGEST_TEXT }) };
 		read.push(file);
 		const { settings, refused } = settingsAsGitReads(found.text);
-		if (refused !== undefined) return { unread: `${file}, a configuration git reads, is one git refuses at line ${refused}` };
+		if (refused !== undefined) return { unread: p("reason.gitConfigRefused", { file, line: refused }) };
 		for (const { name, value } of settings) {
 			if (includesAFile(name)) {
 				// A file of configuration, which is read in its turn: no program.
-				if (value === undefined) return { unread: `${file} sets ${name} to no file, which git refuses` };
+				if (value === undefined) return { unread: p("reason.gitNoFile", { file, name }) };
 				if (depth >= DEEPEST_INCLUDE) continue;
 				const included = includedFile(value, file, home);
-				if (included === undefined) return { unread: `${file} includes ${value}, a configuration this cannot find` };
+				if (included === undefined) return { unread: p("reason.gitMissingInclude", { file, value }) };
 				pending.push({ file: included, depth: depth + 1 });
 				continue;
 			}
 			if (saysYes(value) && KEEPS_A_TEXT.test(name)) keepsText = true;
 			if (isInert(name)) continue;
-			const by = `which ${name} of ${file} names for git`;
+			const by = p("reason.namedByConfig", { name, file });
 			if (value !== undefined) namedByAValue(value, by, kept);
-			toldBesidesItsValue(name, value, `of ${file}`, by, told);
+			toldBesidesItsValue(name, value, p("reason.ofFile", { file }), by, told);
 		}
 		if (kept.over()) return { unread: TOO_MANY_NAMES };
 	}
@@ -797,10 +798,10 @@ let lastScriptTexts: ReadonlyMap<string, ReadText> = new Map();
  * nothing a shell reads. `unread` for a file that is there and cannot be read. `texts`
  * receives the text, for the next reading.
  */
-function scriptAt(file: string, texts: Map<string, ReadText>): ScriptText | undefined | { unread: string } {
+function scriptAt(file: string, texts: Map<string, ReadText>): ScriptText | undefined | { unread: Value } {
 	const found = readRegularFile(file, LARGEST_TEXT);
 	// A file another process's write lease holds past the one wait is one git reads as soon as the lease is gone: it may name anything.
-	if ("problem" in found && (found.problem === "unreadable" || found.problem === "held")) return { unread: `${file}, a script git may run or read, cannot be read: ${found.detail}` };
+	if ("problem" in found && (found.problem === "unreadable" || found.problem === "held")) return { unread: p("reason.gitScriptUnread", { file, detail: fileProblem(found) }) };
 	if (!("text" in found) || found.text.includes("\0")) return undefined;
 	const last = lastScriptTexts.get(file);
 	const read = last !== undefined && last.text === found.text ? last.read : { words: wordsAsBashCuts(found.text), dotted: givenToADotCommand(found.text) };
@@ -821,12 +822,12 @@ function scriptAt(file: string, texts: Map<string, ReadText>): ScriptText | unde
  * are read, or their dot commands are given more names than are looked up. `read` receives
  * each text, for the next reading.
  */
-function textsOfAScript(folder: string, script: string, entries: readonly string[], directory: string, read: Map<string, ReadText>): { file: string; words: readonly string[] }[] | { unread: string } {
+function textsOfAScript(folder: string, script: string, entries: readonly string[], directory: string, read: Map<string, ReadText>): { file: string; words: readonly string[] }[] | { unread: Value } {
 	let kept: Set<string>;
 	try {
 		kept = new Set(folderEntries(folder).filter((entry) => entry.spelled && (entry.kind === "file" || entry.kind === "link")).map((entry) => entry.text));
 	} catch (error) {
-		return { unread: `${folder}, the folder git keeps its own programs in, cannot be listed: ${error instanceof Error ? error.message : String(error)}` };
+		return { unread: p("reason.gitFolderUnread", { folder, detail: error instanceof Error ? error.message : String(error) }) };
 	}
 	const texts: { file: string; words: readonly string[] }[] = [];
 	const pending = kept.has(script) ? [`${folder}/${script}`] : [];
@@ -836,7 +837,7 @@ function textsOfAScript(folder: string, script: string, entries: readonly string
 		const file = pending[at];
 		if (seen.has(file)) continue;
 		seen.add(file);
-		if (texts.length >= MOST_SCRIPTS) return { unread: `${folder}/${script}, a script git may run, leads to more scripts than the ${MOST_SCRIPTS} that are read` };
+		if (texts.length >= MOST_SCRIPTS) return { unread: p("reason.tooManyScripts", { folder, script, limit: MOST_SCRIPTS }) };
 		const held = scriptAt(file, read);
 		if (held === undefined) continue;
 		if ("unread" in held) return held;
@@ -847,7 +848,7 @@ function textsOfAScript(folder: string, script: string, entries: readonly string
 		}
 		for (const name of held.dotted) {
 			if (name.includes("/") || sourced.has(name)) continue;
-			if (sourced.size >= MOST_NAMES_SOURCED) return { unread: `${folder}/${script}, a script git may run, gives its dot commands more names than the ${MOST_NAMES_SOURCED} that are looked up` };
+			if (sourced.size >= MOST_NAMES_SOURCED) return { unread: p("reason.tooManySources", { folder, script, limit: MOST_NAMES_SOURCED }) };
 			sourced.add(name);
 			for (const file of sourcedOnPath(name, [folder, ...entries], directory)) pending.push(file);
 		}
@@ -864,32 +865,32 @@ function textsOfAScript(folder: string, script: string, entries: readonly string
  * where the folder of git's programs is not found while names matter, or a script cannot be
  * read: the line may then start a name this does not know.
  */
-function scriptsOfGit(run: readonly RunsAScript[], folders: readonly string[], git: string | undefined, directory: string, entries: readonly string[], byName: boolean): { paths: Named[]; scripts: ScriptsOfGit[] } | { unread: string } {
+function scriptsOfGit(run: readonly RunsAScript[], folders: readonly string[], git: string | undefined, directory: string, entries: readonly string[], byName: boolean): { paths: PresentedNamed[]; scripts: PresentedScriptsOfGit[] } | { unread: Value } {
 	if (folders.length === 0) {
 		if (!byName) return { paths: [], scripts: [] };
-		return { unread: `git may run a script of its own for ${run[0].what}, and the folder it keeps its programs in is not found beside ${git ?? "a git the PATH does not hold"}` };
+		return { unread: p("reason.missingGitPrograms", { what: run[0].what, git: git ?? p("reason.gitNotOnPath") }) };
 	}
-	const paths: Named[] = [];
-	const scripts: ScriptsOfGit[] = [];
+	const paths: PresentedNamed[] = [];
+	const scripts: PresentedScriptsOfGit[] = [];
 	const read = new Map<string, ReadText>();
 	for (const folder of folders) {
 		/** What the names of this folder are made of: each text with its file and the setting it is read for. */
 		const made: unknown[] = [folder];
-		const sources: { file: string; words: readonly string[]; what: string }[] = [];
+		const sources: { file: string; words: readonly string[]; what: Value }[] = [];
 		for (const { script, what } of run) {
-			paths.push({ word: `${folder}/${script}`, by: `a script of git's own that it may run for ${what}` });
+			paths.push({ word: `${folder}/${script}`, by: p("reason.gitOwnScript", { what }) });
 			if (!byName) continue;
 			const texts = textsOfAScript(path.resolve(directory, folder), script, entries, directory, read);
 			if ("unread" in texts) return texts;
 			for (const { file, words } of texts) {
 				sources.push({ file, words, what });
-				made.push(file, words, what);
+				made.push(file, words, render("en", what));
 			}
 		}
 		if (lastNamesOfScripts === undefined || lastNamesOfScripts.made.length !== made.length || lastNamesOfScripts.made.some((part, index) => part !== made[index])) {
-			const named = new Map<string, Named>();
+			const named = new Map<string, PresentedNamed>();
 			for (const { file, words, what } of sources) {
-				for (const word of words) if (!word.includes("/") && !named.has(word)) named.set(word, { word, by: `a word of ${file}, a script git may run or read for ${what}` });
+				for (const word of words) if (!word.includes("/") && !named.has(word)) named.set(word, { word, by: p("reason.gitScriptWord", { file, what }) });
 			}
 			lastNamesOfScripts = { made, named: [...named.values()] };
 		}
@@ -900,10 +901,10 @@ function scriptsOfGit(run: readonly RunsAScript[], folders: readonly string[], g
 }
 
 /** The names the texts of a folder gave when they were last put together, with what they were made of: the same texts read for the same settings give the same names. */
-let lastNamesOfScripts: { made: readonly unknown[]; named: Named[] } | undefined;
+let lastNamesOfScripts: { made: readonly unknown[]; named: PresentedNamed[] } | undefined;
 
 /** What the environment gives git as settings, or why git refuses it. */
-type GivenByTheEnvironment = { settings: (GitSetting & { variable: string })[] } | { refused: string };
+type GivenByTheEnvironment = { settings: (GitSetting & { variable: string })[] } | { refused: Value };
 
 /**
  * How what git may start by itself is read in one decision: for the git the PATH resolves,
@@ -911,33 +912,33 @@ type GivenByTheEnvironment = { settings: (GitSetting & { variable: string })[] }
  * once, the configuration once for the files it is made of, and the scripts of git once
  * for where they are read from: a line that runs git in ten directories is given one
  * reading, unless the files git reads or the folders a name is looked up in are named from
- * the directory. See `namedForGit`.
+ * the directory. See `namedForGitPresented`.
  */
-export function readerForGit(environment: Environment, home: string, entries: readonly string[] = [], byName = true): (git: string | undefined, directory: string) => StartedByItself {
+export function readerForGitPresented(environment: Environment, home: string, entries: readonly string[] = [], byName = true): (git: string | undefined, directory: string) => PresentedStartedByItself {
 	let given: GivenByTheEnvironment | undefined;
 	/** What the configuration and the environment name, by the files of that configuration: all but what the scripts of git start. */
-	const configured = new Map<string, { named: Named[]; hooks: Named[]; run: RunsAScript[]; keepsText: boolean } | { unread: string }>();
-	const readings = new Map<string, StartedByItself>();
+	const configured = new Map<string, { named: PresentedNamed[]; hooks: PresentedNamed[]; run: RunsAScript[]; keepsText: boolean } | { unread: Value }>();
+	const readings = new Map<string, PresentedStartedByItself>();
 	/** Whether where a script of git is read, or a name it reads is looked up, depends on the directory. */
 	const scriptsMove = entries.some((entry) => !path.isAbsolute(entry)) || (environment.GIT_EXEC_PATH !== undefined && environment.GIT_EXEC_PATH !== "" && !path.isAbsolute(environment.GIT_EXEC_PATH));
-	const withoutScripts = (settings: (GitSetting & { variable: string })[], files: readonly string[], directory: string): { named: Named[]; hooks: Named[]; run: RunsAScript[]; keepsText: boolean } | { unread: string } => {
+	const withoutScripts = (settings: (GitSetting & { variable: string })[], files: readonly string[], directory: string): { named: PresentedNamed[]; hooks: PresentedNamed[]; run: RunsAScript[]; keepsText: boolean } | { unread: Value } => {
 		const kept = names();
 		let keepsText = false;
-		for (const word of SIGNATURE_PROGRAMS) kept.add(word, "git's own program for a signature");
-		const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
+		for (const word of SIGNATURE_PROGRAMS) kept.add(word, p("reason.gitSignatureProgram"));
+		const told: { hooks: PresentedNamed[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 		for (const { name, value, variable } of settings) {
 			if (saysYes(value) && KEEPS_A_TEXT.test(name)) keepsText = true;
 			if (includesAFile(name) || isInert(name)) continue;
-			const by = `which ${variable} of the environment names for git`;
+			const by = p("reason.environmentForGit", { variable });
 			if (value !== undefined) namedByAValue(value, by, kept);
-			toldBesidesItsValue(name, value, `of the environment (${variable})`, by, told);
+			toldBesidesItsValue(name, value, p("reason.ofEnvironment", { variable }), by, told);
 		}
-		const read = readConfigurationOfGit(files, home, directory);
+		const read = readConfigurationOfGitPresented(files, home, directory);
 		if ("unread" in read) return read;
 		for (const { word, by, literal, asScript } of read.named) kept.add(word, by, literal, asScript === true);
 		for (const [variable, value] of Object.entries(environment)) {
 			if (value === undefined || value === "" || !namesWhatAProgramRuns(variable)) continue;
-			namedByAValue(value, `which ${variable} of the environment names`, kept);
+			namedByAValue(value, p("reason.environmentNames", { variable }), kept);
 		}
 		if (kept.over()) return { unread: TOO_MANY_NAMES };
 		const unspelled = kept.unspelled();
@@ -980,8 +981,8 @@ export function readerForGit(environment: Environment, home: string, entries: re
  * workspace at all: what is read for names alone, the texts of those scripts, is left
  * unread. `git` is the file the PATH resolves that name to, as the kernel reaches it.
  */
-export function namedForGit(environment: Environment, home: string, git: string | undefined, directory: string, entries: readonly string[] = [], byName = true): StartedByItself {
-	return readerForGit(environment, home, entries, byName)(git, directory);
+export function namedForGitPresented(environment: Environment, home: string, git: string | undefined, directory: string, entries: readonly string[] = [], byName = true): PresentedStartedByItself {
+	return readerForGitPresented(environment, home, entries, byName)(git, directory);
 }
 
 /** Whether a character is a blank ripgrep takes off the ends of a line of its file of options: one Unicode calls white space. */
@@ -1000,16 +1001,16 @@ function isBlankForRipgrep(character: string): boolean {
  * file, a path to search are no program. None without that variable: its options are then
  * the ones of the line.
  */
-export function namedForRipgrep(environment: Environment, directory: string): StartedByItself {
+export function namedForRipgrepPresented(environment: Environment, directory: string): PresentedStartedByItself {
 	const given = environment.RIPGREP_CONFIG_PATH;
 	if (given === undefined || given === "") return { named: [] };
 	const file = path.resolve(directory, given);
 	const found = readRegularFile(file, LARGEST_TEXT);
 	// ripgrep goes on without a file that is not there.
 	if ("missing" in found) return { named: [] };
-	if ("problem" in found) return { unread: `${file}, the options RIPGREP_CONFIG_PATH gives rg, cannot be read: ${found.detail}` };
+	if ("problem" in found) return { unread: p("reason.rgConfigUnread", { file, detail: fileProblem(found) }) };
 	const kept = names();
-	const by = `which ${file}, the options RIPGREP_CONFIG_PATH gives rg, names`;
+	const by = p("reason.rgConfigNames", { file });
 	/** The line before is an option that takes its command from the next one. */
 	let awaited = false;
 	let compressed = false;
@@ -1026,8 +1027,8 @@ export function namedForRipgrep(environment: Environment, directory: string): St
 		// The long option, or its letter alone or among others behind one dash.
 		if (line === "--search-zip" || (/^-[^-]/.test(line) && line.includes("z"))) compressed = true;
 	}
-	if (compressed) for (const word of DECOMPRESSION_PROGRAMS) kept.add(word, `which rg starts for a compressed file, where ${file} tells it to search them`);
-	if (kept.over()) return { unread: `${file}, the options RIPGREP_CONFIG_PATH gives rg, names more programs than the ${MOST_NAMES} that are looked up` };
+	if (compressed) for (const word of DECOMPRESSION_PROGRAMS) kept.add(word, p("reason.rgCompressed", { file }));
+	if (kept.over()) return { unread: p("reason.rgTooManyNames", { file, limit: MOST_NAMES }) };
 	const unspelled = kept.unspelled();
 	if (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };
 	return { named: kept.list() };
@@ -1038,7 +1039,7 @@ export function namedForRipgrep(environment: Environment, directory: string): St
  * whether or not a file stands there: for git, every file it looks for besides a
  * repository's (`configurationFilesOfGit`) and every file one of them that is there
  * includes, whatever the condition of its section, as deep and as many as
- * `readConfigurationOfGit` follows them; for ripgrep, the file of options its environment
+ * `readConfigurationOfGitPresented` follows them; for ripgrep, the file of options its environment
  * names; for bash, the file its environment tells it to read before a line or a script
  * (`BASH_ENV`). A file that is not there is one of them: once it is made, the program reads
  * it. What a relative path names is read from each of `directories`, which is where a
@@ -1122,4 +1123,23 @@ function bashStartupFiles(environment: Environment, home: string, directory: str
 		}
 	}
 	return [...new Set(files)];
+}
+
+/** Existing readers keep their English data contract; the permission presentation uses their structured counterparts. */
+export type Named = English<PresentedNamed>;
+export type ScriptsOfGit = English<PresentedScriptsOfGit>;
+export type StartedByItself = English<PresentedStartedByItself>;
+export const readConfigurationOfGit = (...args: Parameters<typeof readConfigurationOfGitPresented>) => englishData(readConfigurationOfGitPresented(...args));
+export const namedForGit = (...args: Parameters<typeof namedForGitPresented>) => englishData(namedForGitPresented(...args));
+export const namedForRipgrep = (...args: Parameters<typeof namedForRipgrepPresented>) => englishData(namedForRipgrepPresented(...args));
+export const readerForGit = (...args: Parameters<typeof readerForGitPresented>) => {
+	const read = readerForGitPresented(...args);
+	return (...given: Parameters<typeof read>) => englishData(read(...given));
+};
+
+function fileProblem(found: { problem: string; detail: string }): Value {
+	if (found.problem === "not a regular file") return p("reason.fileNotRegular");
+	if (found.problem === "held") return p("reason.fileHeld");
+	if (found.problem === "too large") return p("reason.fileTooLarge", { limit: LARGEST_TEXT });
+	return found.detail; // The operating system's own message is literal.
 }

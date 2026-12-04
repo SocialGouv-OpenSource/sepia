@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { COMPACT_DURING_A_QUESTION, COMPACT_DURING_A_RUN, LONGER_LIMITS, ThreadChild } from "../gui/child.ts";
 import { type RecordData } from "../gui/dialogs.ts";
+import { GuiError } from "../gui/protocol.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 /** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes; `commandMs` bounds a page's command. */
@@ -27,7 +28,7 @@ describe("GUI child lifecycle", () => {
 		const decoy = path.join(path.dirname(REPO_ROOT), "elsewhere", "extensions", "permissions", "index.ts");
 		const run = child(`send({type:'response',id:request.id,success:true,data:{commands:[{name:'permissions',sourceInfo:{path:${JSON.stringify(decoy)}}},{name:'permissions:2',sourceInfo:{path:${JSON.stringify(path.join(REPO_ROOT, "extensions/permissions/index.ts"))}}}]}});`);
 		try {
-			await assert.rejects(run.child.command({ type: "prompt", message: "too early" }), /pas vérifiées/);
+			await assert.rejects(run.child.command({ type: "prompt", message: "too early" }), (error: GuiError) => { assert.equal(error.status, 409); assert.deepEqual(error.said, { code: "thread.unchecked", params: {} }); return true; });
 			await run.child.trust(REPO_ROOT);
 			assert.equal(run.child.permissionCommand, "permissions:2");
 			await run.child.command({ type: "prompt", message: "ready" });
@@ -40,7 +41,7 @@ describe("GUI child lifecycle", () => {
 		const decoy = path.join(path.dirname(REPO_ROOT), "elsewhere", "extensions", "permissions", "index.ts");
 		const run = child(`send({type:'response',id:request.id,success:true,data:{commands:[{name:'permissions',sourceInfo:{path:${JSON.stringify(decoy)}}},{name:'permissions:2',sourceInfo:{path:${JSON.stringify(decoy)}}}]}});`);
 		try {
-			await assert.rejects(run.child.trust(REPO_ROOT), /^Error: Pi n’a pas chargé les permissions de ce paquet\.$/);
+			await assert.rejects(run.child.trust(REPO_ROOT), (error: GuiError) => { assert.equal(error.status, 502); assert.deepEqual(error.said, { code: "pi.noPermissions", params: {} }); return true; });
 			await assert.rejects(run.child.command({ type: "prompt", message: "forbidden" }));
 			assert.equal(run.child.exited, true);
 			assert.deepEqual(run.read().map((record) => record.type), ["get_commands"]);
@@ -63,7 +64,7 @@ describe("GUI child lifecycle", () => {
 	it("times out a silent handshake and kills a child that ignores termination", async () => {
 		const run = child("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);", 300);
 		try {
-			await assert.rejects(run.child.trust(REPO_ROOT), /^Error: Pi ne répond plus : rien ne montre qu’il a chargé les permissions de ce paquet\.$/);
+			await assert.rejects(run.child.trust(REPO_ROOT), (error: GuiError) => { assert.equal(error.status, 502); assert.deepEqual(error.said, { code: "pi.unprovenSilent", params: {} }); return true; });
 			assert.equal(run.child.exited, true);
 			assert.deepEqual(run.read().map((record) => record.type), ["get_commands"]);
 		} finally { await run.child.stop(); }
@@ -82,7 +83,11 @@ describe("GUI child lifecycle", () => {
 		assert.doesNotMatch(JSON.stringify(run.records), /MARK/);
 		assert.deepEqual(run.logged, ["MARK-start rouge\\x1b[2J <b>x</b>", "MARK-split é", `MARK-${"x".repeat(4091)}…`, "MARK-last"]);
 	});
-	it("passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread", async () => {
+	it("passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread", async (t) => {
+		// This assertion covers the server console in English, independent of the runner locale.
+		const previousLanguage = process.env.SEPIA_LANGUAGE;
+		process.env.SEPIA_LANGUAGE = "en";
+		t.after(() => { if (previousLanguage === undefined) delete process.env.SEPIA_LANGUAGE; else process.env.SEPIA_LANGUAGE = previousLanguage; });
 		// Lines of an exact length: the longest a thread reads, then one character more, for an
 		// event, a question and the response to the command that waits.
 		const record = `const exactly = (head, tail, length) => head + 'x'.repeat(length - head.length - tail.length) + tail; const most = ${MAX_RECORD};`;
@@ -110,7 +115,11 @@ describe("GUI child lifecycle", () => {
 			assert.deepEqual(run.child.dialogs.replay(), []);
 			assert.ok(run.read().some((line) => line.type === "extension_ui_response" && line.id === "q-big" && line.cancelled === true));
 			assert.equal(run.logged.length, 3);
-			for (const line of run.logged) assert.match(line, new RegExp(`^Pi a écrit un enregistrement de ${MAX_RECORD + 1} caractères \\((agent_end|extension_ui_request|response)\\)`));
+			assert.deepEqual(run.logged, [
+				"Pi wrote a record of 4,194,305 characters (agent_end), more than a thread reads (4,194,304): it was ignored.",
+				"Pi wrote a record of 4,194,305 characters (extension_ui_request), more than a thread reads (4,194,304): it was ignored, and its question refused.",
+				"Pi wrote a record of 4,194,305 characters (response), more than a thread reads (4,194,304): it was ignored.",
+			]);
 			assert.deepEqual(await run.child.command({ type: "get_messages" }), { messages: [] });
 		} finally { await run.child.stop(); }
 	});
@@ -137,7 +146,11 @@ describe("GUI child lifecycle", () => {
 			await assert.rejects(run.child.command({ type: "get_messages" }), (error: Error & { status?: number }) => { assert.equal(error.status, 429); return true; });
 		} finally { await run.child.stop(); }
 		// Each of the 32 was sent, and is answered by the end of the thread.
-		for (const outcome of await Promise.all(waiting)) assert.match(String((outcome as Error).message), /s’est arrêté/);
+		for (const outcome of await Promise.all(waiting)) {
+			assert.ok(outcome instanceof GuiError);
+			assert.equal(outcome.status, 502);
+			assert.deepEqual(outcome.said, { code: "pi.stopped", params: {} });
+		}
 		assert.equal(run.read().filter((line) => line.type === "get_messages").length, 32);
 	});
 	it("decodes UTF-8 split across chunks and cancels pending questions at shutdown", async () => {

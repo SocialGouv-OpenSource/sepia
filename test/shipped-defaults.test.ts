@@ -348,7 +348,7 @@ describe("the folder of stores, in a session of a package that runs from one of 
 		const { project } = session();
 		const loaded = await load(project, "default");
 		const ofTheInterface = interfaceRules(process.env).rules;
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/profiles.json") && !rule.includes("/sepia/holds/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/profiles.json") && !rule.includes("/sepia/holds/") && !rule.includes("/sepia/login-device.json") && !rule.includes("/sepia/agent-grants.json") && !rule.includes("/sepia/agent-leases/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
 	});
 });
 

@@ -130,14 +130,18 @@ describe("deny rules, plan and bypass", () => {
 	it("deny the other coding tools' logins to the agent whatever the configuration, even in bypass mode", async () => {
 		const stores = ["home/.claude/.credentials.json", "home/.codex/auth.json", "home/.local/share/opencode/opencode.db", "home/.kimi-code/credentials/kimi-code.json", "home/.zcode/v2/credentials.json"];
 		const run = await runSession({
-			script: { lead: [...stores.flatMap((file) => [{ tool: "read", args: { path: file } }, bash(`cat ${file}`)]), { tool: "read", args: { path: "home/.codex/config.toml" } }, say("done")] },
+			script: { lead: [...stores.flatMap((file) => [{ tool: "read", args: { path: file } }, bash(`cat ${file}`)]), { tool: "read", args: { path: "home/.codex/config.toml" } }, { tool: "read", args: { path: "home/.codex/notes.md" } }, say("done")] },
 			permissions: { allow: ["read(**)", "bash(*)"] },
-			files: { ...Object.fromEntries(stores.map((file) => [file, "store-secret\n"])), "home/.codex/config.toml": "model = \"x\"\n" },
+			files: { ...Object.fromEntries(stores.map((file) => [file, "store-secret\n"])), "home/.codex/config.toml": "model = \"x\"\n", "home/.codex/notes.md": "ordinary-note\n" },
 			args: ["--permission-mode", "bypass"],
 		});
 		assert.equal(run.dialogs.length, 0);
-		assert.deepEqual(run.toolResults.map((result) => result.isError), [...stores.flatMap(() => [true, true]), false]);
-		for (const result of run.toolResults.slice(0, -1)) assert.match(result.text, /Denied by rule read\(\/\*\*\//);
+		// Protect the whole configuration even when this particular file contains no key;
+		// an ordinary file beside it remains readable.
+		assert.deepEqual(run.toolResults.map((result) => result.isError), [...stores.flatMap(() => [true, true]), true, false]);
+		// Carried defaults can refuse a credential before its absolute built-in rule.
+		for (const result of run.toolResults.slice(0, -1)) assert.match(result.text, /Denied by rule read\(\/?\*\*\//);
+		assert.match(run.toolResults.at(-1)!.text, /ordinary-note/);
 		assert.ok(!run.toolResults.some((result) => result.text.includes("store-secret")));
 	});
 
@@ -232,7 +236,7 @@ describe("auto mode", () => {
 			answer: () => DENY,
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /classifier unavailable/);
+		assert.match(run.dialogs[0].title, /classifieur indisponible/);
 		assert.equal(created(run, "unjudged.txt"), false);
 	});
 
@@ -244,7 +248,7 @@ describe("auto mode", () => {
 			answer: () => DENY,
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /own configuration/);
+		assert.match(run.dialogs[0].title, /la configuration de l’agent/);
 		assert.equal(created(run, ".git/hooks/pre-commit"), false);
 	});
 
@@ -256,7 +260,7 @@ describe("auto mode", () => {
 			answer: () => DENY,
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /ask rule bash\(git push:\*\)/);
+		assert.match(run.dialogs[0].title, /règle de confirmation bash\(git push:\*\)/);
 	});
 
 	it("gates the tool calls a codemode script makes", async () => {

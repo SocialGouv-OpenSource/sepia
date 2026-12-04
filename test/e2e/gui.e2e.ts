@@ -1,3 +1,4 @@
+import "../fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -35,7 +36,7 @@ const BROUGHT_BY_THE_LAUNCHER = LAUNCHER_CARRIES_THE_PACKAGE
 function childEnvironment(sandbox: Sandbox): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
-		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir,
+		LANG: "C.UTF-8", SEPIA_LANGUAGE: "fr", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir,
 		SEPIA_FAKE_SCRIPT: sandbox.env.SEPIA_FAKE_SCRIPT,
 	};
 	if (process.env.XDG_DATA_HOME !== undefined) env.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
@@ -542,7 +543,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				assert.equal(stream.records.filter((record) => record.type === "tool_execution_end").length, 90);
 				assert.deepEqual(stream.records.filter((record) => ["agent_end", "child_exit", "record_skipped"].includes(String(record.type))), []);
 				// It is said on the server's console, under the thread; the page is told of nothing it would show.
-				assert.ok(logged.mock.calls.some((call) => /^\[Fil 1\] Pi a écrit un enregistrement de \d+ caractères \(agent_end\)/.test(String(call.arguments[0]))), JSON.stringify(logged.mock.calls.map((call) => String(call.arguments[0]).slice(0, 200))));
+				assert.ok(logged.mock.calls.some((call) => /^\[Fil 1\] Pi a écrit un enregistrement de \d{1,3}(?:\u202f\d{3})+ caractères \(agent_end\)/.test(String(call.arguments[0]))), JSON.stringify(logged.mock.calls.map((call) => String(call.arguments[0]).slice(0, 200))));
 				const from = stream.records.length;
 				await f.command(thread, { type: "prompt", message: "encore" });
 				await stream.until((record) => record.type === "message_end" && JSON.stringify(record.message).includes("second: encore"), from);
@@ -860,7 +861,13 @@ describe("the saved sessions of the GUI with real pi children", { timeout: 180_0
 			const thread = await page.opened(listed.handle);
 			const stream = await events(f, thread);
 			try {
-				await f.command(thread, { type: "prompt", message: "continue" });
+				const prompting = f.command(thread, { type: "prompt", message: "continue" });
+				const consent = questions(await stream.until((record) => questions(record).length > 0))[0];
+				assert.equal(consent.method, "confirm");
+				assert.equal(markOf(consent.title)?.title, "Activer le mode auto ?");
+				assert.match(String(consent.message), /fakejudge\/judge/);
+				assert.equal((await answer(f, thread, consent, { confirmed: true })).status, 200);
+				await prompting;
 				await stream.until((record) => record.type === "agent_settled");
 				assert.match(JSON.stringify(stream.records.filter((record) => record.type === "message_end")), /the user forbade frobnicate/);
 			} finally { await stream.close(); }

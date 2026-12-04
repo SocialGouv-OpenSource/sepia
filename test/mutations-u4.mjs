@@ -83,8 +83,8 @@ export const mutations = [
 	{
 		"name": "U4 new session requests omit the page language",
 		"file": "gui/page/threads.js",
-		"find": "{ ...choice, language: language() }",
-		"replace": "choice",
+		"find": "{ ...choice, ...profile, language: language() }",
+		"replace": "{ ...choice, ...profile }",
 		"expect": "a page sends its resolved language for a new child, a resumed child and the snapshot of an existing thread",
 		"tests": [
 			"test/extension-language.test.ts"

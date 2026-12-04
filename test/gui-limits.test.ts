@@ -19,6 +19,9 @@ import { check, EVENTS_SNAPSHOT_GAINS } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
 
+// The server console in these probes uses English; the wire assertions remain language-neutral.
+process.env.SEPIA_LANGUAGE = "en";
+
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 const PROOF = JSON.stringify({ id: "gui-1", type: "response", command: "get_commands", success: true, data: { commands: [{ name: "permissions", sourceInfo: { path: permissions } }] } });
 
@@ -347,9 +350,9 @@ describe("the bounds of the GUI's server", () => {
 			while (!snapshot.includes("\n")) { const chunk = await again.read(); if (chunk.done) break; snapshot += chunk.value; }
 			await again.cancel();
 			assert.deepEqual((JSON.parse(snapshot.split("\n")[0]).events as Record<string, unknown>[]).map((record) => record.type), ["record_skipped", "message_end"]);
-			assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0]).replace(/ : .*/, "")), [
-				`[Fil 1] Pi a écrit un enregistrement de ${4 * 1024 * 1024 + 1} caractères (agent_end), plus qu’un fil n’en lit (${4 * 1024 * 1024})`,
-				`[Fil 1] Pi a écrit un enregistrement de ${4 * 1024 * 1024 + 1} caractères (message_end), plus qu’un fil n’en lit (${4 * 1024 * 1024})`,
+			assert.deepEqual(logged.mock.calls.map((call) => String(call.arguments[0])), [
+				"[Thread 1] Pi wrote a record of 4,194,305 characters (agent_end), more than a thread reads (4,194,304): it was ignored.",
+				"[Thread 1] Pi wrote a record of 4,194,305 characters (message_end), more than a thread reads (4,194,304): it was ignored.",
 			]);
 		} finally { await g.close(); }
 	});

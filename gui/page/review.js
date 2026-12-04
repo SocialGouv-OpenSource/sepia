@@ -25,6 +25,7 @@ import { headOf, MAX_CHANGES, MAX_DIFF_ROWS, MAX_CALL_FILES, MAX_VIEW_CHARS, MAX
 import { changesAre } from "/atelier.js";
 import { $, make, set } from "/dom.js";
 import { putCode, putText } from "/text.js";
+import { questionWords } from "/question-presentation.js";
 
 /** The sign of each kind of row of a question's diff, written in front of its text. */
 const SIGNS = Object.freeze({ same: " ", del: "-", add: "+" });
@@ -90,14 +91,15 @@ function linesOf(text) {
  * otherwise its text, and for a change of more than MAX_DIFF_ROWS lines its text without its mark.
  */
 export function questionText(request) {
+	const words = questionWords(request);
 	const own = ownTitle(request);
-	if (own === undefined) return [make("h3", {}, request.title)];
-	const title = make("h3", {}, own);
+	if (own === undefined) return [make("h3", {}, words?.title ?? request.title)];
+	const title = make("h3", {}, words?.title ?? own);
 	// A write's content is all new: pi's write gives no diff, and the page reads no file.
 	const parts = change.tool === "edit" ? change.edits.map(replaced) : [change.content.split("\n").map((text) => ["add", text])];
 	const rows = parts.reduce((sum, part) => sum + part.length, 0);
 	if (rows > MAX_DIFF_ROWS) return [title, make("p", { class: "note" }, t("review.tooLong", { count: rows }))];
-	const elements = [make("h3", {}, change.head)];
+	const elements = [make("h3", {}, words?.head ?? change.head)];
 	// The replacements, whole, each in a block of its own: a row a line, its sign in front of it and its number beside it (the style counts the lines of each text).
 	const well = make("div", { class: "diffs" });
 	parts.forEach((part, index) => {
@@ -111,7 +113,8 @@ export function questionText(request) {
 		well.append(block);
 	});
 	elements.push(well);
-	if (change.foot !== "") elements.push(make("p", { class: "rule" }, change.foot.replace(/^\n+/, "")));
+	const foot = words?.foot ?? change.foot;
+	if (foot !== "") elements.push(make("p", { class: "rule" }, foot.replace(/^\n+/, "")));
 	return elements;
 }
 

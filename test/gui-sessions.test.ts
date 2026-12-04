@@ -3,6 +3,7 @@
  * of it (a listing, a session opened by its handle, the history of one resumed), and the threads
  * that resume, hold and fork a session, with children that act as pi does.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -342,7 +343,7 @@ describe("the history of a resumed session", () => {
 		assert.deepEqual(history.records, [
 			{ type: "message_end", message: { role: "user", content: [{ type: "text", text: "regarde" }, { type: "image", omitted: true, bytes: 3000 }], timestamp: 1 } },
 			{ type: "message_end", message: { role: "assistant", content: "vu", timestamp: 1 } },
-			{ type: "message_end", message: { role: "custom", customType: "sepia-agent-result", content: "rapport" } },
+			{ type: "message_end", message: { role: "custom", customType: "sepia-agent-result", content: "rapport", details: { name: "scout" } } },
 			{ type: "message_end", message: { role: "user", content: "la branche suivie", timestamp: 1 } },
 		]);
 		assert.doesNotMatch(JSON.stringify(history), /AQEB|system prompt/);

@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 /**
  * A session whose permission checks could not be set up. pi goes on when a handler of
  * `session_start` throws, so the session would run with the state the extension was created

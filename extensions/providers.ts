@@ -19,6 +19,7 @@
  * is written here: the message of the failure itself quotes the address, the key or the reply.
  */
 
+import { text as p, joined, type Value } from "./shared/presentation.ts";
 import { tr } from "./shared/words.ts";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { sessionProfiles } from "./shared/session-profile-extension.ts";
@@ -37,12 +38,12 @@ const KEY_SOURCES = ["env", "login", "none"] as const;
  */
 export const PROVIDER_LABELS = {
 	apis: {
-		"openai-completions": tr("ext.apiChat"),
-		"openai-responses": tr("ext.apiResponses"),
-		"anthropic-messages": tr("ext.apiAnthropic"),
-		"google-generative-ai": tr("ext.apiGoogle"),
-	} as Record<(typeof APIS)[number], string>,
-	keys: { env: tr("ext.keyEnv"), login: tr("ext.keyLogin"), none: tr("ext.keyNone") } as Record<(typeof KEY_SOURCES)[number], string>,
+		"openai-completions": p("dialog.apiChat"),
+		"openai-responses": p("dialog.apiResponses"),
+		"anthropic-messages": p("dialog.apiAnthropic"),
+		"google-generative-ai": p("dialog.apiGoogle"),
+	} as Record<(typeof APIS)[number], Value>,
+	keys: { env: p("dialog.keyEnv"), login: p("dialog.keyLogin"), none: p("dialog.keyNone") } as Record<(typeof KEY_SOURCES)[number], Value>,
 };
 
 /**
@@ -57,56 +58,56 @@ function withoutQuotedText(error: unknown): string {
 }
 
 /** Said of a models.json that cannot be read: what the reader says of it is a fixed code, and the file may hold a key. */
-const UNREADABLE = tr("ext.modelsUnreadable");
+const UNREADABLE = p("dialog.modelsUnreadable");
 
 /** Said instead of writing a file whose comments the writing would lose. */
-const KEEPS_ITS_COMMENTS = tr("ext.modelsComments");
+const KEEPS_ITS_COMMENTS = p("dialog.modelsComments");
 
 /** What a refusal of the writer is said as: nothing of the file nor of an exception is quoted. */
-function notWritten(refusal: Refusal): string {
+function notWritten(refusal: Refusal): Value {
 	switch (refusal) {
 		case "conflict":
-			return tr("ext.modelsConflict");
+			return p("dialog.modelsConflict");
 		case "comments":
 			return KEEPS_ITS_COMMENTS;
 		case "unreadable":
 			return UNREADABLE;
 		case "locked":
-			return tr("ext.modelsLocked");
+			return p("dialog.modelsLocked");
 		case "unknownProvider":
-			return tr("ext.modelsGone");
+			return p("dialog.modelsGone");
 		default:
-			return tr("ext.modelsWriteFailed");
+			return p("dialog.modelsWriteFailed");
 	}
 }
 
 /** What is said of a discovery that gave no models: the endpoint by its place, never a word of the answer nor of an exception. */
-function failureSaid(found: DiscoveryFailure, keyVariable: string | undefined): string {
+function failureSaid(found: DiscoveryFailure, keyVariable: string | undefined): Value {
 	const { endpoint } = found;
 	switch (found.failure) {
 		case "unreachable":
-			return tr("ext.endpointUnreachable", { endpoint, kind: found.kind });
+			return p("dialog.endpointUnreachable", { endpoint, kind: found.kind });
 		case "redirect":
-			return tr("ext.endpointRedirect", { endpoint, location: found.location === null ? "" : tr("ext.redirectTo", { location: found.location }) });
+			return p("dialog.endpointRedirect", { endpoint, location: found.location === null ? "" : p("dialog.redirectTo", { location: found.location }) });
 		case "status":
-			return tr("ext.endpointStatus", { endpoint, status: String(found.status) });
+			return p("dialog.endpointStatus", { endpoint, status: String(found.status) });
 		case "notJson":
-			return tr("ext.endpointNotJson", { endpoint });
+			return p("dialog.endpointNotJson", { endpoint });
 		case "badKey":
 			// The one value of the headers that is not written here is the key.
-			return tr("ext.endpointBadKey", { variable: keyVariable });
+			return p("dialog.endpointBadKey", { variable: keyVariable ?? "undefined" });
 		case "forbidden":
-			return tr("ext.endpointForbidden", { endpoint });
+			return p("dialog.endpointForbidden", { endpoint });
 		case "unresolved":
-			return tr("ext.endpointUnresolved", { endpoint });
+			return p("dialog.endpointUnresolved", { endpoint });
 		case "keyInClear":
-			return tr("ext.endpointClear", { endpoint });
+			return p("dialog.endpointClear", { endpoint });
 		case "slow":
-			return tr("ext.endpointSlow", { endpoint, seconds: DISCOVERY_MS / 1000 });
+			return p("dialog.endpointSlow", { endpoint, seconds: DISCOVERY_MS / 1000 });
 		case "tooLarge":
-			return tr("ext.endpointLarge", { endpoint, size: DISCOVERY_BYTES >> 20 });
+			return p("dialog.endpointLarge", { endpoint, size: DISCOVERY_BYTES >> 20 });
 		default:
-			return tr("ext.badAddress");
+			return p("dialog.badAddress");
 	}
 }
 
@@ -121,14 +122,14 @@ export default function (pi: ExtensionAPI) {
 	async function availableModels(ctx: ExtensionCommandContext) {
 		await ctx.modelRegistry.refresh({ allowNetwork: false });
 		const error = ctx.modelRegistry.getError();
-		if (error) notify(ctx, tr("ext.modelsError", { detail: withoutQuotedText(error) }), "error");
+		if (error) notify(ctx, p("dialog.modelsError", { detail: withoutQuotedText(error) }), "error");
 		return ctx.modelRegistry.getAvailable();
 	}
 
 	async function switchModel(ctx: ExtensionCommandContext, ui: Dialogs, target: string): Promise<void> {
 		const available = await availableModels(ctx);
 		if (available.length === 0) {
-			notify(ctx, tr("ext.noCredentials"), "warning");
+			notify(ctx, p("dialog.noCredentials"), "warning");
 			return;
 		}
 		const providers = [...new Set(available.map((model) => model.provider))].sort();
@@ -139,34 +140,34 @@ export default function (pi: ExtensionAPI) {
 		if (!provider) {
 			const labels = providers.map((name) => {
 				const count = available.filter((model) => model.provider === name).length;
-				return tr("ext.providerModels", { provider: name, count, current: name === ctx.model?.provider ? tr("ext.current") : "" });
+				return p("dialog.providerModels", { provider: name, count, current: name === ctx.model?.provider ? p("dialog.current") : "" });
 			});
-			const place = await ui.choose(tr("ext.provider"), labels);
+			const place = await ui.choose(p("dialog.provider"), labels);
 			if (place === undefined) return;
 			provider = providers[place];
 		} else if (!providers.includes(provider)) {
-			notify(ctx, tr("ext.providerUnknown", { providers: providers.join(", ") }), "error");
+			notify(ctx, p("dialog.providerUnknown", { providers: providers.join(", ") }), "error");
 			return;
 		}
 
 		const models = available.filter((model) => model.provider === provider);
 		let model = modelId ? models.find((candidate) => candidate.id === modelId) : undefined;
 		if (modelId && !model) {
-			notify(ctx, tr("ext.modelUnknown", { provider, models: models.map(candidate => candidate.id).join(", ") }), "error");
+			notify(ctx, p("dialog.modelUnknown", { provider, models: models.map(candidate => candidate.id).join(", ") }), "error");
 			return;
 		}
 		if (!model) {
 			const labels = models.map((candidate) => {
 				const name = candidate.name && candidate.name !== candidate.id ? ` — ${candidate.name}` : "";
-				const current = candidate.provider === ctx.model?.provider && candidate.id === ctx.model?.id ? tr("ext.current") : "";
-				return `${candidate.id}${name}${current}`;
+				const current = candidate.provider === ctx.model?.provider && candidate.id === ctx.model?.id ? p("dialog.current") : "";
+				return joined([candidate.id, name, current]);
 			});
-			const place = await ui.choose(tr("ext.modelOf", { provider }), labels);
+			const place = await ui.choose(p("dialog.modelOf", { provider }), labels);
 			if (place === undefined) return;
 			model = models[place];
 		}
-		if (await pi.setModel(model)) notify(ctx, tr("ext.modelActive", { model: `${model.provider}/${model.id}` }), "info");
-		else notify(ctx, tr("ext.modelMissingCredentials", { model: `${model.provider}/${model.id}` }), "error");
+		if (await pi.setModel(model)) notify(ctx, p("dialog.modelActive", { model: `${model.provider}/${model.id}` }), "info");
+		else notify(ctx, p("dialog.modelMissingCredentials", { model: `${model.provider}/${model.id}` }), "error");
 	}
 
 	/** models.json as it stands, or undefined once what keeps it from being written is said. */
@@ -189,38 +190,38 @@ export default function (pi: ExtensionAPI) {
 		const read = modelsToChange(ctx);
 		if (read === undefined) return;
 
-		const id = (await ui.input(tr("ext.providerId"), tr("ext.providerExample")))?.trim();
+		const id = (await ui.input(p("dialog.providerId"), p("dialog.providerExample")))?.trim();
 		if (!id) return;
 		if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
-			notify(ctx, tr("ext.providerIdInvalid"), "error");
+			notify(ctx, p("dialog.providerIdInvalid"), "error");
 			return;
 		}
-		if (read.content.providers?.[id] && !(await ui.confirm(tr("ext.providerReplace", { id }), tr("ext.providerDefined", { file })))) return;
+		if (read.content.providers?.[id] && !(await ui.confirm(p("dialog.providerReplace", { id }), p("dialog.providerDefined", { file })))) return;
 
-		const name = (await ui.input(tr("ext.displayName"), id))?.trim() || id;
-		const baseUrl = (await ui.input(tr("ext.baseUrl"), "https://api.example.com/v1"))?.trim();
+		const name = (await ui.input(p("dialog.displayName"), id))?.trim() || id;
+		const baseUrl = (await ui.input(p("dialog.baseUrl"), "https://api.example.com/v1"))?.trim();
 		if (!baseUrl) return;
 		if (!isPlainEndpoint(baseUrl)) {
 			// Whatever stands in the way, the address is not repeated: it may hold a key, before the host or as a parameter.
-			notify(ctx, tr("ext.urlInvalid"), "error");
+			notify(ctx, p("dialog.urlInvalid"), "error");
 			return;
 		}
 
-		const apiPlace = await ui.choose(tr("ext.endpointApi"), APIS.map((name) => PROVIDER_LABELS.apis[name]));
+		const apiPlace = await ui.choose(p("dialog.endpointApi"), APIS.map((name) => PROVIDER_LABELS.apis[name]));
 		if (apiPlace === undefined) return;
 		const api = APIS[apiPlace];
 
-		const keyPlace = await ui.choose(tr("ext.keySource"), KEY_SOURCES.map((source) => PROVIDER_LABELS.keys[source]));
+		const keyPlace = await ui.choose(p("dialog.keySource"), KEY_SOURCES.map((source) => PROVIDER_LABELS.keys[source]));
 		if (keyPlace === undefined) return;
 		const keyChoice = KEY_SOURCES[keyPlace];
 		let keyVariable: string | undefined;
 		if (keyChoice === "env") {
 			// An identifier may start with a digit, the name of a variable may not.
 			const suggested = `${/^\d/.test(id) ? "_" : ""}${id.toUpperCase().replace(/-/g, "_")}_API_KEY`;
-			keyVariable = (await ui.input(tr("ext.envName"), suggested))?.trim() || suggested;
+			keyVariable = (await ui.input(p("dialog.envName"), suggested))?.trim() || suggested;
 			if (!VARIABLE_NAME.test(keyVariable)) {
 				// What was typed may be the key itself: it is neither written nor shown.
-				notify(ctx, tr("ext.envInvalid", { suggested }), "error");
+				notify(ctx, p("dialog.envInvalid", { suggested }), "error");
 				return;
 			}
 		}
@@ -230,25 +231,25 @@ export default function (pi: ExtensionAPI) {
 		const found = await discoverModels({ baseUrl, api, key: key || undefined });
 		const discovered = "failure" in found ? [] : found.models.map((model) => model.id);
 		// What is said of a failure is written here, from its kind.
-		if ("failure" in found) notify(ctx, tr("ext.discoveryFailed", { reason: failureSaid(found, keyVariable) }), "warning");
+		if ("failure" in found) notify(ctx, p("dialog.discoveryFailed", { reason: failureSaid(found, keyVariable) }), "warning");
 		const edited = await ui.editor(
-			tr("ext.modelsEditor", {}),
+			p("dialog.modelsEditor", {}),
 			discovered.join("\n"),
 		);
 		const modelIds = [...new Set((edited ?? "").split("\n").map((line) => line.trim()).filter(Boolean))];
 		if (modelIds.length === 0) {
-			notify(ctx, tr("ext.noModels"), "warning");
+			notify(ctx, p("dialog.noModels"), "warning");
 			return;
 		}
 
-		const windowAnswer = (await ui.input(tr("ext.contextWindow"), "128000"))?.trim() || "128000";
+		const windowAnswer = (await ui.input(p("dialog.contextWindow"), "128000"))?.trim() || "128000";
 		const contextWindow = Number.parseInt(windowAnswer, 10);
 		if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
-			notify(ctx, tr("ext.contextInvalid"), "error");
+			notify(ctx, p("dialog.contextInvalid"), "error");
 			return;
 		}
-		const reasoning = await ui.confirm(tr("ext.reasoning"), tr("ext.reasoningQuestion"));
-		const images = await ui.confirm(tr("ext.images"), tr("ext.imagesQuestion"));
+		const reasoning = await ui.confirm(p("dialog.reasoning"), p("dialog.reasoningQuestion"));
+		const images = await ui.confirm(p("dialog.images"), p("dialog.imagesQuestion"));
 
 		const saved = await saveProvider(getAgentDir(), {
 			id,
@@ -268,11 +269,11 @@ export default function (pi: ExtensionAPI) {
 
 		const next =
 			keyChoice === "login"
-				? tr("ext.providerLogin", { id })
+				? p("dialog.providerLogin", { id })
 				: keyVariable && !process.env[keyVariable]
-					? tr("ext.providerExport", { variable: keyVariable })
-					: tr("ext.providerChoose", { id });
-		notify(ctx, tr("ext.providerSaved", { id, file, count: modelIds.length, next }), "info");
+					? p("dialog.providerExport", { variable: keyVariable ?? "undefined" })
+					: p("dialog.providerChoose", { id });
+		notify(ctx, p("dialog.providerSaved", { id, file, count: modelIds.length, next }), "info");
 	}
 
 	async function removeProvider(ctx: ExtensionCommandContext, ui: Dialogs, requested: string): Promise<void> {
@@ -281,40 +282,40 @@ export default function (pi: ExtensionAPI) {
 		if (read === undefined) return;
 		const ids = Object.keys(read.content.providers ?? {});
 		if (ids.length === 0) {
-			notify(ctx, tr("ext.noCustom", { file }), "info");
+			notify(ctx, p("dialog.noCustom", { file }), "info");
 			return;
 		}
-		const id = requested || (await ui.select(tr("ext.removeProvider"), ids));
+		const id = requested || (await ui.select(p("dialog.removeProvider"), ids));
 		if (!id) return;
 		if (!ids.includes(id)) {
-			notify(ctx, tr("ext.providerNotDefined", { file, ids: ids.join(", ") }), "error");
+			notify(ctx, p("dialog.providerNotDefined", { file, ids: ids.join(", ") }), "error");
 			return;
 		}
-		if (!(await ui.confirm(tr("ext.providerDelete", { id }), tr("ext.providerDeleteNote", { file })))) return;
+		if (!(await ui.confirm(p("dialog.providerDelete", { id }), p("dialog.providerDeleteNote", { file })))) return;
 		const removed = await removeStored(getAgentDir(), { id, expected: read.revision });
 		if (!removed.ok) {
 			notify(ctx, notWritten(removed.refused), "error");
 			return;
 		}
-		notify(ctx, tr("ext.providerDeleted", { id }), "info");
+		notify(ctx, p("dialog.providerDeleted", { id }), "info");
 	}
 
 	async function listProviders(ctx: ExtensionCommandContext): Promise<void> {
 		const available = await availableModels(ctx);
 		const lines = [...new Set(available.map((model) => model.provider))].sort().map((provider) => {
 			const count = available.filter((model) => model.provider === provider).length;
-			return `  ${tr("ext.providerModels", { provider, count, current: "" })}`;
+			return joined(["  ", p("dialog.providerModels", { provider, count, current: "" })]);
 		});
 		const read = readModels(getAgentDir());
 		const custom = "refused" in read ? [] : Object.keys(read.content.providers ?? {});
-		if ("refused" in read) lines.push(tr("ext.modelsUnreadableShort"));
+		if ("refused" in read) lines.push(p("dialog.modelsUnreadableShort"));
 		notify(ctx, 
-			[
-				tr("ext.modelActive", { model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : tr("ext.none") }),
-				tr("ext.providersAuthenticated", { count: lines.length }),
-				...(lines.length ? lines : [tr("ext.noneLogin")]),
-				tr("ext.customEndpoints", { providers: custom.join(", ") || tr("ext.none") }),
-			].join("\n"),
+			joined([
+				p("dialog.modelActive", { model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : p("dialog.none") }),
+				p("dialog.providersAuthenticated", { count: lines.length }),
+				...(lines.length ? lines : [p("dialog.noneLogin")]),
+				p("dialog.customEndpoints", { providers: custom.join(", ") || p("dialog.none") }),
+			], "\n"),
 			"info",
 		);
 	}

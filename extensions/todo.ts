@@ -1,3 +1,4 @@
+import { text as p } from "./shared/presentation.ts";
 /**
  * Task list: the agent keeps its plan in a `todo` tool, the user sees it above the editor.
  *
@@ -122,7 +123,7 @@ export default function (pi: ExtensionAPI) {
 		description: "Afficher la liste de tâches de l'agent",
 		handler: async (_args, ctx) => {
 			const lines = todos.map(lineOf);
-			notify(ctx, lines.length > 0 ? lines.join("\n") : tr("ext.noTasks"), "info");
+			notify(ctx, lines.length > 0 ? lines.join("\n") : p("dialog.noTasks"), "info");
 		},
 	});
 }

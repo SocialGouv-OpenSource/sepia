@@ -1,5 +1,13 @@
 /** U4 carrier: language selection, error identity and unchanged wire protocol. */
 export const mutations = [
+{
+  "name": "u4-store display cap drops hidden causes",
+  "file": "carrier/main.go",
+  "find": "causes = append(causes, hidden.what)",
+  "replace": "_ = hidden",
+  "expect": "TestStoreRefusalKeepsAllCausesWhileBoundingPrintedDetails",
+  "runner": "go"
+},
   {
     "name": "u4-carrier catalogue is not registered",
     "file": "carrier/instance/words.go",

@@ -29,7 +29,7 @@ function nativeSources(folder: URL): string[] {
 		return entry.isDirectory() ? nativeSources(file) : entry.name.endsWith(".ts") ? [readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")] : [];
 	});
 }
-const keysAskedNatively = (source: string): string[] => [...source.matchAll(/\btr\("([a-z]+(?:\.[A-Za-z0-9_]+)+)"/g)].map(match => match[1]);
+const keysAskedNatively = (source: string): string[] => [...source.matchAll(/\btr\("([a-z]+(?:\.[A-Za-z0-9_]+)+)"/g), ...source.matchAll(/["'`]((?:reason|dialog)(?:\.[A-Za-z0-9_]+)+)["'`]/g)].map(match => match[1]);
 /** The texts of an entry: a text, or its forms. */
 const textsOf = (entry: string | Readonly<Record<string, string>>): string[] => (typeof entry === "string" ? [entry] : Object.values(entry));
 /** The placeholders an entry holds, every form of it. */

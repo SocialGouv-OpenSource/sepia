@@ -303,6 +303,38 @@ describe("the lock of a file of the agent directory", () => {
 
 	it("keeps the module and pi's own AuthStorage from losing each other's keys", { timeout: 180_000 }, async () => {
 		const agentDir = agentDirectory();
+		const auth = path.join(agentDir, "auth.json");
+		const heldStorage = AuthStorage.create(auth);
+		const expected = revisionOf(agentDir);
+		let entered!: () => void;
+		let release!: () => void;
+		const inside = new Promise<void>((resolve) => { entered = resolve; });
+		const continuePi = new Promise<void>((resolve) => { release = resolve; });
+		// Hold pi after its read, so an unlocked writer cannot pass just because the
+		// scheduler ran the competing processes one after another.
+		const piWrite = heldStorage.modify("held-pi", async () => {
+			entered();
+			await continuePi;
+			return { type: "api_key", key: "key-held-pi" };
+		});
+		let ourWrite: ReturnType<typeof saveProvider> | undefined;
+		try {
+			await Promise.race([inside, piWrite.then(() => { throw new Error("pi finished before entering its held write"); })]);
+			ourWrite = saveProvider(agentDir, { id: "held-module", expected, credential: "key-held-module" });
+			void ourWrite.catch(() => {}); // Observe an early rejection until the join below.
+			// Run the module's queued work while pi still owns the file's real lock.
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			assert.deepEqual(JSON.parse(readFileSync(auth, "utf8")), {}, "the module must not write while pi holds auth.json");
+		} finally {
+			release();
+			await Promise.allSettled([piWrite, ...(ourWrite === undefined ? [] : [ourWrite])]);
+		}
+		await piWrite;
+		assert.ok(ourWrite);
+		assert.equal((await ourWrite).ok, true);
+		const afterHeldWrite = AuthStorage.create(auth);
+		assert.deepEqual(await afterHeldWrite.read("held-pi"), { type: "api_key", key: "key-held-pi" });
+		assert.deepEqual(await afterHeldWrite.read("held-module"), { type: "api_key", key: "key-held-module" });
 		await writersAtOnce(agentDir, [
 			{ kind: "credential", prefix: "ours", count: 30 },
 			{ kind: "pi-auth", prefix: "pis", count: 30 },

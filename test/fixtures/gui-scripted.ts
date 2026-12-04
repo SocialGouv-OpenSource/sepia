@@ -11,9 +11,10 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
-import { PAGE } from "../../gui/server.ts";
+import { PAGE, ROUTES } from "../../gui/server.ts";
 import { CSP } from "../../gui/security.ts";
 import { CHANGE_KEY, changeMark, publishedChange } from "../../extensions/shared/change.ts";
+import { answers } from "./gui-l9a-api.ts";
 
 export const now = Date.now();
 const min = 60_000;
@@ -151,6 +152,7 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			response.writeHead(200, { "Content-Type": asset.type }).end(asset.strip ? stripTypeScriptTypes(text) : text);
 			return;
 		}
+		if (!ROUTES.has(route)) { response.writeHead(404).end(); return; }
 		const send = (body: unknown, open = false) => {
 			response.writeHead(200, { "Content-Type": open ? "application/x-ndjson" : "application/json" });
 			if (open) response.write(`${JSON.stringify(body)}\n`); else response.end(JSON.stringify(body));
@@ -165,6 +167,11 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : typeof asked.query === "string" && asked.query !== "" ? found : sessions);
 			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false, kept: false });
 			else if (route === "/api/about") send({ sepia: "0.1.0", pi: "1.5.2", license: "MIT" });
+			// Public synthetic projections only: no credential, provider request or login occurs.
+			else if (route === "/api/providers") send(answers.providers);
+			else if (route === "/api/providers/catalog") send(answers.providerCatalog);
+			else if (route === "/api/profiles") send({ profiles: [], defaultId: null, writable: true, notices: [] });
+			else if (route === "/api/grants/list") send({ revision: 0, grants: [] });
 			else if (route === "/api/events") send(empty
 				? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false, ...ofTheThread }
 				: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false, ...ofTheThread }, true);

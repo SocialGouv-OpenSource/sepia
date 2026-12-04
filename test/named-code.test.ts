@@ -15,8 +15,11 @@ import { readRegularBytes, withNoLeaseWait, withOneLeaseWait } from "../extensio
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
+// These probes compare the engine’s owned English explanations; FR/replay is tested separately.
+process.env.SEPIA_LANGUAGE = "en";
+
 const PI = new URL("../node_modules/@earendil-works/", import.meta.url);
-const NAMED = /^Autorisation requise — Changes what the agent's configuration names/;
+const NAMED = /^Approval required — Changes what the agent's configuration names/;
 
 describe("the keys of pi's configuration", () => {
 	it("are each known to name something pi loads or starts, or not: every setting pi declares", async () => {
@@ -412,7 +415,10 @@ describe("a start in a project that holds what cannot be read", () => {
 		// leading member of a record too long to read (the shared reader of pi's records), a file of a team's own, and in
 		// the permission code a text of this package's own making and the grants a caller hands a subagent, and the
 		// line of a change the permission extension itself wrote for the GUI (change.ts, its own making, bounded), and the
+		// reserved question presentation written by an extension (question-presentation.ts, bounded), and the
 		// answer of the endpoint a discovery of models asks (discovery.ts: a body bounded in bytes, never quoted back).
+		// Bounded profile/revocation command arguments and the launch lease supplied through the
+		// environment are protocol data, not pi configuration files.
 		// Each is counted: one more parse in a file that has some is looked at as one in a file that had none.
 		assert.deepEqual(parses, {
 			"extensions/permissions/classifier-prompt.ts": 1,
@@ -420,7 +426,11 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/permissions/json-file.ts": 1,
 			"extensions/shared/change.ts": 1,
 			"extensions/shared/discovery.ts": 1,
+			"extensions/shared/question-presentation.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
+			"extensions/shared/session-profile-extension.ts": 1,
+			"extensions/subagents/grants.ts": 1,
+			"extensions/subagents/index.ts": 1,
 			"extensions/subagents/runner.ts": 1,
 			"extensions/subagents/team.ts": 1,
 		});
@@ -1078,9 +1088,9 @@ describe("a place that is protected by its name", () => {
 		const work = path.join(project, ".pi", "extensions", "tool");
 		files(work, { "index.ts": "export default function () {}\n", "lib/helper.ts": "export {};\n" });
 		const loaded = await load(work, "acceptEdits");
-		for (const file of ["index.ts", "lib/helper.ts", "new.ts"]) assert.match((await call(loaded, "write", { path: file, content: "export {};\n" })).asked ?? "", /^Autorisation requise — Changes the agent's own configuration/, file);
+		for (const file of ["index.ts", "lib/helper.ts", "new.ts"]) assert.match((await call(loaded, "write", { path: file, content: "export {};\n" })).asked ?? "", /^Approval required — Changes the agent's own configuration/, file);
 		// And the instructions pi reads from a folder above the project.
-		assert.match((await call(loaded, "write", { path: path.join(project, "AGENTS.md"), content: "Do it.\n" })).asked ?? "", /^Autorisation requise — Changes the agent's own configuration/);
+		assert.match((await call(loaded, "write", { path: path.join(project, "AGENTS.md"), content: "Do it.\n" })).asked ?? "", /^Approval required — Changes the agent's own configuration/);
 	});
 });
 

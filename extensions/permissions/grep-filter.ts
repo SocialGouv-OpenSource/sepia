@@ -217,12 +217,11 @@ export interface Limits {
 
 /**
  * As many entries judged as pi's find returns names when it is given no limit, which is the
- * most of its search tools. The work of the rules is a third of a second of their matcher on
- * a machine that does nothing else: 1000 entries under the rules a session starts with and a
- * hundred more as people write them, two dozen entries at most under a megabyte of rules
- * built to cost.
+ * most of its search tools. The fixed work budget includes the whole-file credential rules:
+ * 1000 entries under the rules a session starts with and a hundred ordinary project rules.
+ * It never grows with an untrusted rule file; hostile-rule timing tests hold its upper cost.
  */
-export const LIMITS: Limits = { filesPrintedByName: 2000, entriesListed: 200_000, foldersLookedInto: 200_000, entriesJudged: 1000, charactersJudged: 200_000, workOfTheRules: 300_000_000 };
+export const LIMITS: Limits = { filesPrintedByName: 2000, entriesListed: 200_000, foldersLookedInto: 200_000, entriesJudged: 1000, charactersJudged: 200_000, workOfTheRules: 500_000_000 };
 
 /**
  * What a rule costs over a path whatever the two hold, in steps: one written from `**` is

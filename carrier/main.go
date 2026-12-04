@@ -130,7 +130,12 @@ func refusal(store string, problems []problem, starts string) error {
 	var said error = storeError("join", instance.Error("carrier.storeInvalid", map[string]any{"value1": store, "value2": startDescription(starts)}), instance.Error("carrier.removeStore", nil))
 	for i, p := range problems {
 		if i == 20 {
-			said = storeCause("join", said, said, instance.Error("carrier.moreProblems", map[string]any{"value1": len(problems) - 20}))
+			// Bound the displayed details, not the structured causes available to callers.
+			causes := []error{said}
+			for _, hidden := range problems[i:] {
+				causes = append(causes, hidden.what)
+			}
+			said = storeCause("join", errors.Join(causes...), said, instance.Error("carrier.moreProblems", map[string]any{"value1": len(problems) - 20}))
 			break
 		}
 		said = storeCause("join", errors.Join(said, p.what), said, storeError("problemLine", p.message()))

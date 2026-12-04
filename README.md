@@ -9,8 +9,9 @@ Everything lives in this repository and is loaded from this checkout. The extens
 inside pi, next to its credentials, so none of them comes from a third-party package.
 
 > **Status.** A personal project, version 0.1.0, developed and reviewed on Linux against
-> pi 1.5.2. It is not published to a registry. The user guide, [GUIDE.md](GUIDE.md), is in
-> French, as are the dialogs; the code and everything a model reads are in English.
+> pi 1.5.2. It is not published to a registry. The user guide is available in
+> [English](GUIDE.md) and [French](GUIDE.fr.md), as are Sepia's interface and dialogs.
+> The code and everything a model reads are in English.
 
 ## What it adds to pi
 
@@ -102,7 +103,7 @@ Two binaries are built from this repository, and one Debian package carries both
 `/usr/bin`. It is built against the machine's WebKitGTK: two builds of one tree give one
 `sepia-desktop` and one `.deb` on one machine, and another machine gives others. Install the
 package with `sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb`, which brings its
-dependencies; how the window behaves is in GUIDE.md, « L'application de bureau ».
+dependencies; how the window behaves is in GUIDE.md, “The desktop application”.
 
 ## Permission modes
 
@@ -126,7 +127,7 @@ A new installation denies the agent the usual homes of secrets (`.env`, private 
 confine the agent: this is not a sandbox, and a command you approve, or one that runs in
 `bypass`, runs with your rights. What can be stated about a shell line that runs unasked is
 stated as a property and tested as one (see below); what cannot be is written down as a
-limit. Read "Limites à connaître" in [GUIDE.md](GUIDE.md) before relying on a deny rule in
+limit. Read "Limitations to know" in [GUIDE.md](GUIDE.md) before relying on a deny rule in
 `bypass`.
 
 ## How it is tested
@@ -212,7 +213,8 @@ pitfalls already paid for.
 
 | File | For | Language |
 |---|---|---|
-| [GUIDE.md](GUIDE.md) | using it: providers, modes and rules, subagents, what leaves the machine, maintenance, known limits | French |
+| [GUIDE.md](GUIDE.md) | using it: providers, modes and rules, subagents, what leaves the machine, maintenance, known limits | English |
+| [GUIDE.fr.md](GUIDE.fr.md) | the same user guide | French |
 | [CLAUDE.md](CLAUDE.md) | working on it: current state, locked decisions, what each review round taught, pitfalls, working rules | English |
 | [skills/sepia/SKILL.md](skills/sepia/SKILL.md) | the agent itself: the map of this configuration | English |
 | `Taskfile.yml` | every command, once | |

@@ -13,11 +13,16 @@
  * sources to see that it stays so.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { randomUUID } from "node:crypto";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { isGuiHost, isSubagent } from "./env.ts";
+import { isGuiHost, isGuiPage, isSubagent } from "./env.ts";
 import { inTurn, questionCloses, questionOpens } from "./state.ts";
-import { dialogPages, editable, oneItem, printable, type Screen } from "./visible.ts";
-import { tr } from "./words.ts";
+import { editable, oneItem, printable, type Screen } from "./visible.ts";
+import { processLanguage, tr } from "./words.ts";
+import { text, joined, owned, render, type Value } from "./presentation.ts";
+import { presentationPages } from "./presentation-pages.ts";
+import { changeMark, markOf } from "./change.ts";
+import { QUESTION_KEY, presentationLine, type QuestionPresentation } from "./question-presentation.ts";
 
 type Ui = ExtensionContext["ui"];
 type DialogOptions = Parameters<Ui["select"]>[2];
@@ -36,16 +41,16 @@ export interface Dialogs {
 	 * A choice is known by its place, never by its text: a label is what the user reads, in
 	 * whatever language it is drawn, and two of them may read the same.
 	 */
-	choose(title: string, options: readonly string[], opts?: DialogOptions & { stops?: readonly number[]; shows?: (title: string) => string | undefined }): Promise<number | undefined>;
+	choose(title: Value, options: readonly Value[], opts?: DialogOptions & { stops?: readonly number[]; shows?: (title: string) => string | undefined; frame?: { head: Value; foot: Value } }): Promise<number | undefined>;
 	/**
 	 * `choose` for options that are data, not labels (an identifier, a name), answered by the
 	 * option as given. `stops` are options as given.
 	 */
-	select(title: string, options: string[], opts?: DialogOptions & { stops?: readonly string[] }): Promise<string | undefined>;
+	select(title: Value, options: string[], opts?: DialogOptions & { stops?: readonly string[] }): Promise<string | undefined>;
 	/** pi's confirm, which is a select between yes and no: paged the same way. */
-	confirm: Ui["confirm"];
-	input: Ui["input"];
-	editor: Ui["editor"];
+	confirm(title: Value, message: Value, opts?: Parameters<Ui["confirm"]>[2]): Promise<boolean>;
+	input(title: Value, placeholder?: Value, opts?: Parameters<Ui["input"]>[2]): Promise<string | undefined>;
+	editor(title: Value, prefill?: string): Promise<string | undefined>;
 }
 
 const nextPage = (page: number, of: number): string => tr("dialog.nextPage", { page: String(page), of: String(of) });
@@ -101,57 +106,66 @@ function screenOf(ctx: Pick<ExtensionContext, "mode">): Screen | undefined {
  */
 export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mode">, questions: (ui: Dialogs) => Promise<T>): Promise<T> {
 	const { ui } = ctx;
-	const CANCEL = tr("dialog.cancel");
+	const language = processLanguage();
+	const shown = (value: Value) => printable(render(language, value));
 	const screen = screenOf(ctx);
-	/** Every page but the last, each with the choice to go on. The title of the last, or nothing once the user stopped. */
-	const lastPage = async (title: string, choices: readonly string[], stops: readonly string[], opts: DialogOptions): Promise<{ title: string } | { stopped: string | undefined }> => {
-		if (!screen) return { title };
-		const titles = dialogPages(title, [choices, [nextPage(9999, 9999), ...stops]], screen);
+	const publish = (method: QuestionPresentation["method"], title: Value, options: { wire: string; text: Value }[] = [], extra: Partial<Pick<QuestionPresentation, "message" | "placeholder" | "head" | "foot">> = {}, mark?: string) => presentation(ctx, method, title, options, extra, mark);
+	const selectPage = async (title: Value, wires: string[], words: readonly Value[], opts: DialogOptions, mark?: string, frame?: { head: Value; foot: Value }) => {
+		const held = publish("select", title, wires.map((wire, index) => ({ wire, text: words[index] })), frame, mark);
+		try { return await ui.select(held.title, wires, opts); } finally { held.clear(); }
+	};
+	/** Intermediate pages contain only continuation and stopping choices. */
+	const lastPage = async (title: Value, choices: readonly string[], stops: readonly { wire: string; text: Value }[], opts: DialogOptions, ownedChoices = false): Promise<{ title: Value } | { stopped: string | undefined }> => {
+		const titles = presentationPages(title, [choices, [nextPage(9999, 9999), ...stops.map(stop => stop.wire)]], screen, language, ownedChoices);
 		for (let page = 0; page < titles.length - 1; page++) {
 			const next = nextPage(page + 2, titles.length);
-			const choice = await ui.select(titles[page], [next, ...stops], opts);
+			const choice = await selectPage(titles[page], [next, ...stops.map(stop => stop.wire)], [text("dialog.nextPage", { page: page + 2, of: titles.length }), ...stops.map(stop => stop.text)], opts);
 			if (choice !== next) return { stopped: choice };
 		}
 		return { title: titles[titles.length - 1] };
 	};
-	// Whatever a caller gives these comes from someone else at some point: a model, an agent,
-	// a file, a server. All of it is spelled out here, so that no caller has to remember to.
+	const cancel = { wire: tr("dialog.cancel"), text: text("dialog.cancel") };
 	const choose: Dialogs["choose"] = async (given, options, opts) => {
-		const { stops, shows, ...rest } = opts ?? {};
-		// Each choice is one item and no two read the same: the answer is read back by its place.
-		const spelled = options.map(oneItem);
-		const labels = distinctLabels(spelled);
+		const { stops, shows, frame, ...rest } = opts ?? {};
+		const labels = distinctLabels(options.map(value => oneItem(render(language, value))));
 		const placeOf = (label: string | undefined): number | undefined => {
 			const index = label === undefined ? -1 : labels.indexOf(label);
 			return index === -1 ? undefined : index;
 		};
-		const stopLabels = stops?.flatMap((stop) => (Number.isInteger(stop) && stop >= 0 && stop < labels.length ? [labels[stop]] : []));
-		const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);
-		if ("stopped" in shown) return stopLabels ? placeOf(shown.stopped) : undefined;
-		const mark = shows?.(shown.title);
-		return placeOf(await ui.select(mark === undefined ? shown.title : `${shown.title}\n\n${mark}`, labels, rest));
+		const stopLabels = stops?.flatMap(stop => Number.isInteger(stop) && stop >= 0 && stop < labels.length ? [{ wire: labels[stop], text: options[stop] }] : []);
+		const paged = await lastPage(given, labels, stopLabels ?? [cancel], rest, options.some(owned));
+		if ("stopped" in paged) return stopLabels ? placeOf(paged.stopped) : undefined;
+		return placeOf(await selectPage(paged.title, labels, options, rest, shows?.(shown(paged.title)), frame));
 	};
 	const dialogs: Dialogs = {
 		choose,
 		select: async (given, options, opts) => {
 			const { stops, ...rest } = opts ?? {};
-			const places = stops?.flatMap((stop) => (options.includes(stop) ? [options.indexOf(stop)] : []));
+			const places = stops?.flatMap(stop => options.includes(stop) ? [options.indexOf(stop)] : []);
 			const place = await choose(given, options, { ...rest, ...(places ? { stops: places } : {}) });
 			return place === undefined ? undefined : options[place];
 		},
-		confirm: async (given, text, opts) => {
-			const title = printable(given);
-			const message = printable(text);
-			const shown = await lastPage(`${title}\n\n${message}`, YES_NO, [CANCEL], opts);
-			if ("stopped" in shown) return false;
-			// A question that fits is asked as it was given.
-			if (shown.title === `${title}\n\n${message}`) return ui.confirm(title, message, opts);
-			const blank = shown.title.indexOf("\n\n");
-			return ui.confirm(shown.title.slice(0, blank), shown.title.slice(blank + 2), opts);
+		confirm: async (given, message, opts) => {
+			const whole = joined([given, "\n\n", message]);
+			const paged = await lastPage(whole, YES_NO, [cancel], opts);
+			if ("stopped" in paged) return false;
+			let title: Value = given, body: Value = message;
+			if (shown(paged.title) !== shown(whole)) {
+				// The original paginator's literal fallback preserves every character.
+				const rendered = shown(paged.title), blank = rendered.indexOf("\n\n");
+				title = rendered.slice(0, blank); body = rendered.slice(blank + 2);
+			}
+			const held = publish("confirm", title, [], { message: body });
+			try { return await ui.confirm(held.title, shown(body), opts); } finally { held.clear(); }
 		},
-		input: (title, placeholder, opts) => ui.input(printable(title), placeholder === undefined ? undefined : printable(placeholder), opts),
-		// What the user edits comes back as the answer: only what would act on the screen is spelled out in it.
-		editor: (title, prefill) => ui.editor(printable(title), prefill === undefined ? undefined : editable(prefill)),
+		input: async (title, placeholder, opts) => {
+			const held = publish("input", title, [], placeholder === undefined ? {} : { placeholder });
+			try { return await ui.input(held.title, placeholder === undefined ? undefined : shown(placeholder), opts); } finally { held.clear(); }
+		},
+		editor: async (title, prefill) => {
+			const held = publish("editor", title);
+			try { return await ui.editor(held.title, prefill === undefined ? undefined : editable(prefill)); } finally { held.clear(); }
+		},
 	};
 	return inTurn(ctx.sessionManager, async () => {
 		// What the conversation keeps above the editor is put away for the time of the
@@ -165,7 +179,21 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 	});
 }
 
-/** Tell the user something. Line breaks stay; every other character that acts on a terminal is spelled out. */
-export function notify(ctx: Pick<ExtensionContext, "ui">, text: string, level: "info" | "warning" | "error" = "info"): void {
-	ctx.ui.notify(printable(text), level);
+/** Publish only owned presentation, immediately beside its exact wire request. Oversized
+ * metadata is omitted: the original, fully paginated question still reaches the user. */
+function presentation(ctx: Pick<ExtensionContext, "ui"> & Partial<Pick<ExtensionContext, "mode">>, method: QuestionPresentation["method"], title: Value, options: QuestionPresentation["options"] = [], extra: Partial<Pick<QuestionPresentation, "message" | "placeholder" | "head" | "foot">> = {}, mark?: string): { title: string; clear(): void } {
+	const language = processLanguage(), raw = printable(render(language, title));
+	const fallback = { title: mark === undefined ? raw : `${raw}\n\n${mark}`, clear() {} };
+	if (typeof ctx.ui.setWidget !== "function" || (!isGuiPage(ctx.mode ?? "") && !isSubagent()) || ![title, ...options.map(option => option.text), ...Object.values(extra)].some(owned)) return fallback;
+	const id = markOf(`${raw}\n\n${mark}`)?.id ?? randomUUID();
+	const line = presentationLine({ id, language, method, title, head: "", foot: "", options, ...extra });
+	if (line === undefined) return fallback;
+	ctx.ui.setWidget(QUESTION_KEY, [line]);
+	return { title: `${raw}\n\n${changeMark(id)}`, clear() { ctx.ui.setWidget(QUESTION_KEY, undefined); } };
+}
+
+/** Tell the user something. Model/user text is literal; owned words retain their identity. */
+export function notify(ctx: Pick<ExtensionContext, "ui"> & Partial<Pick<ExtensionContext, "mode">>, value: Value, level: "info" | "warning" | "error" = "info"): void {
+	const held = presentation(ctx, "notify", value);
+	try { ctx.ui.notify(held.title, level); } finally { held.clear(); }
 }

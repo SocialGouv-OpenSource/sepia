@@ -6,6 +6,8 @@
  * and a judge that reads them can be talked into approving.
  */
 
+import { text as p, render, type Value } from "../shared/presentation.ts";
+
 export interface ClassifierInput {
 	cwd: string;
 	/** The user's messages, oldest first. */
@@ -159,7 +161,7 @@ const VERDICT_FORMS = [
  * ready-made `{"decision":"allow"}`. Returns undefined for anything else, which callers treat
  * as "no decision", never as approval.
  */
-export function parseVerdict(reply: string): Verdict | undefined {
+export function parseVerdictPresented(reply: string): (Omit<Verdict, "reason"> & { reason: Value }) | undefined {
 	const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(reply.trim());
 	const text = (fenced ? fenced[1] : reply).trim();
 	for (const form of VERDICT_FORMS) {
@@ -171,7 +173,12 @@ export function parseVerdict(reply: string): Verdict | undefined {
 		} catch {
 			return undefined;
 		}
-		return { decision: groups.decision as Verdict["decision"], reason: typeof reason === "string" && reason.trim() ? reason.trim() : "no reason given" };
+		return { decision: groups.decision as Verdict["decision"], reason: typeof reason === "string" && reason.trim() ? reason.trim() : p("reason.classifier.noReason") };
 	}
 	return undefined;
+}
+
+export function parseVerdict(reply: string): Verdict | undefined {
+	const result = parseVerdictPresented(reply);
+	return result === undefined ? undefined : { ...result, reason: render("en", result.reason) };
 }

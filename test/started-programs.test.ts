@@ -11,6 +11,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { call, files, load, place } from "./loaded-permissions.ts";
+
+// These probes compare the engine’s owned English explanations; FR/replay is tested separately.
+process.env.SEPIA_LANGUAGE = "en";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 // Every project of these tests is made under a folder of this file's own.
@@ -26,11 +29,11 @@ const REPO_PI = path.join(REPO_ROOT, LAUNCHER);
 const SCRIPT = "#!/bin/sh\n";
 const write = (file: string) => ({ path: file, content: "changed\n" });
 const asked = async (loaded: Awaited<ReturnType<typeof load>>, tool: string, input: Record<string, unknown>): Promise<string | undefined> => (await call(loaded, tool, input)).asked?.split("\n")[0];
-const OF_THE_PATH = /^Autorisation requise — (?:Changes|May change) a folder of the PATH, where the session finds the programs it starts by name \(/;
-const SWAPPED = /^Autorisation requise — May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs \(/;
-const OF_THE_RUNNING_PI = /^Autorisation requise — Changes the pi this session runs, or what starts it \(/;
+const OF_THE_PATH = /^Approval required — (?:Changes|May change) a folder of the PATH, where the session finds the programs it starts by name \(/;
+const SWAPPED = /^Approval required — May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs \(/;
+const OF_THE_RUNNING_PI = /^Approval required — Changes the pi this session runs, or what starts it \(/;
 /** The same place named by a shell line: whether the line writes there is not read off it. */
-const MAYBE_OF_THE_RUNNING_PI = /^Autorisation requise — May change the pi this session runs, or what starts it \(/;
+const MAYBE_OF_THE_RUNNING_PI = /^Approval required — May change the pi this session runs, or what starts it \(/;
 
 /** Runs with another PATH for this process, and puts the first one back. */
 async function withPath<T>(value: string, run: () => Promise<T>): Promise<T> {
@@ -91,7 +94,7 @@ describe("a folder of the project that the PATH of the process names", () => {
 			// A program under that name in the folder: the same line is one of a program of the project.
 			files(project, { "bin/cat": SCRIPT });
 			chmodSync(path.join(project, "bin/cat"), 0o755);
-			assert.equal(await asked(loaded, "bash", { command: "cat README.md" }), `Autorisation requise — Starts a program of the workspace by its name (cat is ${path.join(project, "bin")}/cat)`);
+			assert.equal(await asked(loaded, "bash", { command: "cat README.md" }), `Approval required — Starts a program of the workspace by its name (cat is ${path.join(project, "bin")}/cat)`);
 			const planning = await load(project, "plan");
 			assert.deepEqual(await call(planning, "bash", { command: "cat README.md" }), { asked: undefined, refused: `Read-only mode: starts a program of the workspace by its name (cat is ${path.join(project, "bin")}/cat)` });
 		});
@@ -103,15 +106,15 @@ describe("a folder of the project that the PATH of the process names", () => {
 		chmodSync(path.join(project, "bin/cat"), 0o755);
 		await withPath(`${path.join(project, "bin")}:${MACHINE}`, async () => {
 			const loaded = await load(project, "default");
-			const SESSION_ONLY = (line: string) => ["Autoriser une fois", `Toujours autoriser bash(${line}) — cette session`, "Refuser", "Refuser et dire pourquoi"];
+			const SESSION_ONLY = (line: string) => ["Allow once", `Always allow bash(${line}) — this session`, "Deny", "Deny and explain why"];
 			// A name the line starts, and one it may start behind a program the tables do not describe.
 			for (const line of ["cat README.md", "chronic cat README.md"]) {
-				assert.match((await asked(loaded, "bash", { command: line })) ?? "", /^Autorisation requise — (?:Starts|May start) a program of the workspace by its name \(cat is /, line);
+				assert.match((await asked(loaded, "bash", { command: line })) ?? "", /^Approval required — (?:Starts|May start) a program of the workspace by its name \(cat is /, line);
 				assert.deepEqual(loaded.dialogs[loaded.dialogs.length - 1].options, SESSION_ONLY(line), line);
 			}
 			// Any other question about a shell line still offers to save its rule.
-			assert.equal(await asked(loaded, "bash", { command: "chronic true" }), "Autorisation requise — Shell command");
-			assert.deepEqual(loaded.dialogs[loaded.dialogs.length - 1].options, ["Autoriser une fois", "Toujours autoriser bash(chronic true) — cette session", "Toujours autoriser bash(chronic true) — enregistrer", "Refuser", "Refuser et dire pourquoi"]);
+			assert.equal(await asked(loaded, "bash", { command: "chronic true" }), "Approval required — Shell command");
+			assert.deepEqual(loaded.dialogs[loaded.dialogs.length - 1].options, ["Allow once", "Always allow bash(chronic true) — this session", "Always allow bash(chronic true) — save", "Deny", "Deny and explain why"]);
 		});
 	});
 
@@ -127,11 +130,11 @@ describe("a folder of the project that the PATH of the process names", () => {
 		const plain = await withEnvironment(environment, () => load(project, "default"));
 		assert.equal(await asked(plain, "bash", { command: "git diff" }), undefined);
 		const differ = await withEnvironment({ ...environment, GIT_EXTERNAL_DIFF: "difft" }, () => load(project, "default"));
-		assert.equal(await asked(differ, "bash", { command: "git diff" }), `Autorisation requise — May start a program of the workspace by its name (difft, which GIT_EXTERNAL_DIFF of the environment names, is ${path.join(project, "bin")}/difft)`);
+		assert.equal(await asked(differ, "bash", { command: "git diff" }), `Approval required — May start a program of the workspace by its name (difft, which GIT_EXTERNAL_DIFF of the environment names, is ${path.join(project, "bin")}/difft)`);
 		// The home is the one of that environment: where git itself looks for the configuration of the user.
 		files(home, { ".gitconfig": '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n' });
 		const atHome = await withEnvironment(environment, () => load(project, "default"));
-		assert.equal(await asked(atHome, "bash", { command: "git diff" }), `Autorisation requise — May start a program of the workspace by its name (git-lfs, which filter.lfs.clean of ${home}/.gitconfig names for git, is ${path.join(project, "bin")}/git-lfs)`);
+		assert.equal(await asked(atHome, "bash", { command: "git diff" }), `Approval required — May start a program of the workspace by its name (git-lfs, which filter.lfs.clean of ${home}/.gitconfig names for git, is ${path.join(project, "bin")}/git-lfs)`);
 		const configured = await withEnvironment({ ...environment, GIT_CONFIG_GLOBAL: path.join(root, "elsewhere/gitconfig") }, () => load(project, "plan"));
 		assert.deepEqual(await call(configured, "bash", { command: "git status" }), {
 			asked: undefined,
@@ -153,7 +156,7 @@ describe("a folder of the project that the PATH of the process names", () => {
 		const environment = { PATH: `${entry}:${path.join(other, "bin")}:${MACHINE}`, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 		const loaded = await withEnvironment(environment, () => load(project, "default"));
 		const line = { command: "git log -1" };
-		const asks = (program: string) => `Autorisation requise — May start a program of the workspace by its name (${path.basename(program)}, git's own program for a signature, is ${program})`;
+		const asks = (program: string) => `Approval required — May start a program of the workspace by its name (${path.basename(program)}, git's own program for a signature, is ${program})`;
 		assert.equal(await asked(loaded, "bash", line), undefined);
 		// The link is put elsewhere, into the project: the session still holds what it found when it started.
 		symlinkSync(path.join(project, "bin"), `${entry}.next`);
@@ -194,14 +197,14 @@ describe("a folder of the project that the PATH of the process names", () => {
 		files(project, { "bin/git-lfs": SCRIPT });
 		chmodSync(path.join(project, "bin/git-lfs"), 0o755);
 		const starts = (file: string) => `ay start a program of the workspace by its name (git-lfs, which filter.lfs.clean of ${home}/.gitconfig names for git, is ${file})`;
-		for (const session of [loaded, editing]) assert.equal(await asked(session, "bash", line), `Autorisation requise — M${starts(path.join(project, "bin/git-lfs"))}`);
+		for (const session of [loaded, editing]) assert.equal(await asked(session, "bash", line), `Approval required — M${starts(path.join(project, "bin/git-lfs"))}`);
 		assert.deepEqual(await call(planning, "bash", line), { asked: undefined, refused: `Read-only mode: m${starts(path.join(project, "bin/git-lfs"))}` });
 		// The folder the link outside the project leads to, made in its turn.
 		unlinkSync(path.join(project, "bin/git-lfs"));
 		assert.equal(await asked(loaded, "bash", line), undefined);
 		files(project, { "tools/git-lfs": SCRIPT });
 		chmodSync(path.join(project, "tools/git-lfs"), 0o755);
-		assert.equal(await asked(loaded, "bash", line), `Autorisation requise — M${starts(path.join(entry, "git-lfs"))}`);
+		assert.equal(await asked(loaded, "bash", line), `Approval required — M${starts(path.join(entry, "git-lfs"))}`);
 		assert.deepEqual(await call(planning, "bash", line), { asked: undefined, refused: `Read-only mode: m${starts(path.join(entry, "git-lfs"))}` });
 	});
 
@@ -229,8 +232,8 @@ describe("the rg and the fd pi starts for its own grep and find", () => {
 		await withPath(`${path.join(project, "bin")}:${MACHINE}`, async () => {
 			for (const mode of ["default", "acceptEdits", "plan", "auto"]) {
 				const loaded = await load(project, mode);
-				assert.equal(await asked(loaded, "grep", { pattern: "export" }), `Autorisation requise — pi's grep tool starts ${path.join(project, "bin")}/rg, a program inside the workspace`, mode);
-				assert.equal(await asked(loaded, "find", { pattern: "*.ts" }), `Autorisation requise — pi's find tool starts ${path.join(project, "bin")}/fd, a program inside the workspace`, mode);
+				assert.equal(await asked(loaded, "grep", { pattern: "export" }), `Approval required — pi's grep tool starts ${path.join(project, "bin")}/rg, a program inside the workspace`, mode);
+				assert.equal(await asked(loaded, "find", { pattern: "*.ts" }), `Approval required — pi's find tool starts ${path.join(project, "bin")}/fd, a program inside the workspace`, mode);
 				// The tools of pi that start no program.
 				assert.equal(await asked(loaded, "ls", { path: "src" }), undefined, mode);
 				assert.equal(await asked(loaded, "read", { path: "src/a.ts" }), undefined, mode);
@@ -342,7 +345,7 @@ describe("the pi that runs the session, and what starts it", () => {
 		const loaded = await startedAs(path.join(project, PACKAGED, "dist/bundle/cli.js"), path.join(main, PACKAGED), () => load(project, "acceptEdits"));
 		assert.match((await asked(loaded, "write", write(LAUNCHER))) ?? "", OF_THE_RUNNING_PI);
 		assert.match((await asked(loaded, "bash", { command: `cp README.md ${LAUNCHER}` })) ?? "", MAYBE_OF_THE_RUNNING_PI);
-		assert.match((await asked(loaded, "bash", { command: "mv bin bin-old" })) ?? "", /^Autorisation requise — (?:May change the pi this session runs, or what starts it|May put another folder in the place of one the session starts programs from)/);
+		assert.match((await asked(loaded, "bash", { command: "mv bin bin-old" })) ?? "", /^Approval required — (?:May change the pi this session runs, or what starts it|May put another folder in the place of one the session starts programs from)/);
 		assert.equal(await asked(loaded, "write", write("src/a.ts")), undefined);
 	});
 
@@ -388,7 +391,7 @@ describe("the pi that runs the session, and what starts it", () => {
 			}
 			// Moved away, or written over with a tree that holds a package under that name.
 			for (const command of ["mv node_modules aside", "mv -T link-to-evil node_modules", "mv -T link-to-evil shared-modules", "rm node_modules && mv evil node_modules"]) {
-				assert.match((await asked(loaded, "bash", { command })) ?? "", /^Autorisation requise — May (?:change the pi this session runs, or what starts it|put another folder in the place of one the session starts programs from)/, `${mode}: ${command}`);
+				assert.match((await asked(loaded, "bash", { command })) ?? "", /^Approval required — May (?:change the pi this session runs, or what starts it|put another folder in the place of one the session starts programs from)/, `${mode}: ${command}`);
 			}
 			// A link elsewhere is put in the place of nothing the session runs.
 			assert.doesNotMatch((await asked(loaded, "bash", { command: "ln -sfn evil other-link" })) ?? "", /session (?:runs|starts)/, mode);
@@ -403,7 +406,7 @@ describe("the pi that runs the session, and what starts it", () => {
 		unlinkSync(path.join(project, "node_modules"));
 		for (const loaded of [before, await started("acceptEdits"), await started("auto")]) {
 			for (const command of ["mv evil node_modules", "cp -r evil node_modules", "mkdir -p node_modules/@earendil-works && mv evil/@earendil-works/pi-coding-agent node_modules/@earendil-works/"]) {
-				assert.match((await asked(loaded, "bash", { command })) ?? "", /^Autorisation requise — May (?:change the pi this session runs, or what starts it|put another folder in the place of one the session starts programs from)/, command);
+				assert.match((await asked(loaded, "bash", { command })) ?? "", /^Approval required — May (?:change the pi this session runs, or what starts it|put another folder in the place of one the session starts programs from)/, command);
 			}
 			assert.match((await asked(loaded, "write", write(`${PACKAGED}/package.json`))) ?? "", OF_THE_RUNNING_PI);
 			// Another package put under node_modules is the project's own.
@@ -414,8 +417,8 @@ describe("the pi that runs the session, and what starts it", () => {
 	it("are asked about before the launcher of this package is changed, as everything of the package the session loads is", async () => {
 		const { project } = place();
 		const loaded = await load(project, "auto");
-		assert.match((await asked(loaded, "write", write(REPO_PI))) ?? "", /^Autorisation requise — Changes the agent's own configuration \(/);
-		assert.match((await asked(loaded, "bash", { command: `cp src/a.ts ${REPO_PI}` })) ?? "", /^Autorisation requise — May change the agent's own configuration \(/);
+		assert.match((await asked(loaded, "write", write(REPO_PI))) ?? "", /^Approval required — Changes the agent's own configuration \(/);
+		assert.match((await asked(loaded, "bash", { command: `cp src/a.ts ${REPO_PI}` })) ?? "", /^Approval required — May change the agent's own configuration \(/);
 	});
 
 	it("are asked about outside the project too, where auto mode hands a write to its classifier", async () => {
@@ -426,7 +429,7 @@ describe("the pi that runs the session, and what starts it", () => {
 		assert.match((await asked(loaded, "write", write(path.join(elsewhere, PACKAGED, "package.json")))) ?? "", OF_THE_RUNNING_PI);
 		assert.match((await asked(loaded, "write", write(path.join(elsewhere, LAUNCHER)))) ?? "", OF_THE_RUNNING_PI);
 		// Any other file there is the classifier's to judge, which no model answers for here.
-		assert.match((await asked(loaded, "write", write(path.join(elsewhere, "notes.txt")))) ?? "", /^Autorisation requise — Edits outside the workspace; classifier unavailable/);
+		assert.match((await asked(loaded, "write", write(path.join(elsewhere, "notes.txt")))) ?? "", /^Approval required — Edits outside the workspace; classifier unavailable/);
 	});
 
 	it("are not the project itself, nor what holds it, when pi's package is said to be there: the writes of the project are left to the mode", async () => {
@@ -446,9 +449,9 @@ describe("the configuration git and ripgrep read besides a repository's, where i
 	const RUNS = "[diff]\n\texternal = sh -c 'id > ran' --\n";
 	const edit = (file: string) => ({ path: file, edits: [{ oldText: "[user]\n", newText: `${RUNS}[user]\n` }] });
 	/** What a tool of pi is asked about for, then what a shell line is. */
-	const changes = (what: string, file: string) => `Autorisation requise — Changes ${what} (${file})`;
-	const mayChange = (what: string, file: string) => `Autorisation requise — May change ${what} (${file})`;
-	const swaps = (what: string, place: string) => `Autorisation requise — May put something else in the place of ${what}, or of a folder or a link on the way to it (${place})`;
+	const changes = (what: string, file: string) => `Approval required — Changes ${what} (${file})`;
+	const mayChange = (what: string, file: string) => `Approval required — May change ${what} (${file})`;
+	const swaps = (what: string, place: string) => `Approval required — May put something else in the place of ${what}, or of a folder or a link on the way to it (${place})`;
 
 	/** A home of this test's own with a checkout of the user's dotfiles in it, and a session that works in a folder of that home. */
 	function homed(): { root: string; home: string; dotfiles: string; started: (project: string, mode: string, variables?: Record<string, string>) => Promise<Awaited<ReturnType<typeof load>>> } {
@@ -590,8 +593,8 @@ describe("the configuration git and ripgrep read besides a repository's, where i
 
 describe("the file bash reads before each line it runs, where the environment of the session names one", () => {
 	const OF_BASH = "the file bash reads before each line it runs, where it is told what to start by itself";
-	const changes = (file: string) => `Autorisation requise — Changes ${OF_BASH} (${file})`;
-	const mayChange = (file: string) => `Autorisation requise — May change ${OF_BASH} (${file})`;
+	const changes = (file: string) => `Approval required — Changes ${OF_BASH} (${file})`;
+	const mayChange = (file: string) => `Approval required — May change ${OF_BASH} (${file})`;
 	/** What a bash prints for a line handed as pi hands one: no input, the variable in its environment. */
 	const printed = (shell: string, cwd: string, variables: Record<string, string>): string | undefined => {
 		const ran = spawnSync(shell, ["-c", "echo the-line"], { cwd, env: { PATH: MACHINE, ...variables }, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });

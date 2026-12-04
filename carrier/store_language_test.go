@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -274,5 +275,28 @@ func TestStoreGCReportsItsHeldStoreInBothLanguages(t *testing.T) {
 				t.Fatal("gc removed a held store", err)
 			}
 		})
+	}
+}
+
+func TestStoreRefusalKeepsAllCausesWhileBoundingPrintedDetails(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "en")
+	first := &os.PathError{Op: "open", Path: "synthetic-first", Err: os.ErrNotExist}
+	last := &os.PathError{Op: "open", Path: "synthetic-last", Err: os.ErrPermission}
+	problems := []problem{{"entry-00", first}}
+	for i := 1; i < 20; i++ {
+		problems = append(problems, problem{fmt.Sprintf("entry-%02d", i), errors.New("synthetic additional error")})
+	}
+	problems = append(problems, problem{"entry-20", last})
+	err := refusal("synthetic-store", problems, "pi")
+	translated := instance.InLanguage(err, "fr")
+	var end *exitError
+	if !errors.As(translated, &end) || end.code != 65 || !errors.Is(translated, os.ErrNotExist) {
+		t.Fatalf("first cause or exit code was lost: %v", translated)
+	}
+	if strings.Contains(translated.Error(), "entry-20") {
+		t.Fatal("display cap was lost")
+	}
+	if !errors.Is(translated, os.ErrPermission) {
+		t.Fatalf("the display cap also dropped the final structured cause")
 	}
 }

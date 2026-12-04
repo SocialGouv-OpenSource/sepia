@@ -41,6 +41,7 @@ function sandbox(files: Record<string, string> = {}) {
 	}
 	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" };
 	for (const name of Object.keys(env)) if (name.startsWith("SEPIA_")) delete env[name];
+	env.SEPIA_LANGUAGE = "fr"; // The scripted permission labels below are French.
 	return { root, project, agentDir, env };
 }
 

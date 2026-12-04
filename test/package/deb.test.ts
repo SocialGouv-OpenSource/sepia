@@ -453,12 +453,17 @@ describe("the Debian package", () => {
 
   it("has the desktop application answer its help from where it is unpacked, with no screen", { timeout: 60_000 }, () => {
     const data = scratch("desktop-help");
-    const said = execFileSync(path.join(unpacked, "usr", "bin", "sepia-desktop"), ["--help"], {
-      env: { PATH: HOST.PATH, HOME: data, XDG_DATA_HOME: data, XDG_RUNTIME_DIR: data },
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    assert.match(said, /^Utilisation : sepia-desktop \[DOSSIER…\]$/m, `the desktop application of the package says its usage, not: ${said}`);
+    for (const [language, heading] of [
+      ["en", /^Usage: sepia-desktop \[FOLDER…\]$/m],
+      ["fr", /^Utilisation : sepia-desktop \[DOSSIER…\]$/m],
+    ] as const) {
+      const said = execFileSync(path.join(unpacked, "usr", "bin", "sepia-desktop"), ["--help"], {
+        env: { PATH: HOST.PATH, HOME: data, XDG_DATA_HOME: data, XDG_RUNTIME_DIR: data, SEPIA_LANGUAGE: language },
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+      assert.match(said, heading, `the desktop application of the package says its ${language} usage, not: ${said}`);
+    }
     assert.deepEqual(fs.readdirSync(data), [], "asked for its help, the desktop application writes nothing");
   });
 });

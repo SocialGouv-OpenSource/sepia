@@ -38,7 +38,7 @@ const pi = new Proxy(
 	},
 );
 const ui = new Proxy({}, { get: () => () => undefined });
-const ctx = { hasUI: false, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager: { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => [] } };
+const ctx = { hasUI: false, ui, cwd: project, mode: "rpc", isIdle: () => true, modelRegistry: { getAvailable: () => [], find: () => undefined }, isProjectTrusted: () => false, sessionManager: { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => [] } };
 const at = (file: unknown): string => path.join(pkg, String(file));
 
 const { default: factory } = (await import(pathToFileURL(path.join(pkg, entry)).href)) as { default: (pi: unknown) => void };

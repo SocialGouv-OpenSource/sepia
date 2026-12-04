@@ -1,3 +1,4 @@
+import { text as p } from "./presentation.ts";
 /** Runtime bridge: one controller per session manager, custom entries for resume/fork, no process-wide classifier. */
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { defaultProfile, readProfiles } from "./profiles.ts";
@@ -94,7 +95,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		if (!controller) return;
 		await controller.settle();
 		if (!controller.state.ready) {
-			notify(ctx, tr("profiles.applyBeforeSending"), "error");
+			notify(ctx, p("dialog.profilesApplyBeforeSending"), "error");
 			return { action: "handled" };
 		}
 	});

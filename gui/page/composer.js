@@ -543,8 +543,8 @@ function settle(sending, outcome) {
  */
 async function firstSend(sending, chosen) {
 	const draft = sending.draft;
-	sending.retired = new Map();
 	const profile = newProfileChoice(draft);
+	sending.retired = new Map();
 	const choice = choose();
 	bound(sending, SEND_TIMES.making);
 	let made;

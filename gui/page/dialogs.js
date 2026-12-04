@@ -11,6 +11,7 @@ import { $, icon, make, set } from "/dom.js";
 import { deltaText } from "/kinds.js";
 import { changeDelta, questionText } from "/review.js";
 import { editableText } from "/text.js";
+import { questionWords } from "/question-presentation.js";
 
 /** What the page says under the choices: their numbers orient the list, and answer nothing. */
 export let NUMBERS_NOTE;
@@ -89,17 +90,18 @@ export function dialogs(queue, answer) {
 	shownText = make("div", { class: "text" });
 	shownText.append(...questionText(request));
 	question.append(shownHead, shownText);
-	if (request.message) question.append(make("pre", {}, request.message));
+	const words = questionWords(request);
+	if (request.message) question.append(make("pre", {}, words?.message ?? request.message));
 	const choices = make("div", { class: "actions choices" });
-	if (request.method === "select") for (const option of request.options) choices.append(button(option, () => reply({ value: option })));
+	if (request.method === "select") for (const [index, option] of request.options.entries()) choices.append(button(words?.options[index] ?? option, () => reply({ value: option })));
 	else if (request.method === "confirm") choices.append(button(t("dialogs.confirm"), () => reply({ confirmed: true })), button(t("dialogs.refuse"), () => reply({ confirmed: false })));
 	else {
-		const input = make(request.method === "editor" ? "textarea" : "input", { placeholder: request.placeholder ?? t("dialogs.yourAnswer"), "aria-label": t("dialogs.yourAnswer") });
+		const input = make(request.method === "editor" ? "textarea" : "input", { placeholder: words?.placeholder ?? request.placeholder ?? t("dialogs.yourAnswer"), "aria-label": t("dialogs.yourAnswer") });
 		input.value = typedBefore?.id === request.id ? typedBefore.value : editableText(request.prefill ?? "");
 		shownInput = input;
 		question.append(input); choices.append(button(t("dialogs.submit"), () => reply({ value: input.value })));
 	}
-	choices.append(button(cancelText(request.method === "select" ? request.options : []), () => reply({ cancelled: true })));
+	choices.append(button(cancelText(request.method === "select" ? words?.options ?? request.options : []), () => reply({ cancelled: true })));
 	firstChoice = choices.children[0];
 	question.append(choices, make("p", { class: "qnote" }, NUMBERS_NOTE));
 }

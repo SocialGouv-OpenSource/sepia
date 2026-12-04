@@ -88,7 +88,7 @@ describe("the profile controls", () => {
 		assert.ok(picked); picked.onclick!(); await pause();
 		const threads = await p.module("threads.js") as any;
 		await threads.startThread({ private: true });
-		assert.deepEqual(p.seen.find((record) => record.fetch?.url === "/api/new")?.fetch?.body, { private: true, profileId: "pr_2234567890123456789012" });
+		assert.deepEqual(p.seen.find((record) => record.fetch?.url === "/api/new")?.fetch?.body, { private: true, profileId: "pr_2234567890123456789012", language: "en" });
 	});
 	it("keeps the newer streamed profile when an older HTTP response arrives last", async () => {
 		let resolve!: (value: Answer) => void;

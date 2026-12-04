@@ -194,7 +194,7 @@ describe("the composer's sending", () => {
 		one(); await settled(); await settled();
 		assert.deepEqual(bodies(p, "/api/events"), [], "the second earlier gesture is still pending");
 		two(); await until(() => bodies(p, "/api/events").length === 1);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "n", language: "fr" }]);
 	});
 
 	it("applies later explicit choices during older image gestures and their completion never overtakes a later pending choice", async () => {
@@ -368,7 +368,7 @@ describe("the composer's sending", () => {
 			await settled();
 			feed.push({ type: "thread", thread: entry("n", "Fil 3") });
 			await settled(); await settled();
-			assert.deepEqual(bodies(p, "/api/events"), stays ? [{ thread: "n" }] : [], dropped.name);
+			assert.deepEqual(bodies(p, "/api/events"), stays ? [{ thread: "n", language: "fr" }] : [], dropped.name);
 		}
 	});
 
@@ -386,7 +386,7 @@ describe("the composer's sending", () => {
 			assert.deepEqual(bodies(p, "/api/events"), [], "listed while the image is read");
 			decode();
 			await settled(); await settled();
-			assert.deepEqual(bodies(p, "/api/events"), unreadable ? [{ thread: "n" }] : [], unreadable ? "no image joined" : "an image joined");
+			assert.deepEqual(bodies(p, "/api/events"), unreadable ? [{ thread: "n", language: "fr" }] : [], unreadable ? "no image joined" : "an image joined");
 		}
 		// A saved session the server opens while the images of a later gesture are read does not take the screen.
 		const opening = held({ status: 200, body: { ...contract.answers.made, id: "opened" } });

@@ -95,7 +95,7 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 		});
 		try {
 			const shown = await approvePageByPage(terminal);
-			assert.match(shown[0].title, /^Autorisation requise — Starts a program of the workspace by its name/);
+			assert.match(shown[0].title, /^Autorisation requise — Lance un programme de l’espace de travail par son nom/);
 			assert.deepEqual(shown[shown.length - 1].choices, ["Autoriser une fois", "Toujours autoriser bash(cat README.md) — cette session", "Refuser", "Refuser et dire pourquoi"]);
 			// Allowed once, the line runs: the program of the project under that name.
 			assert.ok(await created(terminal, "started-by-its-name.txt"));
@@ -163,7 +163,7 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 			assert.ok(shown.length > 1, `${shown.length} page(s)`);
 			const text = packed(shown.flatMap((dialog) => dialog.text).join(""));
 			assert.ok(text.includes(packed(make("tall-reason.txt"))), JSON.stringify(shown, undefined, 1));
-			assert.ok(text.includes("Maychangetheagent'sownconfiguration"), JSON.stringify(shown, undefined, 1));
+			assert.ok(text.includes(packed("Peut modifier la configuration de l’agent")), JSON.stringify(shown, undefined, 1));
 			assert.ok(await created(terminal, "tall-reason.txt"));
 		} finally {
 			terminal.close();

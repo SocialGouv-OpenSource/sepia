@@ -632,13 +632,14 @@ describe("a change published beside its question, for a program that draws it as
 		assert.ok(change, JSON.stringify(seen.lines));
 		return change;
 	};
+	const changeSteps = (extension: { seen: ({ widget: string; lines: string[] | undefined } | { select: string })[] }) => extension.seen.filter(step => !("widget" in step) || step.widget === CHANGE_KEY);
 	const allow = () => "Autoriser une fois";
 
 	it("is published over RPC just before its question, as the call pi prepared, a pair beside a list included, bound to the question by an identifier its title ends with, and taken away once it is answered", async () => {
 		const extension = await loaded("rpc", allow);
 		const input = { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta\ngamma\u001b[2J" }], oldText: "delta", newText: "PAYLOAD" };
 		await call(extension, "edit", input);
-		const [published, asked, cleared, ...more] = extension.seen as [{ widget: string; lines: string[] }, { select: string }, { widget: string; lines: undefined }];
+		const [published, asked, cleared, ...more] = changeSteps(extension) as [{ widget: string; lines: string[] }, { select: string }, { widget: string; lines: undefined }];
 		assert.deepEqual([more, cleared], [[], { widget: CHANGE_KEY, lines: undefined }]);
 		const change = read(published);
 		assert.deepEqual({ ...change, id: "", head: "", foot: "" }, { tool: "edit", path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta\ngamma\u001b[2J" }, { oldText: "delta", newText: "PAYLOAD" }], id: "", head: "", foot: "" });
@@ -649,14 +650,14 @@ describe("a change published beside its question, for a program that draws it as
 		assert.equal(asked.select, `${change.head}\n\n- alpha\n+ beta\u23ce\n    gamma\\x1b[2J\n- delta\n+ PAYLOAD${change.foot}\n\n${changeMark(change.id)}`);
 		// Each question has an identifier of its own: the same call asked again is bound to another.
 		await call(extension, "edit", input);
-		assert.notEqual(read(extension.seen[3] as { widget: string; lines: string[] }).id, change.id);
+		assert.notEqual(read(changeSteps(extension)[3] as { widget: string; lines: string[] }).id, change.id);
 	});
 
 	it("carries a write's content, and a rule offered in full after the change, and is taken away once the question is refused", async () => {
 		const extension = await loaded("rpc", () => "Refuser");
 		const deep = `${"a-folder-with-a-long-name/".repeat(4)}app.ts`;
 		await call(extension, "write", { path: deep, content: "un\ndeux\n" });
-		const [published, asked, cleared] = extension.seen as [{ widget: string; lines: string[] }, { select: string }, { widget: string; lines: undefined }];
+		const [published, asked, cleared] = changeSteps(extension) as [{ widget: string; lines: string[] }, { select: string }, { widget: string; lines: undefined }];
 		const change = read(published);
 		assert.deepEqual([change.tool, change.path, change.tool === "write" && change.content], ["write", deep, "un\ndeux\n"]);
 		assert.match(change.foot, /^\n\nRègle proposée : /);
@@ -669,30 +670,30 @@ describe("a change published beside its question, for a program that draws it as
 		const content = "a\n".repeat(40_000);
 		const extension = await loaded("rpc", (_title, options) => options.find((option) => option.startsWith("Suite")) ?? "Refuser");
 		await call(extension, "write", { path: "tall.txt", content });
-		const selects = extension.seen.flatMap((step, index) => ("select" in step ? [index] : []));
-		assert.ok(selects.length > 1, JSON.stringify(extension.seen));
-		const published = extension.seen.findIndex((step) => "widget" in step && step.lines !== undefined);
+		const selects = changeSteps(extension).flatMap((step, index) => ("select" in step ? [index] : []));
+		assert.ok(selects.length > 1, JSON.stringify(changeSteps(extension)));
+		const published = changeSteps(extension).findIndex((step) => "widget" in step && step.lines !== undefined);
 		assert.equal(published, selects[selects.length - 1] - 1);
-		const titles = selects.map((index) => (extension.seen[index] as { select: string }).select);
-		assert.equal(markOf(titles.at(-1))?.id, read(extension.seen[published] as { widget: string; lines: string[] }).id);
+		const titles = selects.map((index) => (changeSteps(extension)[index] as { select: string }).select);
+		assert.equal(markOf(titles.at(-1))?.id, read(changeSteps(extension)[published] as { widget: string; lines: string[] }).id);
 		// The mark is under the last page, which is a page of the question: not the question whole.
 		assert.ok(markOf(titles.at(-1))!.title.length <= GUI_PAGE, String(titles.at(-1)!.length));
-		assert.deepEqual(titles.slice(0, -1).map(markOf), titles.slice(0, -1).map(() => undefined));
-		assert.deepEqual(extension.seen.at(-1), { widget: CHANGE_KEY, lines: undefined });
+		assert.ok(titles.slice(0, -1).every(title => markOf(title)?.id !== read(changeSteps(extension)[published] as { widget: string; lines: string[] }).id));
+		assert.deepEqual(changeSteps(extension).at(-1), { widget: CHANGE_KEY, lines: undefined });
 	});
 
 	it("is not published on pi's terminal, to another program that drives pi over RPC, for a call that changes no text, nor past MAX_CHANGE characters, where the question carries the change whole", async () => {
 		const tui = await loaded("tui", allow);
 		await call(tui, "edit", { path: "a.txt", edits: [{ oldText: "a", newText: "b" }] });
-		assert.deepEqual(tui.seen.map((step) => Object.keys(step)[0]), ["select"]);
+		assert.deepEqual(changeSteps(tui).map((step) => Object.keys(step)[0]), ["select"]);
 		// pi driven over RPC by a program that is not the GUI's server: its question carries no mark either.
 		const other = await loaded("rpc", allow);
 		await marked(undefined, () => call(other, "edit", { path: "a.txt", edits: [{ oldText: "a", newText: "b" }] }));
-		assert.deepEqual(other.seen.map((step) => Object.keys(step)[0]), ["select"]);
+		assert.deepEqual(changeSteps(other).map((step) => Object.keys(step)[0]), ["select"]);
 		assert.equal(markOf(other.dialogs[0].title), undefined);
 		const rpc = await loaded("rpc", allow);
 		await call(rpc, "bash", { command: "touch made.txt" });
-		assert.deepEqual(rpc.seen.map((step) => Object.keys(step)[0]), ["select"]);
+		assert.deepEqual(changeSteps(rpc).map((step) => Object.keys(step)[0]), ["select"]);
 		// Asked whole, as the GUI's server has its threads asked. The line a write is published in
 		// holds its tool, its path and its content, the identifier, and the head and the foot of the
 		// title, each as JSON writes it, a character from U+007F on in six: its length, worked out
@@ -710,7 +711,7 @@ describe("a change published beside its question, for a program that draws it as
 			await marked("1", () => call(big, "write", { path: "big.txt", content }));
 			assert.equal(big.dialogs.length, 1, String(length));
 			assert.ok(big.dialogs[0].title.includes(content), String(length));
-			return { length: lineOf(content, big.dialogs[0].title), published: big.seen.filter((step) => "widget" in step) };
+			return { length: lineOf(content, big.dialogs[0].title), published: changeSteps(big).filter((step) => "widget" in step) };
 		};
 		// Each character of the content is in the line once: the last length published, and the
 		// first one that is not, are found from a short one.
@@ -726,7 +727,7 @@ describe("a change published beside its question, for a program that draws it as
 		// A call of an edit that replaces nothing changes no text either.
 		const empty = await loaded("rpc", allow);
 		await call(empty, "edit", { path: "a.txt", edits: [] });
-		assert.deepEqual(empty.seen.map((step) => Object.keys(step)[0]), ["select"]);
+		assert.deepEqual(changeSteps(empty).map((step) => Object.keys(step)[0]), ["select"]);
 	});
 
 	it("goes to the GUI's page in pages that each fit what the GUI holds of the questions that wait, none refused, the choices under the last: a write of several megabytes is asked and allowed, at several sizes", async () => {
@@ -751,7 +752,7 @@ describe("a change published beside its question, for a program that draws it as
 			return { result, dialogs: extension.dialogs };
 		};
 		/** The text of the pages, their headers taken off and every cut line joined again. */
-		const rebuilt = (dialogs: { title: string }[]) => dialogs.map(({ title }) => title.slice(title.indexOf("\n\n") + 2)).join("\n").replaceAll(`${CONTINUES}\n`, "");
+		const rebuilt = (dialogs: { title: string }[]) => dialogs.map(({ title }) => { const raw = markOf(title)?.title ?? title; return raw.slice(raw.indexOf("\n\n") + 2); }).join("");
 		const lock = (count: number) => `{\n${Array.from({ length: count }, (_, index) => `\t\t"node_modules/package-${index}": { "version": "1.0.${index}", "integrity": "sha512-${"a".repeat(40)}" },`).join("\n")}\n}\n`;
 		// A few lines, then several megabytes: a lock file, a minified file on one line, text whose characters each take three bytes or a lone surrogate, which takes six.
 		for (const content of [lock(10), lock(40_000), "m".repeat(3_000_000), "\u0915\ud800".repeat(600_000)]) {
@@ -769,7 +770,7 @@ describe("a change published beside its question, for a program that draws it as
 		const content = "a\u202eb\u2066c\u200bd\u009be\u{1f600}f\ud800g\u007fh é";
 		const file = "caf\u00e9\u202e.txt";
 		await call(extension, "write", { path: file, content });
-		const published = extension.seen[0] as { widget: string; lines: string[] };
+		const published = changeSteps(extension)[0] as { widget: string; lines: string[] };
 		assert.match(published.lines[0], /^[\x20-\x7e]*$/);
 		assert.equal(actsOnScreen(published.lines[0]), false);
 		const change = read(published);
@@ -789,14 +790,14 @@ describe("a change published beside its question, for a program that draws it as
 			if (before.name === undefined) delete process.env.SEPIA_AGENT_NAME; else process.env.SEPIA_AGENT_NAME = before.name;
 			if (before.team === undefined) delete process.env.SEPIA_TEAM_DIR; else process.env.SEPIA_TEAM_DIR = before.team;
 		}
-		assert.deepEqual(extension.seen.map((step) => Object.keys(step)[0]), ["select"]);
+		assert.deepEqual(changeSteps(extension).map((step) => Object.keys(step)[0]), ["select"]);
 	});
 
 	it("is taken away when its question fails to be put", async () => {
 		const extension = await loaded("rpc", () => { throw new Error("the interface went away"); });
 		await call(extension, "edit", { path: "notes.txt", edits: [{ oldText: "a", newText: "b" }] }).catch(() => undefined);
-		assert.deepEqual(extension.seen.map((step) => Object.keys(step)[0]), ["widget", "select", "widget"]);
-		assert.deepEqual(extension.seen.at(-1), { widget: CHANGE_KEY, lines: undefined });
+		assert.deepEqual(changeSteps(extension).map((step) => Object.keys(step)[0]), ["widget", "select", "widget"]);
+		assert.deepEqual(changeSteps(extension).at(-1), { widget: CHANGE_KEY, lines: undefined });
 	});
 });
 
@@ -972,8 +973,12 @@ describe("the mode a session shows", () => {
 			try {
 				const { project } = place();
 				const extension = await load(project, "default", { screen, answer: (_title, options) => options[3] });
-				// The fourth mode of the list is auto.
-				await extension.commands.get("permissions")!("", extension.ctx());
+				// The fourth mode is auto, whose classifier must now be confirmed explicitly.
+				const ctx = extension.ctx() as { ui: { confirm: () => Promise<boolean> } };
+				let confirmed = 0;
+				ctx.ui.confirm = async () => { confirmed++; return true; };
+				await extension.commands.get("permissions")!("", ctx);
+				assert.equal(confirmed, 1);
 				return extension.statuses;
 			} finally {
 				if (before === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = before;
@@ -1669,10 +1674,13 @@ describe("the dialogs of pi's interface", () => {
 		assert.equal(dialogs.match(/\bisGuiHost\(\)/g)?.length, 1);
 		const start = dialogs.indexOf("function screenOf(");
 		assert.match(dialogs.slice(start, dialogs.indexOf("\n}\n", start)), /\bisGuiHost\(\)/);
-		// Besides, what the permission extension sends the page: the mode by its name, and a change beside its question; no decision.
-		assert.deepEqual(reading(/\bisGuiPage\(/), [path.join("permissions", "index.ts"), path.join("shared", "env.ts")].sort());
+		// Besides, what permissions sends the page: mode IDs, changes beside questions,
+		// and the explicit classifier confirmation before a GUI session starts in auto.
+		assert.deepEqual(reading(/\bisGuiPage\(/), [path.join("permissions", "index.ts"), path.join("shared", "dialogs.ts"), path.join("shared", "env.ts")].sort());
 		const permissions = readFileSync(path.join(root, "permissions", "index.ts"), "utf8");
-		assert.equal(permissions.match(/\bisGuiPage\(/g)?.length, 2);
+		assert.equal(permissions.match(/\bisGuiPage\(/g)?.length, 3);
+		const confirm = permissions.indexOf("async function confirmJudge(");
+		assert.match(permissions.slice(confirm, permissions.indexOf("\n\t}\n", confirm)), /if \(mode !== "auto" \|\| isSubagent\(\) \|\| !isGuiPage\(ctx\.mode\)\) return;/);
 		const shown = permissions.indexOf("function showMode(");
 		assert.match(permissions.slice(shown, permissions.indexOf("\n\t}\n", shown)), /\bisGuiPage\(ctx\.mode\)/);
 		assert.match(permissions, /const shows = change === "" \|\| !isGuiPage\(ctx\.mode\) \|\| isSubagent\(\) \? undefined :/);

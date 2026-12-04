@@ -8,6 +8,7 @@
 		"/cards.js",
 		"/composer.js",
 		"/draft-profile.js",
+		"/grants-panel.js",
 		"/controls.js",
 		"/desktop.js",
 		"/dialogs.js",
@@ -29,6 +30,7 @@
 		"/provider-import.js",
 		"/sessions.js",
 		"/review.js",
+		"/question-presentation.js",
 		"/said.js",
 		"/settings.js",
 		"/settings-modal.js",
@@ -41,7 +43,14 @@
 		"/words.js",
 		"/style.css",
 		"/extensions/shared/visible.ts",
-		"/extensions/shared/change.ts"
+		"/extensions/shared/change.ts",
+		"/profiles-panel.js",
+		"/extensions/shared/classifier-defaults.ts",
+		"/extensions/shared/presentation.ts",
+		"/extensions/shared/question-presentation.ts",
+		"/gui/page/words.js",
+		"/gui/page/en.js",
+		"/gui/page/fr.js"
 	],
 	"api": [
 		"/api/about",
@@ -73,7 +82,14 @@
 		"/api/providers/login/start",
 		"/api/providers/login/state",
 		"/api/providers/login/answer",
-		"/api/providers/login/cancel"
+		"/api/providers/login/cancel",
+		"/api/profiles",
+		"/api/profiles/save",
+		"/api/profiles/remove",
+		"/api/profiles/default",
+		"/api/profile",
+		"/api/grants/list",
+		"/api/grants/change"
 	],
 	"mostBody": 10205952
 }

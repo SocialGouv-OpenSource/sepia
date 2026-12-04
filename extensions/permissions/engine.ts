@@ -22,6 +22,8 @@
 
 import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
+import { text as p, render, joined, lowerFirst, type Value } from "../shared/presentation.ts";
+import { opaqueReason, type Opaque } from "./opaque-reason.ts";
 import { CARRIER_PROGRAM } from "../shared/carrier.ts";
 import type { Mode } from "../shared/modes.ts";
 import { withOneLeaseWait } from "../shared/regular-file.ts";
@@ -74,7 +76,7 @@ import {
 	wordsOnlyRead,
 	wordsThatMayBeStarted,
 } from "./bash-analysis.ts";
-import { hookOfAReadIn, namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun, workedFrom } from "./git-repository.ts";
+import { hookOfAReadIn, namesAProgramGitStarts, programGitStartsPresented as programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRunPresented as whatGitMayRun, workedFrom } from "./git-repository.ts";
 import { readJsonFile } from "./json-file.ts";
 import { expandWord, isInside, isOrHolds, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, placeOf, shellPath, shellPaths } from "./paths.ts";
 import {
@@ -109,7 +111,7 @@ import {
 	sourcedOnPath,
 	startsAProgram,
 } from "./search-path.ts";
-import { namedForRipgrep, namesIn, readerForGit, type StartedByItself } from "./started-by-itself.ts";
+import { namedForRipgrepPresented as namedForRipgrep, namesIn, readerForGitPresented as readerForGit, type PresentedStartedByItself as StartedByItself } from "./started-by-itself.ts";
 
 export { isMode, MODES, type Mode } from "../shared/modes.ts";
 
@@ -157,7 +159,7 @@ export interface EngineEnv extends PathContext {
 /** A kind of file a program the session starts reads for what to start by itself: see `EngineEnv.programConfigurations`. */
 export interface ProgramConfiguration {
 	/** What the files are, as it is said to the user: "the configuration git reads". */
-	what: string;
+	what: Value;
 	/** Each file by the path it is named by and by the path the kernel reaches, whether or not a file stands there. */
 	places: readonly string[];
 	/** The symbolic links the kernel goes through on its way to those files. */
@@ -221,7 +223,7 @@ interface SegmentFacts {
 
 interface BashFacts {
 	segments: SegmentFacts[];
-	opaque: string[];
+	opaque: Opaque[];
 	/** Nothing hides what the line runs. */
 	plain: boolean;
 	/** Files the line redirects from or to. */
@@ -268,15 +270,15 @@ interface BashFacts {
 	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
 	foreignGit: boolean;
 	/** Why the repository git finds by itself may make it run something else, when that is the case. */
-	foreignRepository: string | undefined;
+	foreignRepository: Value | undefined;
 	/** The key by which the configuration of that repository names a program a git line that does more than read may start. */
-	foreignProgram: string | undefined;
+	foreignProgram: Value | undefined;
 	/** A glob at the start of a word: it may expand, now or by the time the line runs, to a name that starts with a dash. */
 	optionGlob: boolean;
 	/** A program the line starts by a name that the PATH resolves to a file of the workspace, said as the reason the line is asked about for. */
-	workspaceProgram: string | undefined;
+	workspaceProgram: Value | undefined;
 	/** Such a program the line may start, said the same way: where what a name starts cannot be told, for a name a program starts by itself, and where the words that name what the line starts cannot be told (`mayStartInTheWorkspace`). */
-	possibleWorkspaceProgram: string | undefined;
+	possibleWorkspaceProgram: Value | undefined;
 	/** The places among `paths` that bash itself only reads, each as many times as the line names it so. */
 	onlyRead: Location[];
 	/**
@@ -498,12 +500,12 @@ interface Directories {
 	 */
 	hidden: boolean;
 	/** How that directory is hidden, said as what ends a reason about the directory a line goes to. */
-	hiddenAs?: string;
+	hiddenAs?: Value;
 }
 
 /** What is said of a directory a line goes to and does not show: see `Directories.hidden`. */
-const NAMED_BY_A_VARIABLE = "a variable or a substitution names";
-const NOT_THERE = "that is no folder as the files stand";
+const NAMED_BY_A_VARIABLE = p("reason.hiddenVariable");
+const NOT_THERE = p("reason.hiddenMissing");
 
 /**
  * The directories the commands of a line may run in: the session's, and each one a `cd` or
@@ -515,7 +517,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 	// that path, not off the directory a link led to.
 	const logical = [env.cwd];
 	let unknown = false;
-	let hiddenAs: string | undefined;
+	let hiddenAs: Value | undefined;
 	/** The commands each segment runs, as far as they can be told. */
 	const commands = segments.map((words) => commandForms(words));
 	/** The words each `mkdir` of the line is given for a folder. */
@@ -782,7 +784,7 @@ interface Started {
 	/** For a name and the directory it is looked up from: the file of the workspace it starts, if it starts one, and the entry of the PATH its lookup went past that this cannot name. */
 	programs: Map<string, { file: string | undefined; unnamed: string | undefined }>;
 	/** For a program of the tables: the program of the workspace it may start by itself, said as a reason. Looked for once in a decision. */
-	byItself: Map<string, string | undefined>;
+	byItself: Map<string, Value | undefined>;
 	/** Whether the user's configuration keeps the text of a diff driver, which makes a `reference-transaction` hook one a read starts. */
 	keepsText?: boolean;
 }
@@ -865,8 +867,8 @@ function isOfTheWorkspace(file: string, env: EngineEnv): boolean {
 }
 
 /** What is said of a line that starts a program of the workspace under a name, and of one that may. */
-const STARTS = "Starts a program of the workspace by its name";
-const MAY_START = "May start a program of the workspace by its name";
+const STARTS = p("reason.startsWorkspace");
+const MAY_START = p("reason.mayStartWorkspace");
 
 /**
  * The words a segment is read as a command from: those behind the reserved words bash reads in
@@ -885,7 +887,7 @@ function commandWords(words: readonly string[]): readonly string[] {
  * the line starts it by itself.
  */
 interface StartedThere {
-	reason: string;
+	reason: Value;
 	certain: boolean;
 }
 
@@ -895,8 +897,8 @@ interface StartedThere {
  * asked about for.
  */
 interface Led {
-	starts?: string;
-	mayStart?: string;
+	starts?: Value;
+	mayStart?: Value;
 }
 
 /**
@@ -914,7 +916,7 @@ interface Led {
  * what it names. Each name is looked up once in a decision. `builtinsOff` are the builtins
  * of bash the line turns off: each is then looked up as any other name.
  */
-function startedInTheWorkspace(words: readonly string[], directories: Directories, env: EngineEnv, mayNotRun: boolean, rebound: string | undefined, builtinsOff: BuiltinsOff): StartedThere | undefined {
+function startedInTheWorkspace(words: readonly string[], directories: Directories, env: EngineEnv, mayNotRun: boolean, rebound: Value | undefined, builtinsOff: BuiltinsOff): StartedThere | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined) return undefined;
 	let possible = rebound;
@@ -925,8 +927,8 @@ function startedInTheWorkspace(words: readonly string[], directories: Directorie
 		// A word that is a path names the file it starts by itself, one bash finds in its standard PATH is no name of the session's, and bash looks none of its own names up.
 		if (word.includes("/") || standard === true || (byBash && ranByBashItself(word, builtinsOff))) continue;
 		const led = namesATableProgram(word) ? leadsIntoTheWorkspace(word, directories, searchPath, env, [], byAProgram !== true) : leadsToAnOpenPlace(word, directories, searchPath, env, byAProgram !== true);
-		if (led.starts !== undefined && !mayNotRun) return { reason: `${STARTS} (${led.starts})`, certain: true };
-		possible ??= led.starts !== undefined ? `${MAY_START} (${led.starts})` : led.mayStart;
+		if (led.starts !== undefined && !mayNotRun) return { reason: p("reason.detail", { reason: STARTS, detail: led.starts }), certain: true };
+		possible ??= led.starts !== undefined ? p("reason.detail", { reason: MAY_START, detail: led.starts }) : led.mayStart;
 	}
 	return possible === undefined ? undefined : { reason: possible, certain: false };
 }
@@ -943,7 +945,7 @@ function startedInTheWorkspace(words: readonly string[], directories: Directorie
 function leadsIntoTheWorkspace(word: string, directories: Directories, searchPath: SearchPath, env: EngineEnv, kept: readonly string[] = [], asBash = true): Led {
 	const started = startedUnder(env);
 	started.relative ??= shellEntries(searchPath).some(isRelativeEntry);
-	let starts: string | undefined;
+	let starts: Value | undefined;
 	let unnamed: string | undefined;
 	for (const directory of started.relative ? directories.known : [env.cwd]) {
 		const key = `${directory}/${word}`;
@@ -956,13 +958,13 @@ function leadsIntoTheWorkspace(word: string, directories: Directories, searchPat
 		unnamed ??= found.unnamed;
 		if (found.file === undefined || starts !== undefined) continue;
 		const folder = path.dirname(found.file);
-		if (!kept.some((place) => atOrBelow({ lexical: folder, physical: physicalPath(folder) }, place))) starts = `${word} is ${found.file}`;
+		if (!kept.some((place) => atOrBelow({ lexical: folder, physical: physicalPath(folder) }, place))) starts = p("reason.wordFile", { word, file: found.file });
 	}
 	if (unnamed !== undefined && asBash) {
-		return { starts, mayStart: `May start a program of a folder of the PATH this cannot name (${word} is looked up in ${unnamed}, an entry bash reads as the home of another user, the directory it came from or one of its stack)` };
+		return { starts, mayStart: p("reason.unnamedPath", { word, entry: unnamed }) };
 	}
-	if (started.relative && directories.unknown) return { starts, mayStart: `${MAY_START} (${word} is looked up in the directory the command runs in, which cannot be read off the line)` };
-	if (started.relative && directories.hidden) return { starts, mayStart: `${MAY_START} (${word} is looked up from the directory a command runs in, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})` };
+	if (started.relative && directories.unknown) return { starts, mayStart: p("reason.lookupUnknown", { reason: MAY_START, word }) };
+	if (started.relative && directories.hidden) return { starts, mayStart: p("reason.lookupHidden", { reason: MAY_START, word, hidden: directories.hiddenAs ?? NAMED_BY_A_VARIABLE }) };
 	return { starts };
 }
 
@@ -998,14 +1000,14 @@ function leadsToAnOpenPlace(word: string, directories: Directories, searchPath: 
  * git diff` hands git to a program this does not know. An over-approximation: a line of
  * commands that only read and of file commands alone gives it no word.
  */
-function mayStartInTheWorkspace(lines: readonly (readonly string[])[], patternForACommand: boolean, directories: Directories, env: EngineEnv, builtinsOff: BuiltinsOff): string | undefined {
+function mayStartInTheWorkspace(lines: readonly (readonly string[])[], patternForACommand: boolean, directories: Directories, env: EngineEnv, builtinsOff: BuiltinsOff): Value | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined) return undefined;
 	const words = [...new Set(lines.flatMap((line) => wordsThatMayBeStarted(line, builtinsOff)))];
 	const names = patternForACommand ? tableProgramNames() : words.filter(namesATableProgram);
 	for (const name of names) {
 		const led = leadsIntoTheWorkspace(name, directories, searchPath, env);
-		if (led.starts !== undefined) return `${MAY_START} (${led.starts})`;
+		if (led.starts !== undefined) return p("reason.detail", { reason: MAY_START, detail: led.starts });
 		if (led.mayStart !== undefined) return led.mayStart;
 	}
 	for (const word of words) {
@@ -1021,12 +1023,12 @@ function mayStartInTheWorkspace(lines: readonly (readonly string[])[], patternFo
  * (`EXECIGNORE`), where an entry of the PATH may lead into the workspace at all; the home
  * directory, where an entry of the PATH is read from it.
  */
-function setsWhatALookupReads(segments: readonly (readonly string[])[], env: EngineEnv): string | undefined {
+function setsWhatALookupReads(segments: readonly (readonly string[])[], env: EngineEnv): Value | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined) return undefined;
-	if (setsVariable(segments, PASSES_OVER_PROGRAMS) && entriesInsideOf(env).length > 0) return `${MAY_START} (the line sets ${PASSES_OVER_PROGRAMS}, which makes bash pass over files of the PATH)`;
+	if (setsVariable(segments, PASSES_OVER_PROGRAMS) && entriesInsideOf(env).length > 0) return p("reason.ignoredPath", { reason: MAY_START, variable: PASSES_OVER_PROGRAMS });
 	const homed = shellEntries(searchPath).find((entry) => /^~(?:\/|$)/.test(entry));
-	return homed !== undefined && setsVariable(segments, "HOME") ? `${MAY_START} (the line sets HOME, which the entry ${homed} of the PATH is read from)` : undefined;
+	return homed !== undefined && setsVariable(segments, "HOME") ? p("reason.changedHome", { reason: MAY_START, entry: homed }) : undefined;
 }
 
 /**
@@ -1097,7 +1099,7 @@ const STARTS_BY_ITSELF: Readonly<Record<string, StartsByItself>> = {
  * looked up only where an entry of the PATH may lead there at all, and where a file of that
  * name stands in such an entry. Said as the reason the line is asked about for.
  */
-function startedByItself(program: string, directories: Directories, env: EngineEnv): string | undefined {
+function startedByItself(program: string, directories: Directories, env: EngineEnv): Value | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program)) return undefined;
 	const started = startedUnder(env);
@@ -1124,7 +1126,7 @@ function startedByItself(program: string, directories: Directories, env: EngineE
  * none of whose entries of the PATH holds a name costs no lookup of a name. A folder that
  * cannot be listed may still be searched: each name is then looked up there.
  */
-function byItselfIn(program: string, inside: readonly string[], directories: Directories, searchPath: SearchPath, env: EngineEnv): string | undefined {
+function byItselfIn(program: string, inside: readonly string[], directories: Directories, searchPath: SearchPath, env: EngineEnv): Value | undefined {
 	const entries = shellEntries(searchPath);
 	const started = startedUnder(env);
 	started.relative ??= entries.some(isRelativeEntry);
@@ -1134,7 +1136,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 	const read = reader(env, entries, inside.length > 0);
 	const looked = new Set<string>();
 	/** The first folder of hooks the program reads from the place it works from. */
-	let fromItsPlace: { word: string; by: string } | undefined;
+	let fromItsPlace: { word: string; by: Value } | undefined;
 	/** Whether a lookup is made for the first time. */
 	const first = (key: string): boolean => {
 		if (looked.has(key)) return false;
@@ -1170,7 +1172,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 	};
 	for (const directory of directories.known) {
 		const found = read(directory);
-		if ("unread" in found) return `${MAY_START} (${found.unread})`;
+		if ("unread" in found) return p("reason.detail", { reason: MAY_START, detail: found.unread });
 		// What the configuration of git keeps of the text of a driver, for the hooks a read may start.
 		if (program === "git") started.keepsText ??= found.keepsText === true;
 		// Where the program works from there: looked for when something it was told depends on it.
@@ -1200,16 +1202,16 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 					for (const from of places()) {
 						if (!first(`${from}\nas a script\n${word}`)) continue;
 						const file = fileNamed(word, from, home, literal === true, true);
-						if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+						if (file !== undefined && isOfTheWorkspace(file, env)) return p("reason.startedBy", { reason: MAY_START, word, by, file });
 						const read = sourcedOnPath(word, entries, from).find((candidate) => isOfTheWorkspace(candidate, env));
-						if (read !== undefined) return `${MAY_START} (${word}, ${by}, is ${read})`;
+						if (read !== undefined) return p("reason.startedBy", { reason: MAY_START, word, by, file: read });
 					}
 					continue;
 				}
 				for (const from of placesOfNames()) {
 					if (!first(`${from}\n${word}`) || !standsIn(word, inside, from, listed)) continue;
 					const file = programOnPath(word, entries, from);
-					if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+					if (file !== undefined && isOfTheWorkspace(file, env)) return p("reason.startedBy", { reason: MAY_START, word, by, file });
 				}
 				continue;
 			}
@@ -1218,7 +1220,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			for (const from of moves ? places() : [env.cwd]) {
 				if ((moves && !leads(from, word)) || !first(`${from}\n${literal === true ? "as it stands" : ""}\n${word}`)) continue;
 				const file = fileNamed(word, from, home, literal === true, asScript === true);
-				if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+				if (file !== undefined && isOfTheWorkspace(file, env)) return p("reason.startedBy", { reason: MAY_START, word, by, file });
 			}
 		}
 		for (const { word, by } of found.hooks ?? []) {
@@ -1228,7 +1230,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			for (const top of tops()) {
 				if (!first(`${top}\nhooks\n${word}`)) continue;
 				const hook = hookOfAReadIn(word, top, home, keepsTextOfTheUser(env));
-				if (hook !== undefined && isOfTheWorkspace(hook, env)) return `${MAY_START} (${path.basename(hook)}, the hook git starts in ${word}, ${by}, is ${hook})`;
+				if (hook !== undefined && isOfTheWorkspace(hook, env)) return p("reason.startedHook", { reason: MAY_START, name: path.basename(hook), word, by, file: hook });
 			}
 		}
 		for (const { folder, named } of found.scripts ?? []) {
@@ -1241,15 +1243,15 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 				for (const { word, by } of named) {
 					if (!first(`${place}\n${folder}\n${word}`) || !standsIn(word, inside, place, listed)) continue;
 					const file = [programOnPath(word, behind, place), ...sourcedOnPath(word, behind, place)].find((candidate) => candidate !== undefined && isOfTheWorkspace(candidate, env));
-					if (file !== undefined) return `${MAY_START} (${word}, ${by}, is ${file})`;
+					if (file !== undefined) return p("reason.startedBy", { reason: MAY_START, word, by, file });
 				}
 			}
 		}
 	}
 	if (fromItsPlace === undefined) return undefined;
-	const elsewhere = `${MAY_START} (${fromItsPlace.word}, ${fromItsPlace.by}, is read from the directory ${program} works from`;
-	if (directories.unknown) return `${elsewhere}, which cannot be read off the line)`;
-	if (directories.hidden) return `${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`;
+	const elsewhere = p("reason.startedElsewhere", { reason: MAY_START, word: fromItsPlace.word, by: fromItsPlace.by, program });
+	if (directories.unknown) return p("reason.elsewhereUnknown", { reason: elsewhere });
+	if (directories.hidden) return p("reason.elsewhereHidden", { reason: elsewhere, hidden: directories.hiddenAs ?? NAMED_BY_A_VARIABLE });
 	return undefined;
 }
 
@@ -1831,7 +1833,7 @@ const SIGNS_WHEN_TOLD: Readonly<Record<string, readonly [string, string]>> = {
 	"commit-tree": ["pmF", ""],
 };
 /** What names the program a signature starts, said in the place of a key of the repository: the configuration of the user, or git's own default. */
-const SIGNATURE_OF_THE_LINE = "gpg.program, for the signature the line asks for";
+const SIGNATURE_OF_THE_LINE = p("reason.signatureLine");
 /** Options of git itself that take the next word for their value. */
 const GIT_OPTION_WITH_A_VALUE =/^(?:-[cC]|--(?:git-dir|work-tree|namespace|super-prefix|config-env|attr-source))$/;
 /** A word that is a long option, or what git takes for one: any start of its name that no other option shares. */
@@ -2028,7 +2030,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
 	let looked = false;
-	let foreign: string | undefined;
+	let foreign: Value | undefined;
 	const ownRepository = (): boolean => {
 		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home, 0, env.workspaceRoots, keepsTextOfTheUser(env))).find((why) => why !== undefined);
 		looked = true;
@@ -2395,7 +2397,7 @@ function touches(paths: readonly Location[], globs: readonly string[], env: Engi
 interface HeldOnALine {
 	rule: Rule;
 	/** Why the line may reach what the rule names, where no place it names falls under the rule for certain. */
-	doubt?: string;
+	doubt?: Value;
 }
 
 /**
@@ -2453,7 +2455,7 @@ function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv):
 			const byTheLine = place.makesFolders === true || write;
 			if (!byTheLine && env.foldersMayAppear !== true) continue;
 			if (pathRuleMatches(pattern, { ...place, makesFolders: byTheLine }, env, false)) {
-				return { rule, doubt: `${place.supposed} reads as a path under a folder that is not there, which ${byTheLine ? "a command of the line" : "another call decided with this one"} may make` };
+				return { rule, doubt: p("reason.doubtPath", { path: place.supposed, maker: byTheLine ? p("reason.lineMakes") : p("reason.anotherMakes") }) };
 			}
 		}
 	}
@@ -2467,8 +2469,8 @@ function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv):
 				rule,
 				doubt:
 					program === "find"
-						? `find is told to move, copy or link what reads as ${from.lexical} with its starting point in the place of {}, a folder above the files of the rule`
-						: `xargs is told to move, copy or link what reads as ${from.lexical}, a word it is handed, a folder above the files of the rule`,
+						? p("reason.doubtFind", { path: from.lexical })
+						: p("reason.doubtXargs", { path: from.lexical }),
 			};
 		}
 	}
@@ -2627,17 +2629,24 @@ export function isReadOnlyCommand(command: string, env: EngineEnv): boolean {
 
 export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Decision {
 	// At most one read of this decision waits for another process's write lease; past it a leased file is said held, and what it may name is asked about.
-	return withOneLeaseWait(() => decideReads(mode, call, meta, rules, given));
+	return decidePresented(mode, call, meta, rules, given).decision;
 }
 
-function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Decision {
+type Presented<T> = T extends { reason: string } ? Omit<T, "reason"> & { reason: Value } : never;
+/** A single decision with an owned presentation beside its stable English model text. */
+export function decidePresented(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): { decision: Decision; presentation: Value } {
+	const result = withOneLeaseWait(() => decideReads(mode, call, meta, rules, given));
+	return { decision: { ...result, reason: render("en", result.reason) }, presentation: result.reason };
+}
+
+function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Presented<Decision> {
 	// One decision looks at the files once: what it finds out about them is kept under this object, and goes with it.
 	const env: EngineEnv = { ...given };
 	const command = call.toolName === "bash" ? String(call.input.command ?? "") : "";
 	const bash = call.toolName === "bash" ? bashFacts(command, env) : undefined;
 	const target = targetLocation(call, env.cwd, env.home);
 	const mutating = isMutating(call, meta, bash);
-	const planRefusal: Decision = { action: "deny", reason: "Read-only mode: this call would change state, which is not allowed until the mode changes" };
+	const planRefusal: Presented<Decision> = { action: "deny", reason: p("reason.planChange") };
 	// What a line of read-only commands names is text to them: none runs its arguments. For any
 	// other line, the words of a command a rule names may be what it runs, behind something
 	// this does not follow.
@@ -2648,37 +2657,37 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 
 	const onItsPaths = bash ? bashPathRule(bash, rules.deny, env) : undefined;
 	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (onItsPaths?.doubt === undefined ? onItsPaths?.rule : undefined);
-	if (denied) return { action: "deny", reason: `Denied by rule ${denied.raw}` };
+	if (denied) return { action: "deny", reason: p("reason.deniedRule", { rule: denied.raw }) };
 	const disguised = mayRun(rules.deny);
 	if (disguised) {
 		// Said as what it is when no word of the line is the reason: the repository git reads.
 		const unnamed = findPossibleBashRule(rules.deny, command) === undefined;
-		const program = unnamed && bash?.foreignProgram !== undefined ? `git may start a program the configuration of this repository names (${bash.foreignProgram}), which rule ${disguised.raw} may deny` : undefined;
-		const repository = bash?.foreignRepository !== undefined && unnamed ? `git may start other programs in this repository: ${bash.foreignRepository}` : program;
-		if (mode === "plan" && mutating) return repository === undefined ? planRefusal : { action: "deny", reason: `Read-only mode: ${repository}` };
-		return { action: "ask", reason: repository ?? `May run a command that rule ${disguised.raw} denies` };
+		const program = unnamed && bash?.foreignProgram !== undefined ? p("reason.gitNamed", { program: bash.foreignProgram, rule: disguised.raw }) : undefined;
+		const repository = bash?.foreignRepository !== undefined && unnamed ? p("reason.gitRepository", { reason: bash.foreignRepository }) : program;
+		if (mode === "plan" && mutating) return repository === undefined ? planRefusal : { action: "deny", reason: p("reason.planReason", { reason: repository }) };
+		return { action: "ask", reason: repository ?? p("reason.mayDeniedCommand", { rule: disguised.raw }) };
 	}
 	const elsewhere = bash && bashPathMayBeDenied(bash, rules.deny, env);
 	if (elsewhere) {
 		const why = bash?.unknownPlace
-			? "where a word of the line leads cannot be read off it"
+			? p("reason.unknownWord")
 			: bash?.unlistedPattern
-				? "the names a pattern of the line stands for cannot be listed"
+				? p("reason.unknownPattern")
 				: bash?.unknownDirectory
-					? "the directory the command runs in cannot be read off the line"
-					: "a pattern of the line is read where a command of the line, or another call, may have made one of the names it stands for";
-		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
+					? p("reason.unknownDirectory")
+					: p("reason.latePattern");
+		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: p("reason.mayDeniedFile", { rule: elsewhere.raw, reason: why }) };
 	}
 	// A doubt on a path, as `bashPathRule` says it: what is certain is refused above, what only may be is asked about, in every mode.
-	if (onItsPaths?.doubt !== undefined) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${onItsPaths.rule.raw} denies: ${onItsPaths.doubt}` };
+	if (onItsPaths?.doubt !== undefined) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: p("reason.mayDeniedFile", { rule: onItsPaths.rule.raw, reason: onItsPaths.doubt }) };
 	// A copy told to follow the links of a tree that cannot be walked may take a file any rule on a path covers.
 	const unwalked = bash?.unlistedTree ? rules.deny.find((rule) => rule.pattern !== undefined && (rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) : undefined;
-	if (unwalked) return mode === "plan" ? planRefusal : { action: "ask", reason: `May reach a file that rule ${unwalked.raw} denies: the links of a tree the copy is told to follow cannot be listed` };
+	if (unwalked) return mode === "plan" ? planRefusal : { action: "ask", reason: p("reason.unwalkedTree", { rule: unwalked.raw }) };
 	// A text bash may evaluate after it has read the line holds commands of its own: what they name is asked about, in every mode.
 	const evaluatedLate = bash && evaluatedLateMayBeDenied(command, bash, rules.deny, env);
-	if (evaluatedLate) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${evaluatedLate.raw} denies: a text of the line holds a command that bash runs once it evaluates that text` };
+	if (evaluatedLate) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: p("reason.evaluatedLate", { rule: evaluatedLate.raw }) };
 
-	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
+	if (mode === "bypass") return { action: "allow", reason: p("reason.bypass") };
 
 	// pi starts rg and fd by itself for its grep and its find: one that is a file of the workspace
 	// is a program of the project, started with no word of a line to show it. pi runs the name
@@ -2688,7 +2697,7 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 	const searchers = env.searchPath !== undefined && startsAProgram(call.toolName) ? programsOfTool(call.toolName, env.searchPath, env.cwd, searched) : [];
 	const searcher = searchers.find((file) => isOfTheWorkspace(file, env));
 	if (searcher !== undefined) {
-		return { action: "ask", reason: `pi's ${call.toolName} tool starts ${searcher}, a program inside the workspace` };
+		return { action: "ask", reason: p("reason.toolProgram", { tool: call.toolName, program: searcher }) };
 	}
 
 	if (mutating) {
@@ -2703,54 +2712,54 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 			return at < 0;
 		});
 		// A tool of pi changes the file it names. A shell line names the place; whether it writes there is not read off it.
-		const changes = target ? "Changes" : "May change";
+		const changes = target ? p("reason.changes") : p("reason.mayChange");
 		const protectedHit = touches(written, env.protectedPaths, env);
 		if (protectedHit) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `${changes} the agent's own configuration (${protectedHit})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.ownConfiguration", { change: changes, path: protectedHit }) };
 		}
 		// Not the configuration itself: something it names, which is said as such.
 		const named = touches(written, env.namedPaths ?? [], env);
 		if (named) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `${changes} what the agent's configuration names, which it may load or start next time (${named})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.namedConfiguration", { change: changes, path: named }) };
 		}
 		// The pi that runs this session and what starts it, wherever they lie.
 		const places = env.agentPlaces ?? [];
 		const own = written.find((candidate) => places.some((place) => atOrBelow(candidate, place)))?.lexical;
 		if (own) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `${changes} the pi this session runs, or what starts it (${own})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.ownProgram", { change: changes, path: own }) };
 		}
 		// What a program the session starts reads for what to start by itself: git's configuration besides the repository's, ripgrep's options.
 		const configurations = env.programConfigurations ?? [];
 		const configured = configurations.flatMap(({ what, places: files }) => written.filter((candidate) => files.some((file) => atOrBelow(candidate, file))).map((candidate) => ({ what, at: candidate.lexical })))[0];
 		if (configured) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `${changes} ${configured.what}, where it is told what to start by itself (${configured.at})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.programConfiguration", { change: changes, what: configured.what, path: configured.at }) };
 		}
 		// A folder of the PATH inside the workspace: what is written there runs under a name the session starts.
 		const kept = programFoldersOf(env);
 		const program = written.find((candidate) => kept.folders.some((folder) => atOrBelow(candidate, folder)))?.lexical;
 		if (program) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `${changes} a folder of the PATH, where the session finds the programs it starts by name (${program})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.pathFolder", { change: changes, path: program }) };
 		}
 		// Such a folder, or one above it, moved away or given another one in its place: the same names then start other files.
 		// So for a symbolic link the kernel goes through on its way to one: what is put at that entry leads the folder elsewhere.
 		const led = [...kept.folders, ...kept.links, ...places, ...(env.agentLinks ?? [])];
 		const swapped = bash?.replaces.find((place) => led.some((one) => atOrAbove(place, one)))?.lexical;
 		if (swapped) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs (${swapped})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.swappedProgram", { path: swapped }) };
 		}
 		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target.
 		// The file itself is a place the line writes, an entry a link is made at in its folder under its name included (`linkPlaces`): the check above answers for it.
 		// What a link is told to be made to is none of the places the line may put something else at: a link made elsewhere to the file changes nothing of it.
 		const moved = configurations.flatMap(({ what, places: files, links }) => (bash?.replaces ?? []).filter((place) => [...files, ...links].some((one) => atOrAbove(place, one))).map((place) => ({ what, at: place.lexical })))[0];
 		if (moved) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `May put something else in the place of ${moved.what}, or of a folder or a link on the way to it (${moved.at})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.movedConfiguration", { what: moved.what, path: moved.at }) };
 		}
 		// So for the agent's own configuration and what it names: a link made at a folder above one of those places, as their patterns name them. What
 		// stands there afterwards keeps the other name the link leads to: what is written under that name is then read under this one. The folder counts
@@ -2761,28 +2770,28 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 		const aboveOwn = above(env.protectedPaths);
 		const aboveNamed = aboveOwn === undefined ? above(env.namedPaths ?? []) : undefined;
 		if (aboveOwn !== undefined || aboveNamed !== undefined) {
-			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
-			return { action: "ask", reason: `May put another folder in the place of one above ${aboveOwn !== undefined ? "the agent's own configuration" : "what the agent's configuration names"} (${aboveOwn ?? aboveNamed})` };
+			if (mode === "plan") return { action: "deny", reason: p("reason.plan") };
+			return { action: "ask", reason: p("reason.aboveConfiguration", { what: aboveOwn !== undefined ? p("reason.ownConfigurationName") : p("reason.namedConfigurationName"), path: (aboveOwn ?? aboveNamed)! }) };
 		}
 	}
 
 	// A rule that asks on a path sees the files a shell line names, as one that denies does: for certain, or by a doubt that is said.
 	const askedOnItsPaths = bash ? bashPathRule(bash, rules.ask, env) : undefined;
 	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask) ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);
-	if (asked && !(mode === "plan" && mutating)) return { action: "ask", reason: `Matches ask rule ${asked.raw}` };
-	if (askedOnItsPaths?.doubt !== undefined && !(mode === "plan" && mutating)) return { action: "ask", reason: `May reach a file that rule ${askedOnItsPaths.rule.raw} asks about: ${askedOnItsPaths.doubt}` };
+	if (asked && !(mode === "plan" && mutating)) return { action: "ask", reason: p("reason.askRule", { rule: asked.raw }) };
+	if (askedOnItsPaths?.doubt !== undefined && !(mode === "plan" && mutating)) return { action: "ask", reason: p("reason.mayAskedFile", { rule: askedOnItsPaths.rule.raw, reason: askedOnItsPaths.doubt }) };
 
 	// A program of the workspace under a name of the line: in plan mode the refusal says so.
 	const started = bash?.workspaceProgram ?? bash?.possibleWorkspaceProgram;
-	const refused: Decision = started === undefined ? planRefusal : { action: "deny", reason: `Read-only mode: ${started[0].toLowerCase()}${started.slice(1)}` };
+	const refused: Presented<Decision> = started === undefined ? planRefusal : { action: "deny", reason: p("reason.planReason", { reason: lowerFirst(started) }) };
 	if (mode === "plan" && (mutating || started !== undefined)) return refused;
 
 	// Another agent would do its work outside this session's checks. A rule for a family of
 	// commands does not cover that: only one for this exact line does.
 	if (bash?.startsAgent) {
 		const exact = rules.allow.find((rule) => isExactLineRule(rule, command));
-		if (exact) return { action: "allow", reason: `Allowed by rule ${exact.raw}` };
-		return { action: "ask", reason: `Starts another agent (${bash.startsAgent})`, suggestedRule: exactLineRule(command) };
+		if (exact) return { action: "allow", reason: p("reason.allowedRule", { rule: exact.raw }) };
+		return { action: "ask", reason: p("reason.anotherAgent", { agent: bash.startsAgent }), suggestedRule: exactLineRule(command) };
 	}
 
 	// A name of a program of the machine that starts a file of the project: the line does not show
@@ -2792,14 +2801,14 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 	// for this session: the same line starts another file in another project.
 	if (started !== undefined) {
 		const approved = rules.allow.find((rule) => isExactLineRule(rule, command));
-		if (approved) return { action: "allow", reason: `Allowed by rule ${approved.raw}` };
+		if (approved) return { action: "allow", reason: p("reason.allowedRule", { rule: approved.raw }) };
 		return { action: "ask", reason: started, suggestedRule: exactLineRule(command), sessionOnly: true };
 	}
 
 	const allowed = findMatchingRule(rules.allow, call, env, "allow") ?? (bash && composedAllow(bash, rules.allow, env));
-	if (allowed) return { action: "allow", reason: `Allowed by rule ${allowed.raw}` };
+	if (allowed) return { action: "allow", reason: p("reason.allowedRule", { rule: allowed.raw }) };
 
-	const unsettled = (reason: string, suggestedRule: string | undefined): Decision => ({
+	const unsettled = (reason: Value, suggestedRule: string | undefined): Presented<Decision> => ({
 		action: mode === "auto" ? "classify" : "ask",
 		reason,
 		suggestedRule,
@@ -2807,34 +2816,34 @@ function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet,
 	const editsAllowed = mode === "acceptEdits" || mode === "auto";
 
 	if (target && READ_TOOLS.has(call.toolName)) {
-		if (everyReadable([target], env)) return { action: "allow", reason: "read inside the workspace" };
-		return unsettled("Reads outside the workspace", suggestPathRule("read", target, env));
+		if (everyReadable([target], env)) return { action: "allow", reason: p("reason.readInside") };
+		return unsettled(p("reason.readOutside"), suggestPathRule("read", target, env));
 	}
 
 	if (target && WRITE_TOOLS.has(call.toolName)) {
 		const inside = isInside(target, env.workspaceRoots);
-		if (inside && editsAllowed) return { action: "allow", reason: `edit inside the workspace (${mode} mode)` };
+		if (inside && editsAllowed) return { action: "allow", reason: p("reason.editInside", { mode }) };
 		const suggestion = suggestPathRule("edit", target, env);
-		if (inside) return { action: "ask", reason: "Edits a file", suggestedRule: suggestion };
-		return unsettled("Edits outside the workspace", suggestion);
+		if (inside) return { action: "ask", reason: p("reason.editsFile"), suggestedRule: suggestion };
+		return unsettled(p("reason.editOutside"), suggestion);
 	}
 
 	if (bash) {
-		if (bash.readOnly && everyReadable(bash.paths, env)) return { action: "allow", reason: "read-only command" };
+		if (bash.readOnly && everyReadable(bash.paths, env)) return { action: "allow", reason: p("reason.readOnlyCommand") };
 		if (bash.fileCommandsOnly && editsAllowed && everyPathInside(bash.paths, env.workspaceRoots)) {
-			return { action: "allow", reason: `file command inside the workspace (${mode} mode)` };
+			return { action: "allow", reason: p("reason.fileCommandInside", { mode }) };
 		}
 		if (bash.recursiveSearch) {
 			// What such a search prints cannot be filtered, so files that deny rules hide may come out.
-			const reason = "Searches a directory from the shell, where deny rules cannot filter what is printed";
-			if (mode === "plan") return { action: "deny", reason: `${reason}. Use the grep tool, whose results are filtered, or name the files to search.` };
+			const reason = p("reason.recursiveSearch");
+			if (mode === "plan") return { action: "deny", reason: p("reason.filteredSearch", { reason }) };
 			return unsettled(reason, suggestSearchRule(bash));
 		}
-		const why = bash.opaque.length > 0 ? `Shell command with ${bash.opaque.join(", ")}` : bash.optionGlob ? "Shell command with a pattern that may expand to an option: write ./* rather than *" : "Shell command";
+		const why = bash.opaque.length > 0 ? p("reason.opaqueShell", { features: joined(bash.opaque.map(opaqueReason), ", ") }) : bash.optionGlob ? p("reason.optionPattern") : p("reason.shell");
 		return unsettled(why, suggestBashRule(command, bash));
 	}
 
-	if (meta.internal) return { action: "allow", reason: "harness tool" };
-	if (meta.readOnly && !meta.openWorld) return { action: "allow", reason: "read-only tool" };
-	return unsettled(meta.readOnly ? "Reaches external systems" : "Tool may change state", suggestGenericRule(call));
+	if (meta.internal) return { action: "allow", reason: p("reason.harness") };
+	if (meta.readOnly && !meta.openWorld) return { action: "allow", reason: p("reason.readOnlyTool") };
+	return unsettled(meta.readOnly ? p("reason.external") : p("reason.toolChange"), suggestGenericRule(call));
 }

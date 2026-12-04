@@ -92,3 +92,24 @@ it("rechecks the reserved lead identity at the final publication boundary", () =
  writeMember(team, lead);
  assert.equal(sendMessage(team, "sender", "lead", "valid", expected).length, 1);
 });
+
+async function inFrench(run: () => Promise<void>): Promise<void> {
+ const previous = process.env.SEPIA_LANGUAGE; process.env.SEPIA_LANGUAGE = "fr";
+ try { await run(); } finally { if (previous === undefined) delete process.env.SEPIA_LANGUAGE; else process.env.SEPIA_LANGUAGE = previous; }
+}
+it("reports an ended direct recipient before reading its expired lease", async t => inFrench(() => fixture(t, async f => {
+ writeMember(f.team, {...f.initial, status: "stopped", grantLease: undefined});
+ await assert.rejects(f.send("initial"), /^Error: Agent "initial" has ended \(stopped\) and cannot receive messages$/);
+ assert.equal(f.calls.length, 0); assert.equal(takeMessages(f.team, "initial").length, 0);
+})));
+it("keeps denied mailbox authorization in English in a French process", async t => inFrench(() => fixture(t, async f => {
+ writeMember(f.team, {...member("lead"), agent: "lead"});
+ await assert.rejects(f.send("lead"), /^Error: Agent provider access is not authorized or its profile\/account changed\. Request a new approval\.$/);
+ assert.equal(f.calls.length, 0); assert.equal(takeMessages(f.team, "lead").length, 0);
+}, "sender")));
+it("keeps changed recipient failures in English in a French process", async t => inFrench(() => fixture(t, async f => {
+ const sending = f.send("initial");
+ const rejected = assert.rejects(sending, /^Error: The recipients changed during the permission check\. No message was sent\. Check the team and retry if needed\.$/);
+ await f.checked; writeMember(f.team, member("initial")); f.resume(); await rejected;
+ assert.equal(takeMessages(f.team, "initial").length, 0);
+})));

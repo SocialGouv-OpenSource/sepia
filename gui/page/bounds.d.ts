@@ -13,7 +13,7 @@ export function queueOf(value: unknown): { steering: string[]; followUp: string[
 export const MAX_AGENT_ROWS: number;
 export const AGENT_NAME: number;
 export const AGENT_TEXT: number;
-export type AgentRow = { name: string; agent: string; status: string; background: boolean; activity: string; error: string };
+export type AgentRow = { name: string; agent: string; profile?: string; model?: string; status: string; background: boolean; activity: string; error: string };
 export function agentRowsOf(value: unknown): { rows: AgentRow[]; hidden: number };
 export const MAX_DIFF_ROWS: number;
 export const MAX_CHANGES: number;

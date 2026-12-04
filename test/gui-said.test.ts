@@ -97,10 +97,13 @@ describe("what the server says to the page", () => {
 
 	it("tells a refused call by openings that are the model's own English texts, written by the permission extension or by pi", () => {
 		const extension = readdirSync(new URL("extensions/permissions/", ROOT)).filter((name) => name.endsWith(".ts")).map((name) => read(`extensions/permissions/${name}`)).join("\n");
+		// Owned reasons now keep their English text in the catalog. Count only reason keys
+		// actually referenced by the permission extension, never unrelated UI translations.
+		const reasons = Object.entries(CATALOGS.en).filter(([key]) => key.startsWith("reason.") && extension.includes(JSON.stringify(key))).flatMap(([, value]) => typeof value === "string" ? [value] : Object.values(value)).join("\n");
 		const pi = read("node_modules/@earendil-works/pi-agent-core/dist/agent-loop.js");
 		// cards.js imports the page's modules by their routes, which node does not load: its list is read as the JSON it is written in.
 		const REFUSALS = JSON.parse(/export const REFUSALS = (\[[^\]]*\]);/.exec(read("gui/page/cards.js"))![1]) as string[];
 		assert.ok(REFUSALS.length >= 8);
-		for (const opening of REFUSALS) assert.ok(extension.includes(opening) || pi.includes(opening), opening);
+		for (const opening of REFUSALS) assert.ok(extension.includes(opening) || reasons.includes(opening) || pi.includes(opening), opening);
 	});
 });

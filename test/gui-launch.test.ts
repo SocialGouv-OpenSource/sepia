@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
@@ -134,11 +135,12 @@ function held() {
 }
 const turns = async (count = 5) => { for (let i = 0; i < count; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-it("reads nothing more of its input while a proposal is made, and keeps MAX_WAITING_LINES of a piece read", async () => {
+it("reads nothing more of its input while a proposal is made, and keeps MAX_WAITING_LINES of a piece read", async (t) => {
 	const input = new PassThrough();
 	const { proposed, gates, propose } = held();
 	const said: string[] = [];
 	const stop = readLauncherLines(input, propose, (text) => said.push(text));
+	t.after(stop);
 	// One piece of 100 lines, then another the reader must leave in the pipe while it proposes.
 	input.write(Array.from({ length: 100 }, (_, i) => `dossier\t/f${i}\n`).join(""));
 	input.write("dossier\t/later\n");
@@ -181,10 +183,11 @@ it("starts no proposal once it is told to stop, whatever waits", async () => {
 	assert.deepEqual(proposed, ["/a"]);
 });
 
-it("says each notice at most once per interval, with the count of what it stands for", async () => {
+it("says each notice at most once per interval, with the count of what it stands for", async (t) => {
 	const input = new PassThrough();
 	const said: string[] = [];
 	const stop = readLauncherLines(input, async () => { throw new Error("refusé"); }, (text) => said.push(text), 300);
+	t.after(stop);
 	input.write("x\n".repeat(1000));
 	input.write("dossier\t/a\ndossier\t/b\n");
 	await turns(10);
@@ -228,36 +231,42 @@ function memoryOf(pid: number, field: "VmRSS" | "VmHWM"): number {
 async function flooded(line: string, lines: number) {
 	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "gui-flood-")));
 	for (const folder of ["home", "agent", "project", "q"]) mkdirSync(path.join(where, folder));
-	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" };
+	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8", SEPIA_LANGUAGE: "fr" };
 	const server = spawn(process.execPath, [path.resolve("gui/server.ts"), "--port", "0", LAUNCHED], { cwd: path.join(where, "project"), env, stdio: ["pipe", "pipe", "pipe"] });
 	let out = "";
 	let err = "";
 	server.stdout.on("data", (chunk) => { out += chunk; });
 	server.stderr.on("data", (chunk) => { err += chunk; });
 	const exited = new Promise<number | null>((resolve) => server.on("exit", (code) => resolve(code)));
-	for (let i = 0; i < 300 && !out.includes("Ouvrez cette adresse"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-	assert.match(out, /Ouvrez cette adresse/, err);
-	const before = memoryOf(server.pid as number, "VmRSS");
-	const quiet = err.length;
-	server.stdin.on("error", () => {});
-	const piece = line.replaceAll("%Q", path.join(where, "q")).repeat(4096);
-	const until = Date.now() + 1500;
-	for (let written = 0; written < lines && Date.now() < until; written += 4096) {
-		if (!server.stdin.write(piece)) {
-			let drained!: () => void;
-			await new Promise<void>((resolve) => { drained = resolve; server.stdin.once("drain", drained); setTimeout(resolve, 50); });
-			server.stdin.removeListener("drain", drained);
+	try {
+		for (let i = 0; i < 300 && !out.includes("Ouvrez cette adresse"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.match(out, /Ouvrez cette adresse/, err);
+		const before = memoryOf(server.pid as number, "VmRSS");
+		const quiet = err.length;
+		server.stdin.on("error", () => {});
+		const piece = line.replaceAll("%Q", path.join(where, "q")).repeat(4096);
+		const until = Date.now() + 1500;
+		for (let written = 0; written < lines && Date.now() < until; written += 4096) {
+			if (!server.stdin.write(piece)) {
+				let drained!: () => void;
+				await new Promise<void>((resolve) => { drained = resolve; server.stdin.once("drain", drained); setTimeout(resolve, 50); });
+				server.stdin.removeListener("drain", drained);
+			}
 		}
+		await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now())));
+		const grown = memoryOf(server.pid as number, "VmHWM") - before;
+		const asked = Date.now();
+		server.kill("SIGTERM");
+		const code = await Promise.race([exited, new Promise<"late">((resolve) => setTimeout(resolve, 20_000, "late"))]);
+		const took = Date.now() - asked;
+		if (code === "late") server.kill("SIGKILL");
+		server.stdin.destroy();
+		return { grown, said: err.slice(quiet), took, code };
+	} finally {
+		if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
+		server.stdin.destroy();
+		await exited;
 	}
-	await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now())));
-	const grown = memoryOf(server.pid as number, "VmHWM") - before;
-	const asked = Date.now();
-	server.kill("SIGTERM");
-	const code = await Promise.race([exited, new Promise<"late">((resolve) => setTimeout(resolve, 20_000, "late"))]);
-	const took = Date.now() - asked;
-	if (code === "late") server.kill("SIGKILL");
-	server.stdin.destroy();
-	return { grown, said: err.slice(quiet), took, code };
 }
 
 for (const lines of [10_000, 200_000, 2_000_000]) {
@@ -281,23 +290,30 @@ for (const lines of [10_000, 200_000, 2_000_000]) {
 async function startedWith(word: string) {
 	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "gui-desktop-")));
 	for (const folder of ["home", "agent", "project", "q"]) mkdirSync(path.join(where, folder));
-	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" };
+	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8", SEPIA_LANGUAGE: "fr" };
 	const server = spawn(process.execPath, [path.resolve("gui/server.ts"), "--port", "0", word], { cwd: path.join(where, "project"), env, stdio: ["pipe", "pipe", "pipe"] });
 	let out = "";
 	let err = "";
 	server.stdout.on("data", (chunk) => { out += chunk; });
 	server.stderr.on("data", (chunk) => { err += chunk; });
 	const exited = new Promise<void>((resolve) => server.on("exit", () => resolve()));
-	for (let i = 0; i < 300 && !/http:\/\/127\.0\.0\.1:\d+\/#\S+/.test(out); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-	const address = /http:\/\/127\.0\.0\.1:\d+\/#\S+/.exec(out)?.[0];
-	assert.ok(address, err);
-	const origin = new URL(address).origin;
-	const traded = await fetch(`${origin}/api/key`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: new URL(address).hash.slice(1) }) });
-	assert.equal(traded.status, 200);
-	const { key } = (await traded.json()) as { key: string };
-	const folders = async () => (await (await fetch(`${origin}/api/folders`, { method: "POST", headers: { Origin: origin, "X-Sepia-Key": key, "Content-Type": "application/json" }, body: "{}" })).json()) as { start: { path: string } | null; proposals: { path: string }[] };
-	const end = async () => { server.kill("SIGTERM"); await exited; };
-	return { where, folders, line: (text: string) => server.stdin.write(text), end };
+	try {
+		for (let i = 0; i < 300 && !/http:\/\/127\.0\.0\.1:\d+\/#\S+/.test(out); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+		const address = /http:\/\/127\.0\.0\.1:\d+\/#\S+/.exec(out)?.[0];
+		assert.ok(address, err);
+		const origin = new URL(address).origin;
+		const traded = await fetch(`${origin}/api/key`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: new URL(address).hash.slice(1) }) });
+		assert.equal(traded.status, 200);
+		const { key } = (await traded.json()) as { key: string };
+		const folders = async () => (await (await fetch(`${origin}/api/folders`, { method: "POST", headers: { Origin: origin, "X-Sepia-Key": key, "Content-Type": "application/json" }, body: "{}" })).json()) as { start: { path: string } | null; proposals: { path: string }[] };
+		const end = async () => { server.kill("SIGTERM"); await exited; };
+		return { where, folders, line: (text: string) => server.stdin.write(text), end };
+	} catch (error) {
+		if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
+		server.stdin.destroy();
+		await exited;
+		throw error;
+	}
 }
 
 it("starts the desktop's server with no starting folder, reading the folders the desktop hands it", { timeout: 60_000 }, async () => {

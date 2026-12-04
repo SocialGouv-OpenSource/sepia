@@ -233,6 +233,8 @@ function drawAgents(card, value) {
 		const top = make("div", { class: "top" });
 		top.append(make("span", { class: "literal name" }, row.name || "?"), make("span", { class: "akind" }, ` (${row.agent || "?"})`), make("span", { class: "state" }, ` · ${AGENT_STATES[row.status]}${row.background && row.status === "running" ? ` · ${IN_THE_BACKGROUND}` : ""}`));
 		line.append(top);
+		if (row.profile) line.append(make("p", { class: "note literal" }, t("cards.agentProfile", { name: row.profile })));
+		if (row.model) line.append(make("p", { class: "note literal" }, t("cards.agentModel", { model: row.model })));
 		if (row.status === "running" && row.activity) line.append(make("p", { class: "note literal" }, `→ ${row.activity}`));
 		if (row.error) line.append(make("p", { class: "note" }, row.error));
 		return line;

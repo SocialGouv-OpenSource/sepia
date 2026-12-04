@@ -149,6 +149,8 @@ export type DialogAnswer = (request: { method: string; title: string; options?: 
 
 /** A pi session in RPC mode, with the test in the place of the user. */
 export class Session {
+	/** Original custom-message records for presentation/model contract probes. */
+	readonly customRecords: Record<string, unknown>[] = [];
 	readonly transcript: Transcript = { toolResults: [], assistantTexts: [], customMessages: [], dialogs: [], notifications: [], widgets: [] };
 	private readonly process: AgentProcess;
 	private settled: (() => void) | undefined;
@@ -176,7 +178,7 @@ export class Session {
 				if (message.role === "assistant") this.transcript.assistantTexts.push(textOf(message.content));
 				else if (message.role === "toolResult") {
 					this.transcript.toolResults.push({ toolName: String(message.toolName), isError: message.isError === true, text: textOf(message.content), structured: structured.get(String(message.toolCallId)) });
-				} else if (message.role === "custom") this.transcript.customMessages.push(textOf(message.content));
+				} else if (message.role === "custom") { this.transcript.customMessages.push(textOf(message.content)); this.customRecords.push(message); }
 			},
 			onUiRequest: async (request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> => {
 				if (request.method === "notify") {

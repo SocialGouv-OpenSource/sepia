@@ -2,8 +2,8 @@
 	{
 		"name": "read-only commands may read anywhere",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tif (bash.readOnly && everyReadable(bash.paths, env)) return { action: \"allow\", reason: \"read-only command\" };",
-		"replace": "\t\tif (bash.readOnly) return { action: \"allow\", reason: \"read-only command\" };",
+		"find": "\t\tif (bash.readOnly && everyReadable(bash.paths, env)) return { action: \"allow\", reason: p(\"reason.readOnlyCommand\") };",
+		"replace": "\t\tif (bash.readOnly) return { action: \"allow\", reason: p(\"reason.readOnlyCommand\") };",
 		"expect": "read-only command on an outside path"
 	},
 	{
@@ -473,8 +473,8 @@
 	{
 		"name": "a mode that cannot be published is not reported",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\tif (ctx.hasUI) notify(ctx, tr(\"ext.modeTransmission\", { detail }), \"error\");",
-		"replace": "\t\t\t\tif (!ctx.hasUI) notify(ctx, tr(\"ext.modeTransmission\", { detail }), \"error\");",
+		"find": "\t\t\t\tif (ctx.hasUI) notify(ctx, p(\"dialog.modeTransmission\", { detail }), \"error\");",
+		"replace": "\t\t\t\tif (!ctx.hasUI) notify(ctx, p(\"dialog.modeTransmission\", { detail }), \"error\");",
 		"expect": "works read-only once it cannot read the caller's mode any more",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -493,8 +493,8 @@
 	{
 		"name": "every page of a tall dialog offers to allow",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tconst choice = await ui.select(titles[page], [next, ...stops], opts);",
-		"replace": "\t\t\tconst choice = await ui.select(titles[page], [next, ...choices], opts);",
+		"find": "[next, ...stops.map(stop => stop.wire)]",
+		"replace": "[next, ...choices]",
 		"expect": "show a tall one page after page, the choices under the last only"
 	},
 	{
@@ -557,8 +557,8 @@
 	{
 		"name": "what a subagent sends is shown as it is",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\tconst titled = (title: string): string => `[${agentName}] ${printable(title)}`;",
-		"replace": "\t\tconst titled = (title: string): string => title;",
+		"find": "const titled = (title: string): Value => {",
+		"replace": "const titled = (title: string): Value => { return title;",
 		"expect": "is shown under its name, with control characters spelled out",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1552,8 +1552,8 @@
 	{
 		"name": "the choices of the last page of a dialog are not counted",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "dialogPages(title, [choices, [nextPage(9999, 9999), ...stops]], screen)",
-		"replace": "dialogPages(title, [[nextPage(9999, 9999), ...stops]], screen)",
+		"find": "presentationPages(title, [choices, [nextPage(9999, 9999), ...stops.map(stop => stop.wire)]], screen, language, ownedChoices)",
+		"replace": "presentationPages(title, [[nextPage(9999, 9999), ...stops.map(stop => stop.wire)]], screen, language, ownedChoices)",
 		"expect": "leaves room for the choices of the last page, which are more than those of the others",
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
@@ -1604,8 +1604,8 @@
 	{
 		"name": "a notification reaches the screen as it was written",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\tctx.ui.notify(printable(text), level);",
-		"replace": "\tctx.ui.notify(text, level);",
+		"find": "ctx.ui.notify(held.title, level);",
+		"replace": "ctx.ui.notify(render(processLanguage(), value), level);",
 		"expect": "keeps its line breaks and spells out what would act on the terminal"
 	},
 	{
@@ -1677,8 +1677,8 @@
 	{
 		"name": "a question that comes from a subagent is shown whole on the session's terminal",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\tif (!screen) return { title };",
-		"replace": "\t\treturn { title };",
+		"find": "presentationPages(title, [choices, [nextPage(9999, 9999), ...stops.map(stop => stop.wire)]], screen, language, ownedChoices)",
+		"replace": "[title]",
 		"expect": "shows a subagent's question in pages that fit this screen, whatever the subagent knows of it",
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
@@ -1687,8 +1687,8 @@
 	{
 		"name": "a choice that stops a question on a page of it is no answer",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\tif (\"stopped\" in shown) return stopLabels ? placeOf(shown.stopped) : undefined;",
-		"replace": "\t\tif (\"stopped\" in shown) return undefined;",
+		"find": "\t\tif (\"stopped\" in paged) return stopLabels ? placeOf(paged.stopped) : undefined;",
+		"replace": "\t\tif (\"stopped\" in paged) return undefined;",
 		"expect": "end the question at the choice that stops it, on whatever page"
 	},
 	{
@@ -1701,15 +1701,15 @@
 	{
 		"name": "a confirmation cancelled on a page of it counts as a yes",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tif (\"stopped\" in shown) return false;",
-		"replace": "\t\t\tif (\"stopped\" in shown) return true;",
+		"find": "\t\t\tif (\"stopped\" in paged) return false;",
+		"replace": "\t\t\tif (\"stopped\" in paged) return true;",
 		"expect": "page a confirmation the same way, and take a cancelled one for a no"
 	},
 	{
 		"name": "a dialog is shown whole however tall",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\tif (!screen) return { title };",
-		"replace": "\t\treturn { title };",
+		"find": "presentationPages(title, [choices, [nextPage(9999, 9999), ...stops.map(stop => stop.wire)]], screen, language, ownedChoices)",
+		"replace": "[title]",
 		"expect": "show a tall one page after page, the choices under the last only"
 	},
 	{
@@ -1872,49 +1872,49 @@
 	{
 		"name": "a git directory under any name is trusted like the project's own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (gitDirectory === undefined) return \"its git directory is not under a .git\";\n",
+		"find": "\tif (gitDirectory === undefined) return p(\"reason.git.outsideDotGit\");\n",
 		"replace": "\tif (gitDirectory === undefined) return undefined;\n",
 		"expect": "is not trusted when it is a git directory outside any .git, which can be written like any folder"
 	},
 	{
 		"name": "a file named .git may point anywhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (gitDirectory === undefined) return \"its git directory is not under a .git\";\n",
+		"find": "\tif (gitDirectory === undefined) return p(\"reason.git.outsideDotGit\");\n",
 		"replace": "\tif (gitDirectory === undefined) return undefined;\n",
 		"expect": "is not trusted when a file named .git points to such a directory"
 	},
 	{
 		"name": "the files a work tree shares may be anywhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (shared === undefined) return \"the git directory it shares is not under a .git\";\n",
+		"find": "\t\tif (shared === undefined) return p(\"reason.git.sharedOutside\");\n",
 		"replace": "\t\tif (shared === undefined) return undefined;\n",
 		"expect": "is not trusted when a work tree under .git shares the files of a directory that is not"
 	},
 	{
 		"name": "a key of a repository's configuration that is not known is taken for inert",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (!place && (allowed === undefined || (allowed !== \"any\" && !allowed.has(key)))) return `${named}.${key}, which is not known to run nothing`;\n",
+		"find": "\t\tif (!place && (allowed === undefined || (allowed !== \"any\" && !allowed.has(key)))) return p(\"reason.git.unknownKey\", { section: named, name: key });\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a key this does not know"
 	},
 	{
 		"name": "a value that goes on over the next line is read as it stands",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (line.endsWith(\"\\\\\")) return \"a value that goes on over the next line\";\n",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return p(\"reason.git.continuedValue\");\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a value that goes on over the next line"
 	},
 	{
 		"name": "a section whose name cannot be read is passed over",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (!header) return \"a section whose name cannot be read\";\n",
+		"find": "\t\t\tif (!header) return p(\"reason.git.unreadSection\");\n",
 		"replace": "\t\t\tif (!header) continue;\n",
 		"expect": "is not one where git is read-only: a section whose name cannot be read"
 	},
 	{
 		"name": "a folder of hooks written in a way this does not read is taken as written",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (!PLAIN_PATH_VALUE.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
+		"find": "\t\t\tif (!PLAIN_PATH_VALUE.test(value)) return p(\"reason.git.unknownValue\", { section: named, name: key });\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a folder of hooks written in quotes"
 	},
@@ -1994,7 +1994,7 @@
 	{
 		"name": "a configuration is read otherwise than git reads it, on a value that goes on",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (line.endsWith(\"\\\\\")) return \"a value that goes on over the next line\";\n",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return p(\"reason.git.continuedValue\");\n",
 		"replace": "",
 		"expect": "reads a configuration as git does: what it takes for inert holds no key that git reads as another"
 	},
@@ -2215,8 +2215,8 @@
 	{
 		"name": "the choices of a dialog reach the screen as they were given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\tconst spelled = options.map(oneItem);",
-		"replace": "\t\tconst spelled = [...options];",
+		"find": "const labels = distinctLabels(options.map(value => oneItem(render(language, value))));",
+		"replace": "const labels = distinctLabels(options.map(value => render(language, value)));",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{
@@ -2229,15 +2229,15 @@
 	{
 		"name": "the title of a choice reaches the screen as it was given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);",
-		"replace": "const shown = await lastPage(given, labels, stopLabels ?? [CANCEL], rest);",
+		"find": "ui.select(held.title, wires, opts)",
+		"replace": "ui.select(render(language, title), wires, opts)",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{
 		"name": "a confirmation reaches the screen as it was given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tconst message = printable(text);",
-		"replace": "\t\t\tconst message = text;",
+		"find": "ui.confirm(held.title, shown(body), opts)",
+		"replace": "ui.confirm(held.title, render(language, body), opts)",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{
@@ -2250,8 +2250,8 @@
 	{
 		"name": "the hint of a field reaches the screen as it was given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "placeholder === undefined ? undefined : printable(placeholder)",
-		"replace": "placeholder",
+		"find": "placeholder === undefined ? undefined : shown(placeholder)",
+		"replace": "placeholder === undefined ? undefined : render(language, placeholder)",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
 	{
@@ -2532,7 +2532,7 @@
 	{
 		"name": "an index that is not read for certain is taken to record nothing",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (links === undefined) return \"its index cannot be read for certain\";\n",
+		"find": "\tif (links === undefined) return p(\"reason.git.unreadIndex\");\n",
 		"replace": "\tif (links === undefined) return undefined;\n",
 		"expect": "are none where there is no index, and unknown where the index is not read for certain"
 	},
@@ -2567,15 +2567,15 @@
 	{
 		"name": "a work tree a repository names is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return \"its configuration names another work tree\";\n",
+		"find": "\t\tif (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return p(\"reason.git.otherWorktree\");\n",
 		"replace": "",
 		"expect": "leave git read-only only where the work tree a repository names is the one it is found from"
 	},
 	{
 		"name": "a work tree named in a configuration is inert as text",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return typeof places !== \"string\" && places.workTree === undefined;",
-		"replace": "return typeof places !== \"string\";",
+		"find": "return !(\"key\" in places) && places.workTree === undefined;",
+		"replace": "return !(\"key\" in places);",
 		"expect": "is not one where git is read-only: another work tree"
 	},
 	{
@@ -2588,15 +2588,15 @@
 	{
 		"name": "a refusal in read-only mode does not say it is the repository",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return repository === undefined ? planRefusal : { action: \"deny\", reason: `Read-only mode: ${repository}` };",
+		"find": "return repository === undefined ? planRefusal : { action: \"deny\", reason: p(\"reason.planReason\", { reason: repository }) };",
 		"replace": "return planRefusal;",
 		"expect": "is said with what in the repository is not known, in every mode"
 	},
 	{
 		"name": "a question about git does not say it is the repository",
 		"file": "extensions/permissions/engine.ts",
-		"find": "reason: repository ?? `May run a command that rule ${disguised.raw} denies` };",
-		"replace": "reason: `May run a command that rule ${disguised.raw} denies` };",
+		"find": "reason: repository ?? p(\"reason.mayDeniedCommand\", { rule: disguised.raw }) };",
+		"replace": "reason: p(\"reason.mayDeniedCommand\", { rule: disguised.raw }) };",
 		"expect": "is said with what in the repository is not known, in every mode"
 	},
 	{
@@ -2923,7 +2923,7 @@
 	{
 		"name": "a number that is no probability is a verdict",
 		"file": "extensions/permissions/classifier.ts",
-		"find": "\tif (typeof answer.probability !== \"number\" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: \"classifier returned no probability\" };\n",
+		"find": "\tif (typeof answer.probability !== \"number\" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: p(\"reason.classifier.noProbability\") };\n",
 		"replace": "",
 		"expect": "gives no verdict when the number is no probability: the call goes to the user"
 	},
@@ -2982,7 +2982,7 @@
 	{
 		"name": "the free answer takes the name of a choice of the model",
 		"file": "extensions/ask-user.ts",
-		"find": "\t\t\t\twhile (labels.includes(other) && ASK_USER_LABELS.freeText !== \"\") other = `${other}${ASK_USER_LABELS.freeText}`;\n",
+		"find": "\t\t\t\twhile (labels.includes(other) && freeText !== \"\") { other = `${other}${freeText}`; otherWords = joined([otherWords, ASK_USER_LABELS.freeText]); }\n",
 		"replace": "",
 		"expect": "keeps a free answer apart from the model's own choices, whatever they are called"
 	},
@@ -3205,8 +3205,8 @@
 	{
 		"name": "the file a change is made to is said on its first page only",
 		"file": "extensions/permissions/index.ts",
-		"find": "`${head}\\n\\n${change.slice(1)}${proposed}`",
-		"replace": "`Autorisation requise — ${visible(reason)}\\n\\n  ${what}${change}${proposed}`",
+		"find": "textBlock(headWords, change.slice(1), proposedWords)",
+		"replace": "p(\"dialog.permissionBody\", { reason: visibleText(reason), what: what + change, proposed: proposedWords })",
 		"expect": "a write of a few lines too long for the screen, page after page",
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
@@ -3856,21 +3856,21 @@
 	{
 		"name": "a line of alternates git passes over counts as a repository",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": ".some((line) => line.trim() !== \"\" && !line.startsWith(\"#\"))) return \"it takes objects from another repository\";",
-		"replace": ".some((line) => line.trim() !== \"\")) return \"it takes objects from another repository\";",
+		"find": ".some((line) => line.trim() !== \"\" && !line.startsWith(\"#\"))) return p(\"reason.git.otherObjects\");",
+		"replace": ".some((line) => line.trim() !== \"\")) return p(\"reason.git.otherObjects\");",
 		"expect": "is not one where git only reads the project"
 	},
 	{
 		"name": "a part of a git directory that is a link out of it is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return p(\"reason.git.leadsOut\", { path: path.relative(home, place) });\n",
 		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
 	{
 		"name": "a branch that is a link out of the git directory is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return p(\"reason.git.leadsOut\", { path: path.relative(home, place) });\n",
 		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
@@ -3884,7 +3884,7 @@
 	{
 		"name": "refs that cannot be listed lead nowhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (entries === undefined) return \"what its git directory holds cannot be listed\";",
+		"find": "\t\t\tif (entries === undefined) return p(\"reason.git.unlistedDirectory\");",
 		"replace": "\t\t\tif (entries === undefined) continue;",
 		"expect": "is not one where git only reads the project"
 	},
@@ -4066,7 +4066,7 @@
 	{
 		"name": "another user's home in a folder of hooks is a folder of the project",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (key === \"hookspath\" && /^~[^/]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
+		"find": "\t\t\tif (key === \"hookspath\" && /^~[^/]/.test(value)) return p(\"reason.git.unknownValue\", { section: named, name: key });\n",
 		"replace": "",
 		"expect": "reads the folder of hooks a tilde names as git does"
 	},
@@ -4630,7 +4630,7 @@
 	{
 		"name": "any git directory under a .git is the project's own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return \"its git directory is not the project's own\";\n",
+		"find": "\tif (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return p(\"reason.git.foreignDirectory\");\n",
 		"replace": "",
 		"expect": "is not another project's: a file or a link named .git",
 		"tests": [
@@ -4670,7 +4670,7 @@
 	{
 		"name": "a git directory may share the one of any repository",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (!keepsIt && !insideOneOf(shared, roots)) return \"the git directory it shares is not the project's own\";\n",
+		"find": "\t\tif (!keepsIt && !insideOneOf(shared, roots)) return p(\"reason.git.sharedForeign\");\n",
 		"replace": "",
 		"expect": "is not another project's: a file or a link named .git",
 		"tests": [
@@ -4690,8 +4690,8 @@
 	{
 		"name": "the repository of a submodule checked out is looked for in the folder of the session only",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "whatGitMayRun(inside, home, depth + 1, [...roots, found.top], keepsText);",
-		"replace": "whatGitMayRun(inside, home, depth + 1, roots, keepsText);",
+		"find": "whatGitMayRunPresented(inside, home, depth + 1, [...roots, found.top], keepsText);",
+		"replace": "whatGitMayRunPresented(inside, home, depth + 1, roots, keepsText);",
 		"expect": "is the project's own where git itself keeps it elsewhere",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4710,7 +4710,7 @@
 	{
 		"name": "a link out of a git directory is the repository's own business",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return p(\"reason.git.leadsOut\", { path: path.relative(home, place) });\n",
 		"replace": "",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
@@ -4730,7 +4730,7 @@
 	{
 		"name": "a pipe in a git directory is a file like another",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\tif (what !== \"folder\") return `its ${path.relative(home, place)} is no file`;\n",
+		"find": "\t\t\t\tif (what !== \"folder\") return p(\"reason.git.notFile\", { path: path.relative(home, place) });\n",
 		"replace": "\t\t\t\tif (what !== \"folder\") continue;\n",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
@@ -5490,7 +5490,7 @@
 	{
 		"name": "a model is asked after its time is over, or after the user stopped the agent",
 		"file": "extensions/permissions/classifier.ts",
-		"find": "\t\tif (time.signal.aborted) {\n\t\t\tfailures.push(`${label}: ${time.ended().message}`);\n\t\t\treturn undefined;\n\t\t}\n",
+		"find": "\t\tif (time.signal.aborted) {\n\t\t\tfailures.push(p(\"reason.classifier.failure\", { model: label, detail: errorReason(time.ended()) }));\n\t\t\treturn undefined;\n\t\t}\n",
 		"replace": "",
 		"expect": "ends for the whole list when the user stops the agent",
 		"tests": [
@@ -6130,7 +6130,7 @@
 	{
 		"name": "what was typed for the name of a variable is repeated when it is refused",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.envInvalid\", { suggested }), \"error\");",
+		"find": "notify(ctx, p(\"dialog.envInvalid\", { suggested }), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${keyVariable}`, \"error\");",
 		"expect": "add takes no key where the name of its variable is asked",
 		"tests": [
@@ -6150,7 +6150,7 @@
 	{
 		"name": "a refused identifier of a provider is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.providerIdInvalid\"), \"error\");",
+		"find": "notify(ctx, p(\"dialog.providerIdInvalid\"), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${id}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6160,7 +6160,7 @@
 	{
 		"name": "a refused address of an endpoint is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.urlInvalid\"), \"error\");",
+		"find": "notify(ctx, p(\"dialog.urlInvalid\"), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${baseUrl}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6170,7 +6170,7 @@
 	{
 		"name": "a refused size of the context is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.contextInvalid\"), \"error\");",
+		"find": "notify(ctx, p(\"dialog.contextInvalid\"), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${windowAnswer}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6180,7 +6180,7 @@
 	{
 		"name": "a provider that is not known is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.providerUnknown\", { providers: providers.join(\", \") }), \"error\");",
+		"find": "notify(ctx, p(\"dialog.providerUnknown\", { providers: providers.join(\", \") }), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${provider}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6190,7 +6190,7 @@
 	{
 		"name": "a model that is not found is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.modelUnknown\", { provider, models: models.map(candidate => candidate.id).join(\", \") }), \"error\");",
+		"find": "notify(ctx, p(\"dialog.modelUnknown\", { provider, models: models.map(candidate => candidate.id).join(\", \") }), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${modelId}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6200,7 +6200,7 @@
 	{
 		"name": "an endpoint to remove that is not defined is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, tr(\"ext.providerNotDefined\", { file, ids: ids.join(\", \") }), \"error\");",
+		"find": "notify(ctx, p(\"dialog.providerNotDefined\", { file, ids: ids.join(\", \") }), \"error\");",
 		"replace": "notify(ctx, `Invalid value: ${id}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -7080,7 +7080,7 @@
 	{
 		"name": "a link through /proc in a git directory leads nowhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\t\tif (error instanceof OwnToEachProcess) return `its ${path.relative(home, place)} leads to a place each process sees as its own`;\n",
+		"find": "\t\t\t\t\t\tif (error instanceof OwnToEachProcess) return p(\"reason.git.processPlace\", { path: path.relative(home, place) });\n",
 		"replace": "",
 		"expect": "does not follow a link through /proc, which leads each process to a place of its own",
 		"tests": [
@@ -7190,7 +7190,7 @@
 	{
 		"name": "the folders of single objects of Git LFS are opened like any other",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\tif (what === \"folder\" && holdsOneObject(home, place)) {\n\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return \"its git directory holds too much to be looked at\";\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n",
+		"find": "\t\t\t\tif (what === \"folder\" && holdsOneObject(home, place)) {\n\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return p(\"reason.git.directoryTooLarge\");\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n",
 		"replace": "",
 		"expect": "looks at a store of Git LFS objects of the size people have",
 		"tests": [
@@ -7200,7 +7200,7 @@
 	{
 		"name": "a store of Git LFS objects is looked at whatever its size",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return \"its git directory holds too much to be looked at\";\n",
+		"find": "\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return p(\"reason.git.directoryTooLarge\");\n",
 		"replace": "",
 		"expect": "stops looking at a store of Git LFS objects beyond the size a look has time for",
 		"tests": [
@@ -10424,8 +10424,8 @@
 	{
 		"name": "a shell line is said to change the folder of the PATH it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const changes = target ? \"Changes\" : \"May change\";",
-		"replace": "const changes = \"Changes\";",
+		"find": "const changes = target ? p(\"reason.changes\") : p(\"reason.mayChange\");",
+		"replace": "const changes = p(\"reason.changes\");",
 		"expect": "asks before a folder of the PATH inside the workspace is written into, in every mode but bypass"
 	},
 	{
@@ -11139,14 +11139,14 @@
 	{
 		"name": "plan mode refuses a line that starts a program of the workspace without saying so",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const refused: Decision = started === undefined ? planRefusal : ",
-		"replace": "const refused: Decision = true ? planRefusal : ",
+		"find": "const refused: Presented<Decision> = started === undefined ? planRefusal : ",
+		"replace": "const refused: Presented<Decision> = true ? planRefusal : ",
 		"expect": "says that a line starts a program of the workspace only of a name it starts"
 	},
 	{
 		"name": "a name looked up where the line runs cannot be read is said to be started",
 		"file": "extensions/permissions/engine.ts",
-		"find": "`${MAY_START} (${word} is looked up in the directory the command runs in, which cannot be read off the line)`",
+		"find": "p(\"reason.lookupUnknown\", { reason: MAY_START, word })",
 		"replace": "`${STARTS} (${word} is looked up in the directory the command runs in, which cannot be read off the line)`",
 		"expect": "reads a relative entry of the PATH from each directory a command of the line may run in"
 	},
@@ -11322,7 +11322,7 @@
 	{
 		"name": "the programs git starts for a signature are no names it starts",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tfor (const word of SIGNATURE_PROGRAMS) kept.add(word, \"git's own program for a signature\");\n",
+		"find": "\t\tfor (const word of SIGNATURE_PROGRAMS) kept.add(word, p(\"reason.gitSignatureProgram\"));\n",
 		"replace": "",
 		"expect": "is asked about for the programs git starts for a signature, which no key names",
 		"tests": [
@@ -11352,8 +11352,8 @@
 	{
 		"name": "the settings the environment gives git name no program",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\tif (value !== undefined) namedByAValue(value, by, kept);\n\t\t\ttoldBesidesItsValue(name, value, `of the environment (${variable})`, by, told);\n",
-		"replace": "\t\t\ttoldBesidesItsValue(name, value, `of the environment (${variable})`, by, told);\n",
+		"find": "\t\t\tif (value !== undefined) namedByAValue(value, by, kept);\n\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofEnvironment\", { variable }), by, told);\n",
+		"replace": "\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofEnvironment\", { variable }), by, told);\n",
 		"expect": "is asked about for a name a variable of the environment holds for a program another one runs",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -11502,7 +11502,7 @@
 	{
 		"name": "a configuration of git that cannot be read names nothing",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tif (\"problem\" in found) return { unread: `${file}, a configuration git reads, cannot be read: ${found.detail}` };\n",
+		"find": "\t\tif (\"problem\" in found) return { unread: p(\"reason.gitConfigUnread\", { file, detail: fileProblem(found) }) };\n",
 		"replace": "\t\tif (\"problem\" in found) continue;\n",
 		"expect": "is said to be unread where a file of it cannot be read as a text",
 		"tests": [
@@ -11512,7 +11512,7 @@
 	{
 		"name": "a file the configuration of git includes that this cannot find names nothing",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "if (included === undefined) return { unread: `${file} includes ${value}, a configuration this cannot find` };\n\t\t\t\tpending.push",
+		"find": "if (included === undefined) return { unread: p(\"reason.gitMissingInclude\", { file, value }) };\n\t\t\t\tpending.push",
 		"replace": "if (included === undefined) continue;\n\t\t\t\tpending.push",
 		"expect": "is said to be unread where a file of it cannot be read as a text",
 		"tests": [
@@ -12184,16 +12184,6 @@
 		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
 		"tests": [
 			"test/bash-analysis.test.ts"
-		]
-	},
-	{
-		"name": "a star of an arithmetic expansion lists the folders of the project",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && !inANumber() && pattern)",
-		"replace": "if (!assigns && !conditional && pattern)",
-		"expect": "does not take the star of what bash works a number out of for a pattern that lists the folders of the project",
-		"tests": [
-			"test/permission-engine.test.ts"
 		]
 	},
 	{
@@ -13235,8 +13225,8 @@
 	{
 		"name": "a configuration that cannot be read is passed over where no entry of the PATH leads into the workspace",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (\"unread\" in found) return `${MAY_START} (${found.unread})`;",
-		"replace": "if (\"unread\" in found) return inside.length > 0 ? `${MAY_START} (${found.unread})` : undefined;",
+		"find": "if (\"unread\" in found) return p(\"reason.detail\", { reason: MAY_START, detail: found.unread });",
+		"replace": "if (\"unread\" in found) return inside.length > 0 ? p(\"reason.detail\", { reason: MAY_START, detail: found.unread }) : undefined;",
 		"expect": "is asked about where the configuration of git cannot be read, or includes a file this cannot find",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -13355,8 +13345,8 @@
 	{
 		"name": "the same key in a section named between quotes is the folder of hooks",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\ttoldBesidesItsValue(name, value, `of ${file}`, by, told);\n",
-		"replace": "\t\t\ttoldBesidesItsValue(name.replace(/^([^.]*)\\..*\\.([^.]*)$/, (_, section, key) => `${section}.${key}`), value, `of ${file}`, by, told);\n",
+		"find": "\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofFile\", { file }), by, told);\n",
+		"replace": "\t\t\ttoldBesidesItsValue(name.replace(/^([^.]*)\\..*\\.([^.]*)$/, (_, section, key) => `${section}.${key}`), value, p(\"reason.ofFile\", { file }), by, told);\n",
 		"expect": "is not asked about in a folder of the user's own, outside the workspace",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -13395,7 +13385,7 @@
 	{
 		"name": "a setting of the environment asks for no script of git's own",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\ttoldBesidesItsValue(name, value, `of the environment (${variable})`, by, told);\n",
+		"find": "\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofEnvironment\", { variable }), by, told);\n",
 		"replace": "",
 		"expect": "is asked about for a key set to anything but what git reads as no",
 		"tests": [
@@ -13405,8 +13395,8 @@
 	{
 		"name": "the same key in a section named between quotes asks for the script",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\ttoldBesidesItsValue(name, value, `of ${file}`, by, told);\n",
-		"replace": "\t\t\ttoldBesidesItsValue(name.replace(/^([^.]*)\\..*\\.([^.]*)$/, (_, section, key) => `${section}.${key}`), value, `of ${file}`, by, told);\n",
+		"find": "\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofFile\", { file }), by, told);\n",
+		"replace": "\t\t\ttoldBesidesItsValue(name.replace(/^([^.]*)\\..*\\.([^.]*)$/, (_, section, key) => `${section}.${key}`), value, p(\"reason.ofFile\", { file }), by, told);\n",
 		"expect": "is asked about for a key set to anything but what git reads as no",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -13565,7 +13555,7 @@
 	{
 		"name": "the script git runs is not named as the file it is",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\tpaths.push({ word: `${folder}/${script}`, by: `a script of git's own that it may run for ${what}` });\n",
+		"find": "\t\t\tpaths.push({ word: `${folder}/${script}`, by: p(\"reason.gitOwnScript\", { what }) });\n",
 		"replace": "",
 		"expect": "is the script itself, where the folder the environment names for git's own programs lies in the workspace",
 		"tests": [
@@ -13575,7 +13565,7 @@
 	{
 		"name": "scripts beyond the ones that are read are passed over",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tif (texts.length >= MOST_SCRIPTS) return { unread: `${folder}/${script}, a script git may run, leads to more scripts than the ${MOST_SCRIPTS} that are read` };\n",
+		"find": "\t\tif (texts.length >= MOST_SCRIPTS) return { unread: p(\"reason.tooManyScripts\", { folder, script, limit: MOST_SCRIPTS }) };\n",
 		"replace": "\t\tif (texts.length >= MOST_SCRIPTS) break;\n",
 		"expect": "is asked about where the scripts lead to more of them than are read",
 		"tests": [
@@ -13825,7 +13815,7 @@
 	{
 		"name": "a hook a read starts is said by the name of the hook of the index, whichever stands there",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "`it has a ${hook.slice(hook.lastIndexOf(\"/\") + 1)} hook`",
+		"find": "p(\"reason.git.hook\", { hook: hook.slice(hook.lastIndexOf(\"/\") + 1) })",
 		"replace": "`it has a ${HOOKS_OF_A_READ[0]} hook`",
 		"expect": "are looked for in every folder of hooks, whatever a configuration says of a driver",
 		"tests": [
@@ -13945,7 +13935,7 @@
 	{
 		"name": "a change of the configuration a program reads is said to change the agent's own",
 		"file": "extensions/permissions/engine.ts",
-		"find": "`${changes} ${configured.what}, where it is told what to start by itself (${configured.at})`",
+		"find": "p(\"reason.programConfiguration\", { change: changes, what: configured.what, path: configured.at })",
 		"replace": "`${changes} the agent's own configuration (${configured.at})`",
 		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
 		"tests": [
@@ -14005,7 +13995,7 @@
 	{
 		"name": "the file bash reads before each line of a session is written unasked",
 		"file": "extensions/permissions/index.ts",
-		"find": ", kept(\"the file bash reads before each line it runs\", candidates.bash)]",
+		"find": ", kept(p(\"reason.configBash\"), candidates.bash)]",
 		"replace": "]",
 		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
 		"tests": [
@@ -14015,7 +14005,7 @@
 	{
 		"name": "the file bash reads before each line of a session is written unasked in a real session",
 		"file": "extensions/permissions/index.ts",
-		"find": ", kept(\"the file bash reads before each line it runs\", candidates.bash)]",
+		"find": ", kept(p(\"reason.configBash\"), candidates.bash)]",
 		"replace": "]",
 		"expect": "does not change the file bash reads before each line without a question where the environment of pi names one of the project",
 		"tests": [
@@ -14336,7 +14326,7 @@
 	{
 		"name": "a setting of the environment tells git nothing besides what its value names",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\ttoldBesidesItsValue(name, value, `of the environment (${variable})`, by, told);\n",
+		"find": "\t\t\ttoldBesidesItsValue(name, value, p(\"reason.ofEnvironment\", { variable }), by, told);\n",
 		"replace": "",
 		"expect": "is not asked about in a folder of the user's own, outside the workspace",
 		"tests": [
@@ -14346,7 +14336,7 @@
 	{
 		"name": "a relative folder of hooks is passed over on a line that goes to a directory that cannot be read off it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (directories.unknown) return `${elsewhere}, which cannot be read off the line)`;\n",
+		"find": "\tif (directories.unknown) return p(\"reason.elsewhereUnknown\", { reason: elsewhere });\n",
 		"replace": "",
 		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative folder of hooks",
 		"tests": [
@@ -14356,7 +14346,7 @@
 	{
 		"name": "a relative folder of hooks is passed over on a line that goes to a directory a variable names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (directories.hidden) return `${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`;\n",
+		"find": "\tif (directories.hidden) return p(\"reason.elsewhereHidden\", { reason: elsewhere, hidden: directories.hiddenAs ?? NAMED_BY_A_VARIABLE });\n",
 		"replace": "",
 		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative folder of hooks",
 		"tests": [
@@ -14606,7 +14596,7 @@
 	{
 		"name": "a configuration git refuses is read as far as it goes",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tif (refused !== undefined) return { unread: `${file}, a configuration git reads, is one git refuses at line ${refused}` };\n",
+		"find": "\t\tif (refused !== undefined) return { unread: p(\"reason.gitConfigRefused\", { file, line: refused }) };\n",
 		"replace": "",
 		"expect": "is asked about where git refuses a file of its configuration",
 		"tests": [
@@ -14616,7 +14606,7 @@
 	{
 		"name": "a file to include that is given no name is passed over",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "if (value === undefined) return { unread: `${file} sets ${name} to no file, which git refuses` };",
+		"find": "if (value === undefined) return { unread: p(\"reason.gitNoFile\", { file, name }) };",
 		"replace": "if (value === undefined) continue;",
 		"expect": "is asked about where git refuses a file of its configuration",
 		"tests": [
@@ -14676,8 +14666,8 @@
 	{
 		"name": "a word is said to be named by the last key that names it",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\tif (kept.has(key)) {\n\t\t\t\t// The same word, read as a script this time: it needs no right to be run.\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });\n\t\t\t\treturn;\n\t\t\t}\n",
-		"replace": "\t\t\tif (kept.has(key)) {\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });\n\t\t\t\tkept.set(key, { ...(kept.get(key) as Named), by });\n\t\t\t\treturn;\n\t\t\t}\n",
+		"find": "\t\t\tif (kept.has(key)) {\n\t\t\t\t// The same word, read as a script this time: it needs no right to be run.\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as PresentedNamed), asScript: true });\n\t\t\t\treturn;\n\t\t\t}\n",
+		"replace": "\t\t\tif (kept.has(key)) {\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as PresentedNamed), asScript: true });\n\t\t\t\tkept.set(key, { ...(kept.get(key) as PresentedNamed), by });\n\t\t\t\treturn;\n\t\t\t}\n",
 		"expect": "leaves out the values of the keys that run nothing on a line that only reads",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -14846,7 +14836,7 @@
 	{
 		"name": "a list of settings git refuses is read as none",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "if (given === undefined) return { refused: \"GIT_CONFIG_PARAMETERS of the environment is no list of settings git reads\" };",
+		"find": "if (given === undefined) return { refused: p(\"reason.badConfigParameters\") };",
 		"replace": "if (given === undefined) return { settings };",
 		"expect": "is read from the environment as git reads it, on generated lists of settings and numbered pairs",
 		"tests": [
@@ -15096,7 +15086,7 @@
 	{
 		"name": "the options of ripgrep that name more programs than are kept are given short",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\tif (kept.over()) return { unread: `${file}, the options RIPGREP_CONFIG_PATH gives rg, names more programs than the ${MOST_NAMES} that are looked up` };\n",
+		"find": "\tif (kept.over()) return { unread: p(\"reason.rgTooManyNames\", { file, limit: MOST_NAMES }) };\n",
 		"replace": "",
 		"expect": "is read without an error whatever it holds within a megabyte",
 		"tests": [
@@ -15116,7 +15106,7 @@
 	{
 		"name": "the dot commands of a script are given as many names as it holds",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\tif (sourced.size >= MOST_NAMES_SOURCED) return { unread: `${folder}/${script}, a script git may run, gives its dot commands more names than the ${MOST_NAMES_SOURCED} that are looked up` };\n",
+		"find": "\t\t\tif (sourced.size >= MOST_NAMES_SOURCED) return { unread: p(\"reason.tooManySources\", { folder, script, limit: MOST_NAMES_SOURCED }) };\n",
 		"replace": "",
 		"expect": "is read without an error whatever it holds within a megabyte",
 		"tests": [
@@ -15376,7 +15366,7 @@
 	{
 		"name": "the files of a configuration are read however much they hold together",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tif (held > LARGEST_TEXT) return { unread: `the files of the configuration of git hold more than the ${LARGEST_TEXT} characters that are read` };\n",
+		"find": "\t\tif (held > LARGEST_TEXT) return { unread: p(\"reason.configTooLong\", { limit: LARGEST_TEXT }) };\n",
 		"replace": "",
 		"expect": "is said to be unread where its files hold more than a megabyte together",
 		"tests": [
@@ -16056,8 +16046,8 @@
 	{
 		"name": "a line is refused on what a text bash may evaluate late names",
 		"file": "extensions/permissions/engine.ts",
-		"find": ": { action: \"ask\", reason: `May reach a file that rule ${evaluatedLate.raw} denies",
-		"replace": ": { action: \"deny\", reason: `May reach a file that rule ${evaluatedLate.raw} denies",
+		"find": ": { action: \"ask\", reason: p(\"reason.evaluatedLate\",",
+		"replace": ": { action: \"deny\", reason: p(\"reason.evaluatedLate\",",
 		"expect": "is asked about in every mode where its commands name a file a rule denies, and refused in none but plan",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -16666,8 +16656,8 @@
 	{
 		"name": "a directory that is not there is said to be one a variable names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "runs in, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`",
-		"replace": "runs in, and the line goes to one ${NAMED_BY_A_VARIABLE})`",
+		"find": "p(\"reason.lookupHidden\", { reason: MAY_START, word, hidden: directories.hiddenAs ?? NAMED_BY_A_VARIABLE })",
+		"replace": "p(\"reason.lookupHidden\", { reason: MAY_START, word, hidden: NAMED_BY_A_VARIABLE })",
 		"expect": "is said, for the lookup of a name under an entry of the PATH read from the directory a command runs in, as what it is",
 		"tests": [
 			"test/looked-up-names.test.ts"
@@ -16786,8 +16776,8 @@
 	{
 		"name": "a directory git works from that is not there is said to be one a variable names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`",
-		"replace": "${elsewhere}, and the line goes to one ${NAMED_BY_A_VARIABLE})`",
+		"find": "p(\"reason.elsewhereHidden\", { reason: elsewhere, hidden: directories.hiddenAs ?? NAMED_BY_A_VARIABLE })",
+		"replace": "p(\"reason.elsewhereHidden\", { reason: elsewhere, hidden: NAMED_BY_A_VARIABLE })",
 		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
 		"tests": [
 			"test/looked-up-names.test.ts"
@@ -18376,7 +18366,7 @@
 	{
 		"name": "a word under a folder to be made is no question",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (onItsPaths?.doubt !== undefined) return mode === \"plan\" && mutating ? planRefusal : { action: \"ask\", reason: `May reach a file that rule ${onItsPaths.rule.raw} denies: ${onItsPaths.doubt}` };\n",
+		"find": "\tif (onItsPaths?.doubt !== undefined) return mode === \"plan\" && mutating ? planRefusal : { action: \"ask\", reason: p(\"reason.mayDeniedFile\", { rule: onItsPaths.rule.raw, reason: onItsPaths.doubt }) };\n",
 		"replace": "",
 		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
 		"tests": [
@@ -18396,8 +18386,8 @@
 	{
 		"name": "a folder another call may make is said to be made by a command of the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "${byTheLine ? \"a command of the line\" : \"another call decided with this one\"}",
-		"replace": "a command of the line",
+		"find": "maker: byTheLine ? p(\"reason.lineMakes\") : p(\"reason.anotherMakes\")",
+		"replace": "maker: p(\"reason.lineMakes\")",
 		"expect": "says which call may make the folder: a command of the line, or another call decided with this one",
 		"tests": [
 			"test/line-order.test.ts"
@@ -18436,7 +18426,7 @@
 	{
 		"name": "a rule that asks does not see a word that only reads as a path",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (askedOnItsPaths?.doubt !== undefined && !(mode === \"plan\" && mutating)) return { action: \"ask\", reason: `May reach a file that rule ${askedOnItsPaths.rule.raw} asks about: ${askedOnItsPaths.doubt}` };\n",
+		"find": "\tif (askedOnItsPaths?.doubt !== undefined && !(mode === \"plan\" && mutating)) return { action: \"ask\", reason: p(\"reason.mayAskedFile\", { rule: askedOnItsPaths.rule.raw, reason: askedOnItsPaths.doubt }) };\n",
 		"replace": "",
 		"expect": "is asked about under a rule that asks as under one that denies, where a word only reads as a path",
 		"tests": [
@@ -18991,16 +18981,6 @@
 		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
 		"tests": [
 			"test/bash-analysis.test.ts"
-		]
-	},
-	{
-		"name": "a script given to a program in the first of two assignments is behind itself",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const follows = assignment !== undefined && assignment !== \"[\" && assigned === words.length - 1;",
-		"replace": "const follows = false && assignment !== undefined;",
-		"expect": "run unasked in bypass with the rules a new installation has",
-		"tests": [
-			"test/everyday-lines.test.ts"
 		]
 	},
 	{
@@ -20136,8 +20116,8 @@
 	{
 		"name": "a word named twice is a script where one value hands it to an interpreter",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });",
-		"replace": "\t\t\t\tif (asScript && key === \"\") kept.set(key, { ...(kept.get(key) as Named), asScript: true });",
+		"find": "\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as PresentedNamed), asScript: true });",
+		"replace": "\t\t\t\tif (asScript && key === \"\") kept.set(key, { ...(kept.get(key) as PresentedNamed), asScript: true });",
 		"expect": "a script an interpreter of such a value is told to read",
 		"tests": [
 			"test/started-by-itself.test.ts"

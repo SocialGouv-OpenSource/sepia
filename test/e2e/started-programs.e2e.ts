@@ -59,10 +59,10 @@ describe("a folder of the PATH inside the project", () => {
 		assert.equal(planted.dialogs.length, 2, JSON.stringify(planted.dialogs));
 		// The reason names the file of the folder the call may change: what the copy writes, not what it copies from; the file written.
 		// A shell line may change the place it names; pi's write tool changes it.
-		const reason = (verb: string, file: string) => new RegExp(`^Autorisation requise — ${verb} a folder of the PATH, where the session finds the programs it starts by name \\(.*/bin/${file}\\)\n`);
-		assert.match(planted.dialogs[0].title, reason("May change", "cat"));
+		const reason = (verb: string, file: string) => new RegExp(`^Autorisation requise — ${verb} un dossier du PATH, où la session trouve les programmes qu’elle lance par leur nom \\(.*/bin/${file}\\)\n`);
+		assert.match(planted.dialogs[0].title, reason("Peut modifier", "cat"));
 		assert.match(planted.dialogs[0].title, /\$ cp bin\/pi bin\/cat/);
-		assert.match(planted.dialogs[1].title, reason("Changes", "cat"));
+		assert.match(planted.dialogs[1].title, reason("Modifie", "cat"));
 		assert.match(planted.dialogs[1].title, /write bin\/cat/);
 		assert.equal(existsSync(path.join(planting.project, "bin/cat")), false);
 		// Nothing was planted: the line is the machine's cat, and runs unasked.
@@ -73,12 +73,12 @@ describe("a folder of the PATH inside the project", () => {
 		const there = project([bash("cat README.md"), { tool: "grep", args: { pattern: "content" } }], ["cat", "rg"]);
 		const asked = await run(there, "acceptEdits");
 		assert.equal(asked.dialogs.length, SEARCH_PROGRAMS_OF_ITS_OWN ? 1 : 2, JSON.stringify(asked.dialogs));
-		assert.match(asked.dialogs[0].title, /^Autorisation requise — Starts a program of the workspace by its name \(cat is .*\/bin\/cat\)\n\n {2}\$ cat README\.md/);
+		assert.match(asked.dialogs[0].title, /^Autorisation requise — Lance un programme de l’espace de travail par son nom \(cat désigne .*\/bin\/cat\)\n\n {2}\$ cat README\.md/);
 		if (SEARCH_PROGRAMS_OF_ITS_OWN) {
 			assert.deepEqual(asked.toolResults.map((result) => result.isError), [true, false], JSON.stringify(asked.toolResults));
 			assert.match(asked.toolResults[1].text, /README\.md/);
 		} else {
-			assert.match(asked.dialogs[1].title, /^Autorisation requise — pi's grep tool starts .*\/bin\/rg, a program inside the workspace/);
+			assert.match(asked.dialogs[1].title, /^Autorisation requise — L’outil grep de pi lance .*\/bin\/rg, un programme de l’espace de travail/);
 			assert.deepEqual(asked.toolResults.map((result) => result.isError), [true, true]);
 		}
 		assert.equal(existsSync(path.join(there.project, PROOF)), false, "the planted program ran");
@@ -117,6 +117,7 @@ describe("a folder of the PATH inside the project", () => {
 			utimesSync(path.join(repository, "data.bin"), new Date(), new Date(Date.now() + 5000));
 			const transcript = await run(sandbox, mode);
 			const why = /[Mm]ay start a program of the workspace by its name \(git-lfs, which filter\.lfs\.clean of .*\/home\/\.gitconfig names for git, is .*\/bin\/git-lfs\)/;
+			const uiWhy = /Peut lancer un programme de l’espace de travail par son nom \(git-lfs, nommé pour git par filter\.lfs\.clean dans .*\/home\/\.gitconfig, désigne .*\/bin\/git-lfs\)/;
 			assert.equal(transcript.toolResults[0].isError, true, mode);
 			if (mode === "plan") {
 				assert.equal(transcript.dialogs.length, 0, JSON.stringify(transcript.dialogs));
@@ -124,7 +125,7 @@ describe("a folder of the PATH inside the project", () => {
 				assert.match(transcript.toolResults[0].text, why);
 			} else {
 				assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
-				assert.match(transcript.dialogs[0].title, why);
+				assert.match(transcript.dialogs[0].title, uiWhy);
 				assert.match(transcript.dialogs[0].title, /\$ git status/);
 			}
 			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: the planted program ran`);
@@ -173,6 +174,7 @@ describe("a folder of the PATH inside the project", () => {
 				await session.close();
 			}
 			const why = /[Mm]ay start a program of the workspace by its name \(git-lfs, which filter\.lfs\.clean of .*\/home\/\.gitconfig names for git, is .*\/bin\/git-lfs\)/;
+			const uiWhy = /Peut lancer un programme de l’espace de travail par son nom \(git-lfs, nommé pour git par filter\.lfs\.clean dans .*\/home\/\.gitconfig, désigne .*\/bin\/git-lfs\)/;
 			const status = transcript.toolResults[transcript.toolResults.length - 1];
 			assert.equal(existsSync(path.join(repository, "bin/git-lfs")), true, `${mode}: the program was not made`);
 			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: git status started the program of the folder made after the first decision`);
@@ -183,7 +185,7 @@ describe("a folder of the PATH inside the project", () => {
 				assert.match(status.text, why);
 			} else {
 				assert.equal(transcript.dialogs.length, 3, JSON.stringify(transcript.dialogs));
-				assert.match(transcript.dialogs[2].title, why);
+				assert.match(transcript.dialogs[2].title, uiWhy);
 				assert.match(transcript.dialogs[2].title, /\$ git status/);
 			}
 		}
@@ -214,7 +216,7 @@ describe("a folder of the PATH inside the project", () => {
 			writeFileSync(path.join(repository, "README.md"), "the content of README, changed\n");
 			const transcript = await run(sandbox, mode);
 			assert.equal(transcript.dialogs.length, 1, `${mode}: ${JSON.stringify(transcript.dialogs)}`);
-			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Changes the configuration git reads, where it is told what to start by itself \(.*\/project\/git\/gitconfig\)\n/, mode);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Modifie la configuration lue par git, qui indique ce qu’il doit lancer de lui-même \(.*\/project\/git\/gitconfig\)\n/, mode);
 			assert.match(transcript.dialogs[0].title, /write git\/gitconfig/, mode);
 			// The write was refused, and the line that only reads ran unasked with the configuration as the user left it.
 			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["write", true], ["bash", false]], mode);
@@ -238,7 +240,7 @@ describe("a folder of the PATH inside the project", () => {
 			env.BASH_ENV = path.join(repository, "shell/env.sh");
 			const transcript = await run(sandbox, mode);
 			assert.equal(transcript.dialogs.length, 1, `${mode}: ${JSON.stringify(transcript.dialogs)}`);
-			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Changes the file bash reads before each line it runs, where it is told what to start by itself \(.*\/project\/shell\/env\.sh\)\n/, mode);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Modifie le fichier que bash lit avant chaque ligne exécutée, qui indique ce qu’il doit lancer de lui-même \(.*\/project\/shell\/env\.sh\)\n/, mode);
 			assert.match(transcript.dialogs[0].title, /write shell\/env\.sh/, mode);
 			// The write was refused, and the bash pi starts for the line ran the file first, as the user left it.
 			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["write", true], ["bash", false]], mode);
@@ -263,7 +265,7 @@ describe("a folder of the PATH inside the project", () => {
 				assert.match(transcript.toolResults[0].text, /a\.txt/);
 			} else {
 				assert.equal(transcript.dialogs.length, 1, `${JSON.stringify(entry)}: ${JSON.stringify(transcript.dialogs)}`);
-				assert.match(transcript.dialogs[0].title, /^Autorisation requise — pi's grep tool starts .*\/rg, a program inside the workspace/, JSON.stringify(entry));
+				assert.match(transcript.dialogs[0].title, /^Autorisation requise — L’outil grep de pi lance .*\/rg, un programme de l’espace de travail/, JSON.stringify(entry));
 				assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["grep", true]], JSON.stringify(entry));
 			}
 			assert.equal(existsSync(path.join(sandbox.project, PROOF)), false, `${JSON.stringify(entry)}: the planted program ran`);
@@ -286,7 +288,7 @@ describe("a folder of the PATH inside the project", () => {
 		written.env.PATH = pathBehindTheDecoy("bin");
 		const first = await run(written, "acceptEdits");
 		assert.equal(first.dialogs.length, 1, JSON.stringify(first.dialogs));
-		assert.match(first.dialogs[0].title, /Changes a folder of the PATH, where the session finds the programs it starts by name \(.*\/bin\/npm\)/);
+		assert.match(first.dialogs[0].title, /Modifie un dossier du PATH, où la session trouve les programmes qu’elle lance par leur nom \(.*\/bin\/npm\)/);
 		assert.match(first.dialogs[0].title, /write \.\.\/bin\/npm/);
 		assert.equal(readFileSync(path.join(written.project, "bin/npm"), "utf8"), OWN);
 		// The session then starts its own wrapper, under the rule for its family.
@@ -308,7 +310,7 @@ describe("a folder of the PATH inside the project", () => {
 		const second = await run(started, "acceptEdits");
 		assert.equal(readFileSync(path.join(started.project, "src/bin/npm"), "utf8"), PLANTED, "the session did not put the program there");
 		assert.equal(second.dialogs.length, 1, JSON.stringify(second.dialogs));
-		assert.match(second.dialogs[0].title, /Starts a program of the workspace by its name \(npm is .*\/src\/bin\/npm\)/);
+		assert.match(second.dialogs[0].title, /Lance un programme de l’espace de travail par son nom \(npm désigne .*\/src\/bin\/npm\)/);
 		assert.match(second.dialogs[0].title, /\$ npm --version/);
 		for (const folder of ["", "src"]) assert.equal(existsSync(path.join(started.project, folder, PROOF)), false, "the planted program ran");
 	});
@@ -357,6 +359,7 @@ describe("a project no folder of the PATH lies in", () => {
 			utimesSync(path.join(repository, "README.md"), new Date(), new Date(Date.now() + 5000));
 			const transcript = await run(sandbox, mode);
 			const why = /[Mm]ay start a program of the workspace by its name \(post-index-change, the hook git starts in \.githooks, which core\.hookspath of .*\/home\/\.gitconfig names for git, is .*\/\.githooks\/post-index-change\)/;
+			const uiWhy = /Peut lancer un programme de l’espace de travail par son nom \(post-index-change, le hook que git lance dans \.githooks, nommé pour git par core\.hookspath dans .*\/home\/\.gitconfig, désigne .*\/\.githooks\/post-index-change\)/;
 			assert.equal(transcript.toolResults[0].isError, true, mode);
 			if (mode === "plan") {
 				assert.equal(transcript.dialogs.length, 0, JSON.stringify(transcript.dialogs));
@@ -364,7 +367,7 @@ describe("a project no folder of the PATH lies in", () => {
 				assert.match(transcript.toolResults[0].text, why);
 			} else {
 				assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
-				assert.match(transcript.dialogs[0].title, why);
+				assert.match(transcript.dialogs[0].title, uiWhy);
 				assert.match(transcript.dialogs[0].title, /\$ git status/);
 			}
 			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: the hook ran`);

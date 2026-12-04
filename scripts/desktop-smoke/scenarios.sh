@@ -476,10 +476,11 @@ elsewhere_up() {
 # never_asked: the window never asked for the page of another origin, nor ran its script.
 never_asked() { ! grep -qE 'GET /(ailleurs\.html|ran)' "$R/elsewhere.log"; }
 # refused_navigations: how many navigations the window's policy refused (desktop/navigation.go).
-refused_navigations() { grep -c 'la fenêtre ne quitte pas sa page pour' "$R/desktop-one.log" 2>/dev/null; }
+# Console diagnostics use the process locale (C.UTF-8), independently of the page's French choice.
+refused_navigations() { grep -c 'the window will not leave its page for' "$R/desktop-one.log" 2>/dev/null; }
 # refused_more <n>: the window's policy has refused more than n navigations, one of them to the page
 # of another origin.
-refused_more() { more "$(refused_navigations)" "$1" && has "$R/desktop-one.log" "la fenêtre ne quitte pas sa page pour http://127.0.0.1:8765"; }
+refused_more() { more "$(refused_navigations)" "$1" && has "$R/desktop-one.log" "the window will not leave its page for http://127.0.0.1:8765"; }
 
 s14() {
 	# (14) A file or a link dropped on the window. The starting view, the 502 view and the ended

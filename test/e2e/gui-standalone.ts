@@ -40,7 +40,8 @@ export default function(pi) {
 }
 `);
 	writeFileSync(path.join(agent, "settings.json"), JSON.stringify({ extensions: [extension], defaultProvider: "fake", defaultModel: "main", enableInstallTelemetry: false }));
-	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, LANG: "C.UTF-8", PI_OFFLINE: "1", XDG_DATA_HOME: data, SEPIA_AGENT_NAME: "inherited-team", SEPIA_ONLINE: "1", BASH_ENV: "$(false)", ...(sharedAgent ? {} : { PI_CODING_AGENT_DIR: agent }) };
+	// These carried-session assertions use French dialog choices and console diagnostics.
+	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, LANG: "C.UTF-8", SEPIA_LANGUAGE: "fr", PI_OFFLINE: "1", XDG_DATA_HOME: data, SEPIA_AGENT_NAME: "inherited-team", SEPIA_ONLINE: "1", BASH_ENV: "$(false)", ...(sharedAgent ? {} : { PI_CODING_AGENT_DIR: agent }) };
 	const pkg = packageUnderTest(env);
 	const store = path.dirname(pkg);
 	const observed = () => existsSync(observations) ? readFileSync(observations, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as RecordData) : [];

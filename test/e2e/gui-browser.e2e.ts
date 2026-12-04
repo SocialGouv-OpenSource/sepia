@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -105,8 +105,10 @@ const MEASURE = `((root) => {
 		if (element.hidden && element.getClientRects().length > 0) below.push(nameOf(element) + " is drawn though the page hides it");
 		if (element.getClientRects().length === 0 || getComputedStyle(element).visibility !== "visible" || element.closest(":disabled") !== null) continue;
 		if ([...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "")) measure(element, getComputedStyle(element).color, groundOf(element), 4.5, nameOf(element) + " " + JSON.stringify(element.textContent.slice(0, 40)));
-		if (!element.matches("textarea, input")) continue;
+		if (!element.matches("textarea, input, select")) continue;
 		fields.push(nameOf(element));
+		// Native controls draw their value without a text node; select's selected option is not a DOM text box.
+		if (!element.matches("input[type=checkbox], input[type=radio]")) measure(element, getComputedStyle(element).color, groundOf(element), 4.5, nameOf(element) + " value");
 		if (element.placeholder) measure(element, getComputedStyle(element, "::placeholder").color, groundOf(element), 4.5, nameOf(element) + " placeholder");
 		for (const ground of [groundOf(element), groundOf(element.parentElement)]) measure(element, getComputedStyle(element).borderTopColor, ground, 3, nameOf(element) + " border on " + nameOf(ground));
 	}
@@ -559,11 +561,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("settings-box").getClientRects().length > 0 && document.activeElement.id === "tab-appearance"`);
 			assert.deepEqual(await browser.evaluate(`["fils", "main", "atelier"].map((id) => document.getElementById(id).inert)`), [true, true, true]);
 			const walked: string[] = [];
-			for (const step of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) {
+			for (const step of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) {
 				await browser.evaluate(keyOn("document.activeElement", { key: step }));
 				walked.push(await where());
 			}
-			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
+			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-providers tab-providers", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
 			// The versions of the package and of the pi it runs, as the server read them.
 			await browser.until(`document.getElementById("about").textContent.includes("pi ${version("../../node_modules/@earendil-works/pi-coding-agent/package.json")}")`);
 			assert.match(await browser.evaluate<string>(`document.getElementById("about").textContent`), new RegExp(`^sepia ${version("../../package.json").replaceAll(".", "\\.")}pi `));
@@ -636,6 +638,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 
 	it("switches a page with a thread live, French to English and back: no word of the language left on screen, the thread, the draft and the key kept", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "plover" }, { text: "xyzzy" }] } });
+		// A literal folder name stays untranslated, including in owned labels that interpolate it.
+		// Use a non-word here, as for the model's text, so the census can inspect every label.
+		const projectName = "plugh";
+		const project = path.join(path.dirname(sandbox.project), projectName);
+		renameSync(sandbox.project, project); sandbox.project = project;
 		const env = childEnvironment(sandbox);
 		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
 		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
@@ -644,11 +651,12 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		const { EN } = await import("../../gui/page/en.js");
 		const { FR } = await import("../../gui/page/fr.js");
 		const [english, french] = [wordsOf(EN), wordsOf(FR)];
+		assert.ok(!english.has(projectName) && !french.has(projectName), "the literal folder name is in neither catalog");
 		const only = { fr: [...french].filter((word) => !english.has(word)), en: [...english].filter((word) => !french.has(word)) };
 		/** Every text the page shows, and the attributes a reader is shown, but what the user, the model and the extensions wrote, and the names of the languages. */
 		const left = (language: "fr" | "en") => browser.evaluate<string[]>(`(() => {
 			const only = new Set(${JSON.stringify(only.fr)}.concat([])); const words = ${JSON.stringify(language)} === "fr" ? new Set(${JSON.stringify(only.fr)}) : new Set(${JSON.stringify(only.en)});
-			const theirs = (element) => element.closest(".msg-user, .prose, .literal, pre, #status, #language-en, #language-fr, .ctitle, .crumb, .sname, .gname, .fname");
+			const theirs = (element) => element.closest(".msg-user, .prose, .literal, pre, #status, #language-en, #language-fr, #model strong, .ctitle, .crumb, .sname, .gname, .fname");
 			const hold = (text) => (text.toLowerCase().match(/[\\p{L}’']{3,}/gu) ?? []).some((word) => words.has(word));
 			const found = [];
 			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -666,6 +674,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("messages").textContent.includes("plover") && document.getElementById("connection").textContent === "Connecté à ce fil"`);
 			// A draft being typed.
 			await browser.evaluate(`const message = document.getElementById("message"); message.value = "blorb"; message.dispatchEvent(new Event("input")); window.notReloaded = true; true`);
+			assert.equal(await browser.evaluate(`document.querySelector("#model strong").textContent`), "fake/main", "the model identifier stays literal");
 			assert.deepEqual(await left("en"), [], "the French page holds no English word");
 			for (const [choice, word, ready] of [["en", "fr", "Connected to this thread"], ["fr", "en", "Connecté à ce fil"]] as const) {
 				await inTheSettings(browser, "language", `language-${choice}`);
@@ -674,6 +683,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				assert.equal(await browser.evaluate(`document.getElementById("error").textContent`), "", `the switch to ${choice} said nothing`);
 				await browser.until(`document.documentElement.lang === "${choice}" && document.getElementById("connection").textContent === ${JSON.stringify(ready)} && document.getElementById("messages").textContent.includes("plover")`);
 				assert.deepEqual(await left(word), [], `no word of ${word} left after ${choice}`);
+				assert.equal(await browser.evaluate(`document.querySelector("#model strong").textContent`), "fake/main", "switching language preserves the model identifier");
 				assert.deepEqual(await browser.evaluate(`[window.notReloaded, document.getElementById("message").value]`), [true, "blorb"]);
 			}
 			// The key is the one traded: the thread still answers what is sent.
@@ -1091,14 +1101,12 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 					// The settings over the page, opened by Ctrl+,: each of their tabs at AA, nothing of theirs outside the page's table, wider than their box or out of the window.
 					await browser.evaluate(keyOn("document.body", { key: ",", ctrlKey: true }));
 					await browser.until(`document.getElementById("settings-box").getClientRects().length > 0`);
-					for (const tab of ["appearance", "language", "notifications", "shortcuts", "about"]) {
-						await browser.evaluate(`document.getElementById("tab-${tab}").click(); true`);
-						await browser.until(`!document.getElementById("panel-${tab}").hidden`);
+					const auditSettings = async (state: string, fields = 0) => {
 						const settings = await browser.evaluate<Measured & { outside: string[]; wide: string[]; inWindow: boolean }>(`(async () => {
 							const { TAGS } = await import("/dom.js");
 							const box = document.getElementById("settings-box");
 							const outside = [];
-							for (const id of ["shortcut-list", "about"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+							for (const id of ["shortcut-list", "about", "provider-manager", "provider-import", "provider-profiles", "provider-grants"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 								if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 								for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
 							}
@@ -1106,8 +1114,38 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 							const wide = [...box.querySelectorAll("*")].filter((element) => getComputedStyle(element).display !== "inline" && !element.closest("svg") && element.getClientRects().length > 0 && element.getBoundingClientRect().right > frame.right + 1).map((element) => element.localName + "#" + element.id + "." + element.getAttribute("class"));
 							return { ...${MEASURE}(box), outside, wide, inWindow: frame.left >= 0 && frame.top >= 0 && frame.right <= innerWidth && frame.bottom <= innerHeight };
 						})()`);
-						assert.ok(settings.count > 3, `${settings.count} texts measured in ${tab}`);
-						assert.deepEqual([settings.below, settings.outside, settings.wide, settings.inWindow], [[], [], [], true], `the settings' ${tab}, ${theme} at ${width}`);
+						assert.ok(settings.count > 3, `${settings.count} texts measured in ${state}`);
+						assert.ok(settings.fields.length >= fields, `${settings.fields.length} fields measured in ${state}, expected at least ${fields}`);
+						assert.deepEqual([settings.below, settings.outside, settings.wide, settings.inWindow], [[], [], [], true], `the settings' ${state}, ${theme} at ${width}, ${language}`);
+					};
+					/** Click the ordinary translated UI control, never a private module action or a credential endpoint. */
+					const clickSetting = async (root: string, key: string) => {
+						await browser.until(`(async () => { const { t } = await import("/i18n.js"); return [...document.querySelectorAll(${JSON.stringify(root)} + " button")].some(button => button.textContent === t(${JSON.stringify(key)}) && !button.disabled); })()`);
+						await browser.evaluate(`(async () => { const { t } = await import("/i18n.js"); const control = [...document.querySelectorAll(${JSON.stringify(root)} + " button")].find(button => button.textContent === t(${JSON.stringify(key)})); if (!control || control.disabled) throw new Error("Missing settings control: " + ${JSON.stringify(key)}); control.click(); return true; })()`);
+					};
+					for (const tab of ["appearance", "language", "notifications", "providers", "shortcuts", "about"]) {
+						await browser.evaluate(`document.getElementById("tab-${tab}").click(); true`);
+						await browser.until(`!document.getElementById("panel-${tab}").hidden`);
+						if (tab === "providers") {
+							await browser.until(`(async () => { const { t } = await import("/i18n.js"); return document.querySelectorAll("#provider-manager .provider-row").length === 2 && document.getElementById("provider-grants").textContent.includes(t("grants.ui.empty")) && [...document.querySelectorAll("#provider-profiles button")].some(button => button.textContent === t("profiles.add")); })()`);
+						}
+						await auditSettings(tab);
+						if (tab !== "providers") continue;
+						// The public fixture supplies one custom destination with one model, and a stored builtin account.
+						await clickSetting("#provider-manager .provider-row", "provider.edit");
+						await browser.until(`document.querySelectorAll("#provider-manager .provider-model").length === 1 && document.querySelector("#provider-manager input[type=password]") !== null`);
+						await auditSettings("custom provider and model editor", 9);
+						await clickSetting("#provider-manager", "provider.cancel");
+						await clickSetting("#provider-manager", "provider.add");
+						await browser.until(`(async () => { const { t } = await import("/i18n.js"); return document.querySelectorAll("#provider-manager select").length === 3 && [...document.querySelectorAll("#provider-manager button")].some(button => button.textContent === t("provider.login")); })()`);
+						await auditSettings("builtin provider editor and sign-in offer", 4);
+						await clickSetting("#provider-manager", "provider.cancel");
+						await clickSetting("#provider-profiles", "profiles.add");
+						await browser.until(`document.querySelectorAll("#provider-profiles .profile-editor input").length === 4 && document.querySelectorAll("#provider-profiles .profile-editor select").length === 1`);
+						// Only local form values: cancellation below makes no save, discovery or authentication call.
+						await browser.evaluate(`(() => { const fields = document.querySelectorAll("#provider-profiles .profile-editor input"); for (const [at, value] of ["Design profile", "anthropic", "claude-sonnet", "anthropic/claude-sonnet"].entries()) { fields[at].value = value; fields[at].dispatchEvent(new Event("input", { bubbles: true })); } return true; })()`);
+						await auditSettings("profile editor and classifier preview", 5);
+						await clickSetting("#provider-profiles", "dialogs.cancel");
 					}
 					await browser.evaluate(keyOn("document.activeElement", { key: "Escape" }));
 					await browser.until(`document.getElementById("settings-modal").hidden`);

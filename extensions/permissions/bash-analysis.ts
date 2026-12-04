@@ -1,3 +1,4 @@
+import type { Opaque } from "./opaque-reason.ts";
 /**
  * Static analysis of bash commands for the permission engine.
  *
@@ -39,7 +40,7 @@ export interface BashAnalysis {
 	 */
 	processes: number[];
 	/** Shell constructs that prevent static reasoning; empty for a plain command. */
-	opaque: string[];
+	opaque: Opaque[];
 	/** Files a redirection writes to, or opens in a way the text does not settle. */
 	redirections: string[];
 	/** Files read through `< file`. */
@@ -311,7 +312,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** While the patterns of a `case` branch are read: where they start among the words of the command, and the marks they got. */
 	let label = 0;
 	let labelMarks: [list: string[], at: number][] = [];
-	const opaque = new Set<string>();
+	const opaque = new Set<Opaque>();
 	const redirections: string[] = [];
 	const inputs: string[] = [];
 	const embedded: string[] = [];

@@ -8,6 +8,9 @@ import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { AgentGrants, resolvedTarget } from "../extensions/subagents/grants.ts";
 import { addProfile, readProfiles } from "../extensions/shared/profiles.ts";
 import { leaseAllowed, listGrants, setGrantActive, approveGrant, publishLease } from "../extensions/shared/agent-grants.ts";
+import { render } from "../extensions/shared/presentation.ts";
+import { matchesQuestion, questionIn } from "../extensions/shared/question-presentation.ts";
+import { DialogQueue } from "../gui/dialogs.ts";
 
 async function fixture(run: (f: {grants: AgentGrants; ctx: any; dialogs: string[]; agentDir: string; key: {remote: string}}) => Promise<void>) {
  const agentDir = mkdtempSync(join(tmpdir(), "sepia-model-scope-")); const previous = process.env.PI_CODING_AGENT_DIR;
@@ -82,3 +85,58 @@ it("refuses persisted contradictory profile leases and regrants", async () => fi
  await assert.rejects(f.grants.change({id: grant.id, active: true, revision: f.grants.view().revision}));
  assert.equal(f.grants.view().grants[0].active, false);
 }));
+
+it("real grant consent carries both scope descriptions and positional choices across English and French presentation", async () => {
+ const kept = { language: process.env.SEPIA_LANGUAGE, gui: process.env.SEPIA_GUI_HOST };
+ process.env.SEPIA_GUI_HOST = "1";
+ try {
+  for (const language of ["en", "fr"] as const) for (const profile of ["Pinned", "Provider"] as const) for (const choice of [0, 1, 2]) {
+   process.env.SEPIA_LANGUAGE = language;
+   await fixture(async f => {
+    let questions = 0;
+    const queue = new DialogQueue(() => undefined, () => undefined, () => assert.fail("owned grant question refused"));
+    f.ctx.ui.setWidget = (widgetKey: string, widgetLines: string[] | undefined) => queue.add({ type: "extension_ui_request", method: "setWidget", widgetKey, widgetLines });
+    f.ctx.ui.select = async (title: string, options: string[]) => {
+     questions++;
+     const raw = { type: "extension_ui_request", method: "select", id: "grant-consent", title, options };
+     queue.add(raw);
+     const held = queue.replay()[0];
+     const view = questionIn([JSON.stringify(held.sepiaPresentation)]);
+     assert.ok(view, "the real producer retains owned metadata, not just translated strings");
+     assert.equal(view.language, language); assert.equal(matchesQuestion(raw, view), true);
+     const english = render("en", view.title), french = render("fr", view.title);
+     assert.ok(english.startsWith("Agent provider access\n\nAllow agents to use "));
+     assert.ok(french.startsWith("Accès fournisseur des agents\n\nAutoriser les agents à utiliser "));
+     if (profile === "Pinned") {
+      assert.match(english, /Pinned with remote\/small \(remote\)/);
+      assert.match(french, /Pinned avec remote\/small \(remote\)/);
+     } else {
+      assert.match(english, /Provider with the models of remote, on its currently configured account and endpoint/);
+      assert.match(french, /Provider avec les modèles de remote, sur le compte et l’adresse actuellement configurés/);
+      assert.ok(!english.includes("remote/small") && !french.includes("remote/small"));
+     }
+     assert.deepEqual(view.options.map(option => render("en", option.text)), ["Allow for this session", "Allow for this project", "Deny"]);
+     assert.deepEqual(view.options.map(option => render("fr", option.text)), ["Autoriser pour cette session", "Autoriser pour ce projet", "Refuser"]);
+     assert.deepEqual(options, view.options.map(option => render(language, option.text)));
+     assert.equal(JSON.stringify(held).includes("synthetic-remote"), false);
+     queue.answer({ type: "extension_ui_response", id: raw.id, value: options[choice] });
+     return options[choice];
+    };
+    const pending = f.grants.prepare({ profile }, {}, f.ctx);
+    if (choice === 2) await assert.rejects(pending);
+    else {
+     const prepared = await pending;
+     assert.equal(prepared.model, "remote/small");
+     const granted = listGrants(f.agentDir, prepared.lease.project, prepared.lease.session).grants;
+     assert.equal(granted.length, 1); assert.equal(granted[0].scope, choice === 0 ? "session" : "project");
+     assert.equal(granted[0].model, profile === "Pinned" ? "remote/small" : "*");
+    }
+    assert.equal(questions, 1); assert.equal(queue.waiting, 0);
+    if (choice === 2) assert.equal(f.grants.view().grants.length, 0);
+   });
+  }
+ } finally {
+  if (kept.language === undefined) delete process.env.SEPIA_LANGUAGE; else process.env.SEPIA_LANGUAGE = kept.language;
+  if (kept.gui === undefined) delete process.env.SEPIA_GUI_HOST; else process.env.SEPIA_GUI_HOST = kept.gui;
+ }
+});

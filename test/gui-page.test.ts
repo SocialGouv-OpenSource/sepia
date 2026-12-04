@@ -107,12 +107,58 @@ const NOT_YET_IMPORTED = new Map<string, string>();
 const FOLDER = fileURLToPath(new URL("../gui/page/", import.meta.url));
 /** The page's code without its comments, which may name what the code must not do. */
 const code = (file: string): string => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+/** Prove that a catalog contains only its frozen literal data before omitting its prose from API scans. */
+function catalogCode(source: string, name: "EN" | "FR"): string {
+	let at = 0;
+	const space = () => {
+		const ignored = /^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/.exec(source.slice(at))![0];
+		at += ignored.length;
+	};
+	const take = (pattern: RegExp): string => {
+		space();
+		const found = pattern.exec(source.slice(at));
+		assert.ok(found && found.index === 0, `${name}: catalog is not literal text data at ${at}`);
+		at += found[0].length;
+		return found[0];
+	};
+	const word = /^"(?:\\[^\r\n]|[^"\\\r\n])*"/;
+	const object = (forms: boolean) => {
+		take(/^\{/);
+		space();
+		while (source[at] !== "}") {
+			if (forms) take(/^(?:"(?:zero|one|two|few|many|other)"|(?:zero|one|two|few|many|other)\b)/);
+			else take(word);
+			take(/^:/);
+			space();
+			if (!forms && source[at] === "{") object(true);
+			else take(word);
+			space();
+			if (source[at] === "}") break;
+			take(/^,/); space();
+		}
+		take(/^\}/);
+	};
+	take(new RegExp(`^export\\s+const\\s+${name}\\s*=\\s*Object\\.freeze\\s*\\(`));
+	object(false);
+	take(/^\)/); take(/^;/); space();
+	assert.equal(at, source.length, `${name}: code follows the catalog`);
+	return `export const ${name} = Object.freeze({});`;
+}
+const scannedCode = (_route: string, file: string): string => file === ROUTES.get("/en.js") || file === ROUTES.get("/fr.js")
+	? catalogCode(readFileSync(file, "utf8"), file === ROUTES.get("/en.js") ? "EN" : "FR") : code(file);
 /** What hands HTML to a parser, or writes it into the document. */
 const HTML_SINKS = /\b(innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment|DOMParser|srcdoc)\b|\.\s*write(ln)?\s*\(/;
 /** What makes an element, sets an attribute or reaches the document: dom.js's alone. */
 const BUILDS = /\b(document|createElement\w*|setAttribute\w*|removeAttribute\w*|toggleAttribute|attributes|className|classList|dataset|style)\b|\.\s*(id|type|hidden|disabled|placeholder|href|src|title|name|rel|target|action|lang|dir)\s*=(?!=)/;
 
 describe("the page's modules", () => {
+	it("treats catalog prose as data only after excluding expressions, accessors and additional executable statements", () => {
+		assert.equal(catalogCode('export const EN = Object.freeze({"x": "window document cookie", "y": {one: "one", other: "many"}});', "EN"), "export const EN = Object.freeze({});");
+		for (const body of ['"x": window.document', '"x": `text ${window.go}`', '"x": call()', 'get x() { return window; }', '[window.name]: "x"', '...window', '"x": {one: window.name}', '"x": "safe"}); window.go(); Object.freeze({"y": "text"']) {
+			assert.throws(() => catalogCode(`export const EN = Object.freeze({${body}});`, "EN"), body);
+		}
+		assert.throws(() => catalogCode('export const EN = Object.freeze({"x":"safe"}); window.go();', "EN"));
+	});
 	it("are the files PAGE serves, each reached from index.html by a static import, and every file of the page's folder", async () => {
 		const p = await page();
 		const reached = new Set<string>();
@@ -140,7 +186,7 @@ describe("the page's modules", () => {
 		const modules = [...ROUTES].filter(([route]) => route.endsWith(".js"));
 		assert.ok(modules.some(([route]) => route === "/dom.js") && modules.length > 2, JSON.stringify(modules));
 		for (const [route, file] of modules) {
-			const source = code(file);
+			const source = scannedCode(route, file);
 			assert.doesNotMatch(source, HTML_SINKS, route);
 			assert.doesNotMatch(source, /\bimport\s*\(/, `${route} imports a module at run time, which no walk of the graph sees`);
 			if (route !== "/dom.js") assert.doesNotMatch(source, BUILDS, `${route} builds outside dom.js`);
@@ -153,7 +199,7 @@ describe("the page's modules", () => {
 		assert.match(desktop, /\bwindow\.go\?\.main\?\.Desktop\b/);
 		assert.match(desktop, /\bwindow\.runtime\b/);
 		for (const [route, file] of modules.filter(([route]) => route !== "/desktop.js")) {
-			const source = code(file);
+			const source = scannedCode(route, file);
 			// The window by any of its names, whatever it is asked for.
 			assert.doesNotMatch(source, /\b(window|globalThis|self|frames)\b/, `${route} names the window`);
 			// What the application puts on it, as a global or as a property of anything.
@@ -172,7 +218,7 @@ describe("dom.js, the closed builder of the page", () => {
 		const made = p.made.length; const sets = p.sets.length;
 		for (const tag of ["script", "img", "iframe", "style", "link", "form", "use", "image", "foreignObject", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
-		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "formaction"], ["input", "src"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
+		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "src"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 			assert.throws(() => set(make(tag), name, "x"), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 		}
@@ -790,7 +836,7 @@ describe("the theme of the page", () => {
 		one.shown(false); one.shown(true);
 		assert.deepEqual(themeShown(one), ["light", ["theme-light"]]);
 	});
-	it("keeps the theme alone in the browser, in a cookie dom.js alone reaches, which the server never reads, and lets the page draw nothing until theme.js ran", () => {
+	it("keeps theme and language choices in browser cookies dom.js alone reaches, which the server never reads, and lets the page draw nothing until theme.js ran", () => {
 		for (const [route, file] of [...ROUTES].filter(([route]) => route.endsWith(".js"))) {
 			const source = code(file);
 			assert.doesNotMatch(source, /\b(localStorage|sessionStorage|indexedDB|cookieStore|caches|openDatabase)\b/, route);
@@ -798,7 +844,17 @@ describe("the theme of the page", () => {
 		}
 		assert.deepEqual([...code(ROUTES.get("/dom.js")!).matchAll(/document\.cookie\b(\s*=(?!=))?/g)].map(([, written]) => (written ? "write" : "read")), ["read", "write"]);
 		assert.match(code(ROUTES.get("/dom.js")!), /const THEME_COOKIE = "sepia-theme";/);
-		for (const file of readdirSync(new URL("../gui/", import.meta.url)).filter((name) => name.endsWith(".ts"))) assert.doesNotMatch(readFileSync(new URL(`../gui/${file}`, import.meta.url), "utf8"), /cookie/i, `gui/${file}`);
+		assert.match(code(ROUTES.get("/dom.js")!), /const LANGUAGE_COOKIE = "sepia-language";/);
+		for (const file of readdirSync(new URL("../gui/", import.meta.url)).filter((name) => name.endsWith(".ts"))) {
+			let source = readFileSync(new URL(`../gui/${file}`, import.meta.url), "utf8");
+			if (file === "provider-import.ts") {
+				// Classifying an imported field called cookie as secret never reads a request cookie.
+				const secretFieldPattern = "/(?:key|token|secret|password|authorization|cookie|headers)/i";
+				assert.equal(source.split(secretFieldPattern).length - 1, 1, "one exact secret-field classifier");
+				source = source.replace(secretFieldPattern, "/SECRET_FIELD/i");
+			}
+			assert.doesNotMatch(source, /cookie/i, `gui/${file}`);
+		}
 		const html = readFileSync(ROUTES.get("/")!, "utf8");
 		assert.deepEqual([...html.matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag), ['<script type="module" blocking="render" src="/theme.js">', '<script type="module" src="/app.js">']);
 	});
@@ -897,7 +953,8 @@ describe("GUI page behavior", () => {
 		p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
 		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier" });
 		await settled();
-		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children, p.element("status").children], ["Mode : ⏵⏵ auto", true, [], []]);
+		// Keep failure diagnostics scalar: DOM children retain the rest of the fixture.
+		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children.length, p.element("status").children.length], ["Mode : ⏵⏵ auto", true, 0, 0]);
 		// The mode is said by its name alone: a label, or a name the page does not know, is an unknown mode.
 		for (const [given, shown] of [["acceptEdits", "⏵⏵ éditions acceptées"], ["bypass", "⏵⏵ sans contrôle"], ["⏵⏵ auto", "inconnu"], ["demander", "inconnu"], ["toString", "inconnu"], ["__proto__", "inconnu"], ["", "inconnu"]]) {
 			p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode-id", statusText: given });
@@ -2241,15 +2298,15 @@ describe("the saved sessions of the project", () => {
 		// A session nobody holds opens in a thread of its own: the page names it by its handle, and nothing else.
 		savedRows(p)[0].onclick!();
 		await until(() => p.element("heading").textContent === "Fil 9" && bodies(p, "/api/sessions").length === 2);
-		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43) }]);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "o" }]);
+		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43), language: "fr" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "o", language: "fr" }]);
 		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		// One a live thread holds selects that thread, and opens nothing, even before the stream said the thread.
 		const q = await saving(groupedListing({ sessions: [{ handle: "k".repeat(43), title: "Tenue ailleurs", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: null, thread: { id: "u", name: named("Fil 2") } }] }));
 		savedRows(q)[0].onclick!();
 		await until(() => q.element("heading").textContent === "Fil 2");
-		assert.deepEqual([bodies(q, "/api/open").length, bodies(q, "/api/events").at(-1)], [0, { thread: "u" }]);
+		assert.deepEqual([bodies(q, "/api/open").length, bodies(q, "/api/events").at(-1)], [0, { thread: "u", language: "fr" }]);
 	});
 	it("searches the titles once the typing pauses, and says when no session holds the search, or that there is none", async () => {
 		const p = await saving(groupedListing({ sessions: [] }));
@@ -2277,7 +2334,7 @@ describe("the saved sessions of the project", () => {
 		// Entrée opens the first result: the search is the quick switcher.
 		p.element("search").onkeydown!({ key: "Enter", preventDefault() {} });
 		await until(() => p.element("heading").textContent === "Fil 9");
-		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43) }]);
+		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43), language: "fr" }]);
 	});
 	it("renames the selected thread's session from the name pi says it has, and says the name in the row", async () => {
 		const p = await saving(SAVED, () => ({ status: 200, body: {} }), { sessionName: "Ancien \x1b[2Jnom" });

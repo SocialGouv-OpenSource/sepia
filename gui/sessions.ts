@@ -1,3 +1,4 @@
+import { presentationOf } from "../extensions/shared/presentation.ts";
 /**
  * The saved sessions of the GUI's threads, in folders the server chooses: for each folder the
  * user added, `<agent directory>/sepia/gui-sessions/<digest of the folder's real path>`, and for
@@ -415,7 +416,14 @@ function summaryRecord(kind: "compaction" | "branch", summary: unknown): RecordD
 function recordOf(entry: Record<string, unknown>): RecordData[] {
 	const records: RecordData[] = [];
 	if (entry.type === "message" && object(entry.message) && HISTORY_ROLES.has(entry.message.role)) records.push({ type: "message_end", message: entry.message });
-	else if (entry.type === "custom_message" && entry.display === true && typeof entry.customType === "string") records.push({ type: "message_end", message: { role: "custom", customType: entry.customType, content: entry.content } });
+	else if (entry.type === "custom_message" && entry.display === true && typeof entry.customType === "string") {
+		const details: Record<string, unknown> = {};
+		if (["sepia-agent-result", "sepia-team-message", "sepia-agent-grant-revoked"].includes(entry.customType) && object(entry.details)) {
+			for (const key of ["name", "status", "from"]) if (typeof entry.details[key] === "string") details[key] = entry.details[key];
+			for (const key of ["presentation"]) { const value = presentationOf(entry.details[key]); if (value !== undefined) details[key] = value; }
+		}
+		records.push({ type: "message_end", message: { role: "custom", customType: entry.customType, content: entry.content, ...(Object.keys(details).length ? { details } : {}) } });
+	}
 	else if (entry.type === "branch_summary" && typeof entry.summary === "string" && entry.summary) records.push(summaryRecord("branch", entry.summary));
 	return records.map((record) => (nestedPast(record, MAX_NESTING) ? { type: "history_nested" } : record));
 }

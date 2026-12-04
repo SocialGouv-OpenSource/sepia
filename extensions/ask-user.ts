@@ -1,10 +1,11 @@
+import { text as p, joined, render, type Value } from "./shared/presentation.ts";
 /**
  * ask_user: the agent puts a question to the user, optionally with choices.
  *
  * In a subagent the dialog travels to the parent session, so the user sees it there.
  */
 
-import { tr } from "./shared/words.ts";
+import { processLanguage } from "./shared/words.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ask } from "./shared/dialogs.ts";
@@ -15,7 +16,7 @@ import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
  * The labels ask_user adds to the model's options. What the user reads, never what a choice is
  * known by: the answer is read back by its place in the list.
  */
-export const ASK_USER_LABELS = { other: tr("ext.otherAnswer"), freeText: tr("ext.freeText") };
+export const ASK_USER_LABELS: { other: Value; freeText: Value } = { other: p("dialog.otherAnswer"), freeText: p("dialog.freeText") };
 
 /** An option as the dialog shows it: its label, and what choosing it means after a dash. */
 const shownAs = (option: { label: string; description?: string }): string => (option.description ? `${option.label} — ${option.description}` : option.label);
@@ -56,9 +57,11 @@ export default function (pi: ExtensionAPI) {
 				const labels = options.map((option) => visible(shownAs(option)));
 				// The choice of a free answer comes after the model's options, and is known by that
 				// place. It reads unlike any of them, so that the user tells it apart.
-				let other = ASK_USER_LABELS.other;
-				while (labels.includes(other) && ASK_USER_LABELS.freeText !== "") other = `${other}${ASK_USER_LABELS.freeText}`;
-				const place = await ui.choose(title, [...labels, other]);
+				let other = render(processLanguage(), ASK_USER_LABELS.other);
+				let otherWords: Value = ASK_USER_LABELS.other;
+				const freeText = render(processLanguage(), ASK_USER_LABELS.freeText);
+				while (labels.includes(other) && freeText !== "") { other = `${other}${freeText}`; otherWords = joined([otherWords, ASK_USER_LABELS.freeText]); }
+				const place = await ui.choose(title, [...labels, otherWords]);
 				if (place === undefined) return undefined;
 				return place < options.length ? { option: place } : { typed: await ui.input(title) };
 			});

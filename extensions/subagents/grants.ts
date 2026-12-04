@@ -1,3 +1,4 @@
+import { text as p, joined, render } from "../shared/presentation.ts";
 /** One authorization boundary for every subagent start and each later use of its mailbox. */
 import { randomUUID } from "node:crypto";
 import { getAgentDir, resolveCliModel, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -7,7 +8,6 @@ import { isSubagent } from "../shared/env.ts";
 import type { SessionState } from "../shared/state.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { readProfiles, sameProfile, type Profile, type ThinkingLevel } from "../shared/profiles.ts";
-import { tr } from "../shared/words.ts";
 import { approveGrant, authorityFingerprint, ENV_AGENT_GRANT, findGrant, GrantError, GRANT_ENTRY, GRANTS_STATUS, leaseAllowed, leaseOf, listGrants, privateGrant, readLease, setGrantActive, type GrantLease, type GrantTarget, type GrantView } from "../shared/agent-grants.ts";
 
 /** pi's exported resolver reads exactly these two methods (pi 1.5.2 model-resolver.js:315).
@@ -85,9 +85,10 @@ export class AgentGrants {
  markRevoked(): void {
   if (this.revoked) return;
   this.revoked = true;
-  const content = tr("grants.revokedAgent");
-  this.pi.sendMessage({ customType: "sepia-agent-grant-revoked", content, display: true }, { deliverAs: "steer", triggerTurn: false });
-  notify(this.ctx, content, "warning");
+  const presentation = p("dialog.grantsRevokedAgent");
+  const content = render("en", presentation);
+  this.pi.sendMessage({ customType: "sepia-agent-grant-revoked", content, display: true, details: { presentation } }, { deliverAs: "steer", triggerTurn: false });
+  notify(this.ctx, presentation, "warning");
  }
  async prepare(options: { model?: string; profile?: string }, definition: { model?: string; profile?: string; thinking?: string }, ctx: ExtensionContext): Promise<PreparedAgent> {
   this.update(ctx);
@@ -127,10 +128,10 @@ export class AgentGrants {
    if (!ctx.hasUI) throw new GrantError("unavailable");
    grant = await ask(ctx, async (ui) => {
     const existing = findGrant(this.agentDir, this.project, this.session, target); if (existing) return existing;
-    const params = { name: target.profile?.name ?? target.provider, provider: target.provider, model: target.model };
-    const body = target.profile?.model === null ? tr("grants.askProviderBody", params) : tr("grants.askBody", params);
-    const title = `${tr("grants.askTitle")}\n\n${body}`;
-    const choice = await ui.choose(title, [tr("grants.session"), tr("grants.project"), tr("grants.deny")]);
+    const params = { name: target.profile?.name ?? target.provider, provider: target.provider };
+    const body = target.profile?.model === null ? p("dialog.grantsAskProviderBody", params) : p("dialog.grantsAskBody", { ...params, model: target.model });
+    const title = joined([p("dialog.grantsAskTitle"), body], "\n\n");
+    const choice = await ui.choose(title, [p("dialog.grantsSession"), p("dialog.grantsProject"), p("dialog.grantsDeny")]);
     if (choice !== 0 && choice !== 1) throw new GrantError("unavailable");
     const current = resolveAgentModel(ctx, target.model).model;
     const actual = await resolvedTarget(ctx, current, target.profile);

@@ -1,4 +1,5 @@
-import { profileControls, refreshProfiles } from "/profiles-panel.js";
+import { offerProviderProfile, profileControls, refreshProfiles } from "/profiles-panel.js";
+import { grantControls, grantElement, refreshGrants } from "/grants-panel.js";
 // The settings: a modal dialog over the page, opened by the gear of the panel's foot (and of its
 // rail) or by Ctrl+, (keys.js), with its tabs in a vertical list — Appearance (the theme),
 // Language, Notifications (in a browser alone: the window's are the application's), Keyboard
@@ -16,7 +17,13 @@ import { action, error } from "/controls.js";
 import { DESKTOP } from "/desktop.js";
 import { $, focused, make, set } from "/dom.js";
 import { shortcutsHere } from "/keys.js";
-import { closeProviders, providerControls, showProviders } from "/providers-panel.js";
+import { closeProviders, onProviderSaved, providerControls, refreshProviders, showProviders, startProviderLogin } from "/providers-panel.js";
+import { importPanel } from "/provider-import.js";
+
+const importer = importPanel({ refresh: refreshProviders, login: startProviderLogin });
+$("provider-import").append(importer.element);
+$("provider-grants").append(grantElement);
+onProviderSaved(offerProviderProfile);
 
 /** The tabs, in their order, by name: each is a button `tab-<name>` that shows the panel `panel-<name>`. */
 export const TABS = Object.freeze(["appearance", "language", "notifications", "providers", "shortcuts", "about"]);
@@ -63,6 +70,7 @@ function showTab(name) {
 		set($(`panel-${each}`), "hidden", !shown);
 	}
 	if (name === "providers") void refreshProfiles().catch(error);
+	if (name === "providers") void refreshGrants();
 	if (name === "about") void about().catch(error);
 	if (name === "providers") showProviders();
 }
@@ -99,6 +107,7 @@ export function closeSettings() {
 	if (!open) return;
 	open = false;
 	closeProviders();
+	importer.close();
 	set($("settings-modal"), "hidden", true);
 	for (const id of BEHIND) set($(id), "inert", false);
 	const back = before;
@@ -110,7 +119,7 @@ export function closeSettings() {
 
 /** The elements Tab goes round, in their order: the close button, the tab shown, its panel's controls that take the focus. */
 function ring() {
-	const panel = tab === "providers" ? [...providerControls(), ...profileControls()] : CONTROLS[tab].map((id) => $(id));
+	const panel = tab === "providers" ? [...providerControls(), ...importer.controls(), ...profileControls(), ...grantControls()] : CONTROLS[tab].map((id) => $(id));
 	return [$("settings-close"), $(`tab-${tab}`), ...panel.filter(takesFocus)];
 }
 

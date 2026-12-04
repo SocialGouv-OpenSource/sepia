@@ -2,6 +2,7 @@
  * The state the GUI's server holds of a thread: what each record says of it, and the bounds of
  * each part, held at several sizes.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AGENT_NAME, AGENT_TEXT, MAX_AGENT_ROWS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
@@ -84,7 +85,7 @@ describe("the state the GUI holds of a thread", () => {
 		// writes a control character (six for one), stays under a quarter of the snapshot's bound.
 		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))), queued(Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT)), Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT))),
 			// The calls that hold their output last are agent calls, each with twice the rows a card shows, every text at twice its bound.
-			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })),
+			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), profile: "p".repeat(2 * AGENT_NAME), model: "m".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })),
 			// The change published beside a question, at its bound, every character one JSON writes out.
 			widget(CHANGE_KEY, [publishedChange("write", { path: "a", content: "\x01".repeat(MAX_CHANGE / 6 - 100) }, { id: "0f1e2d3c-4b5a-4968-8776-655443322110", head: "h", foot: "" })]));
 		assert.ok((most.change?.[0].length ?? 0) > MAX_CHANGE - 1000, "the change is held at its bound");

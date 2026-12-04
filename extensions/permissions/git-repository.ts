@@ -1,3 +1,4 @@
+import { text as p, render, type Value, type Text } from "../shared/presentation.ts";
 /**
  * Where git finds its repository, and whether that repository makes it run anything but git.
  *
@@ -138,7 +139,7 @@ const hookOfARead = (folder: string, keepsText: boolean): string | undefined =>
 	(keepsText ? HOOKS_OF_A_READ : ["post-index-change"]).map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== "missing");
 
 /** Why git is not read-only where a folder of hooks holds such a hook, said by the name of the hook. */
-const hasAHookOfARead = (hook: string): string => `it has a ${hook.slice(hook.lastIndexOf("/") + 1)} hook`;
+const hasAHookOfARead = (hook: string): Value => p("reason.git.hook", { hook: hook.slice(hook.lastIndexOf("/") + 1) });
 
 /** A configuration or a pointer larger than this is not one git was given by a person or a tool. */
 const LARGEST_TEXT = 1 << 20;
@@ -455,7 +456,7 @@ function samePlace(one: string, other: string): boolean {
  */
 export function isInertConfig(text: string): boolean {
 	const places = placesNamedBy(text);
-	return typeof places !== "string" && places.workTree === undefined;
+	return !("key" in places) && places.workTree === undefined;
 }
 
 /** Whether a character is one of the blanks git takes off the ends of a line of a configuration: a space, a tab, a carriage return. */
@@ -484,7 +485,7 @@ const PLAIN_PATH_VALUE = /^[A-Za-z0-9._/~+@%-]+(?: [A-Za-z0-9._/~+@%-]+)*$/;
  * The two places an inert configuration may name, which are then looked at: the folder of
  * hooks and the work tree. When the configuration is not inert, what in it is not known.
  */
-function placesNamedBy(text: string): { hooks?: string; workTree?: string } | string {
+function placesNamedBy(text: string): { hooks?: string; workTree?: string } | Text {
 	let section = "";
 	/** The section as its header writes it, the part between quotes included. */
 	let named = "";
@@ -492,28 +493,28 @@ function placesNamedBy(text: string): { hooks?: string; workTree?: string } | st
 	for (const raw of text.split("\n")) {
 		let line = withoutGitBlanks(raw);
 		if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
-		if (line.endsWith("\\")) return "a value that goes on over the next line";
+		if (line.endsWith("\\")) return p("reason.git.continuedValue");
 		if (line.startsWith("[")) {
 			const header = /^\[[ \t]*([A-Za-z0-9-]+)(?:[ \t]+"((?:[^"\\]|\\.)*)")?[ \t]*\][ \t]*(.*)$/.exec(line);
-			if (!header) return "a section whose name cannot be read";
+			if (!header) return p("reason.git.unreadSection");
 			section = header[1].toLowerCase();
 			named = header[2] === undefined ? section : `${section}.${header[2]}`;
 			line = header[3];
 			if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
 		}
 		const entry = /^([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=[ \t]*(.*))?$/.exec(line);
-		if (!entry) return "a line that cannot be read";
+		if (!entry) return p("reason.git.unreadLine");
 		const key = entry[1].toLowerCase();
 		// Where the work tree is decides which files git reads: the key is taken, and its value checked by the caller.
 		const place = section === "core" && (key === "hookspath" || key === "worktree");
 		const allowed = Object.hasOwn(INERT, section) ? INERT[section] : undefined;
-		if (!place && (allowed === undefined || (allowed !== "any" && !allowed.has(key)))) return `${named}.${key}, which is not known to run nothing`;
+		if (!place && (allowed === undefined || (allowed !== "any" && !allowed.has(key)))) return p("reason.git.unknownKey", { section: named, name: key });
 		if (place) {
 			const value = entry[2] ?? "";
 			// A path of ordinary characters, single spaces inside: what git makes of anything else (a quote, an escape, a tab, a blank of another kind) is not read here.
-			if (!PLAIN_PATH_VALUE.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
+			if (!PLAIN_PATH_VALUE.test(value)) return p("reason.git.unknownValue", { section: named, name: key });
 			// git reads `~user` at the start of a folder of hooks as the home of that user, which is not looked up here.
-			if (key === "hookspath" && /^~[^/]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
+			if (key === "hookspath" && /^~[^/]/.test(value)) return p("reason.git.unknownValue", { section: named, name: key });
 			places[key === "hookspath" ? "hooks" : "workTree"] = value;
 		}
 	}
@@ -619,7 +620,7 @@ const folderOfHooks = (named: string, base: string, home: string): string => fro
 /**
  * A hook a command that only reads triggers in the folder of hooks a configuration besides
  * a repository's names, for a place git works from: the file git would start. The
- * repository's own configuration is asked the same way (`whatGitMayRun`).
+ * repository's own configuration is asked the same way (`whatGitMayRunPresented`).
  */
 export function hookOfAReadIn(named: string, top: string, home: string, keepsText = false): string | undefined {
 	return inOneLook(() => hookOfARead(folderOfHooks(named, top, home), keepsText));
@@ -634,7 +635,7 @@ export function hookOfAReadIn(named: string, top: string, home: string, keepsTex
  * directory the line runs in. Where a repository has no work tree, the place is its git
  * directory. Repositories are followed as deep as the look at what git may run goes
  * (`DEEPEST_SUBMODULE`). None where git finds no repository; none either where it finds one
- * this cannot make out, a line of git being no line that only reads there (`whatGitMayRun`).
+ * this cannot make out, a line of git being no line that only reads there (`whatGitMayRunPresented`).
  */
 export function workedFrom(directory: string): string[] {
 	return inOneLook(() => {
@@ -664,33 +665,33 @@ export function workedFrom(directory: string): string[] {
  * a link named `.git` may name any other repository of the user's, whose history git would
  * then print.
  */
-export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory], userKeepsText = false): string | undefined {
+export function whatGitMayRunPresented(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory], userKeepsText = false): Value | undefined {
 	return inOneLook(() => whatItMayRun(directory, home, depth, roots, userKeepsText));
 }
 
-function whatItMayRun(directory: string, home: string, depth: number, roots: readonly string[], userKeepsText: boolean): string | undefined {
+function whatItMayRun(directory: string, home: string, depth: number, roots: readonly string[], userKeepsText: boolean): Value | undefined {
 	const found = discover(directory);
 	if (found === "none") return undefined;
-	if (found === "unknown") return "the repository it would use cannot be made out";
+	if (found === "unknown") return p("reason.git.unknownRepository");
 	const gitDirectory = underDotGit(found.gitDirectory);
-	if (gitDirectory === undefined) return "its git directory is not under a .git";
+	if (gitDirectory === undefined) return p("reason.git.outsideDotGit");
 	// Found by going up, with no pointer and no link on the way: the repository the directory is in,
 	// a folder named `.git` there or the folder itself.
 	const top = reachedOrUndefined(found.top);
 	const direct = top !== undefined && (gitDirectory === top || gitDirectory === `${top}${path.sep}.git`);
 	const elsewhere = !direct && !insideOneOf(gitDirectory, roots);
 	const registered = elsewhere && registersTheWorkTree(gitDirectory, found.top);
-	if (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return "its git directory is not the project's own";
+	if (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return p("reason.git.foreignDirectory");
 	// A work tree added by git keeps its own files apart and shares the rest: the configuration is the shared one.
 	let common = gitDirectory;
 	const sharing = kind(path.join(gitDirectory, "commondir"));
 	if (sharing !== "missing") {
 		const pointer = sharing === "file" ? sharedDirectoryIn(textOf(path.join(gitDirectory, "commondir"))) : undefined;
 		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
-		if (shared === undefined) return "the git directory it shares is not under a .git";
+		if (shared === undefined) return p("reason.git.sharedOutside");
 		// The directory a work tree git added shares is the repository that keeps it, two folders up.
 		const keepsIt = registered && path.dirname(path.dirname(gitDirectory)) === shared;
-		if (!keepsIt && !insideOneOf(shared, roots)) return "the git directory it shares is not the project's own";
+		if (!keepsIt && !insideOneOf(shared, roots)) return p("reason.git.sharedForeign");
 		common = shared;
 	}
 	const hookFolders = [path.join(common, "hooks")];
@@ -701,12 +702,12 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		const present = kind(file);
 		if (present === "missing") continue;
 		const text = present === "file" ? textOf(file) : undefined;
-		if (text === undefined) return "its configuration cannot be read";
+		if (text === undefined) return p("reason.git.unreadConfiguration");
 		const places = placesNamedBy(text);
-		if (typeof places === "string") return `its configuration holds ${places}`;
+		if ("key" in places) return p("reason.git.configurationHolds", { detail: places });
 		if (places.hooks !== undefined) hookFolders.push(folderOfHooks(places.hooks, found.top, home), folderOfHooks(places.hooks, common, home));
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
-		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
+		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return p("reason.git.otherWorktree");
 	}
 	const started = hookFolders.map((folder) => hookOfARead(folder, keepsText)).find((file) => file !== undefined);
 	if (started !== undefined) return hasAHookOfARead(started);
@@ -714,20 +715,20 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 	if (out !== undefined) return out;
 	// A status or a diff looks into every submodule that is checked out, with that repository's own configuration and hooks.
 	const links = gitlinksIn(path.join(gitDirectory, "index"));
-	if (links === undefined) return "its index cannot be read for certain";
+	if (links === undefined) return p("reason.git.unreadIndex");
 	for (const link of links) {
 		const inside = path.join(found.top, link);
 		const checkedOut = kind(path.join(inside, ".git"));
 		if (checkedOut === "missing") continue;
-		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1, [...roots, found.top], keepsText);
-		if (within !== undefined) return `the repository checked out at ${link}: ${within}`;
+		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? p("reason.git.cannotInspect") : whatGitMayRunPresented(inside, home, depth + 1, [...roots, found.top], keepsText);
+		if (within !== undefined) return p("reason.git.checkout", { path: link, detail: within });
 	}
 	// A submodule that is not checked out still has its repository here, which git opens by the submodule's name.
 	const kept = repositoriesUnder(path.join(common, "modules"));
-	if (kept === undefined) return "the repositories of its submodules cannot be listed";
+	if (kept === undefined) return p("reason.git.unlistedModules");
 	for (const module of kept) {
 		const within = whatAModuleMayRun(module, keepsText);
-		if (within !== undefined) return `the repository of a submodule at ${path.relative(common, module)}: ${within}`;
+		if (within !== undefined) return p("reason.git.module", { path: path.relative(common, module), detail: within });
 	}
 	return undefined;
 }
@@ -741,13 +742,13 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
  * names. Undefined when all of it is its own. Both directories are given as the kernel
  * reaches them.
  */
-function whatLeadsOut(gitDirectory: string, common: string): string | undefined {
+function whatLeadsOut(gitDirectory: string, common: string): Value | undefined {
 	for (const list of ["objects/info/alternates", "objects/info/http-alternates"]) {
 		const present = kind(`${common}/${list}`);
 		if (present === "missing") continue;
 		const text = present === "file" ? textOf(`${common}/${list}`) : undefined;
 		// git passes over an empty line and a line that starts with `#`.
-		if (text === undefined || text.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) return "it takes objects from another repository";
+		if (text === undefined || text.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) return p("reason.git.otherObjects");
 	}
 	let seen = 0;
 	let passedOver = 0;
@@ -756,15 +757,15 @@ function whatLeadsOut(gitDirectory: string, common: string): string | undefined 
 		while (pending.length > 0) {
 			const current = pending.pop() as string;
 			const entries = whatIsNoPlainFileIn(current);
-			if (entries === undefined) return "what its git directory holds cannot be listed";
+			if (entries === undefined) return p("reason.git.unlistedDirectory");
 			for (const { place, what } of entries) {
 				// A folder of the store of Git LFS that holds one object is listed with the others and not
 				// opened: nothing reads what it holds on a line that only reads.
 				if (what === "folder" && holdsOneObject(home, place)) {
-					if (++passedOver > MOST_OBJECT_FOLDERS) return "its git directory holds too much to be looked at";
+					if (++passedOver > MOST_OBJECT_FOLDERS) return p("reason.git.directoryTooLarge");
 					continue;
 				}
-				if (++seen > MOST_FOLDERS_WALKED) return "its git directory holds too much to be looked at";
+				if (++seen > MOST_FOLDERS_WALKED) return p("reason.git.directoryTooLarge");
 				if (what === "link") {
 					// A link is never followed: one that stays inside leads to what is walked from its own place.
 					let real: string;
@@ -772,15 +773,15 @@ function whatLeadsOut(gitDirectory: string, common: string): string | undefined 
 						real = reached(place);
 					} catch (error) {
 						// Through /proc it leads git where the directory of git is, not where this process finds it.
-						if (error instanceof OwnToEachProcess) return `its ${path.relative(home, place)} leads to a place each process sees as its own`;
+						if (error instanceof OwnToEachProcess) return p("reason.git.processPlace", { path: path.relative(home, place) });
 						// A link that leads nowhere opens nothing.
 						continue;
 					}
-					if (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;
+					if (real !== home && !real.startsWith(`${home}/`)) return p("reason.git.leadsOut", { path: path.relative(home, place) });
 					continue;
 				}
 				// A pipe, a socket or a device in the place of a file is nothing git made.
-				if (what !== "folder") return `its ${path.relative(home, place)} is no file`;
+				if (what !== "folder") return p("reason.git.notFile", { path: path.relative(home, place) });
 				// The repository of a submodule is a git directory of its own, looked at as one.
 				if (place !== `${common}/modules`) pending.push(place);
 			}
@@ -881,16 +882,16 @@ function repositoriesUnder(folder: string): string[] | undefined {
  * matter until it is checked out, and it is then looked into from there as well. The
  * repositories kept below it are not its business: the listing that found it finds them too.
  */
-function whatAModuleMayRun(gitDirectory: string, keepsText: boolean): string | undefined {
+function whatAModuleMayRun(gitDirectory: string, keepsText: boolean): Value | undefined {
 	const real = underDotGit(gitDirectory);
-	if (real === undefined) return "its git directory is not under a .git";
+	if (real === undefined) return p("reason.git.outsideDotGit");
 	const config = kind(`${real}/config`);
 	if (config !== "missing") {
 		const text = config === "file" ? textOf(`${real}/config`) : undefined;
-		if (text === undefined) return "its configuration cannot be read";
+		if (text === undefined) return p("reason.git.unreadConfiguration");
 		const places = placesNamedBy(text);
-		if (typeof places === "string") return `its configuration holds ${places}`;
-		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
+		if ("key" in places) return p("reason.git.configurationHolds", { detail: places });
+		if (places.hooks !== undefined) return p("reason.git.hooksFolder");
 	}
 	const own = hookOfARead(`${real}/hooks`, keepsText);
 	if (own !== undefined) return hasAHookOfARead(own);
@@ -924,10 +925,10 @@ const WAYS_OF_UPDATING = new Set(["checkout", "rebase", "merge", "none"]);
  * The key by which a configuration makes a command that does more than read start a program,
  * or what in it cannot be read. Undefined when it holds none.
  */
-function programOfACommandThatWrites(text: string): string | undefined {
+function programOfACommandThatWrites(text: string): Value | undefined {
 	const entries = entriesOf(text);
 	// A header that cannot be read may be the section of such a key.
-	if (entries === undefined) return "a section whose name cannot be read";
+	if (entries === undefined) return p("reason.git.unreadSection");
 	for (const { section, key, value } of entries) {
 		if (!RUN_BY_A_COMMAND_THAT_WRITES.has(section) && !RUN_BY_A_COMMAND_THAT_WRITES.has(`${section}.${key}`)) continue;
 		// An alias that is one word is another subcommand, or another alias, which answers for itself:
@@ -1017,16 +1018,16 @@ function configurationFrom(directory: string): { top: string; texts: string[]; h
  * more than read start a program of its configuration's choosing: an alias, an editor, a
  * helper. Said as well when that repository cannot be made out. Undefined when there is none.
  */
-export function programGitStarts(directory: string): string | undefined {
+export function programGitStartsPresented(directory: string): Value | undefined {
 	const configuration = configurationFrom(directory);
 	if (configuration === "none") return undefined;
-	if (configuration === undefined) return "a configuration that cannot be read";
+	if (configuration === undefined) return p("reason.git.unknownConfiguration");
 	return configuration.texts.map(programOfACommandThatWrites).find((key) => key !== undefined);
 }
 
 /** Whether there is such a key. */
 export function namesAProgramGitStarts(directory: string): boolean {
-	return programGitStarts(directory) !== undefined;
+	return programGitStartsPresented(directory) !== undefined;
 }
 
 /**
@@ -1063,5 +1064,13 @@ function holdsNothing(folder: string): boolean {
 
 /** Whether git, started in `directory`, runs nothing but itself for a command that only reads. */
 export function gitRunsOnlyItself(directory: string): boolean {
-	return whatGitMayRun(directory) === undefined;
+	return whatGitMayRunPresented(directory) === undefined;
 }
+
+/** Stable English readers for callers that do not draw an owned presentation. */
+export const whatGitMayRun = (...args: Parameters<typeof whatGitMayRunPresented>): string | undefined => {
+	const reason = whatGitMayRunPresented(...args); return reason === undefined ? undefined : render("en", reason);
+};
+export const programGitStarts = (...args: Parameters<typeof programGitStartsPresented>): string | undefined => {
+	const reason = programGitStartsPresented(...args); return reason === undefined ? undefined : render("en", reason);
+};

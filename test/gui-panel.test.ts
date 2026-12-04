@@ -105,10 +105,10 @@ describe("the panel of sessions across folders", () => {
 		await settled();
 		assert.equal(p.element("filter-line").hidden, true);
 		// The page opened on the first session of « À traiter » whose question waits; a row of « À traiter » opens its thread.
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1" }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1", language: "fr" }]);
 		classed(p.element("triage"), "srow")[2].onclick!();
 		await until(() => bodies(p, "/api/events").length === 2);
-		assert.deepEqual(bodies(p, "/api/events").slice(1), [{ thread: "t3" }]);
+		assert.deepEqual(bodies(p, "/api/events").slice(1), [{ thread: "t3", language: "fr" }]);
 		// The bar names the session's folder and its title, and where it works, its path in a run of its own.
 		await until(() => p.element("heading").textContent === "iterion › Migration des clés LiteLLM");
 		assert.equal(p.element("where").textContent, "Travaille dans ~/lab/ai/iterion");
@@ -116,7 +116,7 @@ describe("the panel of sessions across folders", () => {
 		// A thread of « Sans dossier »: the server sends its folder without a label, which the page names.
 		classed(p.element("triage"), "srow")[1].onclick!();
 		await until(() => bodies(p, "/api/events").length === 3);
-		assert.deepEqual(bodies(p, "/api/events")[2], { thread: "t2" });
+		assert.deepEqual(bodies(p, "/api/events")[2], { thread: "t2", language: "fr" });
 		await until(() => p.element("heading").textContent === "Sans dossier › Question rapide sur jq");
 		assert.equal(p.element("where").textContent, "Travaille dans un dossier privé");
 	});
@@ -340,7 +340,7 @@ describe("the panel of sessions across folders", () => {
 		p.element("message").value = "Bonjour";
 		p.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(p, "/api/command").length === 1);
-		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA" }]);
+		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA", language: "fr" }]);
 		assert.deepEqual(bodies(p, "/api/command").map(unnamed), [{ thread: "t7", command: { type: "prompt", message: "Bonjour" } }]);
 		assert.equal(bodies(p, "/api/events").at(-1)!.thread, "t7");
 		assert.equal(p.element("folder-control").hidden, true);
@@ -399,7 +399,7 @@ describe("the panel of sessions across folders", () => {
 		p.element("message").value = "Une question";
 		p.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(p, "/api/new").length === 1);
-		assert.deepEqual(bodies(p, "/api/new"), [{ private: true }]);
+		assert.deepEqual(bodies(p, "/api/new"), [{ private: true, language: "fr" }]);
 		// The home folder, confirmed, is sent as such.
 		const { p: q } = await panelPage({ answer: (url, body) => (url === "/api/folders/check" ? checks[String(body.path)] : undefined) });
 		q.element("new").onclick!();
@@ -412,7 +412,7 @@ describe("the panel of sessions across folders", () => {
 		q.element("message").value = "go";
 		q.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(q, "/api/new").length === 1);
-		assert.deepEqual(bodies(q, "/api/new"), [{ path: "/home/jo", confirmed: true }]);
+		assert.deepEqual(bodies(q, "/api/new"), [{ path: "/home/jo", confirmed: true, language: "fr" }]);
 	});
 	it("takes no answer of a typed path once another folder was chosen meanwhile", async () => {
 		let release!: () => void;
@@ -589,7 +589,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		assert.equal(p.element("error").textContent, "Un envoi est en cours dans ce fil : attendez qu’il soit parti.");
 		prompt.release();
 		await until(() => p.element("message").value === "");
-		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA" }]);
+		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA", language: "fr" }]);
 		assert.deepEqual(bodies(p, "/api/command").map(unnamed), [{ thread: "t7", command: { type: "prompt", message: "Commit et pousse la branche" } }]);
 		// Once taken, a send goes again.
 		p.element("message").value = "Et la suite";
@@ -624,7 +624,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		p.element("message").value = "go";
 		p.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(p, "/api/new").length === 1);
-		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_ZZZZZZZZZZZZZZZZZZZZZZ" }]);
+		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_ZZZZZZZZZZZZZZZZZZZZZZ", language: "fr" }]);
 		// A typed path the server knows as a folder whose record has not reached the page.
 		const { p: q } = await panelPage({ answer: (url) => (url === "/api/folders/check" ? { status: 200, body: { path: "/home/jo/lab/ai/docs", label: "docs", known: "f_DDDDDDDDDDDDDDDDDDDDDD", confirm: null } } : undefined) });
 		q.element("new").onclick!();
@@ -638,7 +638,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		q.element("message").value = "go";
 		q.element("composer").onsubmit!({ preventDefault() {} });
 		await until(() => bodies(q, "/api/new").length === 1);
-		assert.deepEqual(bodies(q, "/api/new"), [{ folder: "f_DDDDDDDDDDDDDDDDDDDDDD" }]);
+		assert.deepEqual(bodies(q, "/api/new"), [{ folder: "f_DDDDDDDDDDDDDDDDDDDDDD", language: "fr" }]);
 	});
 	it("opens with Entrée in the search the first row of the answer to the text typed, never one of the listing drawn before it", async () => {
 		const found = { groups: [{ folder: "private", sessions: [contract.sessions.groups[2].sessions[0]], more: 0, unread: 0, ignored: 0, unlooked: 0, unsure: 0 }], skipped: [], searched: { query: "jq", titles: 4, notSearched: 0, folderNames: false } };
@@ -665,7 +665,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		await until(() => bodies(p, "/api/sessions").some((body) => body.query === "jq"));
 		search.value = "jq et yq";
 		await waited(250);
-		assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events")], [[], [{ thread: "t1" }]]);
+		assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events")], [[], [{ thread: "t1", language: "fr" }]]);
 	});
 	it("lets a deletion's confirmation go once its saved row is no longer drawn, and measures again a deletion asked again", async () => {
 		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/sessions/measure" ? { status: 200, body: contract.answers.measured } : undefined) });
@@ -772,7 +772,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		await settled();
 		enter(p);
 		await until(() => bodies(p, "/api/new").length === 2);
-		assert.deepEqual(bodies(p, "/api/new"), [{ path: "/home/jo" }, { path: "/home/jo", confirmed: true }]);
+		assert.deepEqual(bodies(p, "/api/new"), [{ path: "/home/jo", language: "fr" }, { path: "/home/jo", confirmed: true, language: "fr" }]);
 	});
 	it("lets the question about the home folder go with the proposal it was asked about", async () => {
 		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";

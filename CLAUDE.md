@@ -5,7 +5,7 @@ modes with an auto classifier, subagents over RPC, agent-to-agent messaging, ult
 orchestration, provider switching, Playwright over MCP.
 
 Commands live in `Taskfile.yml`; run `task` to list them. `devbox install && task` is enough to
-get going. The user guide is `GUIDE.md` (French).
+get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
 ## Layout
 
@@ -3416,6 +3416,67 @@ Known and still open:
   the next drag's). A drag a script starts in the page has the view for its source. A script of the
   page posts `DD:x:y:paths` to Wails' dispatcher as Wails' own native drop does, with any paths.
 
+## UX wave delivery (2026-12-03)
+
+The settings now cover providers, explicit configuration imports, cancellable OAuth using
+Sepia-owned credentials, conversation profiles, per-session classifiers and agent-provider
+permissions. Anthropic profiles default to Sonnet. Session actions use the approved menu;
+empty workshop panels and empty badges no longer dominate a new conversation. Explicit GUI
+imports remain possible while agents cannot read whole configuration files that can hold keys.
+
+English and French now cover the page, owned extension dialogs and reasons, server messages,
+carrier/store failures and native desktop surfaces. Pending questions retain validated
+presentation metadata across reconnection. Responses still use the original wire choices;
+model-facing permission reasons and agent-message frames remain English. User, file, model and
+provider text remains literal. Long relayed questions preserve their literal body and localized
+header on each page. Both complete user guides describe the resulting behavior.
+
+Independent review used Sol at the user's request after the OpenCode Go review quota was
+exhausted. Confirmed findings were reproduced, corrected and checked in bounded follow-ups.
+The final browser checks found two additional low-contrast form borders; both are corrected
+and guarded by the actual Chromium measurements. The full unit pass also found that the additional
+credential rules exhausted the search-result work budget on ordinary searches. Its fixed
+budget was adjusted, with complete-result and hostile-rule timing regressions retained.
+Final e2e checks also restored the ended-agent diagnostic before checking an expired lease. Provider and mailbox errors sent to the model stay English even in a French process; a revoked background result carries its own truthful localized frame.
+Outdated test fixtures now cover localized console output, auto-mode confirmation and
+the actual native error helpers; launcher probes clean up children on assertion failure. All twelve cumulative lot snapshots pass
+TypeScript without intermediate source repair.
+
+Wave validation (the exact final gate result is recorded below):
+
+- The final unit pass through the rebuilt standalone binary passed 2,880 tests, with no skips, cancellations or failures. Types and both Go core suites passed before it. All 48 sampled guarantee tests then passed, with no skips, cancellations or failures. The inter-agent fix also passed two targeted real synthetic-provider RPC cases. All 5,113 current mutation anchors occur exactly once (two exact duplicate registrations were retired). The test environment removes only Codex's inherited fallback-program directory so the real-program oracles execute the actual installed git.
+- Chromium settings checks: 3/3, covering six tabs by keyboard and EN/FR light/dark layouts at 1440, 900 and 420 pixels.
+- The final standalone and production desktop binaries are built. The desktop links host WebKitGTK 4.1 without Nix libraries. The final package passes all 34 Debian tests, including reproducibility and both EN/FR help texts from the unpacked application.
+- The final native desktop run passes all 26 scenarios and 326 facts in one isolated run, including the corrected console-language assertions. Navigation refusals and absence of external page requests remain required.
+- The carried e2e refusal assertion accepts either matching rule spelling, including an earlier carried default. Both launchers require the refusal, no secret disclosure and a readable neighboring file. The corrected fixture is included in the complete final e2e pass; no runtime fix was needed for that assertion.
+- The full affected mutation campaign validated 1,678 references and detected 3,815 of 3,824 injected defects on its first pass. Seven corrected expectations then passed green and detected all 25 selected mutations in a fresh confined copy. Two exact duplicate registrations were retired with their already detected counterparts retained. All 3,822 retained original mutations have named kills, plus two additional folder mutants: 3,824 distinct detected defects overall. Both copies were checked restored; original non-green results remain archived. Corrections affected test oracles and mutation targeting only, with no new product change.
+- The full standalone gate is complete across recorded original stages and a supervised continuation on identical sources and binary. All 14 full families cover 1,045,904 candidates and 511,806 executed lines, with zero findings. They record 210 timeouts, including the 12 known tail/rev cases that never finish and remain unjudged under the unchanged allowance. The final carried e2e run passes 322 of 331 cases, with nine launcher-inapplicable skips and no failures or cancellations. All pinned-program decoy journals are empty. The first outer command returned 143 while its detached child survived; that child was identified and stopped with Jo's permission. An overlapping continuation was stopped with 130. The final supervised continuation returned zero; neither interrupted run is described as a global success. Source, binary and historical-log hashes were checked throughout.
+- Final Debian artifact: `sepia-code_0.1.0-4_amd64.deb`, SHA-256 `484c09c67199b9febf06066e33fb3b8f58404feb868e519d5627d00571a633ab`. The final package pass also rechecks all 5,113 mutation anchors with none stale.
+
+Known limits retained:
+
+- The pre-existing construction of path rules still treats glob characters in a home or
+  overridden configuration path as pattern syntax; this wave does not resolve that class.
+- Desktop theme/language writes are serialized; a native call that never completes holds
+  subsequent choices. If persistence fails, the current window keeps its new choice but the
+  next window can recover the old one; the interface reports that failure.
+- GTK's standard button labels and file chooser controls follow the system locale, independently
+  of Sepia's choice; Sepia translates its own titles and messages.
+- Until the replacement snapshot arrives after a language switch, the existing transcript
+  retains its previous language. Old fallback views and the image-size marker are now localized.
+- A relayed child question with identical labels would select the first; this package makes
+  its own choices distinct. The upstream terminal selector cannot select an empty label.
+  Model-facing ask_user results preserve the model's option text, including control characters.
+- Old historical messages without presentation metadata remain in their original language.
+  Oversized metadata or owned frames fall back to the original paginated text; literal text is
+  never interpreted as a translation key, and length alone does not approve or refuse an action.
+- One early targeted U5 runtime run refused initial profile application before any agent call
+  (8/10 cases passed). Isolated and observed runs subsequently passed, including 20/20 final
+  runtime cases, without a corresponding production fix. The cause was not established; those
+  later passes do not demonstrate that the intermittent failure was fixed.
+- The authorized real-provider write probe could not validate a model response: OpenCode Go rejected it with quota exhaustion (429). No real-provider session passed, and local synthetic-provider checks do not replace that evidence.
+
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
@@ -3430,7 +3491,7 @@ Known and still open:
 - A mutation is data in `test/mutations-hardening.json`: `find` is exact text that occurs once.
 - Anything that depends on pi's runtime gets an e2e test: script the model in the test, assert on files and dialogs.
 - Each guard needs a line in `test/mutations.mjs`. A test that was never seen red proves nothing.
-- Changing how subagents or permissions behave for the user means updating `GUIDE.md` and `skills/sepia/SKILL.md`.
+- Changing how subagents or permissions behave for the user means updating both user guides and `skills/sepia/SKILL.md`.
 - A question goes through `ask()` and a notification through `notify()` of `shared/dialogs.ts`. A question is given whole, its header above the first blank line: the dialogs page it. A tool that draws its own call or result gets a sample in `CALLS` of `test/screen.test.ts`.
 - What a dialog shows on pi's own terminal is checked on a screen: add the case to `test/e2e/terminal.e2e.ts`.
 - A test that runs generated commands runs them through `test/guarantee/confined.ts`, never with the user's rights.

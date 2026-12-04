@@ -153,6 +153,9 @@ describe("what the GUI's server asks pi of its session", () => {
 	});
 
 	it("says on the server's console what pi did not answer of its session, keeps what it did answer, and says nothing of a thread that ends meanwhile", async (t) => {
+		const previousLanguage = process.env.SEPIA_LANGUAGE;
+		process.env.SEPIA_LANGUAGE = "fr";
+		t.after(() => { if (previousLanguage === undefined) delete process.env.SEPIA_LANGUAGE; else process.env.SEPIA_LANGUAGE = previousLanguage; });
 		const logged = t.mock.method(console, "error", () => {});
 		const g = await gui(child({ failStats: true }));
 		try {

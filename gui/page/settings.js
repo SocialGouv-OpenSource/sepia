@@ -1,4 +1,5 @@
 import { profileThread, profileOverride } from "/profiles-panel.js";
+import { grantsThread } from "/grants-panel.js";
 // The row under the composer: the selected thread's permission mode, its model and thinking
 // level, the context it uses, the tokens and the cost pi counted, and the compaction of its
 // conversation.
@@ -63,6 +64,7 @@ export function settingsFor(id) {
 	set($("session-actions-anchor"), "hidden", id === undefined);
 	profileEffective = undefined;
 	profileThread(id);
+	grantsThread(id);
 	closePicker();
 	modeIs(undefined);
 	sessionIs(undefined);

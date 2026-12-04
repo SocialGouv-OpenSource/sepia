@@ -27,7 +27,7 @@ describe("a copy whose last operand is a pattern over a folder of the PATH and a
 			await session.close();
 		}
 		assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
-		assert.match(transcript.dialogs[0].title, /^Autorisation requise — May change a folder of the PATH, where the session finds the programs it starts by name \(.*\/project\/bin\)\n/);
+		assert.match(transcript.dialogs[0].title, /^Autorisation requise — Peut modifier un dossier du PATH, où la session trouve les programmes qu’elle lance par leur nom \(.*\/project\/bin\)\n/);
 		assert.match(transcript.dialogs[0].title, /\$ cp -r src\/cat \.\/\?i\*/);
 		assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["bash", true]]);
 		// Neither folder was written into: the line did not run.

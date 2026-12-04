@@ -244,7 +244,9 @@ describe("the carried GUI server and its independently verified children", { ski
 
 	it("refuses changed stores at GUI startup and at each new thread", async () => {
 		for (const kind of ["modified", "missing", "extra", "link"]) {
-			const f = carriedFixture(); const gui = await f.start();
+			const f = carriedFixture();
+			f.env.SEPIA_LANGUAGE = "en"; // This refusal check names the English carrier diagnostics.
+			const gui = await f.start();
 			try {
 				const asset = path.join(f.pkg, "gui/page/app.js"); const folder = path.dirname(asset); chmodSync(folder, 0o755);
 				if (kind === "modified") { chmodSync(asset, 0o644); writeFileSync(asset, "changed\n"); }
