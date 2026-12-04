@@ -121,7 +121,10 @@ export const MEASURED: Shape = { object: { files: "number", bytes: "number", bou
  */
 export const DELETED: Shape = { object: { files: "number", bytes: "number", kept: "boolean" } };
 
-/** `/api/new` `{ folder }` | `{ private: true }` | `{ path, confirmed? }` and `/api/open` `{ handle }` (201). */
+/** `/api/new` `{ folder }` | `{ private: true }` | `{ path, confirmed? }` and `/api/open` `{ handle }` (201).
+ * Both accept optional `language: "en" | "fr"` for the new child; omission inherits the server choice.
+ * `/api/events` accepts its own optional `language` for snapshot markers, without changing that child.
+ */
 export const MADE: Shape = { object: { id: "string", name: "said", permissionCommand: "string", folder: GROUP_ID, session: maybe("string") } };
 
 /** A thread as the attention stream says it: no path in it (F5 of the plan's security table). Its name is the server's (`thread.name`), its title null while its session has none. */

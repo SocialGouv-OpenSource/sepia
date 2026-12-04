@@ -4,6 +4,8 @@ import { CHANGE_KEY, changeIn } from "../extensions/shared/change.ts";
 import type { RecordData } from "./dialogs.ts";
 import { agentRowsOf, type AgentRow, outputOf, queueOf, tailOf } from "./page/bounds.js";
 import { answerOf, object } from "./protocol.ts";
+import { processLanguage } from "../extensions/shared/words.ts";
+import type { Language } from "../extensions/shared/language.ts";
 
 /** The keys of each kind of entry an extension sets, past which the one set longest ago goes. */
 export const MAX_KEYS = 16;
@@ -36,7 +38,7 @@ export const CUT = "…";
  * call the script made), when it started and when its output last changed by the server's clock
  * (ms since the epoch), the end of its output and the rows of its agents.
  */
-type Call = { name: string; state: "started" | "running"; parent?: string; startedAt: number; outputAt?: number; tail?: string; hidden?: number; agents?: { rows: AgentRow[]; hidden: number } };
+type Call = { name: string; state: "started" | "running"; parent?: string; startedAt: number; outputAt?: number; tail?: string; hidden?: number; localized?: Record<Language, { text: string; hidden: number }>; agents?: { rows: AgentRow[]; hidden: number } };
 
 /** A text cut to `length` characters, a pair of surrogates never split, with the mark after it. */
 function cut(text: string, length: number): string {
@@ -223,12 +225,17 @@ export class ThreadState {
 					const output = tailOf(outputOf(record.partialResult));
 					call.tail = output.text;
 					call.hidden = output.hidden;
+					// Hold bounded variants only when this output contains a marker made by sepia.
+					// A snapshot selects its page's variant; text from the tool is never translated.
+					if (Array.isArray(record.partialResult.content) && record.partialResult.content.some((block: unknown) => !object(block) || block.type !== "text")) {
+						call.localized = { en: tailOf(outputOf(record.partialResult, "en")), fr: tailOf(outputOf(record.partialResult, "fr")) };
+					}
 					if (call.name === "agent") call.agents = agentRowsOf(record.partialResult.details);
 					this.tails = this.tails.filter((id) => id !== record.toolCallId);
 					this.tails.push(record.toolCallId);
 					while (this.tails.length > MAX_TAILS) {
 						const gone = this.calls.get(this.tails.shift() as string);
-						if (gone) { delete gone.tail; delete gone.hidden; delete gone.agents; }
+						if (gone) { delete gone.tail; delete gone.hidden; delete gone.localized; delete gone.agents; }
 					}
 				}
 				// A call keeps its place among the others: they stand in the order they started.
@@ -278,14 +285,17 @@ export class ThreadState {
 	}
 
 	/** The state as the page is sent it: each kind in the order its entries were last set. */
-	snapshot(): RecordData {
+	snapshot(language: Language = processLanguage()): RecordData {
 		return {
 			statuses: [...this.statuses].map(([key, text]) => ({ key, text })),
 			widgets: [...this.widgets].map(([key, lines]) => ({ key, lines })),
 			change: this.change,
 			running: this.running,
 			compacting: this.compacting,
-			calls: [...this.calls].map(([id, call]) => ({ id, ...call })),
+			calls: [...this.calls].map(([id, call]) => {
+				const { localized, ...shown } = call;
+				return { id, ...shown, ...(localized === undefined ? {} : { tail: localized[language].text, hidden: localized[language].hidden }) };
+			}),
 			queue: this.queue,
 			session: { ...this.session },
 			exit: this.exit,

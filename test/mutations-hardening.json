@@ -473,8 +473,8 @@
 	{
 		"name": "a mode that cannot be published is not reported",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\tif (ctx.hasUI) notify(ctx, `Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, \"error\");",
-		"replace": "\t\t\t\tif (!ctx.hasUI) notify(ctx, `Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, \"error\");",
+		"find": "\t\t\t\tif (ctx.hasUI) notify(ctx, tr(\"ext.modeTransmission\", { detail }), \"error\");",
+		"replace": "\t\t\t\tif (!ctx.hasUI) notify(ctx, tr(\"ext.modeTransmission\", { detail }), \"error\");",
 		"expect": "works read-only once it cannot read the caller's mode any more",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -6130,8 +6130,8 @@
 	{
 		"name": "what was typed for the name of a variable is repeated when it is refused",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, `Nom de variable invalide : majuscules,",
-		"replace": "notify(ctx, `Nom de variable invalide « ${keyVariable} » : majuscules,",
+		"find": "notify(ctx, tr(\"ext.envInvalid\", { suggested }), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${keyVariable}`, \"error\");",
 		"expect": "add takes no key where the name of its variable is asked",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6150,8 +6150,8 @@
 	{
 		"name": "a refused identifier of a provider is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, \"Identifiant invalide : minuscules, chiffres et tirets seulement, sans tiret au début.\", \"error\");",
-		"replace": "notify(ctx, `Identifiant invalide « ${id} »`, \"error\");",
+		"find": "notify(ctx, tr(\"ext.providerIdInvalid\"), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${id}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6160,8 +6160,8 @@
 	{
 		"name": "a refused address of an endpoint is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, \"URL invalide : il faut une adresse complète en http ou https, sans identifiants ni paramètres, par exemple https://api.example.com/v1. Une clé ne se met pas dans l'adresse. Rien n'a été écrit.\", \"error\");",
-		"replace": "notify(ctx, `URL invalide « ${baseUrl} »`, \"error\");",
+		"find": "notify(ctx, tr(\"ext.urlInvalid\"), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${baseUrl}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6170,8 +6170,8 @@
 	{
 		"name": "a refused size of the context is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, \"Fenêtre de contexte invalide : il faut un nombre entier de tokens, par exemple 128000.\", \"error\");",
-		"replace": "notify(ctx, `Fenêtre de contexte invalide « ${windowAnswer} »`, \"error\");",
+		"find": "notify(ctx, tr(\"ext.contextInvalid\"), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${windowAnswer}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6180,8 +6180,8 @@
 	{
 		"name": "a provider that is not known is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, `Provider inconnu ou sans identifiants. Disponibles",
-		"replace": "notify(ctx, `Provider « ${provider} » inconnu ou sans identifiants. Disponibles",
+		"find": "notify(ctx, tr(\"ext.providerUnknown\", { providers: providers.join(\", \") }), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${provider}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6190,8 +6190,8 @@
 	{
 		"name": "a model that is not found is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, `Modèle introuvable chez ${provider}.",
-		"replace": "notify(ctx, `Modèle « ${modelId} » introuvable chez ${provider}.",
+		"find": "notify(ctx, tr(\"ext.modelUnknown\", { provider, models: models.map(candidate => candidate.id).join(\", \") }), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${modelId}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"
@@ -6200,8 +6200,8 @@
 	{
 		"name": "an endpoint to remove that is not defined is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, `Ce provider n'est pas défini dans ${file}.",
-		"replace": "notify(ctx, `« ${id} » n'est pas défini dans ${file}.",
+		"find": "notify(ctx, tr(\"ext.providerNotDefined\", { file, ids: ids.join(\", \") }), \"error\");",
+		"replace": "notify(ctx, `Invalid value: ${id}`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
 			"test/e2e/providers.e2e.ts"

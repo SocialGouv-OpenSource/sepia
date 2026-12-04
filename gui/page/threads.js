@@ -4,7 +4,7 @@ import { newProfileChoice } from "/draft-profile.js";
 // the desktop application's — selects its thread, at once where the attention stream lists it,
 // else once it does; a thread the stream says is gone is no longer followed. Every choice of what
 // the page shows is applied in the order the user made it (`choose`, `stands`).
-import { onLanguage, onLanguageChange, t } from "/i18n.js";
+import { language, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
@@ -399,7 +399,7 @@ function follow(id) {
 		while (!signal.aborted) {
 			try {
 				connectionSays(() => t("threads.connecting"));
-				const response = await api("events", { thread: id }, signal);
+				const response = await api("events", { thread: id, language: language() }, signal);
 				connectionSays(() => t("threads.connected"));
 				await records(response, signal, event);
 			} catch (cause) { if (signal.aborted) return; error(cause); }
@@ -475,7 +475,7 @@ onLanguage(() => { DRAFT_LINE = t("threads.draftLine"); });
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
 export async function startThread(choice, signal, profile = newProfileChoice()) {
-	return (await api("new", { ...choice, ...profile }, signal)).json();
+	return (await api("new", { ...choice, ...profile, language: language() }, signal)).json();
 }
 
 export async function endThread() {

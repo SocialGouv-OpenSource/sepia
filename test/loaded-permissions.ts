@@ -3,6 +3,7 @@
  * an agent directory of its own on disk. The decisions are the extension's: `tool_call` is
  * its real handler, the files are real.
  */
+import "./fixtures/in-french.ts";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

@@ -2,6 +2,7 @@
  * What the user is shown and asked, the state a conversation keeps, and the files and
  * definitions that decide what an agent may do: the parts that need no running pi.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";

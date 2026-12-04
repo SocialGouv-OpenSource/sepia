@@ -42,6 +42,32 @@ async function created(terminal: Terminal, name: string): Promise<boolean> {
 }
 
 describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () => {
+	for (const language of ["en", "fr"]) it(`uses ${language} on every page of a native permission dialog without changing its command`, async () => {
+		const words = Array.from({ length: 26 }, (_, index) => String.fromCharCode(97 + index).repeat(39)).join(" ");
+		const command = `echo ${words}; ${make("localized-native.txt")}`;
+		const terminal = await startTerminal({
+			script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] },
+			prepare: sandbox => { sandbox.env.SEPIA_LANGUAGE = language; }, columns: 80, rows: 24,
+		});
+		try {
+			const head = language === "en" ? "Approval required" : "Autorisation requise";
+			const next = language === "en" ? "Continue" : "Suite";
+			terminal.type("go"); terminal.keys("Enter");
+			const shown: DialogOnScreen[] = [];
+			for (let page = 1; page <= 40; page++) {
+				const screen = await terminal.until(text => page === 1 ? text.includes(head) : text.includes(`page ${page}/`), `localized page ${page}`);
+				const dialog = dialogOn(screen, head);
+				assert.ok(dialog, screen); shown.push(dialog);
+				terminal.keys("Enter");
+				if (!dialog.choices[0].startsWith(next)) break;
+			}
+			assert.ok(shown.length > 1);
+			assert.equal(shown.at(-1)!.choices[0], language === "en" ? "Allow once" : "Autoriser une fois");
+			assert.ok(packed(shown.flatMap(dialog => dialog.text).join("")).includes(packed(command)));
+			assert.ok(await created(terminal, "localized-native.txt"));
+		} finally { terminal.close(); }
+	});
+
 	it("shows a short command and its choices at once", async () => {
 		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command: make("short.txt") } }, { text: "done" }] }, columns: 80, rows: 24 });
 		try {

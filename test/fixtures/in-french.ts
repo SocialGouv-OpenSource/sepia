@@ -7,3 +7,5 @@
 import { useLanguage } from "../../gui/page/words.js";
 
 useLanguage("fr");
+// Extension assertions are written in French too; a bilingual test sets its own choice.
+process.env.SEPIA_LANGUAGE = "fr";

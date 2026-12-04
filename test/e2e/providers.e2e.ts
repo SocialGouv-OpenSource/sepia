@@ -55,6 +55,18 @@ function modelsFile(agentDir: string): { providers: Record<string, { apiKey?: st
 }
 
 describe("/provider", () => {
+	for (const language of ["en", "fr"]) it(`uses ${language} for provider refusals without repeating the refused input`, async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		sandbox.env.SEPIA_LANGUAGE = language;
+		const session = new Session(sandbox, () => undefined);
+		try {
+			await session.prompt("/provider unrecognized-provider/private-value");
+			const notices = session.transcript.notifications.join("\n");
+			assert.match(notices, language === "en" ? /Unknown provider or no credentials/ : /Provider inconnu ou sans identifiants/);
+			assert.doesNotMatch(notices, /private-value|unrecognized-provider/);
+		} finally { await session.close(); }
+	});
+
 	it("add writes a custom endpoint with the models the user kept, and the session can switch to one", async () => {
 		const sandbox = createSandbox({ script: { lead: [] } });
 		const session = new Session(

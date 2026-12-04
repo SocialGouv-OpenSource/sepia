@@ -9,6 +9,7 @@
  *   /ultracode <request>  run one request this way
  */
 
+import { tr } from "./shared/words.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { notify } from "./shared/dialogs.ts";
 import { isSubagent } from "./shared/env.ts";
@@ -78,13 +79,13 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("ultracode", {
-		description: "Orchestration multi-agents : sans argument, bascule pour la session ; avec une demande, l'exécute ainsi",
+		description: tr("ext.ultracodeDescription"),
 		handler: async (args, ctx) => {
 			const request = args.trim();
 			if (!request) {
 				sticky = !sticky;
 				showStatus(ctx);
-				notify(ctx, sticky ? "Ultracode activé pour la session." : "Ultracode désactivé.", "info");
+				notify(ctx, sticky ? tr("ext.ultracodeOn") : tr("ext.ultracodeOff"), "info");
 				return;
 			}
 			nextRun = true;

@@ -14,6 +14,7 @@
  * not give opens nothing. A folder of sessions takes a session only when its header names the
  * folder it serves (`accepts`): an added folder's real path, or a private folder by its shape.
  */
+import { tr } from "../extensions/shared/words.ts";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, mkdirSync, realpathSync, type Stats, unlinkSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
@@ -290,7 +291,7 @@ function bound(path: string): Server | Promise<NodeJS.ErrnoException> {
 	socket.listen({ path, exclusive: true });
 	if (!socket.listening) return failed;
 	socket.unref();
-	socket.on("error", (error) => console.error(`Une réservation de l’interface s’est interrompue : ${error.message}`));
+	socket.on("error", (error) => console.error(tr("console.reservation", { detail: error.message })));
 	return socket;
 }
 

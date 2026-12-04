@@ -1,3 +1,4 @@
+import { tr } from "../extensions/shared/words.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { realpathSync } from "node:fs";
@@ -127,7 +128,7 @@ export class ThreadChild {
 		this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
 		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
 			const length = JSON.stringify(request).length;
-			this.log?.(`Pi a posé une question de ${length} caractères, plus que les questions en attente d’un fil n’en gardent ensemble (${MAX_PENDING_BYTES} octets) : elle est refusée.`);
+			this.log?.(tr("console.questionLarge", { length, max: MAX_PENDING_BYTES }));
 			this.emit({ type: "record_skipped", recordType: "extension_ui_request", length, refused: true });
 		});
 		this.child.stdin.on("error", () => {});
@@ -217,7 +218,7 @@ export class ThreadChild {
 		const { type, id, method } = leadingFields(head);
 		const refused = type === "extension_ui_request" && typeof id === "string" && QUESTIONS.has(String(method));
 		const kind = typeof type === "string" ? type : "";
-		this.log?.(`Pi a écrit un enregistrement de ${length} caractères (${printable(kind.slice(0, 80))}), plus qu’un fil n’en lit (${MAX_RECORD}) : il est ignoré${refused ? ", et sa question refusée" : ""}.`);
+		this.log?.(tr("console.recordLarge", { length, kind: printable(kind.slice(0, 80)), max: MAX_RECORD, refusal: refused ? tr("console.questionRefused") : "" }));
 		if (type === "response" && typeof id === "string") {
 			const waiter = this.pending.get(id);
 			if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "pi.answerTooLarge")); }

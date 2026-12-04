@@ -4,6 +4,7 @@ import { mutations as sessionProfileMutations } from "./mutations-u3-session-pro
  * the test that must notice. `find` must occur exactly once in `file`.
  */
 
+import { mutations as lotU4 } from "./mutations-u4.mjs";
 import { readFileSync } from "node:fs";
 import { mutations as desktopMutations } from "./mutations-desktop.mjs";
 import { mutations as packageMutations } from "./mutations-l9b-package.mjs";
@@ -44,6 +45,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+	...lotU4,
 	...guiMutations,
 	...lotU2b,
 	...lotU0Idsext,
@@ -2551,14 +2553,14 @@ export const mutations = [
 	{
 		name: "the list of rules leaves the built-in ones out",
 		file: permissions,
-		find: `			...(kind === "deny" ? [{ title: "intégrées", rules: builtInDeny }] : []),`,
+		find: `			...(kind === "deny" ? [{ title: tr("ext.rulesBuiltIn"), rules: builtInDeny }] : []),`,
 		replace: "",
 		expect: "says in the list of rules where each one comes from",
 	},
 	{
 		name: "the list of rules leaves out what the session allows",
 		file: permissions,
-		find: `			...(kind === "allow" ? [{ title: "pour cette session", rules: sessionAllow.map((rule) => rule.raw) }] : []),`,
+		find: `			...(kind === "allow" ? [{ title: tr("ext.rulesSession"), rules: sessionAllow.map((rule) => rule.raw) }] : []),`,
 		replace: "",
 		expect: "says in the list of rules where each one comes from",
 	},

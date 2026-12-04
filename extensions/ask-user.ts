@@ -4,6 +4,7 @@
  * In a subagent the dialog travels to the parent session, so the user sees it there.
  */
 
+import { tr } from "./shared/words.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ask } from "./shared/dialogs.ts";
@@ -14,7 +15,7 @@ import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
  * The labels ask_user adds to the model's options. What the user reads, never what a choice is
  * known by: the answer is read back by its place in the list.
  */
-export const ASK_USER_LABELS = { other: "Autre réponse…", freeText: " (saisie libre)" };
+export const ASK_USER_LABELS = { other: tr("ext.otherAnswer"), freeText: tr("ext.freeText") };
 
 /** An option as the dialog shows it: its label, and what choosing it means after a dash. */
 const shownAs = (option: { label: string; description?: string }): string => (option.description ? `${option.label} — ${option.description}` : option.label);

@@ -91,7 +91,7 @@ const LARGEST_INSTRUCTIONS = 1 << 20;
 /** pi's switches that tell it to read no context file. */
 const NO_CONTEXT_FILES = ["--no-context-files", "-nc"];
 /** Where the rules of a file come from, as `/permissions rules` says it. */
-const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: "livrées avec sepia, en lecture seule", user: "ton fichier", project: "le projet" };
+const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: tr("ext.rulesShipped"), user: tr("ext.rulesUser"), project: tr("ext.rulesProject") };
 
 const MODE_ENTRY = "sepia-permission-mode";
 const STATUS_KEY = "sepia-mode";
@@ -120,11 +120,11 @@ const CYCLE: Mode[] = ["default", "acceptEdits", "plan", "auto"];
 
 /** What pi's terminal shows of each mode in its footer. Over RPC to the GUI's page the mode goes by its name (MODE_ID_KEY). */
 const MODE_LABELS: Record<Mode, string> = {
-	default: "demander",
-	acceptEdits: "⏵⏵ éditions acceptées",
-	plan: "⏸ plan",
-	auto: "⏵⏵ auto",
-	bypass: "⏵⏵ sans contrôle",
+	default: tr("ext.modeDefault"),
+	acceptEdits: tr("ext.modeEdits"),
+	plan: tr("ext.modePlan"),
+	auto: tr("ext.modeAuto"),
+	bypass: tr("ext.modeBypass"),
 };
 
 /**
@@ -132,24 +132,24 @@ const MODE_LABELS: Record<Mode, string> = {
  * known by. Each choice is read back by its place in its list.
  */
 export const PERMISSION_LABELS = {
-	allowOnce: "Autoriser une fois",
-	deny: "Refuser",
-	denyWithFeedback: "Refuser et dire pourquoi",
-	alwaysForSession: (rule: string): string => `Toujours autoriser ${rule} — cette session`,
-	alwaysSaved: (rule: string): string => `Toujours autoriser ${rule} — enregistrer`,
+	allowOnce: tr("ext.allowOnce"),
+	deny: tr("ext.deny"),
+	denyWithFeedback: tr("ext.denyFeedback"),
+	alwaysForSession: (rule: string): string => tr("ext.allowSession", { rule }),
+	alwaysSaved: (rule: string): string => tr("ext.allowSaved", { rule }),
 	/** What a choice calls a rule too wide to be repeated in it. */
-	proposedRule: "la règle proposée",
+	proposedRule: tr("ext.proposedRule"),
 	/** The approvals of a plan, the one that asks the most afterwards first, and the way back to planning. */
-	approvals: { default: "Approuver — demander à chaque action", acceptEdits: "Approuver — accepter les éditions", auto: "Approuver — continuer en mode auto" } as Record<"default" | "acceptEdits" | "auto", string>,
-	keepPlanning: "Continuer à planifier",
+	approvals: { default: tr("ext.approveDefault"), acceptEdits: tr("ext.approveEdits"), auto: tr("ext.approveAuto") } as Record<"default" | "acceptEdits" | "auto", string>,
+	keepPlanning: tr("ext.keepPlanning"),
 };
 
 export const MODE_CHOICES: Record<Mode, string> = {
-	default: "default — demander avant chaque édition ou commande qui modifie",
-	acceptEdits: "acceptEdits — éditions du projet sans question, le reste demandé",
-	plan: "plan — lecture seule jusqu'à validation du plan",
-	auto: "auto — le classifieur juge ce qui n'est pas de la routine",
-	bypass: "bypass — plus aucune question (les règles deny restent)",
+	default: tr("ext.chooseDefault"),
+	acceptEdits: tr("ext.chooseEdits"),
+	plan: tr("ext.choosePlan"),
+	auto: tr("ext.chooseAuto"),
+	bypass: tr("ext.chooseBypass"),
 };
 
 const MODE_PROMPTS: Record<Mode, string> = {
@@ -915,13 +915,13 @@ export default function (pi: ExtensionAPI) {
 		ruleLayers = loaded.layers;
 		lockdown = loaded.lockdown;
 		// A problem may quote text from a repository's file: it is shown, never sent to the terminal as is.
-		for (const problem of loaded.problems) report(`Permissions : ${printable(problem)}`);
+		for (const problem of loaded.problems) report(tr("ext.permissionsProblem", { detail: printable(problem) }));
 		if (lockdown) {
-			report("Permissions : fichier de règles invalide. Tant qu'il n'est pas corrigé, chaque action demande ton accord ; ses règles deny et ask lisibles restent appliquées.");
+			report(tr("ext.permissionsInvalid", {}));
 		}
 		// The folders of the user's interface, from the environment of pi's process: where it names no data root, the session says so.
 		const ownFolders = interfaceRules(process.env);
-		if (ownFolders.unread !== undefined) report(`Permissions : ${printable(ownFolders.unread)} Ses dossiers run/ et desktop/ ne sont donc pas protégés dans cette session.`);
+		if (ownFolders.unread !== undefined) report(tr("ext.permissionsFolders", { detail: printable(ownFolders.unread) }));
 		const agentDir = realOrSelf(getAgentDir());
 		const projectDir = path.join(root, CONFIG_DIR_NAME);
 		const projectResources = [
@@ -1046,7 +1046,7 @@ export default function (pi: ExtensionAPI) {
 				// The agents then read nothing valid and work read-only: say so, since the mode
 				// shown here no longer describes them.
 				const detail = printable(error instanceof Error ? error.message : String(error));
-				if (ctx.hasUI) notify(ctx, `Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, "error");
+				if (ctx.hasUI) notify(ctx, tr("ext.modeTransmission", { detail }), "error");
 				else console.error(`sepia permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
 			}
 		}
@@ -1090,7 +1090,7 @@ export default function (pi: ExtensionAPI) {
 				requested ??= value;
 				continue;
 			}
-			const message = `${source}: mode inconnu « ${value} » (attendu : ${MODES.join(", ")})`;
+			const message = tr("ext.modeFlagUnknown", { source, value, modes: MODES.join(", ") });
 			if (ctx.hasUI) notify(ctx, message, "error");
 			else console.error(`sepia permissions: ${message}`);
 		}
@@ -1108,7 +1108,7 @@ export default function (pi: ExtensionAPI) {
 			notStarted = undefined;
 		} catch (error) {
 			notStarted = error instanceof Error ? error.message : String(error);
-			const message = `Permissions : le contrôle des actions n'a pas pu démarrer (${printable(notStarted)}). Aucune action ne s'exécute dans cette session ; corrige puis recharge-la (/reload).`;
+			const message = tr("ext.permissionsNotStarted", { detail: printable(notStarted) });
 			if (ctx.hasUI) notify(ctx, message, "error");
 			else console.error(`sepia permissions: ${message}`);
 		}
@@ -1140,7 +1140,7 @@ export default function (pi: ExtensionAPI) {
 		if (SHIPPED === undefined) return undefined;
 		const read = readRegularFile(SHIPPED.instructions, LARGEST_INSTRUCTIONS);
 		if ("text" in read) return { path: SHIPPED.instructions, content: read.text };
-		const message = `Instructions : ${printable(SHIPPED.instructions)} ne peut pas être lu (${"missing" in read ? "absent" : printable(read.detail)}) ; cette session n'a pas les consignes de sepia. \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` dit ce qui a changé dans le store.`;
+		const message = tr("ext.instructionsMissing", { file: printable(SHIPPED.instructions), detail: "missing" in read ? tr("ext.absent") : printable(read.detail), verify: `${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify` });
 		if (ctx.hasUI) notify(ctx, message, "warning");
 		else console.error(`sepia permissions: ${message}`);
 		return undefined;
@@ -1220,7 +1220,7 @@ export default function (pi: ExtensionAPI) {
 		// action does not run, and the model is not told the user said no.
 		if (how === "dismissed") return { block: true, reason: "The question was closed without an answer, so the action did not run. Ask again if it is still needed." };
 		if (how === "feedback") {
-			const feedback = await ui.input("Pourquoi ce refus ? (transmis à l'agent)");
+			const feedback = await ui.input(tr("ext.refusalWhy"));
 			if (feedback?.trim()) return { block: true, reason: `The user refused this action: ${feedback.trim()}` };
 		}
 		return { block: true, reason: "The user refused this action. Do not retry it; ask what they would prefer." };
@@ -1246,11 +1246,11 @@ export default function (pi: ExtensionAPI) {
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
 		const { what, change } = partsOfCall(call, ctx.cwd);
-		const proposed = wide ? `\n\nRègle proposée : ${rule}` : "";
+		const proposed = wide ? tr("ext.proposedRuleText", { rule }) : "";
 		// A change is paged under the call it belongs to: every page of it, the one that offers
 		// to allow among them, says which file is written. A call without one is the text itself.
-		const head = `Autorisation requise — ${visible(reason)}\n  ${what}`;
-		const asked = change === "" ? `Autorisation requise — ${visible(reason)}\n\n  ${what}${proposed}` : `${head}\n\n${change.slice(1)}${proposed}`;
+		const head = tr("ext.permissionHead", { reason: visible(reason), what });
+		const asked = change === "" ? tr("ext.permissionBody", { reason: visible(reason), what, proposed }) : `${head}\n\n${change.slice(1)}${proposed}`;
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const labels = PERMISSION_LABELS;
@@ -1295,9 +1295,9 @@ export default function (pi: ExtensionAPI) {
 				const file = userConfigPath(getAgentDir());
 				try {
 					saveAllowRule(file, suggestedRule);
-					notify(ctx, `Règle enregistrée dans ${file}`, "info");
+					notify(ctx, tr("ext.ruleSaved", { file }), "info");
 				} catch (error) {
-					notify(ctx, `Règle active pour la session, mais non enregistrée : ${printable(String(error))}`, "error");
+					notify(ctx, tr("ext.ruleNotSaved", { detail: printable(String(error)) }), "error");
 				}
 			}
 			return undefined;
@@ -1358,7 +1358,7 @@ export default function (pi: ExtensionAPI) {
 				decision.suggestedRule,
 			);
 		}
-		if (ctx.hasUI) notify(ctx, `Mode auto : action bloquée — ${outcome.verdict.reason}`, "warning");
+		if (ctx.hasUI) notify(ctx, tr("ext.autoBlocked", { reason: outcome.verdict.reason }), "warning");
 		return {
 			block: true,
 			reason: `Blocked by the auto-mode classifier: ${outcome.verdict.reason}. Do not retry this action and do not work around the block. Take a safer route, or tell the user what you need and why.`,
@@ -1561,12 +1561,12 @@ export default function (pi: ExtensionAPI) {
 			const { approved, feedback } = await ask(ctx, async (ui) => {
 				// pi's own terminal has drawn the plan with the call, unless the plan acts on the terminal.
 				const drawn = isPiTerminal(screenFacts(ctx.mode)) && !actsOnScreen(params.plan);
-				const question = drawn ? "Plan prêt. Que fait-on ?" : `Plan prêt. Que fait-on ?\n\n  ${visible(params.plan)}`;
+				const question = drawn ? tr("ext.planReady") : `${tr("ext.planReady")}\n\n  ${visible(params.plan)}`;
 				const labels = PERMISSION_LABELS;
 				// Planning goes on from the last place, which ends the question from any page of it.
 				const place = await ui.choose(question, [...approvals.map((next) => labels.approvals[next]), labels.keepPlanning], { stops: [approvals.length] });
 				const chosen = place === undefined || place >= approvals.length ? undefined : approvals[place];
-				return { approved: chosen, feedback: chosen ? undefined : await ui.input("Que faut-il revoir dans le plan ?") };
+				return { approved: chosen, feedback: chosen ? undefined : await ui.input(tr("ext.planFeedback")) };
 			});
 			if (approved) {
 				setMode(approved, ctx);
@@ -1592,7 +1592,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	async function pickMode(ui: Dialogs): Promise<Mode | undefined> {
-		const place = await ui.choose(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
+		const place = await ui.choose(tr("ext.chooseMode", { mode }), MODES.map((name) => MODE_CHOICES[name]));
 		return place === undefined ? undefined : MODES[place];
 	}
 
@@ -1600,8 +1600,8 @@ export default function (pi: ExtensionAPI) {
 	function rulesListed(): string {
 		const groups = (kind: "deny" | "ask" | "allow"): { title: string; rules: string[] }[] => [
 			...ruleLayers.map((layer) => ({ title: `${RULE_ORIGINS[layer.kind]} (${visible(layer.file)})`, rules: layer[kind] })),
-			...(kind === "deny" ? [{ title: "intégrées", rules: builtInDeny }] : []),
-			...(kind === "allow" ? [{ title: "pour cette session", rules: sessionAllow.map((rule) => rule.raw) }] : []),
+			...(kind === "deny" ? [{ title: tr("ext.rulesBuiltIn"), rules: builtInDeny }] : []),
+			...(kind === "allow" ? [{ title: tr("ext.rulesSession"), rules: sessionAllow.map((rule) => rule.raw) }] : []),
 		];
 		const section = (kind: "deny" | "ask" | "allow"): string => {
 			const filled = groups(kind).filter((group) => group.rules.length > 0);
@@ -1609,8 +1609,8 @@ export default function (pi: ExtensionAPI) {
 			return [`${kind} (${count})`, ...filled.flatMap((group) => [`  ${group.title}`, ...group.rules.map((rule) => `    ${visible(rule)}`)])].join("\n");
 		};
 		return [
-			`Mode : ${mode}${lockdown ? " — fichier de règles invalide : chaque action demande ton accord" : ""}`,
-			`Fichiers : ${configSources.map((file) => visible(file)).join(", ") || "aucun (défauts)"}`,
+			tr("ext.modeListed", { mode, warning: lockdown ? tr("ext.rulesInvalidNote") : "" }),
+			tr("ext.filesListed", { files: configSources.map(file => visible(file)).join(", ") || tr("ext.noRuleFiles") }),
 			section("deny"),
 			section("ask"),
 			section("allow"),
@@ -1626,7 +1626,7 @@ export default function (pi: ExtensionAPI) {
 		let next: Mode | undefined;
 		if (requested) {
 			if (!isMode(requested)) {
-				notify(ctx, `Mode inconnu « ${requested} ». Modes : ${MODES.join(", ")}, ou « rules ».`, "error");
+				notify(ctx, tr("ext.modeUnknown", { mode: requested, modes: MODES.join(", ") }), "error");
 				return;
 			}
 			next = requested;
@@ -1639,7 +1639,7 @@ export default function (pi: ExtensionAPI) {
 				autoConfirmedFor = models;
 			}
 			if (!picked || picked === mode || picked !== "bypass") return picked;
-			const confirmed = await ui.confirm("Passer en mode bypass ?", "Plus aucune action ne sera soumise à validation ni au classifieur. Seules les règles deny restent actives.");
+			const confirmed = await ui.confirm(tr("ext.bypassTitle"), tr("ext.bypassWarning"));
 			return confirmed ? picked : undefined;
 		});
 		if (!chosen || chosen === mode) return;
@@ -1648,7 +1648,7 @@ export default function (pi: ExtensionAPI) {
 
 	for (const name of ["permissions", "mode"]) {
 		pi.registerCommand(name, {
-			description: "Mode de permission : default, acceptEdits, plan, auto, bypass — ou « rules » pour lister les règles",
+			description: tr("ext.permissionsDescription"),
 			getArgumentCompletions: (prefix) => {
 				const items = [...MODES, "rules"].filter((value) => value.startsWith(prefix));
 				return items.length > 0 ? items.map((value) => ({ value, label: value })) : null;

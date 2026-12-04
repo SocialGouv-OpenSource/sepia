@@ -14,6 +14,7 @@
  * Adapted from pi's subagent example (MIT, Mario Zechner).
  */
 
+import { tr } from "../shared/words.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -280,7 +281,7 @@ export default function (pi: ExtensionAPI) {
 			inboundMessages++;
 			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
-				const notice = `Plus de ${MAX_INBOUND_MESSAGES} messages reçus d'autres agents : les suivants n'ouvrent plus de tour d'eux-mêmes.`;
+				const notice = tr("ext.messagesFull", { max: MAX_INBOUND_MESSAGES });
 				if (latestCtx?.hasUI) notify(latestCtx, notice, "warning");
 				else console.error(`sepia subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
 			}
@@ -337,7 +338,7 @@ export default function (pi: ExtensionAPI) {
 			return true;
 		} catch (error) {
 			// An update to the mailbox must not interrupt result delivery or process cleanup.
-			const message = `Impossible de mettre à jour la fiche de l’agent ${agent.run.name} (${status}) : ${String(error)}`;
+			const message = tr("ext.memberWrite", { name: agent.run.name, status, detail: String(error) });
 			if (latestCtx?.hasUI) notify(latestCtx, message, "warning");
 			else console.error(`sepia subagents: ${printable(message)}`);
 			return false;
@@ -630,7 +631,7 @@ export default function (pi: ExtensionAPI) {
 					// What was lost goes with the result to the calling model; the status stays the run's.
 					run.notes.push(note);
 					const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
-					run.skipNotice = `L’agent ${printable(run.name)} a écrit un enregistrement ${printable(kind)} de ${skipped.length} caractères, au-delà de la limite de ${MAX_RECORD} : il a été ignoré.`;
+					run.skipNotice = tr("ext.agentRecord", { name: printable(run.name), kind: printable(kind), length: skipped.length, max: MAX_RECORD });
 					if (latestCtx?.hasUI) notify(latestCtx, run.skipNotice, "warning");
 					else console.error(`sepia subagents: ${run.skipNotice}`);
 					onProgress(run);
@@ -820,7 +821,7 @@ export default function (pi: ExtensionAPI) {
 
 			renderCall(args, theme) {
 				const tasks = args.tasks?.length ? args.tasks : [{ agent: args.agent ?? "…", task: args.task ?? "…" }];
-				const mode = args.background ? " (arrière-plan)" : "";
+				const mode = args.background ? tr("ext.background") : "";
 				const lines = tasks.slice(0, 4).map((task) => {
 					const preview = printable(task.task.replace(/\s+/g, " "));
 					return `  ${theme.fg("accent", printable(task.agent))} ${theme.fg("dim", preview.length > 90 ? `${preview.slice(0, 90)}…` : preview)}`;
@@ -927,7 +928,7 @@ export default function (pi: ExtensionAPI) {
 		});
 
 		pi.registerCommand("agents", {
-			description: "Lister les types d'agents disponibles et les agents en cours",
+			description: tr("ext.agentsDescription"),
 			handler: async (_args, ctx) => {
 				const { definitions, problems } = discoverAgentFiles(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted());
 				const types = definitions.map((definition) => {
@@ -947,12 +948,12 @@ export default function (pi: ExtensionAPI) {
 				const running = members.map((member) => `  ${member.name} [${member.agent}, ${member.status}]`);
 				notify(ctx, 
 					[
-						`Types d'agents (${definitions.length})`,
+						tr("ext.agentTypes", { count: definitions.length }),
 						...types,
-						...(issues.length ? ["", `À corriger (${issues.length})`, ...issues.map((issue) => `  ${printable(issue)}`)] : []),
+						...(issues.length ? ["", tr("ext.agentIssues", { count: issues.length }), ...issues.map((issue) => `  ${printable(issue)}`)] : []),
 						"",
-						`Agents de la session (${members.length})`,
-						...(running.length ? running : ["  aucun"]),
+						tr("ext.sessionAgents", { count: members.length }),
+						...(running.length ? running : [tr("ext.noAgents")]),
 					].join("\n"),
 					"info",
 				);
@@ -983,7 +984,7 @@ export default function (pi: ExtensionAPI) {
 		// since the model was last told they were still available.
 		const stopped = [...live.keys()];
 		if (event.reason === "reload" && stopped.length > 0 && latestCtx?.hasUI) {
-			notify(latestCtx, `Rechargement : ${stopped.length} agent(s) en cours arrêté(s) (${stopped.map((name) => printable(name)).join(", ")}).`, "warning");
+			notify(latestCtx, tr("ext.agentsReload", { count: stopped.length, names: stopped.map(name => printable(name)).join(", ") }), "warning");
 		}
 		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
 	});

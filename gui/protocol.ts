@@ -1,9 +1,9 @@
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
-import { type Code, french, type ParamsArg, type Said, said } from "./said.ts";
+import { type Code, consoleText, type ParamsArg, type Said, said } from "./said.ts";
 
 /**
  * A refusal of the server: its status, and what it says as a code with its parameters (`said`),
- * which the page draws in its own words. Its message is that text in French, for the server's
+ * which the page draws in its own words. Its message is that text in the process's language, for the server's
  * console alone.
  */
 export class GuiError<C extends Code = Code> extends Error {
@@ -11,7 +11,7 @@ export class GuiError<C extends Code = Code> extends Error {
 	said: Said;
 	constructor(status: number, code: C, ...params: ParamsArg<C>) {
 		const text = said(code, ...params);
-		super(french(text));
+		super(consoleText(text));
 		this.status = status;
 		this.said = text;
 	}
@@ -20,7 +20,7 @@ export class GuiError<C extends Code = Code> extends Error {
 	static saying(status: number, text: Said): GuiError {
 		const error = new GuiError(status, "server.error");
 		error.said = text;
-		error.message = french(text);
+		error.message = consoleText(text);
 		return error;
 	}
 }

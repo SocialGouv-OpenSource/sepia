@@ -27,6 +27,7 @@
  * checked, which is never resolved again: it is added only while it still stands there
  * (`addReal`). Every look at the disk a page waits on is asynchronous and bounded in time.
  */
+import { tr } from "../extensions/shared/words.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { access, constants, lstatSync, mkdirSync, realpath, realpathSync, renameSync, rmdirSync, stat, type Stats, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -37,7 +38,7 @@ import { folderEntries } from "../extensions/shared/folder-entries.ts";
 import { folderReader, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
 import { deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
 import { GuiError, object } from "./protocol.ts";
-import { detailOf, french, type Said, said } from "./said.ts";
+import { detailOf, consoleText, type Said, said } from "./said.ts";
 import { headerFolderOf, makeSessionFolder } from "./sessions.ts";
 
 /** The folders the list holds at most. */
@@ -253,7 +254,7 @@ export class Folders {
 	private timer: NodeJS.Timeout | undefined;
 
 	private constructor(agent: string, env: NodeJS.ProcessEnv, now: () => number, log: (text: string) => void) {
-		if (!isAbsolute(agent)) throw new Error(`Le dossier d’agent ${agent} n’est pas un chemin absolu.`);
+		if (!isAbsolute(agent)) throw new Error(tr("console.agentPath", { agent }));
 		this.agent = agent;
 		this.file = join(agent, "sepia", FOLDERS_FILE);
 		this.home = realBeside(env.HOME || userInfo().homedir);
@@ -308,7 +309,7 @@ export class Folders {
 	/** Says a text on the console, in French, and in the answers, under its cause: a cause says one text at a time. */
 	private say(text: Said, cause: string = JSON.stringify(text)): void {
 		this.notices.set(cause, text);
-		this.log(french(text));
+		this.log(consoleText(text));
 	}
 
 	private read(): void {
@@ -724,7 +725,7 @@ export class Folders {
 		try {
 			rmdirSync(cwd);
 		} catch (error) {
-			if (code(error) !== "ENOENT") this.log(`Le dossier privé ${cwd} n’a pas été repris (${code(error) ?? String(error)}) : il reste.`);
+			if (code(error) !== "ENOENT") this.log(tr("console.privateRemains", { folder: cwd, detail: code(error) ?? String(error) }));
 		}
 	}
 

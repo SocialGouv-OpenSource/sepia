@@ -21,7 +21,7 @@ export interface StoreLayout {
 }
 
 /** What of this package a store holds, besides its dependencies. */
-const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json"];
+const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "gui", "package.json"];
 
 export function storeLayout(home: string, id = "5f0c1e9a", manifest = true): StoreLayout {
 	const dataRoot = path.join(home, ".local", "share", "sepia");

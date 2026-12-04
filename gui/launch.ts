@@ -1,3 +1,4 @@
+import { tr } from "../extensions/shared/words.ts";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { runsFromAStore } from "../extensions/shared/carrier.ts";
@@ -12,9 +13,9 @@ export const DESKTOP = "--desktop";
 /** What a line of the launcher holds at most, its line end included: `dossier\t`, a path of 4096 bytes, and room. */
 export const MAX_LAUNCHER_LINE = 4110;
 /** What the server says of a line of the launcher it does not take: never the line itself. */
-export const LAUNCHER_LINE_IGNORED = "ligne du lanceur ignorée";
+export const LAUNCHER_LINE_IGNORED = tr("console.lineIgnored", {});
 /** What the server says of a folder the launcher proposes that the check refuses: never the folder. */
-export const LAUNCHER_FOLDER_REFUSED = "dossier proposé par le lanceur refusé";
+export const LAUNCHER_FOLDER_REFUSED = tr("console.folderRefused", {});
 
 /**
  * Internal CLI configuration is captured once by the host, never by a request. `start: false`
@@ -33,22 +34,22 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 			i -= 1;
 			continue;
 		}
-		if (!["--port", "--launcher", "--package-root"].includes(name) || values.has(name) || args[i + 1] === undefined) throw new Error("Usage : sepia self gui [--port N].");
+		if (!["--port", "--launcher", "--package-root"].includes(name) || values.has(name) || args[i + 1] === undefined) throw new Error(tr("console.usage"));
 		values.set(name, args[i + 1]);
 	}
 	const port = values.get("--port") ?? "0";
-	if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error("Le port doit être compris entre 0 et 65535.");
+	if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error(tr("console.portInvalid", {}));
 	const launcher = values.get("--launcher");
 	const pkg = values.get("--package-root");
-	if ((launcher === undefined) !== (pkg === undefined)) throw new Error("Le lanceur et le paquet doivent être fournis ensemble.");
+	if ((launcher === undefined) !== (pkg === undefined)) throw new Error(tr("console.launchTogether", {}));
 	if (launcher === undefined || pkg === undefined) {
-		if (runsFromAStore(resolve(packageRoot))) throw new Error("Démarrez cette interface avec sepia self gui.");
+		if (runsFromAStore(resolve(packageRoot))) throw new Error(tr("console.launchStore", {}));
 		return { port: Number(port), packageRoot, launch: checkout, launched, ...(desktop ? { start: false as const } : {}) };
 	}
-	if (!isAbsolute(launcher) || !isAbsolute(pkg)) throw new Error("Le lanceur et le paquet exigent des chemins absolus.");
-	if (realpathSync(pkg) !== realpathSync(packageRoot)) throw new Error("Le paquet ne contient pas ce serveur GUI.");
+	if (!isAbsolute(launcher) || !isAbsolute(pkg)) throw new Error(tr("console.absolutePaths"));
+	if (realpathSync(pkg) !== realpathSync(packageRoot)) throw new Error(tr("console.packageMismatch"));
 	const identity = statSync(launcher);
-	if (!identity.isFile() || (identity.mode & 0o111) === 0) throw new Error("Le lanceur n’est pas un fichier exécutable.");
+	if (!identity.isFile() || (identity.mode & 0o111) === 0) throw new Error(tr("console.launchExecutable", {}));
 	const launch: Launch = (threadArgs) => {
 		// This detects a replacement between starts; it does not pin an executable or close
 		// the same-user race between this look and spawn. Existing threads keep running.
@@ -64,7 +65,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 const LAUNCHER_LINE = /^dossier\t(\/[^\0\n]*)\n$/;
 
 /** What the server says of lines of the launcher it leaves while MAX_WAITING_LINES wait for their proposal: never the lines. */
-export const LAUNCHER_LINES_DROPPED = "lignes du lanceur laissées : trop de dossiers en attente";
+export const LAUNCHER_LINES_DROPPED = tr("console.linesDropped", {});
 /**
  * The lines of the launcher that wait for their proposal at most: the proposals kept at most,
  * since a line past them would push an older proposal out. While a line waits, the input is not
@@ -98,7 +99,7 @@ export function readLauncherLines(input: NodeJS.ReadableStream & { destroy?: () 
 	const flush = (text: string) => {
 		const notice = notices.get(text) as { more: number; timer: NodeJS.Timeout | undefined };
 		if (notice.more === 0) { notices.delete(text); return; }
-		say(`${text} (${notice.more} de plus)`);
+		say(tr("console.more", { text, count: notice.more }));
 		notice.more = 0;
 		if (!stopped) notice.timer = setTimeout(flush, noticeMs, text).unref();
 	};

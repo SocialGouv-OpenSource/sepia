@@ -6,7 +6,7 @@
 // (`get_fork_messages`, `fork`): pi replaces the session in the same thread by a new one that holds
 // the conversation up to that message, the one before stays saved, and the message's text comes
 // back to the composer.
-import { onLanguage, said, t } from "/i18n.js";
+import { language, onLanguage, said, t } from "/i18n.js";
 import { api } from "/api.js";
 import { putDraft } from "/composer.js";
 import { button } from "/controls.js";
@@ -32,7 +32,7 @@ const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 export async function openSession(session) {
 	const choice = choose();
 	if (typeof session.thread?.id === "string") return select(session.thread.id, said(session.thread.name), choice);
-	const thread = await (await api("open", { handle: session.handle })).json();
+	const thread = await (await api("open", { handle: session.handle, language: language() })).json();
 	const shown = await select(thread.id, said(thread.name), choice);
 	await refreshSessions();
 	return shown;

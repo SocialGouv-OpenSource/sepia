@@ -4,7 +4,7 @@
  * configuration, and has its socket in the sandbox.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { piStart } from "../pi-under-test.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
@@ -42,8 +42,15 @@ const quoted = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 export async function startTerminal(options: SandboxOptions & { columns: number; rows: number; prepare?: (sandbox: Sandbox) => void }): Promise<Terminal> {
 	if (spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0) throw new Error("tmux is needed to read what pi's terminal shows, and it is not installed.");
 	const sandbox = createSandbox(options);
-	options.prepare?.(sandbox);
 	const root = path.dirname(sandbox.project);
+	// pi also discovers skills under HOME, outside its agent directory. Keep that discovery
+	// and every desktop setting inside this terminal's temporary tree.
+	for (const [variable, name] of Object.entries({ HOME: "home", XDG_CONFIG_HOME: "config", XDG_DATA_HOME: "data", XDG_CACHE_HOME: "cache", XDG_STATE_HOME: "state", XDG_RUNTIME_DIR: "runtime" })) {
+		const directory = path.join(root, name);
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+		sandbox.env[variable] = directory;
+	}
+	options.prepare?.(sandbox);
 	// Without a file of key bindings pi warns on screen about the one sepia moves.
 	writeFileSync(path.join(sandbox.agentDir, "keybindings.json"), "{}");
 	const runner = path.join(root, "run-pi.sh");
@@ -79,7 +86,7 @@ export async function startTerminal(options: SandboxOptions & { columns: number;
 		},
 	};
 	try {
-		await terminal.until((screen) => /demander|plan|éditions/.test(screen), "pi's prompt");
+		await terminal.until((screen) => /demander|plan|éditions|\bask\b|\bedits\b/.test(screen), "pi's prompt");
 	} catch (error) {
 		terminal.close();
 		throw error;

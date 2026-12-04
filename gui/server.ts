@@ -23,6 +23,11 @@ import { Providers } from "./providers.ts";
 import { ProviderLogins, type LoginEngine } from "./provider-login.ts";
 import { ProviderImports } from "./provider-import.ts";
 import type { Resolver } from "../extensions/shared/destination.ts";
+import { processLanguage, tr } from "../extensions/shared/words.ts";
+import type { Language } from "../extensions/shared/language.ts";
+
+/** A page keeps its own language even while another page follows the same thread. */
+const pageLanguages = new WeakMap<ServerResponse, Language>();
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
@@ -290,8 +295,8 @@ function historyRecords(file: string): RecordData[] {
 }
 
 /** A thread as a page that joins it is sent it first. */
-function snapshotOf(thread: Thread, folder: FolderShown): RecordData {
-	const snapshot = { type: "snapshot", folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+function snapshotOf(thread: Thread, folder: FolderShown, language: Language = processLanguage()): RecordData {
+	const snapshot = { type: "snapshot", folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
 	let first = thread.events.length;
@@ -317,7 +322,7 @@ function refresh(thread: Thread, after?: () => void): void {
 			const [state, stats] = await Promise.allSettled([thread.child.command({ type: "get_state" }), thread.child.command({ type: "get_session_stats" })]);
 			if (thread.child.closing) return;
 			thread.state.takeSession(state.status === "fulfilled" ? state.value : undefined, stats.status === "fulfilled" ? stats.value : undefined);
-			for (const answer of [state, stats]) if (answer.status === "rejected") console.error(`[${thread.name}] Pi n’a pas redit l’état de sa session : ${answer.reason instanceof Error ? answer.reason.message : String(answer.reason)}`);
+			for (const answer of [state, stats]) if (answer.status === "rejected") console.error(tr("console.stateMissing", { thread: thread.name, detail: answer.reason instanceof Error ? answer.reason.message : String(answer.reason) }));
 			const record = { type: "session_state", session: thread.state.snapshot().session };
 			// The name pi says the session has titles it, a blank one none.
 			if (state.status === "fulfilled") thread.named = object(state.value) && typeof state.value.sessionName === "string" && state.value.sessionName.trim() !== "" ? state.value.sessionName : undefined;
@@ -407,7 +412,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const cwd = options.cwd ?? process.cwd();
 	const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), PI_OFFLINE: "1" };
 	// A GUI launched inside an agent's shell is a new lead, not a member of its team.
-	for (const name of Object.keys(env)) if (options.env === undefined && name.startsWith("SEPIA_")) delete env[name];
+	for (const name of Object.keys(env)) if (options.env === undefined && name.startsWith("SEPIA_") && name !== "SEPIA_LANGUAGE") delete env[name];
 	// The page scrolls: each thread's pi sends it its questions whole.
 	env[ENV_GUI_HOST] = "1";
 	// The agent directory, resolved once from the starting folder and made, by its real path: a
@@ -416,7 +421,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	makeSessionFolder(located.agent, join(located.agent, "sepia", "gui-sessions"));
 	const agent = realpathSync.native(located.agent);
 	const hold = options.secondServer ? undefined : await holdServer(agent);
-	if (!options.secondServer && hold === undefined) throw new Error(`Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${located.project}), ou quittez-la d’abord.`);
+	if (!options.secondServer && hold === undefined) throw new Error(tr("console.alreadyRunning", { agent, project: located.project }));
 	let folders: Folders;
 	try {
 		folders = await Folders.open({ agent, env, ...(options.start === false ? {} : { start: located.project }) });
@@ -574,7 +579,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		const pages = [...thread.clients];
 		thread.clients.clear();
 		try { thread.child.replay([...historyRecords(held.file), ...said]); } finally { for (const page of pages) thread.clients.add(page); }
-		for (const client of thread.clients) stream(client, snapshotOf(thread, folderOf(thread)));
+		for (const client of thread.clients) stream(client, snapshotOf(thread, folderOf(thread), pageLanguages.get(client)));
 		noticed(thread);
 		refresh(thread, () => noticed(thread));
 	};
@@ -838,6 +843,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				} finally { deleting.delete(file); }
 			}
 			if (route === "/api/new" || route === "/api/open") {
+				// A page's language is handed only to the next child, never to an already-running one.
+				const language = data.language;
+				if (language !== undefined && language !== "en" && language !== "fr") throw new GuiError(400, ERRORS.badRequest);
+				delete data.language;
 				// A thread counts from its making until it is accepted or refused, its session's check included.
 				if (threads.size + pending.size + choosing >= MAX_THREADS) throw new GuiError(429, "threads.tooMany", { max: MAX_THREADS });
 				if (route === "/api/open" && forking.size > 0) throw new GuiError(409, OPEN_DURING_A_FORK);
@@ -896,7 +905,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { id: randomUUID(), number: ++count, name: `Fil ${count}`, folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -908,6 +917,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// Each child works in its thread's folder and is told it: a session of another folder runs
 				// nothing there (the permission extension). Its agent directory is the server's, by its path.
 				const childEnv: NodeJS.ProcessEnv = { ...env, [ENV_GUI_PROJECT]: folder.path, PI_CODING_AGENT_DIR: agent };
+				if (language !== undefined) childEnv.SEPIA_LANGUAGE = language;
 				// A child's error output is the server's own: its console, under the name of the thread.
 				try { thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
@@ -1014,14 +1024,17 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 
 			if (route === "/api/events") {
+				if (data.language !== undefined && data.language !== "en" && data.language !== "fr") throw new GuiError(400, ERRORS.badRequest);
+				const language = data.language ?? processLanguage(env);
 				if (thread.clients.size >= MAX_PAGES) throw new GuiError(429, "thread.tooManyPages");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
+				pageLanguages.set(response, language);
 				thread.clients.add(response);
 				// A page that opens the thread shows it: a run that ended unseen is seen now, and so is the end of its child.
 				thread.unseen = false;
 				if (thread.child.exited) thread.exitSeen = true;
 				noticed(thread);
-				stream(response, snapshotOf(thread, folderOf(thread)));
+				stream(response, snapshotOf(thread, folderOf(thread), language));
 				refresh(thread, () => noticed(thread));
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); thread.clients.delete(response); });
@@ -1105,7 +1118,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				for (const page of attention) page.end();
 				for (const timer of activityLater.values()) clearTimeout(timer);
 				threads.clear();
-				try { folders.flush(); } catch (error) { console.error(`Le fichier de vos dossiers n’a pas pu être écrit à l’arrêt : ${error instanceof Error ? error.message : String(error)}`); }
+				try { folders.flush(); } catch (error) { console.error(tr("console.foldersAtExit", { detail: error instanceof Error ? error.message : String(error) })); }
 				const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
 				server.closeAllConnections(); await stopped;
 				hold?.release();
@@ -1122,12 +1135,12 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
 	try {
 		const { launched, ...configuration } = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
 		process.exitCode = await untilShutdown(async () => {
-			const gui = await startGui({ ...configuration, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
-			console.log(`Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu’une fois :\n${gui.url}`);
+			const gui = await startGui({ ...configuration, announce: (url) => console.log(tr("console.addressUsed", { url })) });
+			console.log(tr("console.address", { url: gui.url }));
 			// Started by the launcher or the desktop, the server reads the folders of later starts on
 			// its input: each a proposal the page shows, added at the user's click alone.
 			if (launched) stopReading = readLauncherLines(process.stdin, (path) => gui.propose(path), (text) => console.error(text));
 			return gui;
 		});
-	} catch (error) { console.error(`Impossible de démarrer l’interface locale. ${error instanceof Error ? error.message : ""}`); process.exitCode = 1; } finally { stopReading?.(); }
+	} catch (error) { console.error(tr("console.startFailed", { detail: error instanceof Error ? error.message : "" })); process.exitCode = 1; } finally { stopReading?.(); }
 }

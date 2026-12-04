@@ -1424,7 +1424,7 @@ describe("a subagent that did not load the permission extension", () => {
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make the file" }), say("done")], "general-1": [bash(make("child-made.txt")), say("made")] } });
 		const copy = path.join(path.dirname(sandbox.project), "package");
 		mkdirSync(copy);
-		for (const entry of ["extensions", "agents", "skills", "prompts"]) cpSync(path.join(PACKAGE_ROOT, entry), path.join(copy, entry), { recursive: true });
+		for (const entry of ["extensions", "agents", "skills", "prompts", "gui"]) cpSync(path.join(PACKAGE_ROOT, entry), path.join(copy, entry), { recursive: true });
 		copyFileSync(path.join(PACKAGE_ROOT, "package.json"), path.join(copy, "package.json"));
 		symlinkSync(path.join(PACKAGE_ROOT, "node_modules"), path.join(copy, "node_modules"));
 		const settings = path.join(sandbox.agentDir, "settings.json");

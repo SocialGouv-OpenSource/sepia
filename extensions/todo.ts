@@ -5,6 +5,7 @@
  * follows the conversation through /tree, /fork and resume.
  */
 
+import { tr } from "./shared/words.ts";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
@@ -121,7 +122,7 @@ export default function (pi: ExtensionAPI) {
 		description: "Afficher la liste de tâches de l'agent",
 		handler: async (_args, ctx) => {
 			const lines = todos.map(lineOf);
-			notify(ctx, lines.length > 0 ? lines.join("\n") : "Aucune tâche enregistrée.", "info");
+			notify(ctx, lines.length > 0 ? lines.join("\n") : tr("ext.noTasks"), "info");
 		},
 	});
 }

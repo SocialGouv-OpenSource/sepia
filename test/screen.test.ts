@@ -4,6 +4,7 @@
  * of the package is loaded with a pi that records what it registers, and each is given text
  * that acts on a terminal: none of it may arrive as written.
  */
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";

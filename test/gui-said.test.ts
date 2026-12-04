@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { NOT_SAID, refusalOf, said, saidIn, UNKNOWN } from "../gui/page/said.js";
 import { CATALOGS } from "../gui/page/words.js";
 import { GuiError } from "../gui/protocol.ts";
-import { CODES, french } from "../gui/said.ts";
+import { CODES, consoleText } from "../gui/said.ts";
 
 const ROOT = new URL("../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
@@ -81,7 +81,8 @@ describe("what the server says to the page", () => {
 	it("gives a refusal its code and parameters, and the server's console the same text in French", () => {
 		const error = new GuiError(429, "threads.tooMany", { max: 16 });
 		assert.deepEqual([error.status, error.said, error.message], [429, { code: "threads.tooMany", params: { max: 16 } }, "Terminez un fil avant d’en créer un autre (limite : 16)."]);
-		assert.equal(french(error.said), said(error.said));
+		assert.equal(consoleText(error.said, { SEPIA_LANGUAGE: "fr" }), said(error.said));
+		assert.equal(consoleText(error.said, { SEPIA_LANGUAGE: "en" }), saidIn("en", error.said));
 	});
 
 	it("names in its list every code the desktop's proxy refuses with, and every code it lists is said by the server or the proxy", () => {

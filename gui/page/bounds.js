@@ -5,7 +5,7 @@
 // the same images (thread-state.ts and protocol.ts import this file), so that both cut at the
 // same place. A block that is no text is said in the language of the words (words.js): the
 // page's, and English in the server's process, which names no language.
-import { t } from "./words.js";
+import { t, textIn } from "./words.js";
 
 /** The bytes of UTF-8 of a tool's running output a card shows at most: its last ones. */
 export const TAIL_BYTES = 64 * 1024;
@@ -68,20 +68,21 @@ export function headOf(text, limit = MESSAGE_LIMIT) {
  * What the page says of a block that is no text: an image by its size (the server sends no
  * image's data, only what it weighed), anything else by its kind alone.
  */
-export function otherBlock(block) {
-	if (block?.type !== "image") return t("bounds.notText");
-	return Number.isSafeInteger(block.bytes) && block.bytes >= 0 ? t("bounds.image", { size: t("unit.kib", { size: Math.ceil(block.bytes / 1024) }) }) : t("bounds.imageNotShown");
+export function otherBlock(block, language) {
+	const words = language === undefined ? t : (key, params) => textIn(language, key, params);
+	if (block?.type !== "image") return words("bounds.notText");
+	return Number.isSafeInteger(block.bytes) && block.bytes >= 0 ? words("bounds.image", { size: words("unit.kib", { size: Math.ceil(block.bytes / 1024) }) }) : words("bounds.imageNotShown");
 }
 
 /**
  * The text of a tool's result or of its running output: its text blocks one under the other,
  * each other block said and not shown. A value of another shape has no text.
  */
-export function outputOf(value) {
+export function outputOf(value, language) {
 	if (value === null || typeof value !== "object") return "";
 	if (typeof value.content === "string") return value.content;
 	if (!Array.isArray(value.content)) return "";
-	return value.content.map((block) => (block?.type === "text" && typeof block.text === "string" ? block.text : otherBlock(block))).join("\n");
+	return value.content.map((block) => (block?.type === "text" && typeof block.text === "string" ? block.text : otherBlock(block, language))).join("\n");
 }
 
 /** A text of the queue, cut to QUEUE_TEXT characters, a pair of surrogates never split, with the mark after it. */

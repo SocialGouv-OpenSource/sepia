@@ -1,3 +1,4 @@
+import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
@@ -25,6 +26,41 @@ input.on('line', (line) => {
 input.on('close', () => process.stderr.write('MARK-end\\n'));`;
 
 describe("the GUI server and the error output of a thread's child", () => {
+	it("gives each new child its page's language and each reconnecting page its own image marker", async () => {
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-language-"));
+		const child = ending(`(request, send) => {
+			if (request.type === 'prompt') send({type:'tool_execution_update',toolCallId:'image',toolName:'read',partialResult:{content:[{type:'text',text:'source {language}'},{type:'image',bytes:2048,omitted:true}]}});
+			send({type:'response',id:request.id,success:true,data:process.env.SEPIA_LANGUAGE});
+		}`, `() => process.exit(0)`);
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, SEPIA_LANGUAGE: "fr", LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", child] }) });
+		try {
+			for (const language of ["xx", {}, null]) {
+				assert.equal((await asked(gui, "new", { path: place, language })).status, 400);
+				assert.equal((await asked(gui, "open", { handle: "missing", language })).status, 400);
+			}
+			assert.deepEqual((await asked(gui, "threads", {})).body.threads, []);
+			for (const language of ["en", "fr"]) {
+				const { body: { id } } = await asked(gui, "new", { path: place, language });
+				const answer = await asked(gui, "command", { thread: id, command: { type: "prompt", message: "language" } });
+				assert.equal(answer.body.data, language);
+				assert.equal((await asked(gui, "events", { thread: id, language: "xx" })).status, 400);
+				for (const pageLanguage of ["fr", "en", "fr"]) {
+					const controller = new AbortController();
+					try {
+						const response = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id, language: pageLanguage }), signal: controller.signal });
+						const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+						let first = "";
+						while (!first.includes("\n")) first += (await reader.read()).value;
+						const snapshot = JSON.parse(first.split("\n")[0]);
+						assert.equal(snapshot.state.calls[0].tail, `source {language}\n${pageLanguage === "en" ? "[Image of 2 KiB, not shown]" : "[Image de 2 Kio, non affichée]"}`);
+						assert.equal(JSON.stringify(snapshot.state).includes('"localized"'), false);
+					} finally { controller.abort(); }
+				}
+				await asked(gui, "end", { thread: id });
+			}
+		} finally { await gui.close(); }
+	});
+
 	it("writes it to the server's console under the name of the thread, and into no record or answer the page gets", async (t) => {
 		const logged = t.mock.method(console, "error", () => {});
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));

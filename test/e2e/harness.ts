@@ -96,6 +96,8 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 	for (const name of Object.keys(env)) {
 		if (name.startsWith("SEPIA_") && name !== "SEPIA_FAKE_SCRIPT") delete env[name];
 	}
+	// The suite's assertions name French dialogs; language-specific cases override this.
+	env.SEPIA_LANGUAGE = "fr";
 	return { project, agentDir, env };
 }
 

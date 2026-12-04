@@ -17,6 +17,7 @@ import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { isGuiHost, isSubagent } from "./env.ts";
 import { inTurn, questionCloses, questionOpens } from "./state.ts";
 import { dialogPages, editable, oneItem, printable, type Screen } from "./visible.ts";
+import { tr } from "./words.ts";
 
 type Ui = ExtensionContext["ui"];
 type DialogOptions = Parameters<Ui["select"]>[2];
@@ -47,9 +48,9 @@ export interface Dialogs {
 	editor: Ui["editor"];
 }
 
-const nextPage = (page: number, of: number): string => `Suite (page ${page}/${of})`;
+const nextPage = (page: number, of: number): string => tr("dialog.nextPage", { page: String(page), of: String(of) });
 /** Whether a label reads as the choice to go on to the next page of a question. */
-const readsAsNextPage = (label: string): boolean => /^Suite \(page \d+\/\d+\)$/.test(label);
+const readsAsNextPage = (label: string): boolean => /^(?:Suite|Continue) \(page \d+\/\d+\)$/.test(label);
 
 /**
  * The labels of a list of choices, each one item and no two alike, none reading as the choice to go on to a next
@@ -66,7 +67,6 @@ export function distinctLabels(spelled: readonly string[]): string[] {
 		return distinct;
 	});
 }
-const CANCEL = "Annuler";
 /** The choices of pi's confirm. */
 const YES_NO = ["Yes", "No"];
 
@@ -101,6 +101,7 @@ function screenOf(ctx: Pick<ExtensionContext, "mode">): Screen | undefined {
  */
 export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mode">, questions: (ui: Dialogs) => Promise<T>): Promise<T> {
 	const { ui } = ctx;
+	const CANCEL = tr("dialog.cancel");
 	const screen = screenOf(ctx);
 	/** Every page but the last, each with the choice to go on. The title of the last, or nothing once the user stopped. */
 	const lastPage = async (title: string, choices: readonly string[], stops: readonly string[], opts: DialogOptions): Promise<{ title: string } | { stopped: string | undefined }> => {
