@@ -1,3 +1,5 @@
+import type { ModelLease } from "../supervisor/model-channel.ts";
+import { modelsUntilExit } from "../supervisor/owned-model-channel.ts";
 import { tr } from "../extensions/shared/words.ts";
 import { GRANTS_COMMAND } from "../extensions/shared/agent-grants.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -16,7 +18,7 @@ import { withoutColours } from "./page/text.js";
 import { answerOf, forwardedCommand, GuiError, object } from "./protocol.ts";
 
 /** The host supplies this once, never through an HTTP request. No executable lookup uses PATH. */
-export type Launch = (args: readonly string[]) => { program: string; args: string[] };
+export type Launch = (args: readonly string[]) => { program: string; args: string[]; models?: ModelLease };
 /**
  * No `--permission-mode`: a thread starts in the mode a terminal session would, the one the
  * user's configuration gives (`defaultMode`). A flag would replace it, plan by a looser mode too.
@@ -73,6 +75,7 @@ export function forkWithAgents(names: readonly string[]): GuiError {
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
+	private revokeModels: () => void;
 	private pending = new Map<string, { type: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; delivery?: Delivery }>();
 	private sequence = 0;
 	private ready = false;
@@ -128,8 +131,11 @@ export class ThreadChild {
 		this.agents = options.agents ?? (() => []);
 		this.file = options.file;
 		const invocation = options.launch([...THREAD_ARGS, ...(options.session ?? [])]);
-		if (!isAbsolute(invocation.program)) throw new GuiError(500, "launch.notAbsolute");
-		this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
+		try {
+			if (!isAbsolute(invocation.program)) throw new GuiError(500, "launch.notAbsolute");
+			this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
+		} catch (error) { invocation.models?.revoke(); throw error; }
+		this.revokeModels = modelsUntilExit(invocation.models, this.child);
 		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
 			const length = JSON.stringify(request).length;
 			this.log?.(tr("console.questionLarge", { length, max: MAX_PENDING_BYTES }));
@@ -396,6 +402,7 @@ export class ThreadChild {
 
 	/** End stdin, then terminate, then kill; the thread ends when the child's output is over (`whenOutputEnds`). */
 	stop(): Promise<void> {
+		this.revokeModels();
 		if (this.stopping) return this.stopping;
 		this.ready = false;
 		// The input ends here: a question the child writes from now on could not be answered.

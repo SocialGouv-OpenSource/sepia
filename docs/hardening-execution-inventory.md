@@ -130,3 +130,14 @@ attest filesystem/storage safety. Resume is exercised through an explicit guest
 JSONL path; fork identity and control-plane workspace selection remain open.
 The test adapter is not a new trusted product execution surface. Activation still
 requires the seams above, including the outstanding R1 corrective review.
+
+## Owned lifecycle integration, 2026-12-04
+
+`carrier/sessiond` now owns a native namespace-init process and private transcript
+reservation. The test-only adapter starts actual pi CLI print and GUI ThreadChild
+RPC through that owner, with a synthetic scoped model broker. ThreadChild accepts
+a host-supplied model lease and revokes before stop. The launcher census covers the
+new GUI path, including an alternate executable. This does not mark the producer
+table complete: carrier/run.go default launch, GUI-server scope allocation,
+classifier, granted children, interactive TUI, runtime/FD/policy qualification and
+real provider adapters remain open. See [the lifecycle contract](session-lifecycle.md).

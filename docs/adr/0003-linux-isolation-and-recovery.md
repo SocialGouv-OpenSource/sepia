@@ -55,3 +55,18 @@ These are component feasibility results. They do **not** prove credential author
 4. Validate the reproducible pi patch on every supported entry point. R0 work can proceed against the selected contract; strict production launch remains disabled until its integration gates pass.
 
 The source review's three high planning issues are addressed by these decisions and explicit gates, not represented as runtime fixes. R1 durable command identity, R2 recovery, C1 restoration and Q1 qualification remain required before the new release can claim the complete target.
+
+## Internal lifecycle implementation, 2026-12-04
+
+Use a trusted namespace PID 1 with a dedicated owner-liveness pipe and deadline.
+Acquire its pidfd atomically, and retain transcript ownership until verified direct
+init reap and synchronized marker removal. Go's Pdeathsig parent-PID check cannot
+be used across this new PID namespace. Preallocate pipe and directory-sync handles
+before reserving active state; known-no-child rollback retains a retryable handle
+on uncertain cleanup. Controller death leaves a marker for explicit reconciliation.
+The [lifecycle contract](../session-lifecycle.md) records the exact boundary.
+
+Real CLI print and GUI RPC now exercise the native owner and synthetic model broker
+in the test adapter. Classifier, granted child, interactive terminal, packaged
+launcher and worker policy gates remain open. This decision does not activate R1
+or equate broker revocation with provider settlement or kernel cleanup.

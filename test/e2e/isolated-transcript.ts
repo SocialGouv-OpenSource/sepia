@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, packageUnderTest, piStart, REPO_ROOT } from "../pi-under-test.ts";
 import { FAKE_PROVIDER } from "./harness.ts";
 
 let helper: string | undefined;
@@ -13,6 +13,8 @@ function leaseHelper(): string {
  const binary = path.join(directory, "lease");
  const built = spawnSync("go", ["build", "-C", path.join(REPO_ROOT, "carrier"), "-o", binary, "../test/fixtures/session-lease/main.go"], { encoding: "utf8", timeout: 60_000 });
  assert.equal(built.status, 0, built.stderr);
+ const init = spawnSync("go", ["build", "-C", path.join(REPO_ROOT, "carrier"), "-o", path.join(directory, "init"), "./cmd/session-init"], { encoding: "utf8", timeout: 60_000 });
+ assert.equal(init.status, 0, init.stderr);
  helper = binary;
  return binary;
 }
@@ -44,8 +46,12 @@ export function transcriptFixture() {
  return { root, vault, agent, project };
 }
 
-export function runIsolatedTranscript(box: ReturnType<typeof transcriptFixture>, id: string, prompt: string, censusDirectory?: string, censusTargets: string[] = []) {
- const pi = piStart(["--mode", "json", "-p", "--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fake/main", prompt]);
+export function isolatedTranscriptLaunch(box: ReturnType<typeof transcriptFixture>, id: string, piArgs: string[], censusDirectory?: string, censusTargets: string[] = [], readonlyFiles: { source: string; target: string }[] = []) {
+ const pi = piStart(piArgs);
+ const found = spawnSync("which", ["bwrap"], { encoding: "utf8", timeout: 5000 });
+ assert.equal(found.status, 0, found.stderr);
+ const launcher = found.stdout.trim();
+ assert.ok(path.isAbsolute(launcher), "namespace launcher must be absolute");
  const args = ["--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv"];
  for (const runtime of ["/usr", "/bin", "/lib", "/lib64", "/nix"]) if (existsSync(runtime)) args.push("--ro-bind", runtime, runtime);
  for (const runtime of new Set([REPO_ROOT, PACKAGE_ROOT, realpathSync(path.join(REPO_ROOT, "node_modules"))])) args.push("--ro-bind", runtime, runtime);
@@ -54,8 +60,22 @@ export function runIsolatedTranscript(box: ReturnType<typeof transcriptFixture>,
  if (censusDirectory) args.push("--bind", censusDirectory, censusDirectory);
  else if (!pi.program.startsWith(`${REPO_ROOT}/`)) args.push("--ro-bind", pi.program, pi.program);
  for (const target of censusTargets) args.push("--ro-bind", target, target);
+ for (const file of readonlyFiles) args.push("--ro-bind", file.source, file.target);
  const env = { HOME: "/home/worker", TMPDIR: "/tmp", PATH: process.env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8", PI_CODING_AGENT_DIR: box.agent, PI_OFFLINE: "1", SEPIA_LANGUAGE: "en", SEPIA_FAKE_SCRIPT: path.join(box.agent, "script.json") };
  for (const [key, value] of Object.entries(env)) args.push("--setenv", key, value);
  args.push("--chdir", "/project", "--", pi.program, ...pi.args);
- return spawnSync(leaseHelper(), [box.vault, id, "bwrap", ...args], { encoding: "utf8", timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+ return { program: leaseHelper(), args: [box.vault, id, launcher, ...args] };
+}
+
+export function runIsolatedTranscript(box: ReturnType<typeof transcriptFixture>, id: string, prompt: string, censusDirectory?: string, censusTargets: string[] = []) {
+ const run = isolatedTranscriptLaunch(box, id, ["--mode", "json", "-p", "--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fake/main", prompt], censusDirectory, censusTargets);
+ return spawnSync(run.program, run.args, { encoding: "utf8", timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+}
+
+/** Expected package path inside a freshly extracted standalone worker home. */
+export function isolatedPackageRoot(box: ReturnType<typeof transcriptFixture>): string {
+ if (!LAUNCHER_CARRIES_THE_PACKAGE) return PACKAGE_ROOT;
+ const data = path.join(box.root, "package-query");
+ const host = packageUnderTest({ ...process.env, XDG_DATA_HOME: data });
+ return path.join("/home/worker/.local/share", path.relative(data, host));
 }

@@ -393,3 +393,59 @@ CLI/GUI/classifier/child broker integration remain open. R1's final independent
 review remains blocked, untouched by this separate review. Main and installation
 have not advanced; nothing was pushed. No real-provider or power-loss result is
 claimed, and the earlier whole-gate failures remain recorded above.
+
+## S1: owned native lifecycle and scoped CLI/GUI broker integration
+
+The internal [lifecycle contract](session-lifecycle.md) adds an owned namespace
+init, atomic pidfd, independent liveness/deadline and durable reservation to the
+private transcript lease. The CLI print and GUI ThreadChild/RPC tests share that
+owner through an unshipped adapter and use a synthetic Unix-socket model broker.
+The default carrier and GUI server have not enabled a production strict sandbox.
+
+Receipts are in `.scratch/hardening/session-lifecycle/`:
+
+- The initial native stub failed five new lifecycle tests. The model-binding stub
+  failed all seven unit tests before host exit/stop coupling was connected.
+- The design review rejected Go Pdeathsig across a new PID namespace. A dedicated
+  owner-only liveness pipe replaced it. Failed green-v2/v3 attempts exposed the
+  inherited proc namespace and missing owned-userns mount capabilities; their
+  logs remain available. No outer test confinement was weakened.
+- Initial implementation review independently reproduced EMFILE after reservation,
+  leaving a false dirty session before any worker existed. The green-v5 GUI and
+  census also failed because the adapter searched for bwrap with an empty PATH.
+  The fixes preallocate pipe and directory-sync handles and resolve the fixture
+  launcher to an absolute path. Existing markers remain untouched. Static close
+  atomicity and failed-signal cancellation observations were addressed too.
+- Green-v6 passed all carrier packages, types and 25 Node tests, with no failures
+  or skips, in 38.892 seconds (582 frozen source hashes unchanged). The final
+  native suite contains 30 top-level tests: the 12 transcript tests and 18 owned
+  lifecycle tests, including descriptor exhaustion at margins 2/3/4, injected
+  pre/post-spawn fsync errors, retryable rollback, owner death with a surviving
+  unrelated canary, detached descendants, undeclared inherited descriptors,
+  wait timeout, dirty refusal, cancellation during reservation and EOF exit 125
+  when pidfd signalling is unavailable.
+- The independent bounded corrective review passed eight targeted Go and five
+  Node cases in 13.6 seconds with all 13 overlaid source hashes unchanged. It
+  found no remaining High/Critical within this scope; the documentation review
+  also found no qualification overclaim. The requested route was gpt-6.2-sol/max;
+  a separate served-model ID was unavailable. Reports preserve the two original
+  High findings separately from the corrected static/minor refinements.
+- All 96 affected mutations were detected: 30 new lifecycle/model-binding cases
+  and 66 existing mutations around the changed files. All 5,307 aggregate anchors
+  occur once. The wrapper took 193.638 seconds; all 584 frozen source hashes
+  matched after restoration. Event revocation tests assert before the explicit
+  revoke call so that a missing exit/error/close binding cannot pass vacuously.
+- Final carrier Go packages and types passed again on the final snapshot. Six
+  targeted E2E tests passed with the existing standalone binary SHA-256
+  `fce002b59901722e328d7fb659cdfd4b615b87159a770b1ceb569304e5c9866a`
+  under pinned-entry decoys, including actual CLI and GUI broker requests and
+  transcript resume. Sources and binary remained unchanged; the combined wrapper
+  took 39.602 seconds. This checks the existing pi runtime with current host/test
+  source and freshly compiled native helpers, not a rebuilt released GUI/owner.
+
+No new full standalone gate, real-provider test, power-loss proof, cgroup/resource
+qualification, production syscall policy, full final-descriptor/mount-policy
+qualification, interactive TUI, classifier/granted-child broker path or packaged
+strict-launch activation is claimed. The earlier real-provider quota limitation
+and whole-gate failures remain recorded. R1's service-filtered final review was
+neither retried nor treated as passed. Main, installation and remote are unchanged.

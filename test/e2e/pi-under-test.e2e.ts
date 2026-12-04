@@ -17,7 +17,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
 import { createSandbox, pathBehindTheDecoy, Session } from "./harness.ts";
 
 describe("the pi a session of the suite starts", () => {
@@ -45,6 +45,8 @@ describe("the pi a session of the suite starts", () => {
 			"--mode rpc --no-session --model fake/main",
 			"--model fake/main --no-session",
 			"--mode json -p --session /session/current.jsonl --session-dir /session --model fake/main census",
+			...(LAUNCHER_CARRIES_THE_PACKAGE ? ["self path"] : []),
+			"--mode rpc --no-mcp --session /session/current.jsonl --session-dir /session --model fake/main",
 		]);
 	});
 

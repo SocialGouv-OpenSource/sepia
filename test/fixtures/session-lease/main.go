@@ -1,12 +1,17 @@
-// Test-only adapter: hold a transcript lease until the namespace launcher exits.
-// This is not the product lifecycle owner (no restart/recovery or crash fencing).
+// Test-only adapter from the scripted CLI/GUI fixtures into the native lifecycle owner.
+// Production policy selection and entry-point activation remain separate gates.
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"sepia/carrier/sessiond"
+	"syscall"
+	"time"
 )
 
 func run() error {
@@ -37,12 +42,31 @@ func run() error {
 	mounted := append([]string{}, args[:at]...)
 	mounted = append(mounted, "--bind-fd", "3", sessiond.GuestDirectory)
 	mounted = append(mounted, args[at:]...)
-	command := exec.Command(os.Args[3], mounted...)
-	command.ExtraFiles = []*os.File{data}
-	command.Stdin = os.Stdin
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	return command.Run()
+	launcher, err := exec.LookPath(os.Args[3])
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Init: filepath.Join(filepath.Dir(self), "init"), Program: launcher, Args: mounted, Files: []*os.File{data}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: time.Minute})
+	if err != nil {
+		return err
+	}
+	ended, err := worker.Wait(context.Background())
+	if err != nil {
+		return err
+	}
+	if ended.Err != nil {
+		return ended.Err
+	}
+	if ended.Code != 0 && !ended.Stopped {
+		return fmt.Errorf("worker exit %d", ended.Code)
+	}
+	return nil
 }
 func main() {
 	if err := run(); err != nil {

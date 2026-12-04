@@ -3546,6 +3546,22 @@ surviving worker. Only new entries have modes normalized; never chmod unsafe
 existing state. Real-pi resume/corrupt-tail tests and the launcher census exercise
 the test adapter, not an enabled product sandbox. R1 review remains blocked.
 
+The internal Linux amd64 lifecycle owner (`docs/session-lifecycle.md`) now reserves
+control/active before launching trusted namespace init with an atomic pidfd. Reserve
+pipe and directory-sync FDs before creating that marker. Known-no-child rollback
+can return both an error and a Worker for RetryCleanup; never discard that handle.
+Only verified init reap permits cleanup, and post-unlink sync failure retains flock.
+Stop closes liveness as well as signalling pidfd; Go's Pdeathsig PPID check is not
+valid across CLONE_NEWPID. Keep lease consumption/close under one mutex. The init
+needs its own proc mount and only owned-userns capabilities; the inner prepared
+launcher must enforce the actual worker policy and drop worker capabilities.
+
+The test adapter connects real CLI print and GUI RPC to the native owner and scoped
+synthetic broker. Host-issued ThreadChild model authority revokes before stop and
+on exit/error/close. This is not default product activation or provider settlement.
+The packaged launcher, policy/FD/resource/filesystem qualification, classifier,
+granted children, interactive terminal and R1 gates remain open.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

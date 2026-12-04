@@ -9,6 +9,7 @@ identity is independent of pi's editable JSONL header. The layout is:
 
 ```
 vault/<identity>/control/owner.lock   # trusted controller, never mounted
+vault/<identity>/control/active       # durable owned-run marker, never mounted
 vault/<identity>/data/current.jsonl # pi's only selected transcript
 ```
 
@@ -40,11 +41,12 @@ selected directory from path redirection; it does not authorize reacquisition fr
 a replaced vault. A filesystem/mount qualification contract is still required.
 
 The lifecycle owner must stop and reap the old worker and all descendants before
-closing or reacquiring the lease. A controller crash can release flock while its
-worker survives. Never use successful lock acquisition as evidence that such a
-worker has ended. The helper is not a generation fence, journal owner or process
-supervisor, and must not be used to activate R1 by itself. Worker JSONL cannot mint
-an identity, grants, workspace selection or command authority.
+closing or reacquiring the lease. Flock success alone is never that evidence.
+The internal [owned lifecycle](session-lifecycle.md) now reserves a durable active
+marker, supervises namespace init and refuses dirty reopen after a controller crash.
+Close refuses a running lease, and verified cleanup consumes it atomically. The
+lease alone is not a generation fence or command journal and cannot activate R1.
+Worker JSONL cannot mint identity, grants, workspace selection or command authority.
 
 The data tree is mutable worker content. R0 remains the sole transcript writer;
 this Go package never reads, rewrites, repairs or forks JSONL. It is not a general
@@ -54,8 +56,8 @@ selection, workspace mapping, quota and user-facing resume controls remain open.
 ## Integration evidence and remaining gates
 
 `test/fixtures/session-lease/main.go` is a test-only adapter which retains the lease
-while bubblewrap runs and waits for that child before normal close. It is not
-packaged and has no crash recovery or production cancellation contract.
+through the native owned lifecycle and waits for its namespace init before normal
+cleanup. It is not packaged and has no automatic dirty-session recovery.
 `test/e2e/isolated-transcript.ts` runs `piStart` with synthetic settings and a fake
 provider inside namespaces, with fresh HOME and environment, capabilities dropped,
 no-new-privileges, no external network, private temporary state and read-only
@@ -72,7 +74,7 @@ turn the named tests red; results and failed attempts belong in
 [the evidence receipt](hardening-evidence.md).
 
 Strict activation still needs the actual controller launch/cancellation/restart
-owner, worker syscall policy, filtered inherited descriptors, qualified runtime and
+integration, worker syscall policy, final descriptor qualification, qualified runtime and
 filesystem provisioning, workspace policy projection, provider-broker wiring,
 CLI/GUI/classifier/child regression gates and R1's independent corrective review.
 No host workspace mount, permission bypass or fallback is enabled by this helper.

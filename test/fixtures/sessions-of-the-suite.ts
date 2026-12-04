@@ -1,7 +1,7 @@
 /**
  * One start of pi by each way the end-to-end suite has: to its end outside a session, in print
  * mode, over RPC and on a terminal, in a process of its own, so that the pi under test is the
- * one the environment of this process names. Prints `ran` when the five have ended.
+ * one the environment of this process names. Prints `ran` when the six have ended.
  */
 import { runHeadless, runSession, runToItsEnd } from "../e2e/harness.ts";
 import { startTerminal } from "../e2e/terminal.ts";
@@ -16,4 +16,11 @@ terminal.close();
 const { runIsolatedTranscript, transcriptFixture } = await import("../e2e/isolated-transcript.ts");
 const isolated = runIsolatedTranscript(transcriptFixture(), "census_session_01", "census", process.env.SEPIA_LEASE_CENSUS_DIRECTORY, JSON.parse(process.env.SEPIA_LEASE_CENSUS_TARGETS ?? "[]") as string[]);
 if (isolated.status !== 0) throw new Error(isolated.stderr);
+const { isolatedTranscriptLaunch, isolatedPackageRoot } = await import("../e2e/isolated-transcript.ts");
+const { ThreadChild } = await import("../../gui/child.ts");
+const guiBox = transcriptFixture();
+const packageRoot = isolatedPackageRoot(guiBox);
+const ended = Promise.withResolvers<void>();
+const gui = new ThreadChild({ launch: args => isolatedTranscriptLaunch(guiBox, "census_session_02", [...args, "--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fake/main"], process.env.SEPIA_LEASE_CENSUS_DIRECTORY, JSON.parse(process.env.SEPIA_LEASE_CENSUS_TARGETS ?? "[]") as string[]), cwd: guiBox.project, env: {}, emit: record => { if (record.type === "agent_end") ended.resolve(); } });
+try { await gui.trust(packageRoot); await gui.command({ type: "prompt", message: "census GUI" }); await ended.promise; } finally { await gui.stop(); }
 console.log("ran");

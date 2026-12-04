@@ -16,6 +16,7 @@ import (
 
 var ErrUnsafe = errors.New("unsafe session vault")
 var ErrBusy = errors.New("session already owned")
+var ErrRecovery = errors.New("session lifecycle requires reconciliation")
 var ErrClosed = errors.New("session lease closed")
 
 const GuestDirectory = "/session"
@@ -28,9 +29,11 @@ const pathOnly = 0x200000 // Linux O_PATH: inspect before opening a possible dev
 // Neither flock nor Close revokes an already exported directory descriptor/mount.
 // This is not a process supervisor, generation fence or command journal.
 type TranscriptLease struct {
-	mu   sync.Mutex
-	data *os.File
-	lock *os.File
+	mu      sync.Mutex
+	data    *os.File
+	lock    *os.File
+	control *os.Root
+	running bool
 }
 
 // OpenTranscript opens one controller-chosen identity (not a transcript header).
@@ -62,7 +65,12 @@ func OpenTranscript(vault, id string) (_ *TranscriptLease, result error) {
 	if err != nil {
 		return nil, err
 	}
-	defer control.Close()
+	keepControl := false
+	defer func() {
+		if !keepControl {
+			control.Close()
+		}
+	}()
 	lock, err := lockFile(control)
 	if err != nil {
 		return nil, err
@@ -72,6 +80,11 @@ func OpenTranscript(vault, id string) (_ *TranscriptLease, result error) {
 			lock.Close()
 		}
 	}()
+	if _, e := control.Lstat("active"); e == nil {
+		return nil, ErrRecovery
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return nil, unsafe(e)
+	}
 	dataRoot, err := directory(session, "data")
 	if err != nil {
 		return nil, err
@@ -90,7 +103,8 @@ func OpenTranscript(vault, id string) (_ *TranscriptLease, result error) {
 		data.Close()
 		return nil, unsafe(err)
 	}
-	return &TranscriptLease{data: data, lock: lock}, nil
+	keepControl = true
+	return &TranscriptLease{data: data, lock: lock, control: control}, nil
 }
 
 func validID(id string) bool {
@@ -235,10 +249,17 @@ func (l *TranscriptLease) Data() (*os.File, error) {
 func (l *TranscriptLease) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.closeLocked()
+}
+
+func (l *TranscriptLease) closeLocked() error {
 	if l.data == nil {
 		return nil
 	}
-	err := errors.Join(l.data.Close(), l.lock.Close())
+	if l.running {
+		return ErrBusy
+	}
+	err := errors.Join(l.data.Close(), l.lock.Close(), l.control.Close())
 	l.data, l.lock = nil, nil
 	return err
 }

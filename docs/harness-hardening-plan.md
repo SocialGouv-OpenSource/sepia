@@ -4,7 +4,9 @@ Date: 2026-12-04. Implementation authorized and started, based on [the gap audit
 
 The independent S1 transcript-binding lot now supplies a private data-directory lease and
 real-pi namespace resume evidence; see [its contract](session-transcript-binding.md).
-This closes a component proof only: fork mapping, lifecycle ownership, filesystem
+The internal owned lifecycle now adds namespace-init supervision and real CLI/GUI
+synthetic-broker checks; see [its contract](session-lifecycle.md).
+This closes component proofs only: fork mapping, production lifecycle integration, filesystem
 qualification and product activation remain open. It does not unblock R1 review.
 
 ## Release objective and boundaries

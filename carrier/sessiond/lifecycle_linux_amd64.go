@@ -1,0 +1,353 @@
+//go:build linux && amd64
+
+package sessiond
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
+var ErrCleanup = errors.New("session cleanup not confirmed")
+
+// WorkerSpec is supplied only by trusted control code. Init and Program must be
+// immutable qualified executables. Program constructs the inner worker sandbox;
+// this lifecycle boundary is NOT a mount, credential, network or syscall policy.
+// Files are the exact descriptors delegated to that prepared program at fd 3+.
+// No environment is inherited. Stdio are files, never blocking Go copy callbacks.
+type WorkerSpec struct {
+	Init, Program         string
+	Args                  []string
+	Files                 []*os.File
+	Stdin, Stdout, Stderr *os.File
+	Limit                 time.Duration
+}
+
+type Exit struct {
+	Code    int
+	Stopped bool
+	Err     error
+}
+
+type Worker struct {
+	mu        sync.Mutex
+	lease     *TranscriptLease
+	marker    *os.File
+	directory *os.File
+	owner     *os.File
+	pidfd     int
+	done      chan struct{}
+	result    Exit
+	reaped    bool
+	cleaned   bool
+	syncState func(*os.Root) error
+}
+
+// StartWorker consumes the lease after creating its dirty marker. On a failed
+// start, a non-nil Worker with an error retains ownership for RetryCleanup; no
+// child was started and Done is already closed. Earlier allocation failures leave
+// the idle lease with its caller. A
+// crash leaves that marker for explicit reconciliation; no automatic recovery or
+// command replay is provided. A running lease cannot be closed by its caller.
+func StartWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec) (*Worker, error) {
+	return startWorker(ctx, lease, spec, (*os.File).Sync)
+}
+
+func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, syncFile func(*os.File) error) (*Worker, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if lease == nil || !validSpec(spec) {
+		return nil, ErrUnsafe
+	}
+	// Snapshot the controller's argument/file tables before handing them to init.
+	spec.Args = append([]string{}, spec.Args...)
+	spec.Files = append([]*os.File{}, spec.Files...)
+	lease.mu.Lock()
+	if lease.data == nil {
+		lease.mu.Unlock()
+		return nil, ErrClosed
+	}
+	if lease.running {
+		lease.mu.Unlock()
+		return nil, ErrBusy
+	}
+	// Reserve every persistent descriptor before mutating session state. In
+	// particular, directory fsync must not allocate another FD after the marker.
+	read, write, err := os.Pipe()
+	if err != nil {
+		lease.mu.Unlock()
+		return nil, err
+	}
+	directory, err := lease.control.Open(".")
+	if err != nil {
+		read.Close()
+		write.Close()
+		lease.mu.Unlock()
+		return nil, err
+	}
+	marker, err := lease.control.OpenFile("active", os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		read.Close()
+		write.Close()
+		directory.Close()
+		lease.mu.Unlock()
+		if errors.Is(err, os.ErrExist) {
+			return nil, errors.Join(ErrRecovery, err)
+		}
+		return nil, err
+	}
+	lease.running = true
+	w := &Worker{lease: lease, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
+	err = marker.Chmod(0600)
+	if err == nil {
+		_, err = marker.WriteString("1\n")
+	}
+	if err == nil {
+		err = syncFile(marker)
+	}
+	if err == nil {
+		err = w.syncState(lease.control)
+	}
+	lease.mu.Unlock()
+	failedStart := func(cause error) (*Worker, error) {
+		read.Close()
+		write.Close()
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		// No successfully started init exists. Roll back only our own marker,
+		// under the flock. A failed rollback keeps a retryable ownership handle.
+		w.reaped = true
+		cleanup := w.cleanup()
+		w.result = Exit{Code: -1, Err: cleanup}
+		close(w.done)
+		if cleanup != nil {
+			return w, errors.Join(cause, cleanup)
+		}
+		return nil, cause
+	}
+	if err != nil {
+		return failedStart(err)
+	}
+	args := []string{strconv.FormatInt(spec.Limit.Milliseconds(), 10), strconv.Itoa(len(spec.Files)), spec.Program}
+	args = append(args, spec.Args...)
+	command := exec.Command(spec.Init, args...)
+	command.Env = []string{}
+	command.Dir = "/"
+	command.Stdin = spec.Stdin
+	command.Stdout = spec.Stdout
+	command.Stderr = spec.Stderr
+	command.ExtraFiles = append([]*os.File{read}, spec.Files...)
+	// The pidfd is acquired atomically with clone, never by a child-reported PID.
+	// Pdeathsig cannot be used here: Go's parent-PID check crosses CLONE_NEWPID.
+	command.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS, PidFD: &w.pidfd,
+		UidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+		GidMappings:                []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+		GidMappingsEnableSetgroups: false,
+	}
+	if err := ctx.Err(); err != nil {
+		return failedStart(err)
+	}
+	if err := command.Start(); err != nil {
+		// os/exec reaps a child whose exec failed; no init program ran.
+		return failedStart(err)
+	}
+	read.Close()
+	if w.pidfd < 0 { // Required capability absent: do not advertise a live handle.
+		write.Close()
+	}
+	go func() {
+		err := command.Wait()
+		w.mu.Lock()
+		if w.pidfd >= 0 {
+			syscall.Close(w.pidfd)
+			w.pidfd = -1
+		}
+		w.owner.Close()
+		// ExitError is a verified reap too. A missing ProcessState is not.
+		w.reaped = command.ProcessState != nil
+		if w.reaped {
+			w.result.Code = command.ProcessState.ExitCode()
+			w.result.Err = w.cleanup()
+		} else {
+			w.result.Err = errors.Join(ErrCleanup, err)
+		}
+		close(w.done)
+		w.mu.Unlock()
+	}()
+	go func() {
+		select {
+		case <-ctx.Done():
+			w.Stop()
+		case <-w.done:
+		}
+	}()
+	return w, nil
+}
+
+func validSpec(s WorkerSpec) bool {
+	if !filepath.IsAbs(s.Init) || !filepath.IsAbs(s.Program) || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Files) > 16 || len(s.Args) > 4096 {
+		return false
+	}
+	size := len(s.Init) + len(s.Program)
+	if size > 128<<10 {
+		return false
+	}
+	for _, a := range s.Args {
+		size += len(a)
+		if size > 128<<10 {
+			return false
+		}
+	}
+	for _, f := range s.Files {
+		if f == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Stop closes the dedicated liveness pipe and signals only the atomically
+// acquired pidfd of this namespace init. The
+// successful signal is not cleanup evidence: callers must still wait for reap.
+func (w *Worker) Stop() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.reaped {
+		return nil
+	}
+	w.result.Stopped = true
+	w.owner.Close() // EOF also requests teardown if pidfd signalling fails.
+	if w.pidfd < 0 {
+		return ErrCleanup
+	}
+	_, _, e := syscall.RawSyscall6(424, uintptr(w.pidfd), uintptr(syscall.SIGKILL), 0, 0, 0, 0) // pidfd_send_signal, linux amd64
+	if e != 0 && e != syscall.ESRCH {
+		return e
+	}
+	return nil
+}
+func (w *Worker) Done() <-chan struct{} { return w.done }
+func (w *Worker) Wait(ctx context.Context) (Exit, error) {
+	select {
+	case <-w.done:
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.result, nil
+	case <-ctx.Done():
+		return Exit{}, errors.Join(ErrCleanup, ctx.Err())
+	}
+}
+
+// RetryCleanup can only act after a verified reap. A failed unlink/sync retains
+// the flock; an absent marker must still be followed by a directory sync.
+func (w *Worker) RetryCleanup() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err := w.cleanup()
+	w.result.Err = err
+	return err
+}
+func (w *Worker) cleanup() error {
+	if w.cleaned {
+		return nil
+	}
+	if !w.reaped {
+		return ErrCleanup
+	}
+	l := w.lease
+	l.mu.Lock()
+	info, err := l.control.Lstat("active")
+	if err == nil {
+		held, e := w.marker.Stat()
+		if e != nil || !os.SameFile(info, held) {
+			l.mu.Unlock()
+			return errors.Join(ErrCleanup, e)
+		}
+		err = l.control.Remove("active")
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		l.mu.Unlock()
+		return errors.Join(ErrCleanup, err)
+	}
+	if err := w.syncState(l.control); err != nil {
+		l.mu.Unlock()
+		return errors.Join(ErrCleanup, err)
+	}
+	w.marker.Close()
+	w.directory.Close()
+	l.running = false
+	err = l.closeLocked()
+	l.mu.Unlock()
+	w.cleaned = true
+	if err != nil {
+		return errors.Join(ErrCleanup, err)
+	}
+	return nil
+}
+
+// Init is the immutable trusted namespace init, entered only by cmd/session-init.
+// The lifetime pipe at fd3 is never delegated. EOF is authoritative even when the
+// owner dies before startup. Every other inherited FD becomes close-on-exec.
+func Init(args []string) int {
+	if os.Getpid() != 1 || len(args) < 3 {
+		return 126
+	}
+	milliseconds, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil || milliseconds < 1 || milliseconds > 86_400_000 {
+		return 126
+	}
+	count, err := strconv.Atoi(args[1])
+	if err != nil || count < 0 || count > 16 || !filepath.IsAbs(args[2]) {
+		return 126
+	}
+	_, _, errno := syscall.RawSyscall(436, 3, ^uintptr(0), 4) // close_range(3, UINT_MAX, CLOSE_RANGE_CLOEXEC)
+	if errno != 0 {
+		return 126
+	}
+	owner := os.NewFile(3, "lifetime")
+	info, err := owner.Stat()
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		return 126
+	}
+	timer := time.AfterFunc(time.Duration(milliseconds)*time.Millisecond, func() { os.Exit(124) })
+	defer timer.Stop()
+	go func() { var b [1]byte; _, _ = owner.Read(b[:]); os.Exit(125) }()
+	// Init is root only in its newly owned user namespace, so exec retains the
+	// capability to mount its own proc. The inner launcher drops worker caps.
+	// The launcher must see proc for this PID namespace, never the caller's.
+	if syscall.Mount("", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, "") != nil {
+		return 126
+	}
+	if syscall.Mount("proc", "/proc", "proc", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "") != nil {
+		return 126
+	}
+	command := exec.Command(args[2], args[3:]...)
+	command.Env = []string{}
+	command.Dir = "/"
+	command.Stdin = os.Stdin
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	for i := 0; i < count; i++ {
+		command.ExtraFiles = append(command.ExtraFiles, os.NewFile(uintptr(4+i), fmt.Sprintf("assigned-%d", i)))
+	}
+	if err := command.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			if c := exit.ExitCode(); c >= 0 {
+				return c
+			}
+			return 128 + int(exit.Sys().(syscall.WaitStatus).Signal())
+		}
+		return 126
+	}
+	return 0
+}
