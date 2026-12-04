@@ -15,6 +15,6 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true
   },
-  "include": ["extensions/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "gui/**/*.ts"],
+  "include": ["extensions/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "gui/**/*.ts", "supervisor/**/*.ts"],
   "exclude": ["node_modules", ".repos", ".scratch"]
 }

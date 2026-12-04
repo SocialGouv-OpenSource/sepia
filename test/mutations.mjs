@@ -1,4 +1,5 @@
 import { mutations as harnessOrderMutations } from "./mutations-harness-order.mjs";
+import { mutations as modelChannelMutations } from "./mutations-model-channel.mjs";
 import { mutations as sandboxWorkspaceMutations } from "./mutations-sandbox-workspace.mjs";
 import { mutations as sessionDurabilityMutations } from "./mutations-session-durability.mjs";
 import { mutations as grantsFinalMutations } from "./mutations-grants-final.mjs";
@@ -59,6 +60,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...harnessOrderMutations,
+	...modelChannelMutations,
 	...sandboxWorkspaceMutations,
 	...sessionDurabilityMutations,
 	...u3IntegrationMutations,
