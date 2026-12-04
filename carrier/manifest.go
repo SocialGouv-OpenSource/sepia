@@ -56,13 +56,13 @@ type Manifest struct {
 func parseManifest(raw []byte) (*Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("the manifest is not JSON: %w", err)
+		return nil, storeCause("manifestJSON", err, err)
 	}
 	if m.Format != 1 {
-		return nil, fmt.Errorf("manifest format %d is not known", m.Format)
+		return nil, storeError("manifestFormat", m.Format)
 	}
 	if m.PieceSize <= 0 {
-		return nil, fmt.Errorf("the manifest has a piece of %d bytes", m.PieceSize)
+		return nil, storeError("manifestPiece", m.PieceSize)
 	}
 	sum := sha256.Sum256(raw)
 	m.id = hex.EncodeToString(sum[:])
@@ -70,37 +70,37 @@ func parseManifest(raw []byte) (*Manifest, error) {
 	m.children = map[string][]string{"": nil}
 	for i := range m.Entries {
 		e := &m.Entries[i]
-		if problem := badName(e.Path); problem != "" {
-			return nil, fmt.Errorf("manifest entry %q: a name %s", e.Path, problem)
+		if problem := badName(e.Path); problem != nil {
+			return nil, storeCause("manifestName", problem, fmt.Sprintf("%q", e.Path), problem)
 		}
 		if e.Path == manifestName {
-			return nil, fmt.Errorf("manifest entry %q: the name is the manifest's own", e.Path)
+			return nil, storeError("manifestOwn", fmt.Sprintf("%q", e.Path))
 		}
 		if _, twice := m.byPath[e.Path]; twice {
-			return nil, fmt.Errorf("manifest entry %q: listed twice", e.Path)
+			return nil, storeError("manifestTwice", fmt.Sprintf("%q", e.Path))
 		}
 		switch e.Kind {
 		case kindFile:
 			if e.Mode != "0444" && e.Mode != "0555" {
-				return nil, fmt.Errorf("manifest entry %q: a file is 0444 or 0555", e.Path)
+				return nil, storeError("manifestFileMode", fmt.Sprintf("%q", e.Path))
 			}
 			if e.Size < 0 || len(e.Pieces) != piecesOf(e.Size, m.PieceSize) {
-				return nil, fmt.Errorf("manifest entry %q: %d bytes are %d pieces of %d, not the %d it lists", e.Path, e.Size, piecesOf(e.Size, m.PieceSize), m.PieceSize, len(e.Pieces))
+				return nil, storeError("manifestPieces", fmt.Sprintf("%q", e.Path), e.Size, piecesOf(e.Size, m.PieceSize), m.PieceSize, len(e.Pieces))
 			}
 			for _, piece := range e.Pieces {
 				if len(piece) != 64 {
-					return nil, fmt.Errorf("manifest entry %q: a piece is not a sha256", e.Path)
+					return nil, storeError("manifestSHA", fmt.Sprintf("%q", e.Path))
 				}
 			}
 		case kindDir:
 			if e.Mode != "0555" {
-				return nil, fmt.Errorf("manifest entry %q: a folder is 0555", e.Path)
+				return nil, storeError("manifestDirMode", fmt.Sprintf("%q", e.Path))
 			}
 			m.children[e.Path] = nil
 		case kindLink:
-			return nil, fmt.Errorf("manifest entry %q: a link, and a store holds files and folders only", e.Path)
+			return nil, storeError("manifestLink", fmt.Sprintf("%q", e.Path))
 		default:
-			return nil, fmt.Errorf("manifest entry %q: kind %q is not known", e.Path, e.Kind)
+			return nil, storeError("manifestKind", fmt.Sprintf("%q", e.Path), fmt.Sprintf("%q", e.Kind))
 		}
 		m.byPath[e.Path] = e
 	}
@@ -111,7 +111,7 @@ func parseManifest(raw []byte) (*Manifest, error) {
 		if parent == "." {
 			parent = ""
 		} else if p, ok := m.byPath[parent]; !ok || p.Kind != kindDir {
-			return nil, fmt.Errorf("manifest entry %q: %q is no folder of the manifest", e.Path, parent)
+			return nil, storeError("manifestParent", fmt.Sprintf("%q", e.Path), fmt.Sprintf("%q", parent))
 		}
 		m.children[parent] = append(m.children[parent], path.Base(e.Path))
 	}
@@ -126,24 +126,24 @@ func piecesOf(size, pieceSize int64) int {
 	return int((size + pieceSize - 1) / pieceSize)
 }
 
-// badName says why a path of an archive or of a manifest is refused, or "".
-func badName(name string) string {
+// badName says why a path of an archive or of a manifest is refused, or nil.
+func badName(name string) error {
 	switch {
 	case name == "":
-		return "that is empty"
+		return storeError("nameEmpty")
 	case strings.HasPrefix(name, "/"):
-		return "that is absolute"
+		return storeError("nameAbsolute")
 	case strings.ContainsRune(name, 0):
-		return "that holds a NUL"
+		return storeError("nameNUL")
 	case path.Clean(name) != name:
-		return "that is not in its simplest form (\".\", \"..\", a doubled or trailing slash)"
+		return storeError("nameUnclean")
 	}
 	for _, part := range strings.Split(name, "/") {
 		if part == ".." || part == "." {
-			return "that holds \"..\" or \".\""
+			return storeError("nameDot")
 		}
 	}
-	return ""
+	return nil
 }
 
 func (e *Entry) perm() uint32 {

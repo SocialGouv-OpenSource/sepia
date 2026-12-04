@@ -25,9 +25,15 @@ import (
 	"syscall"
 )
 
-type problem struct{ path, what string }
+type problem struct {
+	path string
+	what error
+}
 
-func (p problem) String() string { return fmt.Sprintf("%q: %s", p.path, p.what) }
+func (p problem) message() error {
+	return storeCause("problem", p.what, fmt.Sprintf("%q", p.path), p.what)
+}
+func (p problem) String() string { return p.message().Error() }
 
 const specialBits = fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
 
@@ -46,26 +52,26 @@ func kindOf(mode fs.FileMode) string {
 // verifyStore says what of the store at dir is not as the manifest has it. No problem: the store holds.
 func verifyStore(dir string, m *Manifest, raw []byte) []problem {
 	var problems []problem
-	add := func(path, what string) { problems = append(problems, problem{path, what}) }
+	add := func(path string, what error) { problems = append(problems, problem{path, what}) }
 
 	// The store itself: a folder, not a link to one.
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return []problem{{dir, "the store cannot be reached: " + err.Error()}}
+		return []problem{{dir, storeCause("unreachable", err, err)}}
 	}
 	if !info.IsDir() {
-		return []problem{{dir, "the store is a " + kindOf(info.Mode()) + ", not a folder"}}
+		return []problem{{dir, storeError("notFolder", modeDescription(info.Mode()))}}
 	}
 	if perm := info.Mode() & (fs.ModePerm | specialBits); perm != 0o555 {
-		add(dir, fmt.Sprintf("the store has mode %04o, not 0555", perm))
+		add(dir, storeError("rootMode", fmt.Sprintf("%04o", perm)))
 	}
 
 	// Its copy of the manifest is the manifest of this binary.
 	copyPath := filepath.Join(dir, manifestName)
 	if held, err := readNoFollow(copyPath, int64(len(raw))+1); err != nil {
-		add(manifestName, "cannot be read: "+err.Error())
+		add(manifestName, storeCause("unreadable", err, err))
 	} else if string(held) != string(raw) {
-		add(manifestName, "is not the manifest of this binary")
+		add(manifestName, storeError("otherManifest"))
 	}
 
 	// Every folder holds the names the manifest gives it, and no other.
@@ -89,7 +95,7 @@ func verifyStore(dir string, m *Manifest, raw []byte) []problem {
 		}
 		for _, item := range found {
 			if !expected[item.Name()] {
-				add(filepath.Join(folder, item.Name()), "not in the manifest (a "+kindOf(item.Type())+")")
+				add(filepath.Join(folder, item.Name()), storeError("unlisted", modeDescription(item.Type())))
 			}
 		}
 	}
@@ -102,32 +108,32 @@ func verifyStore(dir string, m *Manifest, raw []byte) []problem {
 		info, err := os.Lstat(full)
 		if err != nil {
 			if os.IsNotExist(err) {
-				add(entry.Path, "missing")
+				add(entry.Path, storeCause("missing", err))
 			} else {
-				add(entry.Path, "cannot be looked at: "+err.Error())
+				add(entry.Path, storeCause("uninspectable", err, err))
 			}
 			continue
 		}
 		want := map[string]string{kindFile: "file", kindDir: "folder"}[entry.Kind]
 		if got := kindOf(info.Mode()); got != want {
-			detail := ""
+			var detail any = ""
 			if got == "link" {
 				if target, err := os.Readlink(full); err == nil {
-					detail = fmt.Sprintf(" to %q", target)
+					detail = storeError("linkTarget", fmt.Sprintf("%q", target))
 				}
 			}
-			add(entry.Path, "is a "+got+detail+", the manifest says a "+want)
+			add(entry.Path, storeError("wrongKind", modeDescription(info.Mode()), detail, storeKind(want)))
 			continue
 		}
 		if perm := info.Mode() & (fs.ModePerm | specialBits); uint32(perm) != entry.perm() {
-			add(entry.Path, fmt.Sprintf("has mode %04o, the manifest says %s", perm, entry.Mode))
+			add(entry.Path, storeError("mode", fmt.Sprintf("%04o", perm), entry.Mode))
 		}
 		if info.ModTime().Unix() != m.Mtime {
-			add(entry.Path, fmt.Sprintf("was modified at %s, extraction gave it %d", info.ModTime().UTC().Format("2006-01-02T15:04:05Z"), m.Mtime))
+			add(entry.Path, storeError("mtime", info.ModTime().UTC().Format("2006-01-02T15:04:05Z"), m.Mtime))
 		}
 		if entry.Kind == kindFile {
 			if info.Size() != entry.Size {
-				add(entry.Path, fmt.Sprintf("holds %d bytes, the manifest says %d", info.Size(), entry.Size))
+				add(entry.Path, storeError("size", info.Size(), entry.Size))
 				continue
 			}
 			toHash = append(toHash, entry)
@@ -182,17 +188,17 @@ func hashPieces(dir string, entries []*Entry, pieceSize int64, workers int) []pr
 			hash := sha256.New()
 			for job := range queue {
 				hash.Reset()
-				what := ""
+				var what error
 				if err := hashPiece(filepath.Join(dir, job.entry.Path), job.offset, job.size, hash, buffer); err != nil {
-					what = "cannot be read: " + err.Error()
+					what = storeCause("unreadable", err, err)
 				} else if hex.EncodeToString(hash.Sum(nil)) != job.entry.Pieces[job.index] {
 					if job.size == job.entry.Size {
-						what = "its content is not the manifest's (sha256 differs)"
+						what = storeError("hash")
 					} else {
-						what = fmt.Sprintf("its piece %d, at byte %d, is not the manifest's", job.index, job.offset)
+						what = storeError("pieceHash", job.index, job.offset)
 					}
 				}
-				if what != "" {
+				if what != nil {
 					mu.Lock()
 					problems = append(problems, problem{job.entry.Path, what})
 					mu.Unlock()
@@ -222,7 +228,7 @@ func openNoFollow(path string) (*os.File, error) {
 	}
 	info, err := file.Stat()
 	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("a %s, not a file", kindOf(info.Mode()))
+		err = storeError("notFile", modeDescription(info.Mode()))
 	}
 	if err != nil {
 		file.Close()

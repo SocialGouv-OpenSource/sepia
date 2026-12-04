@@ -91,7 +91,7 @@ func main() {
 		end(err)
 	}
 	for _, warning := range startDefaults(data, os.Environ(), store) {
-		fmt.Fprintln(os.Stderr, "sepia: "+warning)
+		fmt.Fprintln(os.Stderr, "sepia: "+warning.Error())
 	}
 	if err := run(chosen, data, store, manifest, hold, gui); err != nil {
 		if guiCommand(chosen) {
@@ -127,24 +127,22 @@ func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data st
 
 // refusal says what of the store is not as this binary made it, and starts nothing.
 func refusal(store string, problems []problem, starts string) error {
-	var said strings.Builder
-	fmt.Fprint(&said, instance.ProcessText("carrier.storeInvalid", map[string]any{"value1": store, "value2": starts}))
-	said.WriteString(instance.ProcessText("carrier.removeStore", nil))
+	var said error = storeError("join", instance.Error("carrier.storeInvalid", map[string]any{"value1": store, "value2": startDescription(starts)}), instance.Error("carrier.removeStore", nil))
 	for i, p := range problems {
 		if i == 20 {
-			fmt.Fprint(&said, instance.ProcessText("carrier.moreProblems", map[string]any{"value1": len(problems) - 20}))
+			said = storeCause("join", said, said, instance.Error("carrier.moreProblems", map[string]any{"value1": len(problems) - 20}))
 			break
 		}
-		said.WriteString("\n  " + p.String())
+		said = storeCause("join", errors.Join(said, p.what), said, storeError("problemLine", p.message()))
 	}
-	return failed(65, said.String())
+	return failed(65, said)
 }
 
 // end stops with the status a failure carries.
 func end(err error) {
 	var ending *exitError
 	if errors.As(err, &ending) {
-		stop(ending.code, ending.message)
+		stop(ending.code, ending.Error())
 	}
 	stop(70, err.Error())
 }
@@ -190,20 +188,7 @@ func self(words []string) int {
 			return 70
 		}
 		store := storeDir(data, manifest.id)
-		problems := verifyStore(store, manifest, manifestRaw)
-		if len(problems) > 0 {
-			fmt.Print(instance.ProcessText("carrier.storeDoesNotHold", map[string]any{"value1": store}))
-			for i, p := range problems {
-				if i == 20 {
-					fmt.Print(instance.ProcessText("carrier.moreLines", map[string]any{"value1": len(problems) - 20}))
-					break
-				}
-				fmt.Println("  " + p.String())
-			}
-			return 1
-		}
-		fmt.Print(instance.ProcessText("carrier.storeHolds", map[string]any{"value1": store, "value2": len(manifest.Entries)}))
-		return 0
+		return verifySelf(store, manifest, manifestRaw)
 	case "gc":
 		data, err := instance.DataRoot()
 		if err != nil {
@@ -236,6 +221,24 @@ func self(words []string) int {
 		return quit()
 	}
 	return say(instance.ProcessText("carrier.unknownCommand", map[string]any{"value1": fmt.Sprintf("%q", words[0]), "value2": ownCommandList()}))
+}
+
+// verifySelf is the stdout/status contract of self verify, also exercised with a tiny payload.
+func verifySelf(store string, manifest *Manifest, raw []byte) int {
+	problems := verifyStore(store, manifest, raw)
+	if len(problems) > 0 {
+		fmt.Print(instance.ProcessText("carrier.storeDoesNotHold", map[string]any{"value1": store}))
+		for i, p := range problems {
+			if i == 20 {
+				fmt.Print(instance.ProcessText("carrier.moreLines", map[string]any{"value1": len(problems) - 20}))
+				break
+			}
+			fmt.Println("  " + p.String())
+		}
+		return 1
+	}
+	fmt.Print(instance.ProcessText("carrier.storeHolds", map[string]any{"value1": store, "value2": len(manifest.Entries)}))
+	return 0
 }
 
 func payloadAndData() (*Manifest, string, bool) {

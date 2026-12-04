@@ -217,7 +217,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !there(t, store) || len(done.kept) != 1 || done.kept[0].path != store || !strings.Contains(done.kept[0].why, wayOut) {
+	if !there(t, store) || len(done.kept) != 1 || done.kept[0].path != store || !strings.Contains(done.kept[0].why.Error(), wayOut) {
 		t.Fatalf("gc of a store it cannot open answered %v", done)
 	}
 }
@@ -243,7 +243,7 @@ func TestGcKeepsAnExtractionInProgress(t *testing.T) {
 		t.Fatalf("a start whose extraction ran beside gc answered %v; gc then %v", err, during)
 	}
 	defer hold.release()
-	if len(during.removed) != 0 || len(during.kept) != 1 || !strings.Contains(during.kept[0].why, "in use: a start extracts a store there") {
+	if len(during.removed) != 0 || len(during.kept) != 1 || !strings.Contains(during.kept[0].why.Error(), "in use: a start extracts a store there") {
 		t.Fatalf("gc beside an extraction answered %v", during)
 	}
 	whileExtracting = func(string) {}

@@ -90,39 +90,39 @@ func fill(m *Manifest, raw []byte, archive io.Reader, stores *os.Root, incoming 
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("the archive cannot be read: %w", err)
+			return storeCause("archiveRead", err, err)
 		}
 		name := header.Name
 		if header.Typeflag == tar.TypeDir {
 			name = strings.TrimSuffix(name, "/")
 		}
-		if problem := badName(name); problem != "" {
-			return fmt.Errorf("archive entry %q is refused: a name %s", header.Name, problem)
+		if problem := badName(name); problem != nil {
+			return storeCause("archiveName", problem, fmt.Sprintf("%q", header.Name), problem)
 		}
 		entry, listed := m.byPath[name]
 		if !listed {
-			return fmt.Errorf("archive entry %q is refused: the manifest does not list it", name)
+			return storeError("archiveUnlisted", fmt.Sprintf("%q", name))
 		}
 		if seen[name] {
-			return fmt.Errorf("archive entry %q is refused: it comes twice", name)
+			return storeError("archiveTwice", fmt.Sprintf("%q", name))
 		}
 		seen[name] = true
 		switch {
 		case header.Typeflag == tar.TypeDir && entry.Kind == kindDir:
 			if err := root.Mkdir(name, 0o700); err != nil {
-				return fmt.Errorf("archive entry %q: %w", name, err)
+				return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 			}
 		case header.Typeflag == tar.TypeReg && entry.Kind == kindFile:
 			if err := writeFile(root, name, entry, reader, header.Size, stamp, m.PieceSize, buffer); err != nil {
 				return err
 			}
 		default:
-			return fmt.Errorf("archive entry %q is refused: of kind %q in the archive, a %s in the manifest", name, kindOfTar(header.Typeflag), entry.Kind)
+			return storeError("archiveKind", fmt.Sprintf("%q", name), archiveDescription(header.Typeflag), storeKind(entry.Kind))
 		}
 	}
 	for i := range m.Entries {
 		if !seen[m.Entries[i].Path] {
-			return fmt.Errorf("the archive lacks %q, which the manifest lists", m.Entries[i].Path)
+			return storeError("archiveMissing", fmt.Sprintf("%q", m.Entries[i].Path))
 		}
 	}
 	// The copy of the manifest, then the folders: closed to writing deepest first.
@@ -162,11 +162,11 @@ func fill(m *Manifest, raw []byte, archive io.Reader, stores *os.Root, incoming 
 // and the whole extraction is given up.
 func writeFile(root *os.Root, name string, entry *Entry, reader io.Reader, size int64, stamp time.Time, pieceSize int64, buffer []byte) error {
 	if size != entry.Size {
-		return fmt.Errorf("archive entry %q is refused: %d bytes, the manifest says %d", name, size, entry.Size)
+		return storeError("archiveSize", fmt.Sprintf("%q", name), size, entry.Size)
 	}
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("archive entry %q: %w", name, err)
+		return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 	}
 	pieces := make([]string, 0, len(entry.Pieces))
 	remaining := entry.Size
@@ -175,7 +175,7 @@ func writeFile(root *os.Root, name string, entry *Entry, reader io.Reader, size 
 		hash := sha256.New()
 		if _, err := io.CopyBuffer(io.MultiWriter(file, hash), io.LimitReader(reader, piece), buffer); err != nil {
 			file.Close()
-			return fmt.Errorf("archive entry %q: %w", name, err)
+			return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 		}
 		pieces = append(pieces, hex.EncodeToString(hash.Sum(nil)))
 		remaining -= piece
@@ -185,17 +185,17 @@ func writeFile(root *os.Root, name string, entry *Entry, reader io.Reader, size 
 	}
 	if !samePieces(pieces, entry.Pieces) {
 		file.Close()
-		return fmt.Errorf("archive entry %q is refused: its pieces are not the manifest's", name)
+		return storeError("archivePieces", fmt.Sprintf("%q", name))
 	}
 	if err := file.Chmod(fs.FileMode(entry.perm())); err != nil {
 		file.Close()
-		return fmt.Errorf("archive entry %q: %w", name, err)
+		return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("archive entry %q: %w", name, err)
+		return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 	}
 	if err := root.Chtimes(name, stamp, stamp); err != nil {
-		return fmt.Errorf("archive entry %q: %w", name, err)
+		return storeCause("archiveEntry", err, fmt.Sprintf("%q", name), err)
 	}
 	return nil
 }
@@ -237,8 +237,8 @@ func givenUp(stores *os.Root, incoming string, held *storeHold, why error) error
 		held.release()
 	}
 	full := filepath.Join(stores.Name(), incoming)
-	if removed, left := removeFolder(stores, incoming, full); !removed && left != "" {
-		return fmt.Errorf("%w; its folder %s is left: %s", why, full, left)
+	if removed, left := removeFolder(stores, incoming, full); !removed && left != nil {
+		return storeCause("extractionLeft", why, why, full, left)
 	}
 	return why
 }

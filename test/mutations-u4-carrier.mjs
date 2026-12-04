@@ -3,8 +3,8 @@ export const mutations = [
   {
     "name": "u4-carrier catalogue is not registered",
     "file": "carrier/instance/words.go",
-    "find": "[]map[string]Translation{desktopWords, carrierWords}",
-    "replace": "[]map[string]Translation{desktopWords}",
+    "find": "[]map[string]Translation{desktopWords, carrierWords, storeWords}",
+    "replace": "[]map[string]Translation{desktopWords, storeWords}",
     "expect": "TestCarrierMessagesFollowTheProcessChoice",
     "runner": "go"
   },
@@ -70,6 +70,86 @@ export const mutations = [
     "find": "InLanguage(err, \"fr\")",
     "replace": "err",
     "expect": "TestOpenLatestKeepsItsWireReasonFrenchAndItsDiagnosticLocal",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store catalogue is not registered",
+    "file": "carrier/instance/words.go",
+    "find": "[]map[string]Translation{desktopWords, carrierWords, storeWords}",
+    "replace": "[]map[string]Translation{desktopWords, carrierWords}",
+    "expect": "TestStoreErrorsFollowLanguageAndKeepTheirCauses",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store errors are frozen in English",
+    "file": "carrier/store_words.go",
+    "find": "return instance.Error(\"store.\"+key, storeParams(values...))",
+    "replace": "return fmt.Errorf(\"%s\", instance.Text(\"en\", \"store.\"+key, storeParams(values...)))",
+    "expect": "TestStoreErrorsFollowLanguageAndKeepTheirCauses",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store exit errors lose their underlying cause",
+    "file": "carrier/hold.go",
+    "find": "cause, _ := e.message.(error)",
+    "replace": "cause, _ := any(nil).(error)",
+    "expect": "TestStoreErrorsFollowLanguageAndKeepTheirCauses",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store verification details freeze their first language",
+    "file": "carrier/verify.go",
+    "find": "return storeCause(\"problem\", p.what, fmt.Sprintf(\"%q\", p.path), p.what)",
+    "replace": "return storeCause(\"problem\", p.what, fmt.Sprintf(\"%q\", p.path), p.what.Error())",
+    "expect": "TestStoreVerificationAndStartDiagnosticsUseOneLanguage",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store kind presentation is always English",
+    "file": "carrier/store_words.go",
+    "find": "return storeError(\"kind.\" + kind)",
+    "replace": "return fmt.Errorf(\"%s\", instance.Text(\"en\", \"store.kind.\"+kind, nil))",
+    "expect": "TestStoreVerificationAndStartDiagnosticsUseOneLanguage",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store gc reports a held store only in English",
+    "file": "carrier/gc.go",
+    "find": "return false, storeCause(\"running\", err)",
+    "replace": "return false, errors.New(\"in use: a pi runs from it\")",
+    "expect": "TestStoreGCReportsItsHeldStoreInBothLanguages",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store direct diagnostics ignore the process language",
+    "file": "carrier/store_words.go",
+    "find": "return instance.ProcessText(\"store.\"+key, storeParams(values...))",
+    "replace": "return instance.Text(\"en\", \"store.\"+key, storeParams(values...))",
+    "expect": "TestStoreOptionsVersionsAndDefaultsAreLocalized",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store defaults hide the original file error",
+    "file": "carrier/defaults.go",
+    "find": "storeCause(\"defaultsRead\", err, from, err)",
+    "replace": "storeError(\"defaultsRead\", from, err)",
+    "expect": "TestStoreOptionsVersionsAndDefaultsAreLocalized",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store archive read errors lose their sentinel",
+    "file": "carrier/extract.go",
+    "find": "storeCause(\"archiveRead\", err, err)",
+    "replace": "storeError(\"archiveRead\", err)",
+    "expect": "TestStoreNestedErrorsKeepArchiveAndJSONIdentity",
+    "runner": "go"
+  },
+  {
+    "name": "u4-store validation uses a translated file ID",
+    "file": "carrier/verify.go",
+    "find": "return \"file\"",
+    "replace": "return \"fichier\"",
+    "expect": "TestStoreVerificationAndStartDiagnosticsUseOneLanguage",
     "runner": "go"
   }
 ];

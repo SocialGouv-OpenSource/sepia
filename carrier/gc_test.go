@@ -185,7 +185,7 @@ func TestGcSaysWhatItCouldNotRemove(t *testing.T) {
 		t.Fatalf("what was not removed is said as %v", done.kept)
 	}
 	for _, left := range done.kept {
-		if !strings.Contains(left.why, "permission denied") {
+		if !strings.Contains(left.why.Error(), "permission denied") {
 			t.Fatalf("what was not removed is said as %v", done.kept)
 		}
 	}
@@ -207,7 +207,7 @@ func TestGcKeepsAStoreAPiRunsFrom(t *testing.T) {
 	if !there(t, store) || len(done.removed) != 0 {
 		t.Fatalf("a store in use was removed: %v", done.removed)
 	}
-	if len(done.kept) != 1 || done.kept[0].path != store || !strings.Contains(done.kept[0].why, "in use") {
+	if len(done.kept) != 1 || done.kept[0].path != store || !strings.Contains(done.kept[0].why.Error(), "in use") {
 		t.Fatalf("the store in use is said as %v", done.kept)
 	}
 
@@ -456,7 +456,7 @@ func TestGcRemovesTheFolderItLockedAndNoOther(t *testing.T) {
 	if !there(t, filepath.Join(stores, currentStore, "loaded-by-pi")) {
 		t.Fatalf("gc removed what was put under the name of the store it locked: %v", done.removed)
 	}
-	if len(done.removed) != 0 || len(done.kept) != 1 || !strings.Contains(done.kept[0].why, "no longer the folder that was locked") {
+	if len(done.removed) != 0 || len(done.kept) != 1 || !strings.Contains(done.kept[0].why.Error(), "no longer the folder that was locked") {
 		t.Fatalf("gc answered %v", done)
 	}
 }

@@ -1422,12 +1422,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "the wait on a store held locked says pi whatever starts",
-		file: "carrier/hold.go",
-		find: "is not started\", store, lockWaits, starts))",
-		replace: "is not started\", store, lockWaits, \"pi\"))",
-		expect: "TestARefusalBeforeTheStartNamesWhatIsNotStarted",
-		runner: "go",
+	  "name": "the wait on a store held locked says pi whatever starts",
+	  "file": "carrier/hold.go",
+	  "find": "storeCause(\"lockTimeout\", err, store, lockWaits, startDescription(starts))",
+	  "replace": "storeCause(\"lockTimeout\", err, store, lockWaits, \"pi\")",
+	  "expect": "TestARefusalBeforeTheStartNamesWhatIsNotStarted",
+	  "runner": "go"
 	},
 	// Part B, step 4: the carrier, in Go. Each names the test of the carrier that must fail.
 	{
@@ -1615,15 +1615,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a pi chosen twice is taken for the first",
-		file: "carrier/grammar.go",
-		find: `			if chosen != "" {
-				return Selection{}, fmt.Errorf("pi is chosen twice: --pi=%s and %s", chosen, word)
-			}
-`,
-		replace: ``,
-		expect: "TestWhatTheCarrierRefuses",
-		runner: "go",
+	  "name": "a pi chosen twice is taken for the first",
+	  "file": "carrier/grammar.go",
+	  "find": "\t\t\tif chosen != \"\" {\n\t\t\t\treturn Selection{}, storeError(\"piTwice\", chosen, word)\n\t\t\t}\n",
+	  "replace": "",
+	  "expect": "TestWhatTheCarrierRefuses",
+	  "runner": "go"
 	},
 	{
 		name: "a file's pieces are as many as its size",
@@ -1634,13 +1631,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a link of a manifest is taken",
-		file: "carrier/manifest.go",
-		find: `			return nil, fmt.Errorf("manifest entry %q: a link, and a store holds files and folders only", e.Path)
-`,
-		replace: ``,
-		expect: "TestAManifestIsHeldToWhatItSays",
-		runner: "go",
+	  "name": "a link of a manifest is taken",
+	  "file": "carrier/manifest.go",
+	  "find": "\t\t\treturn nil, storeError(\"manifestLink\", fmt.Sprintf(\"%q\", e.Path))\n",
+	  "replace": "",
+	  "expect": "TestAManifestIsHeldToWhatItSays",
+	  "runner": "go"
 	},
 	{
 		name: "a piece of a store is not compared with the manifest's",
@@ -1853,12 +1849,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a store that cannot be opened to be locked is a store that does not hold",
-		file: "carrier/hold.go",
-		find: `			return nil, failed(78, "the store "+store+" cannot be opened to be locked: "+wayOut(store, err))`,
-		replace: `			return nil, refusal(store, nil, starts)`,
-		expect: "TestAStoreThatCannotBeLockedIsNamedWithTheWayOut",
-		runner: "go",
+	  "name": "a store that cannot be opened to be locked is a store that does not hold",
+	  "file": "carrier/hold.go",
+	  "find": "\t\t\treturn nil, failed(78, storeCause(\"openLock\", err, store, wayOut(store, err)))",
+	  "replace": "\t\t\treturn nil, refusal(store, nil, starts)",
+	  "expect": "TestAStoreThatCannotBeLockedIsNamedWithTheWayOut",
+	  "runner": "go"
 	},
 	{
 		name: "a store whose folder may not be opened is said without the way out",
@@ -1886,12 +1882,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a start that waited its time out says nothing of the cause",
-		file: "carrier/hold.go",
-		find: `			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively.`,
-		replace: `			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: something.`,
-		expect: "TestALockHeldExclusivelyKeepsAStartOutForABoundedTime",
-		runner: "go",
+	  "name": "a start that waited its time out says nothing of the cause",
+	  "file": "carrier/hold.go",
+	  "find": "storeCause(\"lockTimeout\", err, store, lockWaits, startDescription(starts))",
+	  "replace": "storeError(\"replaced\", store, lockWaits, startDescription(starts))",
+	  "expect": "TestALockHeldExclusivelyKeepsAStartOutForABoundedTime",
+	  "runner": "go"
 	},
 	{
 		name: "an extraction is not locked while it is filled",
@@ -1902,24 +1898,20 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "gc says an extraction a start fills is a store a pi runs from",
-		file: "carrier/gc.go",
-		find: `			return false, "in use: a start extracts a store there"`,
-		replace: `			return false, "in use: a pi runs from it"`,
-		expect: "TestGcKeepsAnExtractionInProgress",
-		runner: "go",
+	  "name": "gc says an extraction a start fills is a store a pi runs from",
+	  "file": "carrier/gc.go",
+	  "find": "\t\t\treturn false, storeCause(\"extracting\", err)",
+	  "replace": "\t\t\treturn false, storeCause(\"running\", err)",
+	  "expect": "TestGcKeepsAnExtractionInProgress",
+	  "runner": "go"
 	},
 	{
-		name: "a cut extraction a start still holds is removed for its age",
-		file: "carrier/gc.go",
-		find: `		if removed, why := removeFolder(stores, name, full); !removed && why != "" {`,
-		replace: `		openTreeForRemoval(stores, name)
-		if err := stores.RemoveAll(name); err != nil {
-			fmt.Fprintf(os.Stderr, "%v", err)
-		}
-		if removed, why := false, ""; !removed && why != "" {`,
-		expect: "TestACutExtractionStillLockedIsKept",
-		runner: "go",
+	  "name": "a cut extraction a start still holds is removed for its age",
+	  "file": "carrier/gc.go",
+	  "find": "\t\tif removed, why := removeFolder(stores, name, full); !removed && why != nil {",
+	  "replace": "\t\topenTreeForRemoval(stores, name)\n\t\tif err := stores.RemoveAll(name); err != nil {\n\t\t\tfmt.Fprintf(os.Stderr, \"%v\", err)\n\t\t}\n\t\tif removed, why := false, error(nil); !removed && why != nil {",
+	  "expect": "TestACutExtractionStillLockedIsKept",
+	  "runner": "go"
 	},
 	{
 		name: "gc removes a store whose lock is held",
@@ -1948,15 +1940,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "gc keeps what is no folder under the name of a store",
-		file: "carrier/gc.go",
-		find: `		if err := stores.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err.Error()
-		}
-		return true, ""`,
-		replace: `		return false, "kept"`,
-		expect: "TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused",
-		runner: "go",
+	  "name": "gc keeps what is no folder under the name of a store",
+	  "file": "carrier/gc.go",
+	  "find": "\t\tif err := stores.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {\n\t\t\treturn false, err\n\t\t}\n\t\treturn true, nil",
+	  "replace": "\t\treturn false, errors.New(\"kept\")",
+	  "expect": "TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused",
+	  "runner": "go"
 	},
 	{
 		name: "gc gives the folders of a store no right to write before it removes them",
@@ -1979,14 +1968,12 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a folder of stores that is a link is followed",
-		file: "carrier/hold.go",
-		find: `	if !info.IsDir() {
-		return nil, failed(78`,
-		replace: `	if info, _ = os.Stat(stores); !info.IsDir() {
-		return nil, failed(78`,
-		expect: "TestAFolderOfStoresThatIsALinkIsRefused",
-		runner: "go",
+	  "name": "a folder of stores that is a link is followed",
+	  "file": "carrier/hold.go",
+	  "find": "\tif !info.IsDir() {\n\t\tkind := modeDescription(info.Mode())",
+	  "replace": "\tif info, _ = os.Stat(stores); !info.IsDir() {\n\t\tkind := modeDescription(info.Mode())",
+	  "expect": "TestAFolderOfStoresThatIsALinkIsRefused",
+	  "runner": "go"
 	},
 	{
 		name: "a link put in the place of the folder of stores after the look is followed",
@@ -2050,21 +2037,20 @@ export const mutations = [
 		runner: "go",
 	},
 	{
-		name: "a comfort file that cannot be written is not said",
-		file: "carrier/defaults.go",
-		find: `			warnings = append(warnings, fmt.Sprintf("%s is not written from the package's defaults: %v", filepath.Join(agent, name), err))
-`,
-		replace: ``,
-		expect: "TestAComfortFileThatCannotBeWrittenIsSaid",
-		runner: "go",
+	  "name": "a comfort file that cannot be written is not said",
+	  "file": "carrier/defaults.go",
+	  "find": "\t\t\twarnings = append(warnings, storeCause(\"defaultsFile\", err, filepath.Join(agent, name), err))\n",
+	  "replace": "",
+	  "expect": "TestAComfortFileThatCannotBeWrittenIsSaid",
+	  "runner": "go"
 	},
 	{
-		name: "an extraction given up leaves its folder",
-		file: "carrier/extract.go",
-		find: `	if removed, left := removeFolder(stores, incoming, full); !removed && left != "" {`,
-		replace: `	if removed, left := true, ""; !removed && left != "" {`,
-		expect: "TestAnArchiveIsHeldToTheManifest",
-		runner: "go",
+	  "name": "an extraction given up leaves its folder",
+	  "file": "carrier/extract.go",
+	  "find": "\tif removed, left := removeFolder(stores, incoming, full); !removed && left != nil {",
+	  "replace": "\tif removed, left := true, error(nil); !removed && left != nil {",
+	  "expect": "TestAnArchiveIsHeldToTheManifest",
+	  "runner": "go"
 	},
 	// Part B, step 4: the launcher of a store and the table of transforms it hands jiti.
 	{

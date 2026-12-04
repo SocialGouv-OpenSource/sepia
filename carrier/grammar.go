@@ -58,7 +58,7 @@ func parseArguments(args []string) (Selection, error) {
 				return Selection{}, notAWay(word)
 			}
 			if chosen != "" {
-				return Selection{}, fmt.Errorf("pi is chosen twice: --pi=%s and %s", chosen, word)
+				return Selection{}, storeError("piTwice", chosen, word)
 			}
 			chosen = value
 			args = args[1:]
@@ -78,7 +78,7 @@ func modeOf(chosen string) string {
 }
 
 func notAWay(word string) error {
-	return fmt.Errorf("%q is not a way to choose a pi: --pi=embedded, --pi=system or --pi=system-untested", word)
+	return storeError("piChoice", fmt.Sprintf("%q", word))
 }
 
 // piWords are the first words pi takes as its own commands: they start no session and load

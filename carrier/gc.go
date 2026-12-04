@@ -60,8 +60,8 @@ func cleanCut(stores *os.Root, now time.Time) {
 			continue
 		}
 		full := filepath.Join(stores.Name(), name)
-		if removed, why := removeFolder(stores, name, full); !removed && why != "" {
-			fmt.Fprintf(os.Stderr, "sepia: the cut extraction %s cannot be removed: %s\n", full, why)
+		if removed, why := removeFolder(stores, name, full); !removed && why != nil {
+			fmt.Fprint(os.Stderr, storeText("cutLeft", full, why))
 		}
 	}
 }
@@ -79,7 +79,7 @@ func readNames(stores *os.Root) ([]string, error) {
 // notRemoved is an entry `self gc` left, and why.
 type notRemoved struct {
 	path string
-	why  string
+	why  error
 }
 
 // collected is what `self gc` did: what is gone, and what is still there.
@@ -115,7 +115,7 @@ func gc(data string) (collected, error) {
 			if removed {
 				done.removed = append(done.removed, full)
 			}
-			if why != "" {
+			if why != nil {
 				done.kept = append(done.kept, notRemoved{full, why})
 			}
 		}
@@ -129,35 +129,35 @@ func gc(data string) (collected, error) {
 // extraction — is in use, and kept. What stands under such a name and is no folder is nothing a
 // start runs from or fills, since a start refuses it, and it goes. It answers whether the entry
 // was removed, and what was left and why.
-func removeFolder(stores *os.Root, name, full string) (bool, string) {
+func removeFolder(stores *os.Root, name, full string) (bool, error) {
 	fd, err := openFolder(stores, name)
 	switch {
 	case errors.Is(err, syscall.ENOENT):
-		return false, ""
+		return false, nil
 	case errors.Is(err, syscall.ENOTDIR):
 		// Remove takes a link, a file or an empty folder, never what a folder holds.
 		if err := stores.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err.Error()
+			return false, err
 		}
-		return true, ""
+		return true, nil
 	case err != nil:
-		return false, "it cannot be locked: " + wayOut(full, err)
+		return false, storeCause("cannotLock", err, wayOut(full, err))
 	}
 	defer syscall.Close(fd)
 	if err := instance.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if err != syscall.EWOULDBLOCK {
-			return false, "it cannot be locked: " + wayOut(full, err)
+			return false, storeCause("cannotLock", err, wayOut(full, err))
 		}
 		if incomingName.MatchString(name) {
-			return false, "in use: a start extracts a store there"
+			return false, storeCause("extracting", err)
 		}
-		return false, "in use: a pi runs from it"
+		return false, storeCause("running", err)
 	}
 	whileLocked(full)
 	if err := removeLocked(stores, name, fd); err != nil {
-		return false, err.Error()
+		return false, err
 	}
-	return true, ""
+	return true, nil
 }
 
 // whileLocked is called once `self gc` holds the lock of a folder, before it removes anything:
@@ -178,7 +178,7 @@ func removeLocked(stores *os.Root, name string, fd int) error {
 		return err
 	}
 	if !isHeld(opened, fd) {
-		return errors.New("what stands under its name is no longer the folder that was locked, and is left")
+		return storeError("lockedChanged")
 	}
 	openTreeForRemoval(tree, ".")
 	entries, err := readNames(tree)
@@ -195,7 +195,7 @@ func removeLocked(stores *os.Root, name string, fd int) error {
 		return nil
 	}
 	if err == nil {
-		err = errors.New("it is still there")
+		err = storeError("stillThere")
 	}
 	return err
 }

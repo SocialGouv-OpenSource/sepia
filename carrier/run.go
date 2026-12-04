@@ -64,7 +64,7 @@ func systemPi() (string, error) {
 		}
 		return candidate, nil
 	}
-	return "", errors.New("--pi=system: no pi on the PATH")
+	return "", storeError("noSystemPi")
 }
 
 // aVersion is what a pi answers to `--version`: one number of three parts, the fourth as a
@@ -78,17 +78,17 @@ var aVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+([-+.][0-9A-Za-z.+-]*)?$`)
 func holdToTheTestedOne(program string, manifest *Manifest, env []string, untested bool) error {
 	answer, err := askVersion(program, env)
 	if err != nil {
-		return fmt.Errorf("%s does not answer as a pi: %w", program, err)
+		return storeCause("notPi", err, program, err)
 	}
 	tested := manifest.Carries["pi"]
 	if answer == tested {
 		return nil
 	}
 	if untested {
-		fmt.Fprintf(os.Stderr, "sepia: %s answers pi %s, where this binary was certified on pi %s.\n  Nothing of that certification holds for this start.\n", program, answer, tested)
+		fmt.Fprint(os.Stderr, storeText("untested", program, answer, tested))
 		return nil
 	}
-	return fmt.Errorf("%s answers pi %s, and this binary was certified on pi %s.\n  --pi=system-untested runs it for one start and says what is not held", program, answer, tested)
+	return storeError("versionMismatch", program, answer, tested)
 }
 
 // versionWaits is how long the question of a version is given, and outputLingers how long its
@@ -110,7 +110,7 @@ func askVersion(program string, env []string) (string, error) {
 	command.WaitDelay = outputLingers
 	out, err := command.Output()
 	if errors.Is(err, exec.ErrWaitDelay) {
-		return "", errors.New("it ended and left a process holding its output, which a pi does not")
+		return "", storeCause("versionLinger", err)
 	}
 	if err != nil {
 		return "", err
@@ -118,7 +118,7 @@ func askVersion(program string, env []string) (string, error) {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	answer := strings.TrimSpace(lines[0])
 	if !aVersion.MatchString(answer) {
-		return "", fmt.Errorf("--version answered %q", truncate(answer, 80))
+		return "", storeError("versionAnswer", fmt.Sprintf("%q", truncate(answer, 80)))
 	}
 	return strings.TrimPrefix(answer, "v"), nil
 }

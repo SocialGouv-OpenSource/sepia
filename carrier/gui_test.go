@@ -386,7 +386,7 @@ func TestFakeGuiProcess(t *testing.T) {
 	if err != nil {
 		var ending *exitError
 		if errors.As(err, &ending) {
-			fmt.Fprintln(os.Stderr, "sepia: "+ending.message)
+			fmt.Fprintln(os.Stderr, "sepia: "+ending.Error())
 			os.Exit(ending.code)
 		}
 		t.Fatal(err)

@@ -12,7 +12,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -26,7 +25,7 @@ var comfortFiles = []string{"settings.json", "keybindings.json"}
 
 // startDefaults writes the comfort files a start owes the agent directory it hands pi, when it
 // is the binary's own, and answers what could not be done.
-func startDefaults(data string, from []string, store string) []string {
+func startDefaults(data string, from []string, store string) []error {
 	agent, own := instance.OwnAgentDirectory(data, from)
 	if !own {
 		return nil
@@ -36,14 +35,14 @@ func startDefaults(data string, from []string, store string) []string {
 
 // comfortDefaults writes each comfort file the agent directory lacks, from the store, and
 // answers what could not be done.
-func comfortDefaults(agent, store string) []string {
+func comfortDefaults(agent, store string) []error {
 	if err := os.Mkdir(agent, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return []string{fmt.Sprintf("the agent directory %s cannot be made, and the default settings are not written there: %v", agent, err)}
+		return []error{storeCause("defaultsDirectory", err, agent, err)}
 	}
-	var warnings []string
+	var warnings []error
 	for _, name := range comfortFiles {
 		if err := createOnce(filepath.Join(agent, name), filepath.Join(storePackage(store), "config", name)); err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s is not written from the package's defaults: %v", filepath.Join(agent, name), err))
+			warnings = append(warnings, storeCause("defaultsFile", err, filepath.Join(agent, name), err))
 		}
 	}
 	return warnings
@@ -55,7 +54,7 @@ func comfortDefaults(agent, store string) []string {
 func createOnce(file, from string) error {
 	body, err := readNoFollow(from, 1<<20)
 	if err != nil {
-		return fmt.Errorf("the package's copy %s cannot be read: %w", from, err)
+		return storeCause("defaultsRead", err, from, err)
 	}
 	out, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -66,7 +65,7 @@ func createOnce(file, from string) error {
 	}
 	if _, err := out.Write(body); err != nil {
 		out.Close()
-		return fmt.Errorf("written in part, and left so: %w", err)
+		return storeCause("partialWrite", err, err)
 	}
 	return out.Close()
 }

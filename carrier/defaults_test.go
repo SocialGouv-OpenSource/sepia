@@ -130,7 +130,7 @@ func TestAComfortFileThatCannotBeWrittenIsSaid(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(agent, 0o700) })
 
 	warnings := startDefaults(data, nil, store)
-	if len(warnings) != 2 || !strings.Contains(warnings[0], "settings.json is not written") || !strings.Contains(warnings[1], "keybindings.json is not written") {
+	if len(warnings) != 2 || !strings.Contains(warnings[0].Error(), "settings.json is not written") || !strings.Contains(warnings[1].Error(), "keybindings.json is not written") {
 		t.Fatalf("warnings: %v", warnings)
 	}
 }

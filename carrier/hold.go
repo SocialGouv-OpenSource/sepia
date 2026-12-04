@@ -34,17 +34,18 @@ import (
 // exitError is a failure of a start, with the status the carrier ends with.
 type exitError struct {
 	code    int
-	message string
+	message any
 }
 
-func (e *exitError) Error() string { return e.message }
+func (e *exitError) Error() string { return fmt.Sprint(e.message) }
+func (e *exitError) Unwrap() error { cause, _ := e.message.(error); return cause }
 
-func failed(code int, message string) error { return &exitError{code, message} }
+func failed(code int, message any) error { return &exitError{code, message} }
 
 // unusable says that the data root cannot be used, and why: nothing of a store is wrong, and
 // `self gc` is no remedy for it.
 func unusable(data string, err error) error {
-	return failed(78, fmt.Sprintf("the data root %s cannot be used: %v", data, err))
+	return failed(78, storeCause("unusable", err, data, err))
 }
 
 // openStores opens the folder of stores of a data root, making it (and the data root) first
@@ -66,7 +67,11 @@ func openStores(data string, create bool) (*os.Root, error) {
 		return nil, unusable(data, err)
 	}
 	if !info.IsDir() {
-		return nil, failed(78, fmt.Sprintf("%s is a %s: the carrier keeps its stores in a folder it makes, and removes what that folder holds. Take it away, and the next start makes the folder", stores, nameOfKind(info.Mode())))
+		kind := modeDescription(info.Mode())
+		if info.Mode()&fs.ModeSymlink != 0 {
+			kind = storeKind("symbolic link")
+		}
+		return nil, failed(78, storeError("storesWrongKind", stores, kind))
 	}
 	afterTheLook(stores)
 	root, err := os.OpenRoot(stores)
@@ -81,7 +86,7 @@ func openStores(data string, create bool) (*os.Root, error) {
 	}
 	if !os.SameFile(opened, info) {
 		root.Close()
-		return nil, failed(78, fmt.Sprintf("%s changed while it was opened", stores))
+		return nil, failed(78, storeError("storesChanged", stores))
 	}
 	return root, nil
 }
@@ -168,7 +173,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 		case errors.Is(err, syscall.ENOTDIR):
 			// A link, a file or a pipe under the name of the store, unless it changed since.
 			if info, look := stores.Lstat(m.id); look == nil && !info.IsDir() {
-				return nil, refusal(store, []problem{{store, "the store is a " + kindOf(info.Mode()) + ", not a folder"}}, starts)
+				return nil, refusal(store, []problem{{store, storeError("notFolder", modeDescription(info.Mode()))}}, starts)
 			}
 			continue
 		case err != nil:
@@ -176,7 +181,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 			if _, look := stores.Lstat(m.id); look != nil && !errors.Is(look, fs.ErrNotExist) {
 				return nil, unusable(data, look)
 			}
-			return nil, failed(78, "the store "+store+" cannot be opened to be locked: "+wayOut(store, err))
+			return nil, failed(78, storeCause("openLock", err, store, wayOut(store, err)))
 		}
 		if err := lockShared(fd, store, starts); err != nil {
 			syscall.Close(fd)
@@ -188,7 +193,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 		}
 		syscall.Close(fd)
 	}
-	return nil, failed(75, fmt.Sprintf("the store %s was removed or replaced %d times while it was being locked; %s is not started", store, timesTheStoreIsLocked, starts))
+	return nil, failed(75, storeError("replaced", store, timesTheStoreIsLocked, startDescription(starts)))
 }
 
 // extractStore extracts the store, which is not there, and answers it held. It answers no
@@ -196,14 +201,14 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 func extractStore(m *Manifest, raw []byte, payload func() (io.Reader, error), stores *os.Root) (*storeHold, error) {
 	archive, err := payload()
 	if err != nil {
-		return nil, failed(70, "the embedded payload cannot be opened: "+err.Error())
+		return nil, failed(70, storeCause("payloadOpen", err, err))
 	}
 	held, err := extract(m, raw, archive, stores)
 	switch {
 	case errors.Is(err, errLostRace):
 		return nil, nil
 	case err != nil:
-		return nil, failed(74, "the store could not be extracted: "+err.Error())
+		return nil, failed(74, storeCause("extractFailed", err, err))
 	}
 	return held, nil
 }
@@ -219,32 +224,32 @@ func lockShared(fd int, store string, starts string) error {
 			err = instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 		}
 		if err == syscall.EWOULDBLOCK {
-			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `sepia self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; %s is not started", store, lockWaits, starts))
+			return failed(75, storeCause("lockTimeout", err, store, lockWaits, startDescription(starts)))
 		}
 	}
 	if err != nil {
-		return failed(78, "the store "+store+" cannot be locked: "+wayOut(store, err))
+		return failed(78, storeCause("lockFailed", err, store, wayOut(store, err)))
 	}
 	return nil
 }
 
 // waiting says that a start waits for the lock of its store.
 var waiting = func(store string) {
-	fmt.Fprintf(os.Stderr, "sepia: another process holds %s locked (`sepia self gc` does while it removes it): waiting for it, %s at most\n", store, lockWaits)
+	fmt.Fprint(os.Stderr, storeText("waiting", store, lockWaits))
 }
 
 // wayOut says why the folder of a store cannot be locked, and how to get past it.
-func wayOut(store string, err error) string {
+func wayOut(store string, err error) error {
 	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
-		return fmt.Sprintf("%v. `chmod u+rx %s` gives the folder back the rights its lock takes, and `sepia self gc` then removes it", err, store)
+		return storeCause("permissionRemedy", err, err, store)
 	}
-	return fmt.Sprintf("%v. XDG_DATA_HOME can name a data root elsewhere", err)
+	return storeCause("dataRemedy", err, err)
 }
 
 // keepAcrossExec lets the descriptor of the lock go on into the program the carrier becomes.
 func (h *storeHold) keepAcrossExec() error {
 	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(h.fd), syscall.F_SETFD, 0); errno != 0 {
-		return fmt.Errorf("the lock of the store cannot be handed to pi: %w", errno)
+		return storeCause("handLock", errno, errno)
 	}
 	return nil
 }
