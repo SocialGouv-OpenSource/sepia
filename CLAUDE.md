@@ -3519,6 +3519,14 @@ Persist review receipts under `.scratch/hardening/`; temporary reports may disap
 Disable personal Go configuration with GOENV=off before wrapper cache lookups, not
 only after the hidden-home mounts. See the evidence receipt for earlier limitations.
 
+The H0 Linux preflight is a diagnostic only (`docs/linux-preflight.md`), not a
+worker launcher. Never reuse its getppid-marker seccomp filter as worker policy.
+A multithreaded Go process cannot use unshare(CLONE_NEWUSER) as its refusal oracle;
+use fork/exec's Cloneflags before the new runtime starts. Bubblewrap adds PWD after
+clearenv. An executable's write refusal can precede EROFS: also check the mount's
+read-only flag. Verify the diagnostic's own boundary and executable identity before
+it runs nested probes. ExtraFiles alone is not general descriptor sanitization.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

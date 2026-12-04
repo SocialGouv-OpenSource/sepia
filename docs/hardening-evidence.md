@@ -222,3 +222,63 @@ The independent GOENV canary used only a disposable HOME/XDG directory. Its
 synthetic cache setting affected the default lookup and was ignored with
 `GOENV=off`; both commands ran under the outer and inner confinement. This proves
 the guard's effect without inspecting the real Go configuration.
+
+
+## H0 Linux capability preflight — 2026-12-04
+
+This wave adds `carrier/isolation` and a separate trusted static diagnostic helper.
+They are not connected to production sessions or included in the release payload.
+The [component contract](linux-preflight.md) explicitly excludes worker seccomp
+policy, FD sanitization, lifecycle/resource containment and supported-platform
+qualification. No main advance, installation or push is part of this lot.
+
+All executable checks used the authorized outer confinement and an inner
+read-only filesystem, hidden home, private temporary/PID/runtime directories and
+only a disposable candidate writable. `GOENV=off` precedes cache lookup. There
+were no personal-config reads, host inventories, real providers or live sessions.
+Evidence is under `.scratch/hardening/linux-preflight/`:
+
+- `red`: the initial empty implementation compiled; the real-capability and
+  cancellation tests failed, while refusal of unavailable executables passed.
+  Exit 1, 9.891 seconds, source hashes unchanged.
+- `green-v1`, `green-v2`, `green-v3`: real diagnostics refused respectively the
+  nested-user-namespace, environment and read-only-runtime observations. The
+  oracles were corrected: fork/exec before the Go runtime instead of multithreaded
+  unshare; exact private PWD included; actual read-only mount flag plus write-open
+  refusal rather than EROFS alone. No required facility was dropped.
+- `green-v4`: all eight top-level tests and their 22 evidence-validation subcases
+  passed (17.685 seconds wrapper). This preceded the review corrections below.
+- `review-red`: the review's direct-invocation finding was reproduced: Observe
+  returned no error outside its boundary. Exit 1, 17.294 seconds wrapper. The
+  helper now rejects before nested execution or private-file writes and checks
+  that `/probe` is its own executable on a read-only mount.
+- `green-v5`: all Go packages in `carrier` passed (carrier 8.860 seconds,
+  isolation 5.345 seconds) and TypeScript typecheck passed. The wrapper then exited
+  1 because it named a nonexistent `scripts/stale.mjs`; that was a runner error,
+  not a source/test failure. The actual anchor check was performed next.
+- `mutations`: 5,219 unique anchors, zero stale. 22/23 mutations were killed in
+  28.122 seconds. The namespace-count mutant survived because the missing-entry
+  fixture was also rejected by another guard. No source was left mutated.
+- `green-v6`: one additional unexpected-namespace fixture isolates that guard;
+  the one selected mutant was killed (6.545 seconds wrapper). Thus all 23 named
+  mutants have been seen red; the original 22/23 receipt remains preserved.
+  All 562 source hashes were restored/unchanged after both mutation runs.
+
+Preparatory mutation validation also stopped on two nonunique/missing anchors
+before any mutation ran. One attempted wrapper then exited 127 because its script
+had not been created. These attempts do not count as executed tests. No thresholds
+or skipped capability checks were introduced to obtain the final results.
+
+The first bounded Sol review reported two medium and one low observations, no
+high/critical: actions before the diagnostic's own boundary, deadline/late
+cancellation wording and handling, and insufficient namespace-identity grammar.
+The first was reproduced at runtime. The process deadline's scope is now explicit
+(it does not interrupt kernel I/O during path inspection), cancellation is checked
+again before accepting success, and canonical numeric nsfs identities are required.
+The review also identified the redundant missing-namespace oracle, corrected above.
+The independent `green-v6` run subsequently passed all 12 top-level tests and
+23 evidence-validation subcases: 5.385 seconds test process, 9.918 seconds wrapper,
+562 source hashes unchanged (`independent.log`, `independent-receipt.json`).
+The requested review route is Sol/max; the served model identity is unavailable.
+The final report is `review-final.md`. None of these receipts qualifies the full
+H0 exit gates or a production system sandbox.

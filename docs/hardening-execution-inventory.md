@@ -92,3 +92,16 @@ The next H0 milestone is an actual scripted CLI/GUI/classifier/child exchange
 through the broker with cancellation, followed by the same forbidden-access
 corpus through all registered local entry paths. A static source census alone
 cannot close that milestone.
+
+
+## H0 diagnostic execution path
+
+`carrier/isolation.Preflight` starts only the trusted static
+`carrier/cmd/isolation-probe` executable through a caller-supplied trusted immutable
+bubblewrap path. The probe's only nested start is itself with `CLONE_NEWUSER` to
+observe refusal before a new Go runtime starts. It runs no project command and
+receives no session or model authority. Neither component is wired into the live
+carrier, GUI or subagent path. [Its contract](linux-preflight.md) explicitly excludes
+worker-policy, inherited-descriptor and lifecycle qualification. Before production
+activation, the supervisor must pin/package both runtime artifacts and enforce
+isolation afresh for every worker; a prior successful diagnostic is not authority.
