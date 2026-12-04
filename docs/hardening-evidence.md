@@ -6,6 +6,8 @@ main, the installed Debian package and the remote have not advanced.
 ## H0: selected contracts, open integration gates
 
 Signed contract commit: `5729a8d0366a387de44802fd2feb1463eb59bd6b`.
+Signed R0 commit: `9c0950ec981e1cb2290e70bca23d620e1c1a74ae`; profile fix:
+`05b5db1377b3dad8a02d1cca51e3480a821c1464`.
 [ADR 0003](adr/0003-linux-isolation-and-recovery.md) records the trust boundary,
 private workspace, provider broker, transcript ownership and journal decisions.
 Nine confined component assertions passed on Node 24.21.0. This does not qualify
@@ -80,6 +82,9 @@ activate a system sandbox. Independent review found a same-device bind-mount gap
 and a destination-inside-source gap. Both reproduced under confinement, then passed
 after mount identity checks on held descriptors and a pre-write ancestry check.
 The destination parent must be a supervisor-owned vault inaccessible to workers.
+The Go sandbox suite passed. All ten selected S1 mutations were killed by their
+named tests; all 548 source hashes matched after the disposable campaign.
+The full mutation registry had 5,147 unique, non-stale anchors.
 
 Symlinked dependency trees, Git linked-worktree translation, conflict-aware apply,
 provider authority, namespace launch, seccomp and lifecycle qualification remain

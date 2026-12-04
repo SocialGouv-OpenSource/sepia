@@ -1,0 +1,251 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"crypto/sha256"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+)
+
+var small = Limits{Entries: 100, Bytes: 1 << 20, Depth: 16}
+
+func TestWorkspaceRefusesDestinationWithinSourceBeforeWriting(t *testing.T) {
+	source := private(t)
+	put(t, filepath.Join(source, "file"), "original")
+	destination := filepath.Join(source, "private")
+	if err := os.Mkdir(destination, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	view, err := Capture(source, destination, small)
+	if view != nil || !errors.Is(err, ErrWorkspaceUnsafe) {
+		t.Fatalf("nested destination accepted or rejected too late: %v", err)
+	}
+	entries, err := os.ReadDir(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatal("source was changed before refusal")
+	}
+}
+
+func TestWorkspaceRejectsSameDeviceBindMount(t *testing.T) {
+	source, destination, outside := private(t), private(t), private(t)
+	put(t, filepath.Join(outside, "file"), "outside mounted canary")
+	bound := filepath.Join(source, "bound")
+	if err := os.Mkdir(bound, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bwrap", "--ro-bind", "/", "/", "--bind", destination, destination, "--ro-bind", outside, bound, "--unshare-net", "--die-with-parent", "--clearenv", "--setenv", "SEPIA_WORKSPACE_MOUNT_SOURCE", source, "--setenv", "SEPIA_WORKSPACE_MOUNT_DEST", destination, "--", binary, "-test.run=^TestWorkspaceMountHelper$")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("mount regression: %v\n%s", err, output)
+	}
+}
+
+func TestWorkspaceMountHelper(t *testing.T) {
+	source := os.Getenv("SEPIA_WORKSPACE_MOUNT_SOURCE")
+	if source == "" {
+		return
+	}
+	destination := os.Getenv("SEPIA_WORKSPACE_MOUNT_DEST")
+	root, _ := os.Stat(source)
+	bound, _ := os.Stat(filepath.Join(source, "bound"))
+	if root.Sys().(*syscall.Stat_t).Dev != bound.Sys().(*syscall.Stat_t).Dev {
+		t.Fatal("fixture did not bind the same device")
+	}
+	view, err := Capture(source, destination, small)
+	if view != nil {
+		view.Close()
+	}
+	if !errors.Is(err, ErrWorkspaceUnsafe) {
+		t.Fatalf("mounted canary was accepted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(destination, "bound", "file")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canary was copied: %v", err)
+	}
+}
+
+func private(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+func put(t *testing.T, name, text string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(text), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceCopiesIndependentFilesAndEvidence(t *testing.T) {
+	source, destination := private(t), private(t)
+	if err := os.Mkdir(filepath.Join(source, "dir"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join("dir", "space\nand-\xff.txt")
+	put(t, filepath.Join(source, name), "original")
+	view, err := Capture(source, destination, small)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	entry := view.Entries()[name]
+	if entry.Size != 8 || entry.Digest != sha256.Sum256([]byte("original")) || entry.Mode.Perm() != 0o640 {
+		t.Fatalf("bad evidence: %+v", entry)
+	}
+	delete(view.Entries(), name)
+	if len(view.Entries()) != 3 {
+		t.Fatal("baseline was mutable")
+	}
+	old, _ := os.Stat(filepath.Join(source, name))
+	copied, _ := os.Stat(filepath.Join(destination, name))
+	if os.SameFile(old, copied) {
+		t.Fatal("private view shares the host inode")
+	}
+	put(t, filepath.Join(destination, name), "edited")
+	text, err := os.ReadFile(filepath.Join(source, name))
+	if err != nil || string(text) != "original" {
+		t.Fatalf("host changed: %q %v", text, err)
+	}
+}
+
+func TestWorkspaceRejectsHostAliasesWithoutReadingThem(t *testing.T) {
+	for _, kind := range []string{"symlink", "hardlink", "fifo", "directory-link", "setuid"} {
+		t.Run(kind, func(t *testing.T) {
+			source, destination, outside := private(t), private(t), private(t)
+			secret := filepath.Join(outside, "canary")
+			put(t, secret, "outside canary")
+			name := filepath.Join(source, "entry")
+			var err error
+			switch kind {
+			case "symlink":
+				err = os.Symlink(secret, name)
+			case "hardlink":
+				err = os.Link(secret, name)
+			case "directory-link":
+				err = os.Symlink(outside, name)
+			case "fifo":
+				err = syscall.Mkfifo(name, 0o600)
+			case "setuid":
+				put(t, name, "private executable")
+				err = os.Chmod(name, 0o700|os.ModeSetuid)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := Capture(source, destination, small)
+			if view != nil || !errors.Is(err, ErrWorkspaceUnsafe) {
+				t.Fatalf("unsafe entry accepted: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(destination, "entry")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unsafe entry copied: %v", err)
+			}
+			text, _ := os.ReadFile(secret)
+			if string(text) != "outside canary" {
+				t.Fatal("canary changed")
+			}
+		})
+	}
+}
+
+func TestWorkspaceBudgetsAndDestinationPreconditions(t *testing.T) {
+	for _, limits := range []Limits{{}, {Entries: 100, Bytes: 3, Depth: 10}, {Entries: 1, Bytes: 100, Depth: 10}, {Entries: 100, Bytes: 100, Depth: 1}, {Entries: 100, Bytes: 1 << 62, Depth: 10}} {
+		source, destination := private(t), private(t)
+		if err := os.MkdirAll(filepath.Join(source, "a", "b"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(source, "a", "b", "file"), "bounded content")
+		view, err := Capture(source, destination, limits)
+		if view != nil || !errors.Is(err, ErrWorkspaceLimit) {
+			t.Fatalf("budget accepted: %+v %v", limits, err)
+		}
+	}
+	source, destination := private(t), private(t)
+	put(t, filepath.Join(destination, "existing"), "keep")
+	if view, err := Capture(source, destination, small); view != nil || !errors.Is(err, ErrWorkspaceUnsafe) {
+		t.Fatalf("nonempty destination: %v", err)
+	}
+	if view, err := Capture(source, source, small); view != nil || !errors.Is(err, ErrWorkspaceUnsafe) {
+		t.Fatalf("same root: %v", err)
+	}
+	if err := os.Remove(filepath.Join(destination, "existing")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(destination, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := Capture(source, destination, small); view != nil || !errors.Is(err, ErrWorkspaceUnsafe) {
+		t.Fatalf("public destination: %v", err)
+	}
+}
+
+func TestWorkspaceAncestorSwapCannotCaptureOutsideCanary(t *testing.T) {
+	source, outside := private(t), private(t)
+	put(t, filepath.Join(outside, "file"), "forbidden-canary")
+	inside := filepath.Join(source, "dir")
+	parked := filepath.Join(source, "parked")
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(inside, "file"), "allowed")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if os.Rename(inside, parked) == nil {
+				_ = os.Symlink(outside, inside)
+				_ = os.Remove(inside)
+				_ = os.Rename(parked, inside)
+			}
+		}
+	}()
+	defer func() { close(stop); wg.Wait() }()
+	for i := 0; i < 80; i++ {
+		destination := private(t)
+		view, _ := Capture(source, destination, small)
+		if view != nil {
+			view.Close()
+		}
+		err := filepath.WalkDir(destination, func(name string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			text, err := os.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(string(text), "forbidden-canary") {
+				t.Fatal("ancestor swap escaped the source root")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
