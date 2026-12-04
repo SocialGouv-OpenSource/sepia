@@ -1,7 +1,7 @@
 /**
  * The pi the sessions of this suite start is the one test/pi-under-test.ts gives. With another
  * launcher named in the environment, a run to its end, a run in print mode, a session over RPC
- * and a terminal all go through it: that is what lets a gate run the suite through another
+ * a terminal and an isolated transcript all go through it: that is what lets a gate run the suite through another
  * launcher. A subagent is started as node on the script of its session's process
  * (extensions/subagents/runner.ts). With the launcher of this repository that script is the
  * launcher, and the subagent goes through it again: that is held here. With another launcher
@@ -26,11 +26,15 @@ describe("the pi a session of the suite starts", () => {
 		const starts = path.join(place, "starts.log");
 		// A launcher that writes down what it is started with, then is the pi under test.
 		const launcher = path.join(place, "launcher");
-		writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellLine([starts])}\nexec ${piStart().line} "$@"\n`);
+		const backingDirectory = mkdtempSync(path.join(os.tmpdir(), "sepia-census-backing-"));
+		const backing = path.join(backingDirectory, "launcher");
+		writeFileSync(backing, `#!/bin/sh\nexec ${piStart().line} "$@"\n`);
+		chmodSync(backing, 0o755);
+		writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellLine([starts])}\nexec ${shellLine([backing])} "$@"\n`);
 		chmodSync(launcher, 0o755);
 		const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "test", "fixtures", "sessions-of-the-suite.ts")], {
 			encoding: "utf8",
-			env: { ...process.env, SEPIA_PI_UNDER_TEST: launcher },
+			env: { ...process.env, SEPIA_PI_UNDER_TEST: launcher, SEPIA_LEASE_CENSUS_DIRECTORY: place, SEPIA_LEASE_CENSUS_TARGETS: JSON.stringify([backing, piStart().program]) },
 			timeout: 150_000,
 			killSignal: "SIGKILL",
 		});
@@ -40,6 +44,7 @@ describe("the pi a session of the suite starts", () => {
 			"--mode json -p --no-session --model fake/main go",
 			"--mode rpc --no-session --model fake/main",
 			"--model fake/main --no-session",
+			"--mode json -p --session /session/current.jsonl --session-dir /session --model fake/main census",
 		]);
 	});
 

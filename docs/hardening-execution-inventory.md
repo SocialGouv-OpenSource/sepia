@@ -118,3 +118,15 @@ acknowledgement. Private database/WAL/SHM opening, supported storage, Go lifecyc
 ownership, old-owner termination and UI response routing remain separate gates.
 The component is absent from live CLI/GUI/subagent paths; its corrective independent
 review is blocked and must complete before merge/integration qualification.
+
+## S1 transcript binding (not integrated)
+
+`carrier/sessiond` holds a private cooperative lock separately from a worker's
+transcript directory. `Data()` exports only a held reference to that directory;
+`test/fixtures/session-lease/main.go` exercises its namespace mount with actual pi.
+The [contract](session-transcript-binding.md) requires stable controller-provisioned
+paths/mounts and prior worker termination. It does not own process lifetime or
+attest filesystem/storage safety. Resume is exercised through an explicit guest
+JSONL path; fork identity and control-plane workspace selection remain open.
+The test adapter is not a new trusted product execution surface. Activation still
+requires the seams above, including the outstanding R1 corrective review.

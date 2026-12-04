@@ -3538,6 +3538,14 @@ not equate a prompt RPC acknowledgement with completion. Canonicalization reject
 duplicate members and decimal lexemes changed by numeric rounding. WAL/FULL and
 process-crash tests do not establish filesystem, power-loss or lifecycle safety.
 
+The S1 transcript lease (`carrier/sessiond`, `docs/session-transcript-binding.md`)
+exports only a held data-directory reference; never mount its control lock or
+vault. The caller must provision stable private paths/mounts and stop/reap all old
+workers before lease release or reacquisition. Flock success does not fence a
+surviving worker. Only new entries have modes normalized; never chmod unsafe
+existing state. Real-pi resume/corrupt-tail tests and the launcher census exercise
+the test adapter, not an enabled product sandbox. R1 review remains blocked.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

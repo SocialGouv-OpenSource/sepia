@@ -51,7 +51,7 @@ These are component feasibility results. They do **not** prove credential author
 
 1. Synthetic broker interaction through actual CLI, GUI, classifier and granted child, plus cancellation, while isolated.
 2. Complete inherited execution inventory and supported distribution/capability matrix, including seccomp and process-lifetime tests.
-3. Demonstrate private transcript path mapping through resume/fork and private-workspace publication conflicts.
+3. Demonstrate private transcript path mapping through resume/fork and private-workspace publication conflicts. The internal [transcript lease](../session-transcript-binding.md) now has real-pi namespace resume evidence; fork identity, production owner integration and publication conflicts remain open.
 4. Validate the reproducible pi patch on every supported entry point. R0 work can proceed against the selected contract; strict production launch remains disabled until its integration gates pass.
 
 The source review's three high planning issues are addressed by these decisions and explicit gates, not represented as runtime fixes. R1 durable command identity, R2 recovery, C1 restoration and Q1 qualification remain required before the new release can claim the complete target.

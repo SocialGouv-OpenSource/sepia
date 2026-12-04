@@ -343,3 +343,53 @@ filesystem/power-loss, worker-lifecycle or GUI durable-acknowledgement qualifica
 is claimed by this internal lot. Its final independent review and R1 integration
 gates remain open. The earlier completed hardening/preflight commits and their
 separate review receipts remain valid within their recorded scopes.
+
+## S1: private transcript binding, not production activation
+
+The internal `carrier/sessiond` lease separates the controller lock from the one
+worker data directory. [Its contract](session-transcript-binding.md) requires
+stable private controller provisioning and prior worker termination/reaping;
+flock acquisition alone is not generation fencing or proof that a worker ended.
+Only newly created entries receive explicit private modes; unsafe preexisting
+entries are refused. No JSONL is written by this Go component.
+
+Evidence is retained in `.scratch/hardening/session-binding/`:
+
+- The initial stub failed creation/resume, ownership and held-directory tests.
+  The first implementation run failed to compile because the shared flock API
+  takes int rather than uintptr; the receipt is retained.
+- Sol's separate component review found two Medium defects, no High/Critical in
+  the stated contract: a restrictive umask left an unusable directory even after
+  resetting the mask, and the namespace census omitted an external launcher
+  target. Both reproduced independently and in permanent tests before correction.
+- The bounded corrective Sol review independently reran the umask regression and
+  the original external-override census: both passed in 15.55 seconds, with all
+  five reviewed source hashes unchanged and no substantive remaining findings.
+  The requested route was gpt-6.2-sol/max; served-model metadata was unavailable.
+- Corrected `green-v4`: all carrier Go packages and types passed; its sessiond
+  suite has 12 top-level tests, including cross-process exclusion, failed-open
+  release, owner death, restrictive umask, directory retention and safe refusal.
+  The Node run passed 44 of 45 tests (four E2E and launcher checks), with one
+  existing devbox-PATH check skipped because the frozen copy is not the devbox
+  checkout. There were no failures; the wrapper took 36.224 seconds.
+- The real pi regression starts, resumes in another process, observes both user
+  prompts in pi's context, keeps a third session separate, and refuses a corrupt
+  transcript without changing its bytes. The namespace boundary probe's negative
+  checks were seen positive by a whole-vault-mount mutation.
+- All 15 selected mutations were detected, including both review regressions.
+  All 5,277 aggregate anchors were unique and 574 frozen source hashes matched
+  after restoration. The mutation wrapper took 36.916 seconds.
+- The previously built standalone binary with SHA-256
+  `fce002b59901722e328d7fb659cdfd4b615b87159a770b1ceb569304e5c9866a`
+  passed the same four E2E tests under the pinned-entry decoys (zero starts), with
+  fresh private worker extraction. Binary and 574 source hashes remained
+  unchanged. The wrapper took 30.638 seconds. This is a targeted runtime check,
+  not a new binary build or a new full standalone gate.
+
+The fixture's adapter is test-only. Worker seccomp policy, lifecycle recovery,
+resource limits, general inherited-FD sanitization, filesystem/mount attestation,
+policy-filtered workspace projection, fork identity mapping and actual
+CLI/GUI/classifier/child broker integration remain open. R1's final independent
+review remains blocked, untouched by this separate review. Main and installation
+have not advanced; nothing was pushed. No real-provider or power-loss result is
+claimed, and the earlier whole-gate failures remain recorded above.

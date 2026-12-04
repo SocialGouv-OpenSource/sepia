@@ -1,3 +1,4 @@
+import { mutations as sessionBindingMutations } from "./mutations-session-binding.mjs";
 import { mutations as commandJournalMutations } from "./mutations-command-journal.mjs";
 import { mutations as linuxPreflightMutations } from "./mutations-linux-preflight.mjs";
 import { mutations as harnessOrderMutations } from "./mutations-harness-order.mjs";
@@ -61,6 +62,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+	...sessionBindingMutations,
 	...harnessOrderMutations,
 	...modelChannelMutations,
 	...commandJournalMutations,

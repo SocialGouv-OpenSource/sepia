@@ -2,6 +2,11 @@
 
 Date: 2026-12-04. Implementation authorized and started, based on [the gap audit](claude-code-gap-audit.md). R0 and the profile availability correction have signed local commits and passing targeted tests. The S1 private-capture and bounded model-channel components are implemented and tested; an internal Linux capability preflight has been added; the system launcher remains inactive and H0 integration gates remain open. The R1 transactional command core now has passing focused tests, but its final independent review is blocked and ownership/storage/UI integration remains open. See [the evidence receipt](hardening-evidence.md) for results, failed runs, review limits and pending qualification. See [ADR 0003](adr/0003-linux-isolation-and-recovery.md) for selected contracts and outstanding H0 gates.
 
+The independent S1 transcript-binding lot now supplies a private data-directory lease and
+real-pi namespace resume evidence; see [its contract](session-transcript-binding.md).
+This closes a component proof only: fork mapping, lifecycle ownership, filesystem
+qualification and product activation remain open. It does not unblock R1 review.
+
 ## Release objective and boundaries
 
 Ship a qualified Linux harness whose system boundary covers all agent-controlled tools and whose accepted work survives failures without silently losing or duplicating actions. Then add safe workspace restoration and demonstrate task-level benefits. Keep the existing provider/profile UX, permission engine, EN/FR surfaces and standalone delivery.
