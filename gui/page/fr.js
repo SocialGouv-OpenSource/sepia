@@ -79,6 +79,7 @@ export const FR = Object.freeze({
 	"said.login.domain": "Domaine ou adresse GitHub Enterprise ; laissez vide pour github.com.",
 	"said.login.response": "Saisissez la réponse demandée pour poursuivre la connexion.",
 	"said.login.refreshFailed": "Le compte a été enregistré, mais les sessions n’ont pas pu être actualisées. Redémarrez-les pour utiliser ce compte.",
+	"html.sessionMenu": "Session",
 	// Ce que disent le serveur et le proxy de l’application (said.js).
 	"said.request.denied": "Accès refusé.",
 	"said.request.tooLarge": "Requête trop volumineuse.",
@@ -417,7 +418,7 @@ export const FR = Object.freeze({
 	"html.noChange": "Aucune modification.",
 	"html.changesNote": "Le changement à approuver est dans la question ; ce panneau est le relevé de la session, d’après ce que pi a fait.",
 	"html.context": "Contexte",
-	"html.contextNote": "« Compacter… » reste sous le fil : il interrompt l’exécution en cours.",
+	"html.contextNote": "« Compacter… » se trouve dans le menu Session : il interrompt l’exécution en cours.",
 	// The theme and the language (theme.js).
 	"theme.notKept": "Le thème s’applique à cette page, mais le navigateur ne le garde pas pour la prochaine",
 	"theme.notKeptBecause": "Le thème s’applique à cette page, mais le navigateur ne le garde pas pour la prochaine : {why}",
@@ -611,7 +612,6 @@ export const FR = Object.freeze({
 	"atelier.commandsRun": {"one":"{count} commande tourne","other":"{count} commandes tournent"},
 	"atelier.agentsInBackground": {"one":"{count} agent en arrière-plan","other":"{count} agents en arrière-plan"},
 	"atelier.changedFiles": {"one":"{count} fichier · {delta}","other":"{count} fichiers · {delta}"},
-	"atelier.noTaskChip": "aucune tâche",
 	// The cards of tool calls (cards.js).
 	"cards.planned": "Prévu",
 	"cards.awaiting": "En attente de décision",

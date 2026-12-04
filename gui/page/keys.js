@@ -22,6 +22,7 @@ import { $ } from "/dom.js";
 import { closePopover, draftChoice, popoverOpen, togglePopover } from "/folders.js";
 import { clearSearch, closeOpen, focusSearch, itemOf, menuOfItem, newSession, renameItem, triageRows } from "/panel.js";
 import { closeSettings, inTheSettings, keyOfTheSettings, openSettings, settingsOpen, settingsOpening } from "/settings-modal.js";
+import { closeSessionMenu } from "/settings.js";
 import { nextOf } from "/triage.js";
 import { select, selectedThread } from "/threads.js";
 
@@ -67,6 +68,7 @@ function toTheNextToHandle(step) {
 
 /** What Échap does where the page hears it first: the popover, the search, a menu of the panel; nothing taken otherwise. */
 function escaped(event) {
+	if ($("session-menu").hasAttribute("open")) return () => { closeSessionMenu(); $("session-menu-label").focus(); };
 	if (popoverOpen()) return closePopover;
 	if (event.target === $("search")) return () => (clearSearch() ? undefined : $("message").focus());
 	if (event.target !== $("message") && closeOpen()) return () => undefined;

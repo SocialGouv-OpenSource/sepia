@@ -236,12 +236,13 @@ function drawBackground(commands) {
 	anew("background", said, () => {
 		const count = $("count-background");
 		count.replaceChildren();
-		if (commands.length > 0) count.append(make("span", { class: "hot" }, t("atelier.commands", { count: commands.length })), make("span", { class: "cool" }, " · "));
-		count.append(make("span", { class: "cool" }, t("atelier.inProgress", { count: at })));
+		if (commands.length > 0) count.append(make("span", { class: "hot" }, t("atelier.commands", { count: commands.length })));
+		if (commands.length > 0 && at > 0) count.append(make("span", { class: "cool" }, " · "));
+		if (at > 0) count.append(make("span", { class: "cool" }, t("atelier.inProgress", { count: at })));
 		$("agents").replaceChildren(...(shown.length > 0 ? shown.map(agentRow) : [make("p", { class: "empty" }, EMPTY.agents)]));
 		$("commands").replaceChildren(...(commands.length > 0 ? commands.map(commandRow) : [make("p", { class: "empty" }, EMPTY.commands)]));
 	});
-	return { agents: at, commands: commands.length };
+	return { agents: at, commands: commands.length, shown: shown.length };
 }
 
 /** The task panel: a progress rule of TASK_CELLS cells, then each task with its sign. */
@@ -290,7 +291,7 @@ function drawContext() {
 }
 
 function drawContextPanel(share) {
-	putText($("count-context"), share === undefined ? t("settings.unknown") : t("settings.percent", { share }));
+	putText($("count-context"), share === undefined ? "" : t("settings.percent", { share }));
 	const big = make("div", { class: "bigpct" });
 	big.append(make("span", {}, share === undefined ? t("settings.unknown") : t("settings.percent", { share })), gauge(share, true));
 	const rows = [big];
@@ -314,6 +315,7 @@ function chip(sign, words, panel, hot = false) {
 export function openPanel(id) {
 	set($("rail-toggle"), "aria-pressed", "true");
 	const panel = $(id);
+	panelChoices.set(id, true);
 	set(panel, "open", true);
 	panel.scrollIntoView?.({ block: "start" });
 }
@@ -341,6 +343,22 @@ function runLine(element, words, sign) {
 
 /** What each part of the workshop was last drawn from: a part whose words did not change is not drawn again. */
 const drawnFrom = new Map();
+/** A deliberate fold takes precedence over automatic opening when a panel gains content. */
+const panelChoices = new Map();
+const PANELS = ["background", "todo", "changes", "context"];
+
+/** Native summary activation (mouse or keyboard) is the user's choice for that panel. */
+export function wireWorkshop() {
+	for (const name of PANELS) $("h-" + name).onclick = () => {
+		const id = "p-" + name;
+		panelChoices.set(id, !$(id).hasAttribute("open"));
+	};
+}
+
+function showPanel(name, content) {
+	const id = "p-" + name;
+	set($(id), "open", panelChoices.get(id) ?? content);
+}
 /** Draws a part anew when what it says changed since it was drawn last. */
 function anew(part, said, drawing) {
 	const key = JSON.stringify(said);
@@ -355,14 +373,18 @@ function draw() {
 	const counts = drawBackground(commands);
 	const todo = drawTasks();
 	const share = drawContext();
+	showPanel("background", counts.shown > 0 || counts.commands > 0);
+	showPanel("todo", todo.all > 0);
+	showPanel("changes", changes.files > 0);
+	showPanel("context", share !== undefined || compactions > 0 || (session?.cost ?? 0) > 0);
 	putText($("count-changes"), changes.files === 0 ? "" : t("atelier.changedFiles", { count: changes.files, delta: `+${counted(changes.plus)} −${counted(changes.minus)}` }));
 	// The chips, under the bar of a narrow window and in the folded rail: what each panel holds, in words.
 	const chips = () => [
 		...(questions > 0 ? [chip("question", t("html.question"), "p-background", true)] : []),
-		chip("half", t("atelier.inProgress", { count: counts.agents + counts.commands }), "p-background"),
-		chip("tasks", todo.all === 0 ? t("atelier.noTaskChip") : `${counted(todo.done)}/${counted(todo.all)}`, "p-todo"),
-		chip("edit", t("kinds.files", { count: changes.files }), "p-changes"),
-		chip("gauge", share === undefined ? t("settings.unknown") : t("settings.percent", { share }), "p-context"),
+		...(counts.agents + counts.commands > 0 ? [chip("half", t("atelier.inProgress", { count: counts.agents + counts.commands }), "p-background")] : []),
+		...(todo.all > 0 ? [chip("tasks", `${counted(todo.done)}/${counted(todo.all)}`, "p-todo")] : []),
+		...(changes.files > 0 ? [chip("edit", t("kinds.files", { count: changes.files }), "p-changes")] : []),
+		...(share !== undefined ? [chip("gauge", t("settings.percent", { share }), "p-context")] : []),
 	];
 	anew("chips", [questions, counts, todo, changes.files, share], () => {
 		$("chips").replaceChildren(...chips());

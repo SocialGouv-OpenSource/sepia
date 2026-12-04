@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { mutations as desktopMutations } from "./mutations-desktop.mjs";
 import { mutations as packageMutations } from "./mutations-l9b-package.mjs";
+import { mutations as lotU2b } from "./mutations-gui-u2b.mjs";
 import { guiMutations } from "./mutations-gui.mjs";
 import { reviewMutations } from "./mutations-review.mjs";
 import { languageMutations } from "./mutations-language.mjs";
@@ -43,6 +44,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...guiMutations,
+	...lotU2b,
 	...lotU0Idsext,
 	...lotU30a,
 	...lotU30b,

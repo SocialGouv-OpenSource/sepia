@@ -1078,6 +1078,15 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 						const under = await hovered(browser, "#backto");
 						assert.ok(under.hovered > 30, `${under.hovered} buttons hovered`);
 						assert.deepEqual(under.below, [], `${theme} at ${width}, hovered`);
+						// The native menu's body is measured only while open, and its actions have their own hover.
+						await browser.evaluate(`document.getElementById("session-menu-label").click(); true`);
+						assert.equal(await browser.evaluate(`document.getElementById("session-menu").open`), true);
+						const menu = await hovered(browser, "button:not(.session-actions button)");
+						assert.ok(menu.hovered >= 1);
+						assert.deepEqual(menu.below, [], `${theme} session menu`);
+						await browser.evaluate(keyOn("document.body", { key: "Escape" }));
+						await browser.until(`!document.getElementById("session-menu").open`);
+						assert.equal(await browser.evaluate(`document.activeElement.id`), "session-menu-label");
 					}
 					// The settings over the page, opened by Ctrl+,: each of their tabs at AA, nothing of theirs outside the page's table, wider than their box or out of the window.
 					await browser.evaluate(keyOn("document.body", { key: ",", ctrlKey: true }));
@@ -1108,7 +1117,9 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 					const narrow = `(() => { const inside = (id) => { const box = document.getElementById(id).getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; }; return { question: !document.getElementById("question").hidden, field: inside("message"), abort: inside("abort"), dock: document.querySelector(".dock").scrollTop, row: document.getElementById("permissions").getClientRects().length > 0 }; })()`;
 					assert.deepEqual(await browser.evaluate(narrow), { question: true, field: true, abort: true, dock: 0, row: false });
 					await browser.evaluate(`document.getElementById("more").click(); true`);
-					await browser.until(`document.getElementById("permissions").getClientRects().length > 0 && document.getElementById("compact").getClientRects().length > 0`);
+					await browser.until(`document.getElementById("permissions").getClientRects().length > 0`);
+					await browser.evaluate(`document.getElementById("session-menu-label").click(); true`);
+					await browser.until(`document.getElementById("compact").getClientRects().length > 0`);
 					await browser.evaluate(`document.getElementById("more").click(); true`);
 					await browser.until(`document.getElementById("permissions").getClientRects().length === 0`);
 					// The sheet of a narrow window: the threads, the sessions and the atelier, over the thread.

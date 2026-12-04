@@ -585,7 +585,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 	.bar { padding: 5px 10px; gap: 6px; }
 	.pill .plabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.pill svg.ic { margin: 0; }
-	.triage, .atelier.barbtn, #rail-toggle, #end { display: none; }
+	.triage, .atelier.barbtn, #rail-toggle { display: none; }
 	.keys { display: none; }
 	#question { padding: 8px 10px; gap: 6px; }
 	.qright, .qnote { display: none; }
@@ -614,3 +614,14 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 	body:has(#sheet[aria-pressed="true"]) .atelier { display: block; order: 2; border: 0; }
 	body:has(#sheet[aria-pressed="true"]) .railhead button { display: none; }
 }
+
+/* Session actions stay together, leaving model and effort close to the composer. */
+.session-menu { position: relative; flex: none; }
+.session-menu > summary { cursor: pointer; display: list-item; list-style-position: inside; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; white-space: nowrap; }
+.session-menu[open] > summary { background: var(--accent-quiet); }
+.session-menu:not([open]) > .session-actions { display: none; }
+.session-actions { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); width: min(250px, 85vw); padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-card); box-shadow: 0 8px 24px var(--line); display: flex; flex-direction: column; gap: 5px; }
+.session-actions > button { width: 100%; }
+.session-actions > .usage { white-space: normal; overflow-wrap: anywhere; padding: 4px; }
+.session-actions > .end { color: var(--danger); }
+.chips:empty, .rail-chips:empty { display: none; }

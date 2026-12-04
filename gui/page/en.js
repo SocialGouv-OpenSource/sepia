@@ -80,6 +80,7 @@ export const EN = Object.freeze({
 	"said.login.domain": "GitHub Enterprise domain or URL; leave blank for github.com.",
 	"said.login.response": "Enter the response needed to continue sign-in.",
 	"said.login.refreshFailed": "The account was saved, but sessions could not be refreshed. Restart them to use this account.",
+	"html.sessionMenu": "Session",
 	// What the server and the desktop's proxy say (said.js), one key per code of gui/said.ts.
 	"said.request.denied": "Access denied.",
 	"said.request.tooLarge": "Request too large.",
@@ -418,7 +419,7 @@ export const EN = Object.freeze({
 	"html.noChange": "No change.",
 	"html.changesNote": "The change to approve is in the question; this panel is the session's record, from what pi did.",
 	"html.context": "Context",
-	"html.contextNote": "“Compact…” stays under the thread: it interrupts the run in progress.",
+	"html.contextNote": "“Compact…” is in the Session menu: it interrupts the run in progress.",
 	// The theme and the language (theme.js).
 	"theme.notKept": "The theme applies to this page, but the browser does not keep it for the next one",
 	"theme.notKeptBecause": "The theme applies to this page, but the browser does not keep it for the next one: {why}",
@@ -612,7 +613,6 @@ export const EN = Object.freeze({
 	"atelier.commandsRun": {"one":"{count} command runs","other":"{count} commands run"},
 	"atelier.agentsInBackground": {"one":"{count} agent in the background","other":"{count} agents in the background"},
 	"atelier.changedFiles": {"one":"{count} file · {delta}","other":"{count} files · {delta}"},
-	"atelier.noTaskChip": "no task",
 	// The cards of tool calls (cards.js).
 	"cards.planned": "Planned",
 	"cards.awaiting": "Awaiting a decision",

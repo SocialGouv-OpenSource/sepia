@@ -2795,7 +2795,7 @@ describe("the turns of the transcript, the atelier and the bar", () => {
 		await settled();
 		const rows = classed(p.element("commands"), "cmdrow").map((row) => [classed(row, "mono")[0].textContent, classed(row, "meta")[0].textContent, classed(row, "peek")[0].textContent]);
 		assert.deepEqual(rows, [["$ tail -f gate.log", "12 min · en attente", "silencieuse depuis 3 min · aucune sortie"], ["$ make\\u202e", "moins d’une minute", "ok 41"]]);
-		assert.equal(p.element("count-background").textContent, "2 commandes · 0 en cours");
+		assert.equal(p.element("count-background").textContent, "2 commandes");
 		// The bar's run line says it in words, and the end of the ledger the same sentence.
 		assert.equal(p.element("runline").textContent, "En cours · moins d’une minute · 2 commandes tournent");
 		assert.deepEqual([p.element("runline-end").hidden, p.element("runline-end").textContent], [false, "En cours · moins d’une minute · 2 commandes tournent"]);
@@ -2886,12 +2886,12 @@ describe("the turns of the transcript, the atelier and the bar", () => {
 	it("opens the atelier at a panel from its chips, folds it from the bar or its head, and opens the sheet of a narrow window, which selecting a thread closes", async () => {
 		const p = await composing({ ...NO_STATE, widgets: [{ key: "sepia-todo", lines: ["☑ a", "☐ b"] }] });
 		await settled();
-		assert.deepEqual(tagged(p.element("chips"), "button").map((chip) => chip.textContent), ["0 en cours", "1/2", "0 fichier", "inconnu"]);
+		assert.deepEqual(tagged(p.element("chips"), "button").map((chip) => chip.textContent), ["1/2"]);
 		p.element("rail-toggle").onclick!();
 		await settled();
 		assert.equal(p.element("rail-toggle").getAttribute("aria-pressed"), "false");
 		p.dom.set(p.element("p-todo"), "open", false);
-		tagged(p.element("rail-chips"), "button")[1].onclick!();
+		tagged(p.element("rail-chips"), "button")[0].onclick!();
 		await settled();
 		assert.deepEqual([p.element("rail-toggle").getAttribute("aria-pressed"), p.element("p-todo").hasAttribute("open")], ["true", true]);
 		p.element("rail-fold").onclick!();

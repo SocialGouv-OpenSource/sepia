@@ -132,6 +132,7 @@ export const OF_THE_HTML = Object.freeze([
 	["rail-toggle", "html.workshopTitle", "title"],
 	["rail-toggle-label", "html.workshop"],
 	["end", "html.end"],
+	["session-menu-label", "html.sessionMenu"],
 	["chips", "html.workshopBrief", "aria-label"],
 	["connection", "html.connecting"],
 	["messages", "html.messages", "aria-label"],

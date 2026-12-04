@@ -64,7 +64,7 @@ call), `kinds.js` what each kind of tool is called and which argument and measur
 the changes, the context), the bar's run line and triage, the strip and the sheet of a narrow
 window, `review.js` the change a permission
 question asks to approve, drawn as a diff, and the changes of the session, `settings.js` the row under the
-composer (the mode, the model, the thinking level, the context and its gauge, the cost, Compact;
+composer (the mode, the model, the thinking level, the context and its gauge, the cost;
 folded behind « … » in a narrow window) and the
 choice it opens, `fold.js` the folds and the one "Détails" toggle, `theme.js` the theme the page
 is drawn in and the choice of its language, `i18n.js` the language the page speaks and the texts of
@@ -269,6 +269,13 @@ saying why (pi aborts a run before it compacts), and waits for its answer up to 
 (`LONGER_LIMITS` of `child.ts`) where any other command has 60 s. The row says a compaction under
 way, done, interrupted or failed, from `compaction_start` and `compaction_end` and the thread's
 state. A model and each model offered are drawn in the order of their text.
+
+The header's Session menu groups Rename, Fork, Compact and End, with the current session name.
+It closes on an action, a thread change, an outside click or Escape (which returns focus to its
+summary); a new draft has no session menu. It remains available on narrow screens. The workshop
+starts with empty panels folded and opens panels when they have content, unless the user has
+explicitly opened or folded one. Empty activity, task and change badges and an unknown context
+badge are omitted; nonempty badges still open their panel.
 
 Attention across threads (`attention.js`, `triage.js`). A page follows every thread of every folder
 on one stream, `POST /api/attention` (the key and the exact Host and Origin, as every route; 8 pages at

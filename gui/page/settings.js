@@ -57,10 +57,22 @@ export function toggleRow() {
 /** The row is of `id` from now on: what it said of another thread goes, and so does an open choice. */
 export function settingsFor(id) {
 	thread = id;
+	closeSessionMenu();
+	set($("session-actions-anchor"), "hidden", id === undefined);
 	closePicker();
 	modeIs(undefined);
 	sessionIs(undefined);
 	compactingIs(false);
+}
+
+/** A session action or navigation closes the native disclosure without changing its controls. */
+export function closeSessionMenu() { set($("session-menu"), "open", false); }
+
+/** A click outside the disclosure dismisses it; actions keep their normal click handlers. */
+export function wireSessionMenu() {
+	addEventListener("click", (event) => {
+		if (!$("session-menu").contains(event.target)) closeSessionMenu();
+	});
 }
 
 /** A control of the row: its label dim (its own colon, as the language writes it), its value strong. */
