@@ -6,10 +6,10 @@
 package bridge
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"sepia/carrier/instance"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -31,25 +31,25 @@ const (
 // does not show as itself, within MostURL. It answers the address as the parser makes it.
 func ExternalURL(raw string) (string, error) {
 	if len(raw) == 0 || utf8.RuneCountInString(raw) > MostURL || !utf8.ValidString(raw) {
-		return "", errors.New("adresse refusée")
+		return "", instance.Error("desktop.addressRefused", nil)
 	}
 	for _, char := range raw {
 		if char <= ' ' || notShown(char) {
-			return "", fmt.Errorf("adresse refusée : elle contient %s", spelledOut(char))
+			return "", instance.Error("desktop.addressCharacter", map[string]any{"character": spelledOut(char)})
 		}
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return "", errors.New("adresse refusée : elle ne se lit pas")
+		return "", instance.Error("desktop.addressUnreadable", nil)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", errors.New("adresse refusée : seules http et https s'ouvrent")
+		return "", instance.Error("desktop.addressScheme", nil)
 	}
 	if parsed.User != nil {
-		return "", errors.New("adresse refusée : elle porte un nom d'utilisateur")
+		return "", instance.Error("desktop.addressUser", nil)
 	}
 	if parsed.Opaque != "" || parsed.Hostname() == "" {
-		return "", errors.New("adresse refusée : elle ne nomme pas d'hôte")
+		return "", instance.Error("desktop.addressHost", nil)
 	}
 	return parsed.String(), nil
 }
@@ -73,17 +73,17 @@ func Notification(tag, title, body string) (Note, error) {
 		most int
 	}{{tag, MostTag}, {title, MostTitle}, {body, MostBody}} {
 		if !utf8.ValidString(text.text) || utf8.RuneCountInString(text.text) > text.most {
-			return Note{}, errors.New("notification refusée : un texte passe sa borne")
+			return Note{}, instance.Error("desktop.noteLong", nil)
 		}
 	}
 	if title == "" {
-		return Note{}, errors.New("notification refusée : sans titre")
+		return Note{}, instance.Error("desktop.noteTitle", nil)
 	}
 	thread := ""
 	if tag != "sepia" {
 		id, ok := strings.CutPrefix(tag, tagPrefix)
 		if !ok || id == "" || !shownAsItself(id) {
-			return Note{}, errors.New("notification refusée : son étiquette n'est pas celle d'un fil")
+			return Note{}, instance.Error("desktop.noteTag", nil)
 		}
 		thread = id
 	}
@@ -138,7 +138,7 @@ func Theme(theme string) (string, error) {
 	case "system", "light", "dark":
 		return theme, nil
 	}
-	return "", errors.New("thème refusé")
+	return "", instance.Error("desktop.themeRefused", nil)
 }
 
 // Language holds a choice of language the page made to the closed list of the choices
@@ -148,7 +148,7 @@ func Language(choice string) (string, error) {
 	case "system", "en", "fr":
 		return choice, nil
 	}
-	return "", errors.New("langue refusée : ni system, ni en, ni fr")
+	return "", instance.Error("desktop.languageRefused", nil)
 }
 
 // Code holds what the desktop hands the page for its key to the shape the page checks: "" when
@@ -173,7 +173,7 @@ func PickedFolder(path string) (string, error) {
 		return "", nil
 	}
 	if !filepath.IsAbs(path) || utf8.RuneCountInString(path) > MostPath || !shownAsItself(path) {
-		return "", errors.New("le dossier choisi ne s'écrit pas tel quel : tapez son chemin")
+		return "", instance.Error("desktop.folderUnprintable", nil)
 	}
 	return path, nil
 }
@@ -254,17 +254,17 @@ func FoldersOf(args []string, workingDirectory string) ([]string, error) {
 			continue
 		}
 		if strings.ContainsRune(word, 0) {
-			return nil, errors.New("un dossier nommé avec un octet nul est refusé")
+			return nil, instance.Error("desktop.folderNul", nil)
 		}
 		if !filepath.IsAbs(word) {
 			if !filepath.IsAbs(workingDirectory) {
-				return nil, fmt.Errorf("%s est relatif, et le dossier d'où il est nommé n'est pas connu", Printable(word))
+				return nil, instance.Error("desktop.folderRelative", map[string]any{"path": Printable(word)})
 			}
 			word = filepath.Join(workingDirectory, word)
 		}
 		folders = append(folders, filepath.Clean(word))
 		if len(folders) > MostFolders {
-			return nil, fmt.Errorf("plus de %d dossiers à la fois sont refusés", MostFolders)
+			return nil, instance.Error("desktop.foldersMany", map[string]any{"count": MostFolders})
 		}
 	}
 	return folders, nil

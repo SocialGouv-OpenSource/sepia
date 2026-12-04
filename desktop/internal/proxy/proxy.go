@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"path"
@@ -184,7 +185,7 @@ func New(theme, language, system string) *Proxy {
 func SystemLanguage(environment []string, said io.Writer) string {
 	language, err := instance.LanguageOf("system", environment)
 	if err != nil {
-		fmt.Fprintf(said, "sepia-desktop: la langue du système ne se lit pas (%v) : l'anglais est pris\n", err)
+		fmt.Fprintln(said, instance.Text("en", "desktop.systemLanguageFailed", map[string]any{"error": err}))
 		return "en"
 	}
 	return language
@@ -200,12 +201,12 @@ func validLanguage(choice string) bool { return choice == "system" || choice == 
 // through, the first as each restart. The proxy must be starting.
 func (p *Proxy) Ready(origin, key string) error {
 	if !serverOrigin.MatchString(origin) || key == "" || strings.ContainsAny(key, "\r\n") {
-		return fmt.Errorf("serveur refusé : %q", origin)
+		return instance.Error("desktop.serverRefused", map[string]any{"origin": fmt.Sprintf("%q", origin)})
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.state != Starting {
-		return errors.New("le proxy n'attend aucun serveur")
+		return instance.Error("desktop.proxyState", nil)
 	}
 	p.state, p.origin, p.key, p.code = Ready, origin, key, ""
 	p.retire()
@@ -239,7 +240,7 @@ func (p *Proxy) State() State {
 // SetTheme keeps a theme for the next document.
 func (p *Proxy) SetTheme(theme string) error {
 	if !validTheme(theme) {
-		return errors.New("thème refusé")
+		return instance.Error("desktop.themeRefused", nil)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -250,12 +251,22 @@ func (p *Proxy) SetTheme(theme string) error {
 // SetLanguage keeps a choice of language for the next document.
 func (p *Proxy) SetLanguage(choice string) error {
 	if !validLanguage(choice) {
-		return errors.New("langue refusée")
+		return instance.Error("desktop.languageRefused", nil)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.language = choice
 	return nil
+}
+
+// SpokenLanguage is the current effective choice, for native texts and the next server start.
+func (p *Proxy) SpokenLanguage() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.language == "en" || p.language == "fr" {
+		return p.language
+	}
+	return p.system
 }
 
 // Live is the number of forward handlers of a route that have not returned.
@@ -347,6 +358,13 @@ func (p *Proxy) view(w http.ResponseWriter, status int, name string) {
 	if err != nil {
 		panic(err)
 	}
+	spoken := language
+	if spoken == "system" {
+		spoken = system
+	}
+	key := map[string]string{"starting.html": "desktop.starting", "broken.html": "desktop.broken", "ended.html": "desktop.ended", "refused.html": "desktop.refused"}[name]
+	raw = bytes.ReplaceAll(raw, []byte("{{message}}"), []byte(html.EscapeString(instance.Text(spoken, key, nil))))
+	raw = bytes.ReplaceAll(raw, []byte(`lang="en"`), []byte(`lang="`+spoken+`"`))
 	body, ok := themed(raw, theme, language, system)
 	if !ok {
 		panic("the view " + name + " has no anchor")

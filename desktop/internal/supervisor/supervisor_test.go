@@ -111,7 +111,7 @@ func (w *world) supervisor(folders ...string) *Supervisor {
 	w.t.Helper()
 	self, _ := os.Executable()
 	s, err := New(Options{
-		Carrier: self, Environment: w.env, Base: w.home, Folders: folders, Proxy: proxy.New("system", "system", "en"), Spawner: spawner,
+		Carrier: self, Environment: w.env, Base: w.home, Folders: folders, Proxy: proxy.New("system", "fr", "en"), Spawner: spawner,
 		Window: w.window, Dialog: w.dialog, Log: w.log, Exit: func(code int) { w.exits <- code }, Save: func() {},
 		AddressWaits: 10 * time.Second, TradeWaits: 5 * time.Second, StopWaits: time.Second, TakeOverWaits: time.Second, CloseWaits: time.Second,
 	})
@@ -422,6 +422,28 @@ func TestQuitWhileARestartQuestionIsOpenDoesNotWaitForItAndItsAnswerIsDropped(t 
 	}
 }
 
+func TestFutureServersReceiveTheLiveLanguageAndRunningOnesKeepTheirs(t *testing.T) {
+	w := newWorld(t, "SEPIA_LANGUAGE=en", "LANG=fr_FR.UTF-8")
+	environment := filepath.Join(w.root, "child-environment")
+	w.env = append(w.env, "FAKE_ENV="+environment)
+	s := w.running() // The desktop starts in French, independently of its inherited English.
+	read := func(want string) {
+		t.Helper()
+		got, err := os.ReadFile(environment)
+		if err != nil || strings.Count(string(got), "SEPIA_LANGUAGE=") != 1 || !strings.Contains(string(got), "SEPIA_LANGUAGE="+want+"\n") {
+			t.Fatalf("child language %s: %s (%v)", want, got, err)
+		}
+	}
+	read("fr")
+	s.options.Proxy.SetLanguage("en")
+	read("fr")
+	s.tellServer(t, "exit\t3")
+	w.question(5 * time.Second)
+	w.dialog.answers <- true
+	waitFor(t, 10*time.Second, func() bool { return s.options.Proxy.State() == proxy.Ready }, "new server ready")
+	read("en")
+}
+
 func TestARestartReachesTheNewServerWhichReadsWhatCameMeanwhile(t *testing.T) {
 	w := newWorld(t)
 	s := w.running()
@@ -623,6 +645,25 @@ func TestTwoQuestionsAtOnceAreAskedOneAfterTheOtherEachWithItsAnswer(t *testing.
 	}
 }
 
+func TestCloseQuestionsUseTheLiveChoiceEvenWhenTheSystemDiffers(t *testing.T) {
+	w := newWorld(t, "FAKE_ATWORK=2", "LANG=fr_FR.UTF-8")
+	s := w.running()
+	for _, row := range []struct{ language, fragment string }{{"en", "Quitting will stop them"}, {"fr", "quitter les arrête"}} {
+		if err := s.options.Proxy.SetLanguage(row.language); err != nil {
+			t.Fatal(err)
+		}
+		kept := make(chan bool, 1)
+		go func() { kept <- s.BeforeClose() }()
+		if text := w.question(5 * time.Second); !strings.Contains(text, row.fragment) {
+			t.Fatalf("%s: %s", row.language, text)
+		}
+		w.dialog.answers <- false
+		if !<-kept {
+			t.Fatal("No closed the window")
+		}
+	}
+}
+
 func TestAQuestionWhosePremiseIsGoneIsNotAsked(t *testing.T) {
 	w := newWorld(t, "FAKE_ATWORK=2")
 	s := w.running()
@@ -712,7 +753,7 @@ func closing(t *testing.T, handler http.HandlerFunc) (*Supervisor, *fakeDialog) 
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	dialog := newDialog()
-	s := &Supervisor{options: Options{Dialog: dialog, Log: &syncBuffer{}, CloseWaits: 500 * time.Millisecond}, server: [2]string{server.URL, "k"}}
+	s := &Supervisor{options: Options{Dialog: dialog, Log: &syncBuffer{}, Proxy: proxy.New("system", "fr", "en"), CloseWaits: 500 * time.Millisecond}, server: [2]string{server.URL, "k"}}
 	return s, dialog
 }
 
@@ -877,7 +918,7 @@ func TestATakeOverAnsweredNoBringsTheBrowserForwardAndQuits(t *testing.T) {
 		t.Fatalf("a desktop beside a browser opens no window: %v", err)
 	}
 	go s.Run()
-	if text := w.question(5 * time.Second); text != TakeOverQuestion {
+	if text := w.question(5 * time.Second); text != instance.Text("fr", TakeOverQuestion, nil) {
 		t.Errorf("D1 is %q", text)
 	}
 	w.dialog.answers <- false
@@ -991,7 +1032,7 @@ func TestATakeOverReadsAgainALockAThirdStartTook(t *testing.T) {
 	go s.Run()
 	w.question(5 * time.Second)
 	w.dialog.answers <- true
-	if text := w.question(5 * time.Second); text != TakeOverQuestion {
+	if text := w.question(5 * time.Second); text != instance.Text("fr", TakeOverQuestion, nil) {
 		t.Errorf("the situation read again asks %q", text)
 	}
 	w.dialog.answers <- false

@@ -170,7 +170,7 @@ tasks:
       - bash scripts/desktop-check.sh {{.DESKTOP}} {{.DESKTOP_TAGS}}
 
   desktop:smoke:
-    desc: Run the built sepia-desktop (task standalone, task desktop) in a confinement per scenario - no network, a process namespace, a private session bus, a virtual screen, a fake notification server, opener and folder picker, every XDG folder and the home under .scratch - and check each fact of scenarios (1)-(25); red when one does not hold; scenarios by number after -- (all by default)
+    desc: Run the built sepia-desktop (task standalone, task desktop) in a confinement per scenario - no network, a process namespace, a private session bus, a virtual screen, a fake notification server, opener and folder picker, every XDG folder and the home under .scratch - and check each fact of scenarios (1)-(26); red when one does not hold; scenarios by number after -- (all by default)
     cmds:
       - mkdir -p {{.DESKTOP_SMOKE}}/tools {{.DESKTOP_TMP}}
       - env -i HOME="$HOME" PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOPROXY=off GOTMPDIR={{.DESKTOP_TMP}} /usr/local/go/bin/go build -C desktop -tags smoke -trimpath -o {{.DESKTOP_SMOKE}}/tools/fakenotify ./smoke/fakenotify

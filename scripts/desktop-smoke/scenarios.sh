@@ -972,6 +972,39 @@ s24() {
 	fact "the window started again quits with 0" ends_with again 20000 0
 }
 
+s26() {
+	# Native messages follow the live application choice; GTK keeps system-English button IDs.
+	echo '{"lead":[{"tool":"bash","args":{"command":"touch native-language-test.txt"}}]}' > "$R/script.json"
+	ready_wrapped one || { fail "the bilingual native page is ready"; return; }
+	fact "the native-language scenario has a server key" with_key
+	local thread w language label r id dialog
+	thread=$(new_thread); prompt "$thread" "Fais-le." > /dev/null
+	fact "a question waits in the session" within 30000 has "$R/notify.log" '"method":"Notify"'
+	w=$(main_window)
+	for language in fr en; do
+		r=$(probe "{\"do\":\"bindings\",\"calls\":[[\"SetLanguage\",[\"$language\"]],[\"Notify\",[\"sepia\",\"Sepia\",\"Language check\"]]]}")
+		fact "the native choice $language is kept" equal "$(json "$r" .results.SetLanguage.ok)" null
+		label=Open; [ "$language" = fr ] && label=Ouvrir
+		r=$(grep '"method":"Notify"' "$R/notify.log" | tail -1)
+		fact "the notification action speaks $language with the same ID" equal "$(jq -c .args.actions <<< "$r")" "[\"default\",\"$label\"]"
+		id=$(command_probe '{"do":"pick"}')
+		fact "the $language folder dialog opens" within 10000 has_dialog "$w"
+		dialog=$(dialog_of "$w"); label='Choose a folder'; [ "$language" = fr ] && label='Choisir un dossier'
+		fact "the native folder title follows $language" equal "$(xdotool getwindowname "$dialog")" "$label"
+		answer "$dialog" Escape
+		r=$(result_of "$id" 15000)
+		fact "cancelling the $language folder dialog returns no folder" equal "$(json "$r" .picked)" '""'
+		quit_by_keys
+		fact "the $language native close question appears" within 10000 has_dialog "$w"
+		shot "native-language-$language"
+		answer "$(dialog_of "$w")" alt+n
+		fact "GTK No keeps the window with application language $language" alive "$(pid_of one)"
+	done
+	quit_by_keys; fact "the final native question appears" within 10000 has_dialog "$w"
+	answer "$(dialog_of "$w")" alt+y
+	fact "GTK Yes closes the window with application language en" ends_with one 20000 0
+}
+
 s25() {
 	# (25) The settings in the window: Ctrl+, opens them, the focus on their first tab. While they are
 	# open, the page's Ctrl+N and Ctrl+K act on nothing behind them (a thread on screen: no draft

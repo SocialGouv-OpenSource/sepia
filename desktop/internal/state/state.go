@@ -71,7 +71,7 @@ const draftName = "state.json.draft"
 func Read(data string, said io.Writer) State {
 	kept := State{Theme: "system", Language: "system"}
 	if err := instance.PrivateFolder(Folder(data)); err != nil {
-		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %v\n", err)
+		fmt.Fprintln(said, instance.ProcessText("desktop.stateRead", map[string]any{"error": err}))
 		return kept
 	}
 	file, err := instance.OpenPrivate(Path(data), os.O_RDONLY)
@@ -79,23 +79,23 @@ func Read(data string, said io.Writer) State {
 		return kept
 	}
 	if err != nil {
-		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %v\n", err)
+		fmt.Fprintln(said, instance.ProcessText("desktop.stateRead", map[string]any{"error": err}))
 		return kept
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, MostFile+1))
 	if err != nil || len(raw) > MostFile {
-		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %s passe %d octets, ou ne se lit pas\n", Path(data), MostFile)
+		fmt.Fprintln(said, instance.ProcessText("desktop.stateLarge", map[string]any{"path": Path(data), "bytes": MostFile}))
 		return kept
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %s n'est pas un objet JSON\n", Path(data))
+		fmt.Fprintln(said, instance.ProcessText("desktop.stateJSON", map[string]any{"path": Path(data)}))
 		return kept
 	}
 	var version int
 	if err := strict(fields["version"], &version); err != nil || version != Version {
-		fmt.Fprintf(said, "sepia-desktop: l'état de la fenêtre n'est pas lu : %s n'est pas de la version %d\n", Path(data), Version)
+		fmt.Fprintln(said, instance.ProcessText("desktop.stateVersion", map[string]any{"path": Path(data), "version": Version}))
 		return kept
 	}
 	for name, value := range fields {
@@ -104,14 +104,14 @@ func Read(data string, said io.Writer) State {
 		case "theme":
 			var theme string
 			if strict(value, &theme) != nil || theme != "system" && theme != "light" && theme != "dark" {
-				fmt.Fprintf(said, "sepia-desktop: le thème gardé n'a pas la forme attendue : il est laissé de côté\n")
+				fmt.Fprintln(said, instance.ProcessText("desktop.stateTheme", nil))
 				continue
 			}
 			kept.Theme = theme
 		case "language":
 			var language string
 			if strict(value, &language) != nil || !languageChoice(language) {
-				fmt.Fprintf(said, "sepia-desktop: la langue gardée n'a pas la forme attendue : elle est laissée de côté\n")
+				fmt.Fprintln(said, instance.ProcessText("desktop.stateLanguage", nil))
 				continue
 			}
 			if language != "" {
@@ -120,12 +120,12 @@ func Read(data string, said io.Writer) State {
 		case "window":
 			var window Window
 			if strict(value, &window) != nil || !placed(window) {
-				fmt.Fprintf(said, "sepia-desktop: la place gardée de la fenêtre n'a pas la forme attendue : elle est laissée de côté\n")
+				fmt.Fprintln(said, instance.ProcessText("desktop.statePlace", nil))
 				continue
 			}
 			kept.Window = &window
 		default:
-			fmt.Fprintf(said, "sepia-desktop: le champ %q de l'état de la fenêtre est inconnu : il est laissé de côté\n", name)
+			fmt.Fprintln(said, instance.ProcessText("desktop.stateField", map[string]any{"field": fmt.Sprintf("%q", name)}))
 		}
 	}
 	return kept
@@ -162,14 +162,14 @@ func placed(window Window) bool {
 // second name of the file, or a link at its place, is never written through.
 func Write(data string, state State) error {
 	if state.Theme != "system" && state.Theme != "light" && state.Theme != "dark" || !languageChoice(state.Language) || state.Window != nil && !placed(*state.Window) {
-		return errors.New("l'état de la fenêtre n'a pas la forme attendue")
+		return instance.Error("desktop.stateInvalid", nil)
 	}
 	if err := instance.DataRootFolder(data); err != nil {
 		return err
 	}
 	folder := Folder(data)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return fmt.Errorf("%s ne peut pas être fait : %v", folder, err)
+		return instance.Error("desktop.pathCreate", map[string]any{"path": folder, "error": err})
 	}
 	if err := instance.PrivateFolder(folder); err != nil {
 		return err
@@ -185,11 +185,11 @@ func Write(data string, state State) error {
 	// A draft a write that was cut left is taken away by its name: a link there is the link. The
 	// draft is then made anew (O_EXCL), which no link at its name passes.
 	if err := os.Remove(draft); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%s ne peut pas être retiré : %v", draft, err)
+		return instance.Error("desktop.pathRemove", map[string]any{"path": draft, "error": err})
 	}
 	file, err := os.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
-		return fmt.Errorf("%s ne peut pas être écrit : %v", draft, err)
+		return instance.Error("desktop.pathWrite", map[string]any{"path": draft, "error": err})
 	}
 	_, err = file.Write(append(body, '\n'))
 	if err == nil {
@@ -199,10 +199,10 @@ func Write(data string, state State) error {
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("%s ne peut pas être écrit : %v", draft, err)
+		return instance.Error("desktop.pathWrite", map[string]any{"path": draft, "error": err})
 	}
 	if err := os.Rename(draft, Path(data)); err != nil {
-		return fmt.Errorf("%s ne peut pas prendre sa place : %v", draft, err)
+		return instance.Error("desktop.pathReplace", map[string]any{"path": draft, "error": err})
 	}
 	if held, err := os.Open(folder); err == nil {
 		_ = held.Sync()

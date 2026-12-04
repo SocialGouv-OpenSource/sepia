@@ -312,7 +312,7 @@ describe("the Debian package", () => {
     // Read as one text: the lines of a description are cut where the words fall.
     const description = field("Description").replace(/\s+/g, " ");
     assert.ok(description.includes("sepia-desktop"), "the package says it carries the desktop application");
-    assert.ok(!description.includes("sans rien installer"), "the package does not say it needs nothing else: the desktop application needs WebKitGTK");
+    assert.ok(!/sans rien installer|without installing anything else/.test(description), "the package does not say it needs nothing else: the desktop application needs WebKitGTK");
     const installed = Number(field("Installed-Size"));
     assert.ok(installed > 0, `Installed-Size is said (${installed})`);
     const control = execFileSync("dpkg-deb", ["--info", deb], { encoding: "utf8" });
@@ -374,11 +374,15 @@ describe("the Debian package", () => {
     // program's name (desktop/main.go, ProgramName); the smoke reads it on the window (scenario 1).
     assert.equal(entry.get("StartupWMClass"), "sepia-desktop", "the window is the shortcut's by its class");
     assert.equal(entry.get("Actions"), "quit;browser;", "the shortcut carries two actions");
+    assert.equal(entry.get("GenericName"), "Coding agent");
+    assert.equal(entry.get("GenericName[fr]"), "Agent de code");
     const quit = groups.get("Desktop Action quit")!;
-    assert.equal(quit.get("Name"), "Quitter sepia", "the first action is named in French");
+    assert.equal(quit.get("Name"), "Quit Sepia", "English is the base language");
+    assert.equal(quit.get("Name[fr]"), "Quitter Sepia", "the first action has a French label");
     assert.equal(quit.get("Exec"), "/usr/bin/sepia self quit", "the first action ends the interface");
     const browser = groups.get("Desktop Action browser")!;
-    assert.equal(browser.get("Name"), "Ouvrir dans le navigateur", "the second action is named in French");
+    assert.equal(browser.get("Name"), "Open in browser");
+    assert.equal(browser.get("Name[fr]"), "Ouvrir dans le navigateur", "the second action has a French label");
     assert.equal(browser.get("Exec"), "/usr/bin/sepia self launch", "the second action opens the interface in the browser");
     for (const [name, group] of groups) {
       const program = group.get("Exec")!.split(" ")[0];

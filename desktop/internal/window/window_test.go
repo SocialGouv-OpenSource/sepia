@@ -559,12 +559,13 @@ func TestTheWindowGoesNowhereButHome(t *testing.T) {
 }
 
 func TestARefusedNavigationIsSaidByItsSchemeAndHostAlone(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "en")
 	for address, said := range map[string]string{
 		"http://user:secret@127.0.0.1:8765/evil.html?token=abc#frag": "http://127.0.0.1:8765",
 		"file:///home/jo/notes.txt":                                  "file:",
 		"about:blank":                                                "about:",
-		"%zz":                                                        "une adresse illisible",
-		"":                                                           "une adresse illisible",
+		"%zz":                                                        "an unreadable address",
+		"":                                                           "an unreadable address",
 	} {
 		if got := NavigationTarget(address); got != said {
 			t.Errorf("NavigationTarget(%q) = %q, where %q", address, got, said)

@@ -146,7 +146,7 @@ type Ended struct {
 }
 
 func (ended *Ended) Error() string {
-	return fmt.Sprintf("l'interface s'est arrêtée avant de donner son adresse (statut %d)", ended.Status)
+	return instance.ProcessText("desktop.endedBeforeAddress", map[string]any{"status": ended.Status})
 }
 
 // LockVariable is the variable the server is told its lock's descriptor by, with its one value.
@@ -171,12 +171,12 @@ func Command(options Options) *exec.Cmd {
 // first is an *Ended; one that gives no address in time, or no key, is stopped.
 func Start(spawner *Spawner, options Options) (*Child, error) {
 	if !filepath.IsAbs(options.Carrier) {
-		return nil, fmt.Errorf("le programme sepia n'est pas nommé par un chemin absolu : %q", options.Carrier)
+		return nil, instance.Error("desktop.carrierAbsolute", map[string]any{"path": fmt.Sprintf("%q", options.Carrier)})
 	}
 	// The journal is the one of this server: what the one before said is gone. It is opened to
 	// append, so that its writes start again at its beginning.
 	if err := options.Journal.Truncate(0); err != nil {
-		return nil, fmt.Errorf("le journal de l'interface ne peut pas être vidé : %v", err)
+		return nil, instance.Error("desktop.journalClear", map[string]any{"error": err})
 	}
 	outRead, outWrite, err := os.Pipe()
 	if err != nil {
@@ -198,7 +198,7 @@ func Start(spawner *Spawner, options Options) (*Child, error) {
 	if startErr != nil {
 		outRead.Close()
 		errRead.Close()
-		return nil, fmt.Errorf("l'interface ne peut pas être lancée : %v", startErr)
+		return nil, instance.Error("desktop.startFailed", map[string]any{"error": startErr})
 	}
 	child := &Child{Pid: command.Process.Pid, stopWaits: options.StopWaits, exited: make(chan struct{})}
 	reading := &instance.ServerOutput{Journal: options.Journal, Latest: options.Latest, First: make(chan string, 1)}
@@ -256,17 +256,17 @@ func Start(spawner *Spawner, options Options) (*Child, error) {
 		return nil, &Ended{Status: child.Status(), Tail: Tail(options.Journal)}
 	case <-time.After(options.AddressWaits):
 		child.Stop()
-		return nil, fmt.Errorf("l'interface n'a donné aucune adresse en %s : elle est arrêtée", options.AddressWaits)
+		return nil, instance.Error("desktop.addressLate", map[string]any{"wait": options.AddressWaits})
 	}
 	found := address.FindStringSubmatch(first)
 	if found == nil {
 		child.Stop()
-		return nil, errors.New("l'interface a donné une adresse d'une forme inattendue : elle est arrêtée")
+		return nil, instance.Error("desktop.addressBad", nil)
 	}
 	key, err := trade(found[1], found[2], options.TradeWaits)
 	if err != nil {
 		child.Stop()
-		return nil, fmt.Errorf("l'interface n'a pas donné sa clé (%v) : elle est arrêtée", err)
+		return nil, instance.Error("desktop.keyMissing", map[string]any{"error": err})
 	}
 	child.origin, child.key = found[1], key
 	return child, nil
@@ -285,7 +285,7 @@ func trade(origin, code string, waits time.Duration) (string, error) {
 	timed.Timeout = waits
 	answer, err := timed.Do(request)
 	if err != nil {
-		return "", errors.New("le serveur ne répond pas")
+		return "", instance.Error("desktop.serverSilent", nil)
 	}
 	defer answer.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(answer.Body, 64*1024))
@@ -296,7 +296,7 @@ func trade(origin, code string, waits time.Duration) (string, error) {
 		Key string `json:"key"`
 	}
 	if answer.StatusCode != http.StatusOK || json.Unmarshal(raw, &got) != nil || got.Key == "" || strings.ContainsAny(got.Key, "\r\n") {
-		return "", fmt.Errorf("statut %d", answer.StatusCode)
+		return "", instance.Error("desktop.status", map[string]any{"status": answer.StatusCode})
 	}
 	return got.Key, nil
 }

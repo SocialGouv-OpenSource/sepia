@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sepia/carrier/instance"
 	"sync"
 	"syscall"
 	"time"
@@ -41,7 +42,7 @@ const (
 )
 
 // ErrKind says that the page asked for a gesture that is neither a drop nor a paste.
-var ErrKind = errors.New("un geste qui n'est ni un dépôt ni un collage")
+var ErrKind = instance.Error("desktop.gestureRefused", nil)
 
 // KindOf holds a kind the page names to the two there are.
 func KindOf(name string) (Kind, error) {

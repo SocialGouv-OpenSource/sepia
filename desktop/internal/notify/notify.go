@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/godbus/dbus/v5"
+	"sepia/carrier/instance"
 
 	"sepia/desktop/internal/bridge"
 )
@@ -32,8 +33,9 @@ const (
 
 // Notifier sends the page's notifications and hears the clicks on them.
 type Notifier struct {
-	conn    *dbus.Conn
-	clicked func(thread string)
+	conn     *dbus.Conn
+	clicked  func(thread string)
+	language func() string
 
 	mu sync.Mutex
 	// ids is the id the server gave the last notification of each tag.
@@ -45,8 +47,8 @@ type Notifier struct {
 // New is a notifier on a session bus. clicked is told the thread of a notification the user
 // clicked ("" for a notification of no thread), once the click is known to come from the
 // notification server.
-func New(conn *dbus.Conn, clicked func(thread string)) (*Notifier, error) {
-	notifier := &Notifier{conn: conn, clicked: clicked, ids: map[string]uint32{}, threads: map[uint32]string{}}
+func New(conn *dbus.Conn, clicked func(thread string), language func() string) (*Notifier, error) {
+	notifier := &Notifier{conn: conn, clicked: clicked, language: language, ids: map[string]uint32{}, threads: map[uint32]string{}}
 	if err := conn.AddMatchSignal(dbus.WithMatchObjectPath(Path), dbus.WithMatchInterface(Interface), dbus.WithMatchMember("ActionInvoked")); err != nil {
 		return nil, err
 	}
@@ -67,9 +69,9 @@ func (notifier *Notifier) Notify(note bridge.Note) error {
 	notifier.mu.Unlock()
 	hints := map[string]dbus.Variant{"desktop-entry": dbus.MakeVariant(DesktopEntry)}
 	var id uint32
-	call := notifier.conn.Object(Service, Path).Call(Interface+".Notify", 0, App, replaces, Icon, note.Title, note.Body, []string{DefaultAction, "Ouvrir"}, hints, int32(-1))
+	call := notifier.conn.Object(Service, Path).Call(Interface+".Notify", 0, App, replaces, Icon, note.Title, note.Body, []string{DefaultAction, instance.Text(notifier.language(), "desktop.open", nil)}, hints, int32(-1))
 	if err := call.Store(&id); err != nil {
-		return errors.New("le serveur de notifications ne répond pas")
+		return errors.New(instance.Text(notifier.language(), "desktop.notifyUnavailable", nil))
 	}
 	notifier.mu.Lock()
 	defer notifier.mu.Unlock()

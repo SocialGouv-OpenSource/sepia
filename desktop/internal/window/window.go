@@ -9,6 +9,7 @@ import (
 	"context"
 	_ "embed"
 	"net/url"
+	"sepia/carrier/instance"
 	"strings"
 	"time"
 
@@ -109,7 +110,7 @@ func MayNavigate(address string) bool { return address == Home }
 func NavigationTarget(address string) string {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Scheme == "" {
-		return "une adresse illisible"
+		return instance.ProcessText("desktop.unreadableAddress", nil)
 	}
 	if parsed.Host == "" {
 		return parsed.Scheme + ":"

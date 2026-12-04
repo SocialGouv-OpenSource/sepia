@@ -102,7 +102,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatalf("the fake server is not the owner: %v %v", reply, err)
 	}
 	clicks := make(chan string, 4)
-	n, err := New(connect(t, address), func(thread string) { clicks <- thread })
+	n, err := New(connect(t, address), func(thread string) { clicks <- thread }, func() string { return "fr" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +141,22 @@ func TestANotificationGoesOutAsTheApplicationAndReplacesThePreviousOfItsThread(t
 	}
 	if heard[1].replaces != 1 || heard[2].replaces != 0 {
 		t.Errorf("a later notice of a thread replaces %d, another thread's %d", heard[1].replaces, heard[2].replaces)
+	}
+}
+
+func TestNotificationActionFollowsLiveLanguageAndKeepsItsIdentifier(t *testing.T) {
+	w := newWorld(t)
+	language := "en"
+	w.n.language = func() string { return language }
+	for _, lang := range []string{"en", "fr"} {
+		language = lang
+		if err := w.n.Notify(note(t, "sepia-a", "Title", "Body")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	heard := w.server.heard()
+	if len(heard) != 2 || heard[0].actions[0] != DefaultAction || heard[1].actions[0] != DefaultAction || heard[0].actions[1] != "Open" || heard[1].actions[1] != "Ouvrir" {
+		t.Fatalf("actions: %+v", heard)
 	}
 }
 

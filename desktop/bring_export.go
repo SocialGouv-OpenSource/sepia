@@ -13,6 +13,7 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"sepia/carrier/instance"
 	"unsafe"
 
 	"sepia/desktop/internal/brought"
@@ -44,6 +45,6 @@ func sepiaPasted(data unsafe.Pointer, length C.int) {
 //export sepiaGesturesHeard
 func sepiaGesturesHeard(webviews C.int) {
 	if webviews == 0 {
-		fmt.Fprintln(os.Stderr, "sepia-desktop: la fenêtre n'a pas de vue web à écouter : une image déposée ou collée n'y rejoint pas un message")
+		fmt.Fprintln(os.Stderr, instance.ProcessText("desktop.gesturesMissing", nil))
 	}
 }

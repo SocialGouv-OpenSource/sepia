@@ -153,6 +153,7 @@ func TestAFieldOutOfShapeIsDroppedAndSaidOnce(t *testing.T) {
 // TestAKeptLanguageIsOneOfTheChoices: a choice of the closed list is read as it is, "" as the
 // system's, and any other value is dropped and said once; the file is left as it is.
 func TestAKeptLanguageIsOneOfTheChoices(t *testing.T) {
+	t.Setenv("SEPIA_LANGUAGE", "fr")
 	for _, each := range []struct {
 		file, language string
 		lines          int

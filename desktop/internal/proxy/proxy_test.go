@@ -378,7 +378,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 		return answer
 	}
 	starting := view("starting")
-	if starting.Code != 200 || !strings.Contains(starting.Body.String(), "sepia démarre") || starting.Header().Get("Content-Security-Policy") != viewCSP || !strings.Contains(starting.Body.String(), `data-theme="dark"`) {
+	if starting.Code != 200 || !strings.Contains(starting.Body.String(), "Sepia is starting") || starting.Header().Get("Content-Security-Policy") != viewCSP || !strings.Contains(starting.Body.String(), `data-theme="dark"`) {
 		t.Errorf("starting: %d %q %s", starting.Code, starting.Header().Get("Content-Security-Policy"), starting.Body)
 	}
 	p.Ready(fake.URL, serverKey)
@@ -398,7 +398,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	}
 	for name, document := range map[string]string{"no anchor": "<html><body>x</body></html>", "the language alone": "<html lang=\"fr\"><body>x</body></html>", "the anchor after the language": "<html lang=\"fr\" data-theme-anchor><body>x</body></html>", "two anchors": "<html data-theme-anchor lang=\"fr\"><html data-theme-anchor lang=\"fr\">", "a document too long": "<html data-theme-anchor lang=\"fr\">" + strings.Repeat("x", MostDocument)} {
 		fake.document = document
-		if answer := view(name); answer.Code != 502 || !strings.Contains(answer.Body.String(), "forme attendue") {
+		if answer := view(name); answer.Code != 502 || !strings.Contains(answer.Body.String(), "could not be read") {
 			t.Errorf("%s: %d %s", name, answer.Code, answer.Body)
 		}
 	}
@@ -407,7 +407,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 		t.Errorf("a 404 of the server is %d", answer.Code)
 	}
 	p.End()
-	if ended := view("ended"); ended.Code != 200 || !strings.Contains(ended.Body.String(), "s’est arrêtée") {
+	if ended := view("ended"); ended.Code != 200 || !strings.Contains(ended.Body.String(), "interface stopped") {
 		t.Errorf("ended: %d %s", ended.Code, ended.Body)
 	}
 	if posted := ask(p, "POST", "/", "{}", nil); posted.Code != 405 || !strings.HasPrefix(posted.Header().Get("Content-Type"), "text/html") {

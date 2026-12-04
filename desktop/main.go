@@ -42,12 +42,6 @@ import (
 )
 
 // usage is what `sepia-desktop --help` says.
-const usage = `Utilisation : sepia-desktop [DOSSIER…]
-
-Ouvre sepia dans sa fenêtre. Chaque DOSSIER nommé est proposé dans la fenêtre : il n'est ajouté
-qu'une fois « Ajouter » choisi. Un second sepia-desktop montre la fenêtre déjà ouverte et lui
-propose ses dossiers.
-`
 
 // placeWaits bounds the read of the window's place when the desktop quits.
 const placeWaits = 500 * time.Millisecond
@@ -59,17 +53,17 @@ func main() {
 func run() int {
 	for _, word := range os.Args[1:] {
 		if word == "--help" || word == "-h" {
-			fmt.Print(usage)
+			fmt.Print(instance.ProcessText("desktop.help", nil))
 			return 0
 		}
 	}
 	carrier, err := carrierBeside()
 	if err != nil {
-		return said("le programme sepia n'est pas trouvé à côté de sepia-desktop : " + err.Error())
+		return said(instance.ProcessText("desktop.carrierMissing", map[string]any{"error": err}))
 	}
 	base, err := realHome()
 	if err != nil {
-		return said("le dossier personnel ne peut pas être lu : " + err.Error())
+		return said(instance.ProcessText("desktop.homeRead", map[string]any{"error": err}))
 	}
 	here, _ := os.Getwd()
 	folders, err := bridge.FoldersOf(os.Args[1:], here)
@@ -96,7 +90,7 @@ func run() int {
 		return systemDark
 	})
 	if err != nil {
-		return said("l'environnement de la fenêtre ne peut pas être préparé : " + err.Error())
+		return said(instance.ProcessText("desktop.environmentFailed", map[string]any{"error": err}))
 	}
 	if theme, set := os.LookupEnv(window.ThemeVariable); set {
 		systemDark = window.IsDarkTheme(theme)
@@ -106,13 +100,14 @@ func run() int {
 	// « Système » in the window is the desktop's language, read once from the environment it started
 	// in: what the server and its pi are handed too.
 	pages := proxy.New(read.Theme, read.Language, proxy.SystemLanguage(environment, os.Stderr))
+	host.language = pages.SpokenLanguage
 	supervised := supervisor.Defaults
 	supervised.Carrier, supervised.Environment, supervised.Base, supervised.Folders = carrier, environment, base, folders
 	supervised.Proxy, supervised.Spawner, supervised.Window, supervised.Dialog = pages, children.NewSpawner(), host, host
 	supervised.Log, supervised.Exit = os.Stderr, os.Exit
 	supervised.Save = func() {
 		if err := kept.Place(func() (state.Window, bool) { return host.place() }, placeWaits); err != nil {
-			fmt.Fprintf(os.Stderr, "sepia-desktop: l'état de la fenêtre n'est pas écrit : %v\n", err)
+			fmt.Fprintln(os.Stderr, instance.Text(pages.SpokenLanguage(), "desktop.stateWrite", map[string]any{"error": err}))
 		}
 	}
 	sup, err := supervisor.New(supervised)
@@ -144,10 +139,10 @@ func run() int {
 
 	var notifier window.Notifier
 	if bus != nil {
-		if sent, err := notify.New(bus, host.clicked); err == nil {
+		if sent, err := notify.New(bus, host.clicked, pages.SpokenLanguage); err == nil {
 			notifier = sent
 		} else {
-			fmt.Fprintf(os.Stderr, "sepia-desktop: les notifications ne sont pas entendues : %v\n", err)
+			fmt.Fprintln(os.Stderr, instance.Text(pages.SpokenLanguage(), "desktop.notifyFailed", map[string]any{"error": err}))
 		}
 	}
 	desktop := &Desktop{core: &window.Bindings{
@@ -156,11 +151,12 @@ func run() int {
 		Notifier: notifier,
 		Open: func(address string) error {
 			return instance.OpenAddress(address, func(status string) {
-				fmt.Fprintf(os.Stderr, "sepia-desktop: le lien n'a pas été ouvert (%s)\n", status)
+				fmt.Fprintln(os.Stderr, instance.Text(pages.SpokenLanguage(), "desktop.linkFailed", map[string]any{"status": status}))
 			})
 		},
 		Themes:    pages,
 		Languages: pages,
+		Spoken:    pages.SpokenLanguage,
 		Kept:      kept,
 		Browser:   sup.OpenInBrowser,
 		Gestures:  broughtStore,
@@ -241,7 +237,7 @@ func (h *host) place() (state.Window, bool) {
 	return state.Window{X: x, Y: y, Width: width, Height: height, Maximised: runtime.WindowIsMaximised(ctx)}, true
 }
 
-// said writes what went wrong, in French, and answers a failure.
+// said writes the already-localized failure and answers a failure.
 func said(text string) int {
 	fmt.Fprintln(os.Stderr, "sepia-desktop: "+bridge.Printable(text))
 	return 1
@@ -268,7 +264,7 @@ func realHome() (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf("%s n'est pas un chemin absolu", home)
+		return "", instance.Error("desktop.homeAbsolute", map[string]any{"path": home})
 	}
 	return filepath.EvalSymlinks(home)
 }

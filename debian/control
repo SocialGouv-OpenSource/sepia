@@ -9,11 +9,10 @@ Conflicts: sepia (<< 0.2)
 Replaces: sepia (<< 0.2)
 Installed-Size: @INSTALLED_SIZE@
 Maintainer: devthejo <devthejo@protonmail.com>
-Description: l'agent pi, autonome sur le poste, et son application de bureau
- sepia est le binaire autonome de pi : il vérifie son magasin à chaque
- lancement et fait tourner l'agent et son interface locale. sepia-desktop
- ouvre cette interface dans une fenêtre à elle, avec le WebKitGTK 4.1 du
- système.
+Description: standalone pi coding agent and desktop application
+ Sepia is a standalone pi binary. It verifies its store at every start
+ and runs the agent and its local interface. sepia-desktop opens this
+ interface in its own window using the system's WebKitGTK 4.1.
  .
- Ce paquet installe les deux binaires, le raccourci de bureau avec ses
- actions « Quitter sepia » et « Ouvrir dans le navigateur », et l'icône.
+ This package installs both binaries, the desktop entry with its
+ Quit Sepia and Open in browser actions, and the application icon.

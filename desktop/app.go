@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"sepia/carrier/instance"
 
 	"sepia/desktop/internal/brought"
 	"sepia/desktop/internal/window"
@@ -50,7 +51,8 @@ type host struct {
 	ctx atomic.Pointer[context.Context]
 	// up says that the window's loop runs and its main frame has loaded once: its place may be
 	// read.
-	up atomic.Bool
+	up       atomic.Bool
+	language func() string
 }
 
 func (h *host) started(ctx context.Context) { h.ctx.Store(&ctx) }
@@ -62,8 +64,8 @@ func (h *host) context() context.Context {
 	return nil
 }
 
-// errNoWindow says that a dialog was asked for before the window was there.
-var errNoWindow = errors.New("la fenêtre n'est pas encore ouverte")
+// text follows the same live choice as the page and the proxy's own views.
+func (h *host) text(key string) string { return instance.Text(h.language(), key, nil) }
 
 // Raise shows the window and brings it out of its icon.
 func (h *host) Raise() {
@@ -80,8 +82,9 @@ func (h *host) Reload() {
 	}
 }
 
-// Question asks a question with « Oui » and « Non »: true for « Oui ». The text is spelled out
-// with every `%` written twice (bridge.DialogText): GTK reads it as a format.
+// Question decides from Wails' fixed response ID, never a translated button label. Wails
+// v2.14's GTK backend uses system Yes/No buttons and maps GTK_RESPONSE_YES to "Yes".
+// The message doubles every `%` (bridge.DialogText): GTK reads it as a format.
 func (h *host) Question(title, message string) bool {
 	ctx := h.context()
 	if ctx == nil {
@@ -102,9 +105,9 @@ func (h *host) Message(title, message string) {
 func (h *host) folder() (string, error) {
 	ctx := h.context()
 	if ctx == nil {
-		return "", errNoWindow
+		return "", errors.New(h.text("desktop.noWindow"))
 	}
-	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Choisir un dossier", CanCreateDirectories: true})
+	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: h.text("desktop.pickFolder"), CanCreateDirectories: true})
 }
 
 // clicked brings forward the thread of a notification the user clicked.

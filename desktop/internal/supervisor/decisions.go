@@ -27,7 +27,7 @@ import (
 )
 
 // TakeOverQuestion is D1's question.
-const TakeOverQuestion = "sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le fermer et ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent."
+const TakeOverQuestion = "desktop.takeOver"
 
 // takeLockOver is D1: another interface held the lock when the desktop started. It looks again
 // before it asks and once « Oui » is answered: a lock freed meanwhile is taken, a desktop that now
@@ -42,7 +42,7 @@ func (s *Supervisor) takeLockOver() bool {
 		if settled, holds := s.lookAgain(); settled {
 			return holds
 		}
-		yes, asked := s.ask(s.staying, TakeOverQuestion)
+		yes, asked := s.ask(s.staying, s.text(TakeOverQuestion, nil))
 		if !asked {
 			return false
 		}
@@ -72,7 +72,7 @@ func (s *Supervisor) takeLockOver() bool {
 		if again {
 			continue
 		}
-		s.tell(s.staying, fmt.Sprintf("L’interface déjà ouverte ne s’est pas arrêtée en %d s : sepia ne peut pas s’ouvrir ici.", int(s.options.TakeOverWaits/time.Second)))
+		s.tell(s.staying, s.text("desktop.takeOverLate", map[string]any{"seconds": int(s.options.TakeOverWaits / time.Second)}))
 		s.quit(1, nil)
 		return false
 	}
@@ -84,7 +84,7 @@ func (s *Supervisor) takeLockOver() bool {
 func (s *Supervisor) lookAgain() (settled, holds bool) {
 	lock, held, err := instance.TakeLock(s.dir, true)
 	if err != nil {
-		s.tell(s.staying, "Le verrou de l’interface ne peut pas être pris : "+err.Error())
+		s.tell(s.staying, s.text("desktop.lockFailed", map[string]any{"error": err}))
 		s.quit(1, nil)
 		return true, false
 	}
@@ -101,7 +101,7 @@ func (s *Supervisor) lookAgain() (settled, holds bool) {
 // holdOrQuit holds a lock taken over, or says why it cannot and quits.
 func (s *Supervisor) holdOrQuit(lock *os.File) bool {
 	if err := s.hold(lock); err != nil {
-		s.tell(s.staying, "L’interface ne peut pas être préparée : "+err.Error())
+		s.tell(s.staying, s.text("desktop.prepareFailed", map[string]any{"error": err}))
 		s.quit(1, nil)
 		return false
 	}
@@ -127,13 +127,13 @@ func lockPid(dir string) string {
 // spelled out and its codes cut, once it has ended or the wait is over.
 func (s *Supervisor) selfQuit() func() {
 	quitter := exec.Command(s.options.Carrier, "self", "quit")
-	quitter.Env = s.options.Environment
+	quitter.Env = instance.WithLanguage(s.options.Environment, s.options.Proxy.SpokenLanguage())
 	var out bytes.Buffer
 	var mu sync.Mutex
 	writer := &bounded{buffer: &out, mu: &mu, most: 16 * 1024}
 	quitter.Stdout, quitter.Stderr = writer, writer
 	if err := quitter.Start(); err != nil {
-		return func() { fmt.Fprintf(s.options.Log, "sepia-desktop: self quit ne peut pas être lancé : %v\n", err) }
+		return func() { fmt.Fprintln(s.options.Log, s.text("desktop.quitFailed", map[string]any{"error": err})) }
 	}
 	go quitter.Wait()
 	return func() {
@@ -166,8 +166,8 @@ func (b *bounded) Write(p []byte) (int, error) {
 
 // The questions of D2.
 const (
-	AtWorkQuestion     = "%d session(s) travaillent ou attendent votre réponse : quitter les arrête. Quitter ?"
-	UnreadableQuestion = "L’état des sessions n’a pas pu être lu : quitter arrête celles qui tournent. Quitter ?"
+	AtWorkQuestion     = "desktop.atWork"
+	UnreadableQuestion = "desktop.unreadable"
 )
 
 // MostSnapshot bounds the line of the attention snapshot D2 reads.
@@ -191,9 +191,9 @@ func (s *Supervisor) BeforeClose() bool {
 	if server[0] != "" {
 		question := ""
 		if atWork, err := ReadAtWork(server[0], server[1], s.options.CloseWaits); err != nil {
-			question = UnreadableQuestion
+			question = s.text(UnreadableQuestion, nil)
 		} else if atWork > 0 {
-			question = fmt.Sprintf(AtWorkQuestion, atWork)
+			question = s.text(AtWorkQuestion, map[string]any{"count": atWork})
 		}
 		if question != "" {
 			yes, asked := s.ask(s.staying, question)

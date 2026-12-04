@@ -102,7 +102,7 @@ type Supervisor struct {
 // reads it from Base, made real, and its folder, made private.
 func New(options Options) (*Supervisor, error) {
 	if !filepath.IsAbs(options.Carrier) {
-		return nil, fmt.Errorf("le programme sepia n'est pas nommé par un chemin absolu : %q", options.Carrier)
+		return nil, instance.Error("desktop.carrierAbsolute", map[string]any{"path": fmt.Sprintf("%q", options.Carrier)})
 	}
 	data, err := instance.DataRoot()
 	if err != nil {
@@ -110,7 +110,7 @@ func New(options Options) (*Supervisor, error) {
 	}
 	agent, err := instance.RealAgent(data, options.Environment, options.Base)
 	if err != nil {
-		return nil, fmt.Errorf("le dossier d'agent ne peut pas être lu : %v", err)
+		return nil, instance.Error("desktop.agentRead", map[string]any{"error": err})
 	}
 	dir, err := instance.GuiFolder(data, agent, true)
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *Supervisor) hold(lock *os.File) error {
 	}
 	for _, real := range s.proposals() {
 		if err := s.lines.Send(real); err != nil {
-			fmt.Fprintf(s.options.Log, "sepia-desktop: un dossier de la ligne de commande n'a pas été transmis : %v\n", err)
+			fmt.Fprintln(s.options.Log, s.text("desktop.folderSend", map[string]any{"error": err}))
 		}
 	}
 	return nil
@@ -183,7 +183,7 @@ func (s *Supervisor) proposals() []string {
 		if real, ok := instance.AskedFolder(folder); ok {
 			kept = append(kept, real)
 		} else {
-			fmt.Fprintf(s.options.Log, "sepia-desktop: %s n'est pas un dossier : il n'est pas proposé\n", bridge.Printable(folder))
+			fmt.Fprintln(s.options.Log, s.text("desktop.notFolder", map[string]any{"path": bridge.Printable(folder)}))
 		}
 	}
 	return kept
@@ -198,7 +198,7 @@ func (s *Supervisor) Run() {
 	}
 	for !s.quitting.Load() {
 		child, err := children.Start(s.options.Spawner, children.Options{
-			Carrier: s.options.Carrier, Dir: s.options.Base, Environment: s.options.Environment,
+			Carrier: s.options.Carrier, Dir: s.options.Base, Environment: instance.WithLanguage(s.options.Environment, s.options.Proxy.SpokenLanguage()),
 			Lock: s.lock, Input: s.input, Journal: s.journal, Latest: s.latest,
 			AddressWaits: s.options.AddressWaits, TradeWaits: s.options.TradeWaits, StopWaits: s.options.StopWaits,
 			Started: s.started,
@@ -210,7 +210,7 @@ func (s *Supervisor) Run() {
 		if err == nil {
 			if err := s.ready(child); err != nil {
 				child.Stop()
-				why = err.Error()
+				why = instance.InLanguage(err, s.options.Proxy.SpokenLanguage()).Error()
 			} else {
 				<-child.Exited()
 				if s.quitting.Load() {
@@ -221,7 +221,7 @@ func (s *Supervisor) Run() {
 					s.quit(0, nil)
 					return
 				}
-				why = endOf(child.Status())
+				why = s.endOf(child.Status())
 			}
 		} else {
 			s.ended()
@@ -231,16 +231,16 @@ func (s *Supervisor) Run() {
 					s.quit(0, nil)
 					return
 				}
-				why = "avant de donner son adresse, " + endOf(ended.Status)
+				why = s.text("desktop.beforeAddress", map[string]any{"reason": s.endOf(ended.Status)})
 			} else {
-				why = err.Error()
+				why = instance.InLanguage(err, s.options.Proxy.SpokenLanguage()).Error()
 			}
 		}
-		question := fmt.Sprintf("L’interface s’est arrêtée (%s).", why)
+		question := s.text("desktop.stopped", map[string]any{"reason": why})
 		if tail := children.Tail(s.journal); tail != "" {
-			question += "\n\nDernières lignes de son journal, sans ses codes :\n" + tail
+			question += s.text("desktop.journal", map[string]any{"tail": tail})
 		}
-		yes, asked := s.ask(s.staying, question+"\n\nLa relancer ?")
+		yes, asked := s.ask(s.staying, question+s.text("desktop.restart", nil))
 		if !asked {
 			return
 		}
@@ -260,11 +260,19 @@ func endedByTheUser(status int) bool {
 }
 
 // endOf says how a server ended.
-func endOf(status int) string {
-	if status < 0 {
-		return "arrêtée par un signal"
+func (s *Supervisor) text(key string, params map[string]any) string {
+	language := instance.ProcessLanguage(s.options.Environment)
+	if s.options.Proxy != nil {
+		language = s.options.Proxy.SpokenLanguage()
 	}
-	return fmt.Sprintf("statut %d", status)
+	return instance.Text(language, key, params)
+}
+
+func (s *Supervisor) endOf(status int) string {
+	if status < 0 {
+		return s.text("desktop.signal", nil)
+	}
+	return s.text("desktop.status", map[string]any{"status": status})
 }
 
 // started is told each server as soon as it starts: a desktop that quits meanwhile stops it.
@@ -342,7 +350,7 @@ func (s *Supervisor) quitAsked(answer func(string)) {
 
 // openerFailed says on the desktop's error output that the browser could not be started.
 func (s *Supervisor) openerFailed(why string) {
-	fmt.Fprintf(s.options.Log, "sepia-desktop: le navigateur n'a pas pu ouvrir l'adresse de l'interface (%s)\n", bridge.Printable(why))
+	fmt.Fprintln(s.options.Log, s.text("desktop.browserFailed", map[string]any{"reason": bridge.Printable(why)}))
 }
 
 // OpenInBrowser opens the latest address of the server in the desktop's browser: a page on the
@@ -426,13 +434,13 @@ func (s *Supervisor) told(folder, answer string) {
 		return
 	}
 	if answer == "" {
-		answer = "rien n'a répondu"
+		answer = s.text("desktop.noReply", nil)
 	}
 	if folder == "" {
-		fmt.Fprintf(s.options.Log, "sepia-desktop: sepia déjà ouvert a répondu : %s\n", bridge.Printable(answer))
+		fmt.Fprintln(s.options.Log, s.text("desktop.alreadyReply", map[string]any{"answer": bridge.Printable(answer)}))
 		return
 	}
-	fmt.Fprintf(s.options.Log, "sepia-desktop: %s n'a pas été transmis à sepia déjà ouvert : %s\n", bridge.Printable(folder), bridge.Printable(answer))
+	fmt.Fprintln(s.options.Log, s.text("desktop.alreadyFolder", map[string]any{"path": bridge.Printable(folder), "answer": bridge.Printable(answer)}))
 }
 
 // Ask sends one request to the socket of reopening of an instance folder and answers its answer,

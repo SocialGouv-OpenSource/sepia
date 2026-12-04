@@ -1,22 +1,28 @@
 [Desktop Entry]
 Type=Application
 Name=sepia
-GenericName=Agent de code
-Comment=Ouvre l'interface locale de sepia dans sa fenêtre
+Name[fr]=sepia
+GenericName=Coding agent
+GenericName[fr]=Agent de code
+Comment=Open Sepia's local interface in its own window
+Comment[fr]=Ouvre l'interface locale de Sepia dans sa fenêtre
 Exec=/usr/bin/sepia-desktop
 Icon=sepia
 Terminal=false
 Categories=Development;
-Keywords=pi;agent;code;assistant;ia;
+Keywords=pi;agent;code;assistant;ai;
+Keywords[fr]=pi;agent;code;assistant;ia;
 StartupWMClass=sepia-desktop
 Actions=quit;browser;
 
 [Desktop Action quit]
-Name=Quitter sepia
+Name=Quit Sepia
+Name[fr]=Quitter Sepia
 Icon=sepia
 Exec=/usr/bin/sepia self quit
 
 [Desktop Action browser]
-Name=Ouvrir dans le navigateur
+Name=Open in browser
+Name[fr]=Ouvrir dans le navigateur
 Icon=sepia
 Exec=/usr/bin/sepia self launch

@@ -332,7 +332,7 @@ func TestAServerThatIsGoneIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := traded(t, p)
-	if document := ask(p, "GET", "/", "", nil); document.Code != 502 || !strings.Contains(document.Body.String(), "forme attendue") {
+	if document := ask(p, "GET", "/", "", nil); document.Code != 502 || !strings.Contains(document.Body.String(), "could not be read") {
 		t.Errorf("the document of a server that is gone is %d %s", document.Code, document.Body)
 	}
 	if call := ask(p, "POST", "/api/answer", "{}", api(token)); call.Code != 502 || refusal(call) != "proxy.silent" {
@@ -374,7 +374,7 @@ func TestARedirectOfTheServerIsNeitherFollowedNorHandedToThePage(t *testing.T) {
 				t.Errorf("a redirect %d answers the page %d, Location %q: %s", status, call.Code, call.Header().Get("Location"), call.Body)
 			}
 		}
-		if document := ask(p, "GET", "/", "", nil); document.Code != 502 || !strings.Contains(document.Body.String(), "forme attendue") {
+		if document := ask(p, "GET", "/", "", nil); document.Code != 502 || !strings.Contains(document.Body.String(), "could not be read") {
 			t.Errorf("a redirect %d of the document answers %d %s", status, document.Code, document.Body)
 		}
 		if got := heard.Load(); got != 0 {

@@ -10,6 +10,7 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"sepia/carrier/instance"
 
 	"sepia/desktop/internal/bridge"
 	"sepia/desktop/internal/window"
@@ -25,12 +26,12 @@ func sepiaMayNavigate(address *C.char) C.int {
 
 //export sepiaNavigationRefused
 func sepiaNavigationRefused(address *C.char) {
-	fmt.Fprintln(os.Stderr, "sepia-desktop: la fenêtre ne quitte pas sa page pour "+bridge.Printable(window.NavigationTarget(C.GoString(address))))
+	fmt.Fprintln(os.Stderr, instance.ProcessText("desktop.navigationRefused", map[string]any{"address": bridge.Printable(window.NavigationTarget(C.GoString(address)))}))
 }
 
 //export sepiaNavigationGuarded
 func sepiaNavigationGuarded(webviews C.int) {
 	if webviews == 0 {
-		fmt.Fprintln(os.Stderr, "sepia-desktop: la fenêtre n'a pas de vue web à garder : sa page peut être quittée pour une adresse déposée")
+		fmt.Fprintln(os.Stderr, instance.ProcessText("desktop.navigationMissing", nil))
 	}
 }
