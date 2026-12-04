@@ -11,6 +11,7 @@
  * a temporary name and renamed into place, so a reader never sees half of one.
  */
 
+import { LEAD_AGENT_NAME } from "../shared/env.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, type FSWatcher, watch, writeFileSync } from "node:fs";
 import * as os from "node:os";
@@ -182,15 +183,35 @@ function nextMessageId(): string {
 
 const isReachable = (member: TeamMember): boolean => member.status === "running" || member.status === "idle";
 
+/** The identities authorized before an asynchronous check, never a request to enumerate again. */
+export interface RecipientIdentity { name: string; grantLease?: string; }
+export class RecipientsChanged extends Error {
+ constructor() { super("Team recipients changed before publication"); }
+}
+function checkedRecipients(teamDir: string, from: string, to: string, expected: readonly RecipientIdentity[]): string[] {
+ const seen = new Set<string>();
+ if (to !== BROADCAST && (expected.length !== 1 || expected[0].name !== to)) throw new RecipientsChanged();
+ for (const identity of expected) {
+  requireValidName(identity.name);
+  const member = readMember(teamDir, identity.name);
+  if (identity.name === from || seen.has(identity.name) || !member || !isReachable(member) || member.grantLease !== identity.grantLease) throw new RecipientsChanged();
+  if (identity.name === LEAD_AGENT_NAME ? identity.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : typeof identity.grantLease !== "string") throw new RecipientsChanged();
+  seen.add(identity.name);
+ }
+ return [...seen];
+}
+
 /**
  * Deliver a message to one member, or to everyone but the sender with `to: "*"`.
  * Returns the messages written. Throws when the recipient is not on the team or has ended:
  * nobody would ever read the message.
  */
-export function sendMessage(teamDir: string, from: string, to: string, body: string): TeamMessage[] {
+export function sendMessage(teamDir: string, from: string, to: string, body: string, expected?: readonly RecipientIdentity[]): TeamMessage[] {
 	requireValidName(from);
 	let recipients: string[];
-	if (to === BROADCAST) {
+	if (expected !== undefined) {
+		recipients = checkedRecipients(teamDir, from, to, expected);
+	} else if (to === BROADCAST) {
 		recipients = listMembers(teamDir)
 			.filter((member) => member.name !== from && isReachable(member))
 			.map((member) => member.name);

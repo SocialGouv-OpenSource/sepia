@@ -1525,7 +1525,17 @@ maximum escaped sizes; transient status churn cannot evict it or the session pro
 All starts (single, batch, definition, descendant, codemode) resolve before asking and hand a
 canonical provider/id to the child, whose actual model is checked before its first prompt.
 Raw models outside the lead's resolved authority cannot avoid consent by omitting `profile`.
-Sender preflight and receiver/new-turn checks independently enforce private launch leases.
+A profile with an explicit model refuses contradictory raw or definition overrides; a canonical
+alias of that model is allowed. A provider-only profile grants the models of that provider on
+its resolved account and endpoint. Its public `model` is the reserved sentinel `*`; exact-model
+entries always contain canonical provider/id, so a real model ID cannot collide with it.
+Unprofiled consent outside the lead authority covers only the exact resolved model. Each launch
+lease is pinned to one model even when its profile approval covers the provider's models.
+Sender preflight captures exact `{name,grantLease}` recipients. Publication checks all captured
+identities and their reachable state before writing any mailbox, without re-enumerating a
+broadcast. Late arrivals receive nothing; a removed, stopped or replaced recipient refuses the
+whole send. The reserved lead must retain its `lead` definition and have no grant lease.
+Receiver/new-turn checks independently enforce private launch leases.
 Revoked agents may finish the current turn but cannot begin another; regranting creates a new
 generation. Profile edits revoke persisted permissions before changing the profile, so undoing
 an edit cannot revive them. Session snapshots remain unchanged. An opaque OAuth rotation asks

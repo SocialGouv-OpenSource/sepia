@@ -56,6 +56,7 @@ import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgent
 import { AgentProcess, DIALOG_METHODS, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
 import {
 	BROADCAST,
+	RecipientsChanged,
 	createTeamDir,
 	isValidMemberName,
 	listMembers,
@@ -929,10 +930,12 @@ export default function (pi: ExtensionAPI) {
 			const addressed = params.to === BROADCAST ? listMembers(teamDir).filter((member) => member.name !== selfName && (member.status === "running" || member.status === "idle")) : listMembers(teamDir).filter((member) => member.name === params.to);
 			// Preflight the whole broadcast before writing any mailbox, never deliver only a hidden subset.
 			for (const member of addressed) {
-				if (member.name !== LEAD_AGENT_NAME && (!member.grantLease || !await grants.destination(member.grantLease))) throw new Error(grantError());
+				if (member.name === LEAD_AGENT_NAME ? member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease || !await grants.destination(member.grantLease)) throw new Error(grantError());
 			}
 			if (!await grants.valid(ctx)) throw new Error(grantError());
-			const sent = sendMessage(teamDir, selfName, params.to, params.message);
+			let sent: TeamMessage[];
+			try { sent = sendMessage(teamDir, selfName, params.to, params.message, addressed.map(({ name, grantLease }) => ({ name, grantLease }))); }
+			catch (error) { if (error instanceof RecipientsChanged) throw new Error(tr("grants.recipientsChanged")); throw error; }
 			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
 			const recipients = sent.map((message) => message.to);
 			for (const name of recipients) {

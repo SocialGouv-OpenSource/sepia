@@ -80,6 +80,9 @@ export const FR = Object.freeze({
 	"said.login.response": "Saisissez la réponse demandée pour poursuivre la connexion.",
 	"said.login.refreshFailed": "Le compte a été enregistré, mais les sessions n’ont pas pu être actualisées. Redémarrez-les pour utiliser ce compte.",
 	"html.sessionMenu": "Session",
+	"grants.askProviderBody": "Autoriser les agents à utiliser {name} avec les modèles de {provider}, sur le compte et l’adresse actuellement configurés ? Cela inclut les tours suivants et les messages pendant la durée de cette autorisation.",
+	"grants.recipientsChanged": "Les destinataires ont changé pendant la vérification des autorisations. Aucun message n’a été envoyé. Vérifie l’équipe avant de réessayer si nécessaire.",
+
 	"grants.finishedRevoked": "Son autorisation fournisseur a pris fin. Il ne peut pas commencer un autre tour.",
 	"grants.askTitle": "Accès fournisseur des agents",
 	"grants.askBody": "Autoriser les agents à utiliser {name} avec {model} ({provider}) ? Cela inclut les tours suivants et les messages pendant la durée de cette autorisation.",

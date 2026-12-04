@@ -1,0 +1,18 @@
+const mailbox="test/agent-grant-mailbox.test.ts", models="test/agent-grant-model-scope.test.ts";
+export const mutations = [
+ ["snapshot is dropped before publication","extensions/subagents/index.ts",', addressed.map(({ name, grantLease }) => ({ name, grantLease }))','',"holds a broadcast to its exact authorized membership snapshot",mailbox],
+ ["member lease identity is ignored","extensions/subagents/team.ts",' || member.grantLease !== identity.grantLease','',"refuses a direct recipient retargeted",mailbox],
+ ["stopped recipients still receive messages","extensions/subagents/team.ts",' || !isReachable(member)','',"refuses the entire broadcast when a checked recipient changes: stop",mailbox],
+ ["missing recipients do not abort the broadcast","extensions/subagents/team.ts",'  if (identity.name === from','  if (!member) continue;\n  if (identity.name === from',"refuses the entire broadcast when a checked recipient changes: remove",mailbox],
+ ["reserved lead definition is not checked at publication","extensions/subagents/team.ts",' || member.agent !== LEAD_AGENT_NAME','',"rechecks the reserved lead identity at the final publication boundary",mailbox],
+ ["reserved lead is trusted without preflight identity","extensions/subagents/index.ts",'member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease','false : !member.grantLease',"refuses an impersonated lead",mailbox],
+ ["reserved lead incorrectly requires a grant","extensions/subagents/index.ts",'member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease','true : !member.grantLease',"permits the reserved lead without a grant lease",mailbox],
+ ["pinned profile accepts another model","extensions/subagents/grants.ts",'if (profile?.model && canonical(resolveAgentModel(ctx, `${profile.provider}/${profile.model}`).model) !== canonical(model)) throw new GrantError("unavailable");','',"pins a profile to its resolved model",models],
+ ["definition model avoids profile constraints","extensions/subagents/grants.ts",'const text = options.model ?? definition.model ??','const text = options.model ??',"pins a profile to its resolved model",models],
+ ["raw grants cover undisclosed models","extensions/shared/agent-grants.ts",'(a.profile !== null && a.profile.model === null || a.model === b.model)','true',"binds unprofiled consent and revocation",models],
+ ["provider profile needlessly asks for each model","extensions/shared/agent-grants.ts",'(a.profile !== null && a.profile.model === null || a.model === b.model)','(a.model === b.model)',"approves a provider-only profile once",models],
+ ["launch lease accepts another approved model","extensions/shared/agent-grants.ts",'lease.target.model !== actual.model || ','',"approves a provider-only profile once",models],
+ ["provider-only approval displays just its first model","extensions/shared/agent-grants.ts",'g.profile?.model === null ? "*" : g.model','g.model',"approves a provider-only profile once",models],
+ ["provider-wide dialog claims an exact model","extensions/subagents/grants.ts",'target.profile?.model === null ? tr("grants.askProviderBody", params) : tr("grants.askBody", params)','tr("grants.askBody", params)',"approves a provider-only profile once",models],
+ ["old inconsistent profile lease is revalidated","extensions/subagents/grants.ts",'if (profile?.model && canonical(resolveAgentModel(ctx, `${profile.provider}/${profile.model}`).model) !== canonical(model)) throw new GrantError("unavailable");','',"refuses persisted contradictory profile leases and regrants",models],
+].map(([name,file,find,replace,expect,test])=>({name:`U5 review ${name}`,file,find,replace,expect,tests:[test]}));

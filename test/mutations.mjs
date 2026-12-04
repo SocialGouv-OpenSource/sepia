@@ -1,3 +1,4 @@
+import { mutations as agentGrantsReviewMutations } from "./mutations-u5-review.mjs";
 import { mutations as agentGrantsMutations } from "./mutations-u5-grants.mjs";
 import { mutations as agentGrantsUiMutations } from "./mutations-u5-ui.mjs";
 import { mutations as sessionProfileMutations } from "./mutations-u3-session-profiles.mjs";
@@ -3477,6 +3478,7 @@ export const mutations = [
 	},
 	...sessionProfileMutations,
 	...agentGrantsMutations,
+ ...agentGrantsReviewMutations,
 	...agentGrantsUiMutations,
 	...reviewMutations,
 	...hardeningMutations,

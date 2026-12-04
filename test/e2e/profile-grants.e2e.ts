@@ -89,4 +89,20 @@ describe("agent profile grants", () => {
   finally{await session.close();}
  });
 
+ it("refuses pinned profile overrides through single batch definition and codemode", async()=>{
+  const wrong={agent:"explore",task:"review",profile:"Pinned",model:"fake/thinker"};
+  const sandbox=createSandbox({agents:{"pinned.md":"---\nname: pinned\ndescription: Pinned review\nprofile: Pinned\nmodel: fake/thinker\n---\nReview."},script:{lead:[{tool:"agent",args:wrong},{tool:"agent",args:{tasks:[{...wrong,name:"one"},{...wrong,name:"two"}]}},{tool:"agent",args:{agent:"pinned",task:"review"}},{tool:"codemode",args:{code:`return await tools.agent(${JSON.stringify(wrong)})`}},{tool:"agent",args:{agent:"explore",name:"compatible",task:"review",profile:"Pinned",model:"main"}},{text:"done"}],compatible:[{text:"compatible result"}]}});
+  sandbox.env.SEPIA_LANGUAGE="en";await addProfile(sandbox.agentDir,{name:"Pinned",provider:"fake",model:"main"});
+  const session=new Session(sandbox,r=>r.options?.find(o=>o==="Allow for this session"));
+  try {await session.prompt("check profile constraints");const results=session.transcript.toolResults.filter(r=>r.toolName==="agent");assert.equal(results.length,4);assert.ok(results.slice(0,3).every(r=>r.isError));assert.equal(results[3].text,"compatible result");assert.equal(session.transcript.dialogs.length,1);const code=session.transcript.toolResults.find(r=>r.toolName==="codemode");assert.ok(code?.text.includes("not authorized"),code?.text ?? "missing codemode result");}
+  finally{await session.close();}
+ });
+ it("runs distinct models under one explicit provider-only profile approval", async()=>{
+  const sandbox=createSandbox({script:{lead:[{tool:"agent",args:{agent:"explore",name:"small",task:"review",profile:"Provider",model:"fake/main"}},{tool:"agent",args:{agent:"explore",name:"large",task:"review",profile:"Provider",model:"fake/thinker"}},{text:"done"}],small:[{text:"small result"}],large:[{text:"large result"}]}});
+  sandbox.env.SEPIA_LANGUAGE="en";await addProfile(sandbox.agentDir,{name:"Provider",provider:"fake"});
+  const session=new Session(sandbox,r=>r.options?.find(o=>o==="Allow for this session"));
+  try {await session.prompt("review twice");assert.equal(session.transcript.dialogs.length,1);assert.match(session.transcript.dialogs[0].title,/models of fake/);assert.equal(session.transcript.toolResults[0].text,"small result");assert.equal(session.transcript.toolResults[1].text,"large result");}
+  finally{await session.close();}
+ });
+
 });

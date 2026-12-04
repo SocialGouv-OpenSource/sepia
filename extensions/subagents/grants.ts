@@ -21,6 +21,9 @@ export function resolveAgentModel(ctx: Pick<ExtensionContext, "modelRegistry">, 
 }
 const canonical = (model: Model<Api>): string => `${model.provider}/${model.id}`;
 export async function resolvedTarget(ctx: Pick<ExtensionContext, "modelRegistry">, model: Model<Api>, profile: Profile | null): Promise<GrantTarget> {
+ // Apply profile constraints to fresh starts and persisted leases/regrants alike.
+ if (profile && model.provider !== profile.provider) throw new GrantError("unavailable");
+ if (profile?.model && canonical(resolveAgentModel(ctx, `${profile.provider}/${profile.model}`).model) !== canonical(model)) throw new GrantError("unavailable");
  let auth: unknown; try { auth = await ctx.modelRegistry.getApiKeyAndHeaders(model); } catch { throw new GrantError("unavailable"); }
  return { profile, provider: model.provider, model: canonical(model), authority: authorityFingerprint(model.provider, model.baseUrl, auth, model.headers) };
 }
@@ -96,10 +99,10 @@ export class AgentGrants {
   const inherited = options.model === undefined && profile === null && definition.model === undefined;
   const thinking = (profile?.thinking ?? definition.thinking ?? (inherited ? ctx.thinkingLevel : undefined)) as ThinkingLevel | undefined;
   const first = profile ? ctx.modelRegistry.getAvailable().find((m) => m.provider === profile.provider) : undefined;
-  const text = options.model ?? (profile ? profile.model ? `${profile.provider}/${profile.model}` : ctx.model?.provider === profile.provider ? canonical(ctx.model) : first && canonical(first) : definition.model ?? (ctx.model && canonical(ctx.model)));
+  const text = options.model ?? definition.model ?? (profile ? profile.model ? `${profile.provider}/${profile.model}` : ctx.model?.provider === profile.provider ? canonical(ctx.model) : first && canonical(first) : (ctx.model && canonical(ctx.model)));
   if (!text) throw new GrantError("unavailable");
   const resolved = resolveAgentModel(ctx, text, thinking);
-  if (profile && resolved.model.provider !== profile.provider) throw new GrantError("unavailable");
+
   const target = await resolvedTarget(ctx, resolved.model, profile);
   if (!ctx.model) throw new GrantError("unavailable");
   const baseline = this.own?.baseline ?? (await resolvedTarget(ctx, ctx.model, null)).authority;
@@ -124,7 +127,9 @@ export class AgentGrants {
    if (!ctx.hasUI) throw new GrantError("unavailable");
    grant = await ask(ctx, async (ui) => {
     const existing = findGrant(this.agentDir, this.project, this.session, target); if (existing) return existing;
-    const title = `${tr("grants.askTitle")}\n\n${tr("grants.askBody", { name: target.profile?.name ?? target.provider, provider: target.provider, model: target.model })}`;
+    const params = { name: target.profile?.name ?? target.provider, provider: target.provider, model: target.model };
+    const body = target.profile?.model === null ? tr("grants.askProviderBody", params) : tr("grants.askBody", params);
+    const title = `${tr("grants.askTitle")}\n\n${body}`;
     const choice = await ui.choose(title, [tr("grants.session"), tr("grants.project"), tr("grants.deny")]);
     if (choice !== 0 && choice !== 1) throw new GrantError("unavailable");
     const current = resolveAgentModel(ctx, target.model).model;

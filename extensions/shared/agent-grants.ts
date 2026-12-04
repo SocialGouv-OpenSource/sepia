@@ -31,7 +31,7 @@ export interface GrantLease { id: string; version: 1; project: string; session: 
 export type GrantFailure = "invalid" | "unavailable" | "conflict" | "full" | "notWritable";
 export class GrantError extends Error { readonly code: GrantFailure; constructor(code: GrantFailure) { super(`grants.${code}`); this.code = code; } }
 const fail = (code: GrantFailure): never => { throw new GrantError(code); };
-const sameTarget = (a: GrantTarget, b: GrantTarget): boolean => a.provider === b.provider && a.authority === b.authority && (a.profile === null ? b.profile === null : b.profile !== null && sameProfile(a.profile, b.profile));
+const sameTarget = (a: GrantTarget, b: GrantTarget): boolean => a.provider === b.provider && a.authority === b.authority && (a.profile !== null && a.profile.model === null || a.model === b.model) && (a.profile === null ? b.profile === null : b.profile !== null && sameProfile(a.profile, b.profile));
 const inScope = (grant: Grant, project: string, session: string): boolean => grant.project === project && (grant.session === null || grant.session === session);
 
 /** Stable ordering ensures equivalent header objects have the same authority. Values never appear in errors. */
@@ -96,7 +96,7 @@ async function change<T>(agentDir: string, fn: (store: Store) => T): Promise<T> 
 }
 export function listGrants(agentDir: string, project: string, session: string): GrantView {
  const store = read(agentDir);
- return { revision: store.revision, grants: store.grants.filter((g) => inScope(g, project, session)).map((g) => ({ id: g.id, name: (g.profile?.name ?? g.provider).toWellFormed(), provider: g.provider, model: g.model, scope: g.session === null ? "project" : "session", active: g.active })) };
+ return { revision: store.revision, grants: store.grants.filter((g) => inScope(g, project, session)).map((g) => ({ id: g.id, name: (g.profile?.name ?? g.provider).toWellFormed(), provider: g.provider, model: g.profile?.model === null ? "*" : g.model, scope: g.session === null ? "project" : "session", active: g.active })) };
 }
 export function findGrant(agentDir: string, project: string, session: string, target: GrantTarget): Grant | undefined {
  return read(agentDir).grants.find((g) => inScope(g, project, session) && sameTarget(g, target) && g.active);
@@ -121,7 +121,7 @@ export async function setGrantActive(agentDir: string, project: string, session:
  });
 }
 export function leaseAllowed(agentDir: string, lease: GrantLease, actual: GrantTarget, profiles: readonly Profile[]): boolean {
- if (!sameTarget(lease.target, actual)) return false;
+ if (lease.target.model !== actual.model || !sameTarget(lease.target, actual)) return false;
  if (lease.target.profile && !sameProfile(profiles.find((p) => p.id === lease.target.profile?.id), lease.target.profile)) return false;
  if (lease.grant === null) return lease.target.profile === null && actual.authority === lease.baseline;
  const grant = privateGrant(agentDir, lease.project, lease.session, lease.grant.id);

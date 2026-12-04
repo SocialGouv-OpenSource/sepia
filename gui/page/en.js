@@ -81,6 +81,9 @@ export const EN = Object.freeze({
 	"said.login.response": "Enter the response needed to continue sign-in.",
 	"said.login.refreshFailed": "The account was saved, but sessions could not be refreshed. Restart them to use this account.",
 	"html.sessionMenu": "Session",
+	"grants.askProviderBody": "Allow agents to use {name} with the models of {provider}, on its currently configured account and endpoint? This includes later turns and messages for the life of this permission.",
+	"grants.recipientsChanged": "The recipients changed during the permission check. No message was sent. Check the team and retry if needed.",
+
 	"grants.finishedRevoked": "Its provider permission ended. It cannot start another turn.",
 	"grants.askTitle": "Agent provider access",
 	"grants.askBody": "Allow agents to use {name} with {model} ({provider})? This includes later turns and messages for the life of this permission.",
