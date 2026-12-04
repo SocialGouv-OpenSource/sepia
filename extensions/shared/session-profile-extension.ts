@@ -1,6 +1,7 @@
 import { text as p } from "./presentation.ts";
 /** Runtime bridge: one controller per session manager, custom entries for resume/fork, no process-wide classifier. */
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { withModelDeadline } from "./model-deadline.ts";
 import { defaultProfile, readProfiles } from "./profiles.ts";
 import { isSubagent } from "./env.ts";
 import { tr } from "./words.ts";
@@ -43,15 +44,15 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		const profile = defaultProfile(readProfiles(getAgentDir()));
 		const controller = new ProfileSession({
 			current: () => current(ctx),
-			// getAvailable() is a synchronous compatibility snapshot: awaiting it does
-			// not wait for native-provider authentication after registration/reload.
-			available: async () => (await ctx.modelRegistry.getAvailableOfType("chat", undefined, { signal: AbortSignal.timeout(10_000) })).map((model) => `${model.provider}/${model.id}`),
-			setModel: async (reference) => {
+			// Check only the chosen provider. The pinned setter uses live bounded auth
+			// in this profile context instead of a concurrently published snapshot.
+			available: async (provider, signal) => (await ctx.modelRegistry.getAvailableOfType("chat", provider, { signal })).map((model) => `${model.provider}/${model.id}`),
+			setModel: async (reference, signal = AbortSignal.timeout(10_000)) => {
 				const slash = reference.indexOf("/");
 				const model = ctx.modelRegistry.find(reference.slice(0, slash), reference.slice(slash + 1));
 				if (!model) return false;
 				applying.add(manager);
-				try { return await pi.setModel(model); } finally { applying.delete(manager); }
+				try { return await withModelDeadline(signal, () => pi.setModel(model)); } finally { applying.delete(manager); }
 			},
 			setThinking: (level) => {
 				applying.add(manager);

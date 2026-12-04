@@ -32,6 +32,61 @@ describe("profiles in a real pi session", () => {
 			assert.deepEqual(session.transcript.assistantTexts, []);
 		} finally { clearTimeout(timer); await session.close(); }
 	});
+	it("carries the profile deadline across the extension loader into pi's bundled setter", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let change: Promise<unknown> | undefined;
+		try {
+			await probe(session);
+			await session.prompt("/profile-stalled-setter");
+			change = session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker" } })}`);
+			void change.catch(() => undefined);
+			await session.until((transcript) => transcript.notifications.some((text) => text.startsWith("PROFILE-SETTER-AUTH:")), "the real post-discovery auth to reach its synthetic barrier");
+			assert.ok(session.transcript.notifications.includes("PROFILE-SETTER-AUTH:shared"));
+			await session.prompt("/profile-abort-setter");
+			const bounded = await Promise.race([change.then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 1500); })]);
+			clearTimeout(timer);
+			await session.prompt("/profile-release-setter"); await change;
+			const result = await probe(session);
+			assert.deepEqual({ bounded, model: result.model, problem: result.state.problem }, { bounded: true, model: "fake/main", problem: "applyFailed" });
+			assert.deepEqual(session.transcript.assistantTexts, []);
+		} finally { clearTimeout(timer); await session.close(); if (change) await change.catch(() => undefined); }
+	});
+	it("applies a profile through the bundled setter while its real auth snapshot is held stale", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			await probe(session); await session.prompt("/profile-stale-native");
+			assert.ok(session.transcript.notifications.includes("PROFILE-NATIVE-SNAPSHOT:held"));
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "profile-native/main" } })}`);
+			const result = await probe(session);
+			assert.equal(result.model, "profile-native/main"); assert.equal(result.state.problem, null);
+			await session.prompt("/profile-release-native");
+		} finally { await session.close(); }
+	});
+	it("the bundled setter refuses cancellation after successful authentication", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			await probe(session); await session.prompt("/profile-cancel-after-auth");
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker" } })}`);
+			assert.ok(session.transcript.notifications.includes("PROFILE-CANCELLED-AFTER-AUTH"));
+			const result = await probe(session);
+			assert.deepEqual({ model: result.model, problem: result.state.problem }, { model: "fake/main", problem: "applyFailed" });
+		} finally { await session.close(); }
+	});
+	it("the bundled setter still requires live authentication after discovery succeeds", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			await probe(session); await session.prompt("/profile-refused-setter");
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker" } })}`);
+			const result = await probe(session);
+			assert.ok(session.transcript.notifications.includes("PROFILE-LIVE-AUTH:refused"));
+			assert.deepEqual({ model: result.model, problem: result.state.problem }, { model: "fake/main", problem: "applyFailed" });
+		} finally { await session.close(); }
+	});
 	it("applies an authenticated profile while the compatibility availability snapshot is stale", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "selected model worked" }] } });
 		const session = new Session(sandbox, () => true, extensions, { saved: true });

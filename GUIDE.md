@@ -208,6 +208,8 @@ Each chat keeps its own profile snapshot and its model, thinking and classifier 
 
 Changes apply while idle. During a run or an open question, the latest choice waits; the interface shows the effective settings and the pending choice separately. If a change fails, Sepia restores the previous settings. If it cannot restore or save them, it reports the actual state and blocks new messages until a valid choice succeeds.
 
+A profile change checks only the chosen provider. Authentication during application has a ten-second budget; restoring the previous model has a separate ten-second budget. Native model choices also refuse an authentication check that has not answered within ten seconds. An unrelated provider being unavailable does not block an explicit choice.
+
 The classifier uses the chat override, then the profile classifier, then the provider default (Sonnet for Anthropic). A named judge never falls back to another provider or to the conversation model: if it is unavailable, Sepia asks you about the action. The GUI names the judge before its first auto-mode run; explicitly selecting auto mode asks for confirmation too. Without a named judge, the configured classifier list and its session-model fallback apply.
 
 ## Permission modes

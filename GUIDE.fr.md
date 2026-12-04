@@ -216,6 +216,8 @@ Chaque conversation conserve sa propre copie du profil et ses réglages de modè
 
 Les changements s’appliquent au repos. Pendant une exécution ou une question ouverte, le dernier choix attend ; l’interface distingue les réglages effectifs du choix en attente. En cas d’échec, Sepia restaure les réglages précédents. S’il ne peut pas les restaurer ou les enregistrer, il indique l’état réel et bloque les nouveaux messages jusqu’à la réussite d’un choix valide.
 
+Un changement de profil vérifie uniquement le fournisseur choisi. L’authentification pendant son application dispose de dix secondes ; la restauration du modèle précédent dispose de dix secondes supplémentaires. Un choix natif de modèle est également refusé si son authentification ne répond pas dans les dix secondes. L’indisponibilité d’un autre fournisseur ne bloque pas un choix explicite.
+
 Le classifieur utilise le réglage de la conversation, puis celui du profil, puis le défaut du fournisseur (Sonnet pour Anthropic). Un juge nommé ne se replie jamais vers un autre fournisseur ni vers le modèle de conversation : s’il est indisponible, Sepia te demande de décider de l’action. L’interface nomme le juge avant sa première exécution en mode auto ; choisir explicitement le mode auto demande aussi une confirmation. Sans juge nommé, la liste configurée des classifieurs et son repli vers le modèle de session s’appliquent.
 
 ## Modes de permission

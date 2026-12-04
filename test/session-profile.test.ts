@@ -101,6 +101,49 @@ describe("session profiles", () => {
 		assert.deepEqual(h.applied, []); assert.ok(session.state.pending);
 		h.busy(false); await session.settle(); assert.equal(session.state.ready, true);
 	});
+	it("preserves native model and thinking changes made while profile availability waits", async () => {
+		const h = host(); const wait = deferred<string[]>(); const entered = deferred<void>();
+		h.api.available = () => { entered.resolve(); return wait.promise; };
+		const session = new ProfileSession(h.api, { profile: null, overrides: {} });
+		const run = session.choose({ profile: null, overrides: { classifier: "anthropic/judge" } });
+		await entered.promise;
+		await h.api.setModel("anthropic/b"); h.api.setThinking("low");
+		session.changed({ model: "anthropic/b", thinking: "low" });
+		wait.resolve(["openai/a", "anthropic/b"]); await run;
+		assert.deepEqual(h.api.current(), { model: "anthropic/b", thinking: "low" });
+		assert.equal(session.state.problem, null);
+		assert.equal(session.state.selection.overrides.model, "anthropic/b");
+		assert.equal(session.state.selection.overrides.thinking, "low");
+		assert.equal(session.state.selection.overrides.classifier, "anthropic/judge");
+	});
+	it("rolls a failed profile back to the native settings present after availability", async () => {
+		const h = host(); const wait = deferred<string[]>(); const entered = deferred<void>();
+		h.api.available = () => { entered.resolve(); return wait.promise; };
+		const session = new ProfileSession(h.api, { profile: null, overrides: {} });
+		const run = session.choose({ profile: null, overrides: { classifier: "anthropic/judge" } });
+		await entered.promise;
+		await h.api.setModel("anthropic/b"); h.api.setThinking("low");
+		session.changed({ model: "anthropic/b", thinking: "low" });
+		const set = h.api.setThinking; let fail = true;
+		h.api.setThinking = (level) => { if (fail) { fail = false; set("high"); throw new Error("synthetic setter failure after mutation"); } set(level); };
+		wait.resolve(["openai/a", "anthropic/b"]); await run;
+		assert.deepEqual(h.api.current(), { model: "anthropic/b", thinking: "low" });
+		assert.equal(session.state.problem, "applyFailed");
+		assert.equal(session.state.selection.overrides.model, "anthropic/b");
+	});
+	it("keeps the saved model when a native thinking change arrives during restoration", async () => {
+		const h = host(); const wait = deferred<string[]>(); const entered = deferred<void>();
+		const selected = choice(); selected.profile!.model = null;
+		const saved: ProfileState = { version: 1, revision: 1, selection: selected, effective: { model: "anthropic/sonnet", thinking: "high" }, pending: null, problem: null, ready: true };
+		await h.api.setModel("anthropic/b");
+		h.api.available = () => { entered.resolve(); return wait.promise; };
+		const session = new ProfileSession(h.api, selected, saved);
+		const run = session.settle(); await entered.promise;
+		h.api.setThinking("low"); session.changed({ thinking: "low" });
+		wait.resolve(["anthropic/b", "anthropic/sonnet"]); await run;
+		assert.deepEqual(h.api.current(), { model: "anthropic/sonnet", thinking: "low" });
+		assert.equal(session.state.problem, null);
+	});
 	it("retains a newer choice received while the model setter awaited", async () => {
 		const h = host(); const wait = deferred<boolean>(); const setter = h.api.setModel;
 		h.api.setModel = async (model) => { if (model === "anthropic/sonnet") await wait.promise; return setter(model); };

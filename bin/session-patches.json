@@ -54,6 +54,28 @@
         {
           "before": ",fd=openSync(newSessionFile,\"wx\");try{writeFileSync3(fd,`${JSON.stringify(newHeader)}\n`);for(let entry of sourceEntries)entry.type!==\"session\"&&writeFileSync3(fd,`${JSON.stringify(entry)}\n`)}finally{closeSync(fd)}",
           "after": ";__sepiaSessionStorage.publish(newSessionFile,[newHeader,...sourceEntries.filter(entry=>entry.type!==\"session\")],!1);"
+        },
+        {
+          "before": "async setModel(model,options={}){if(!await this._modelRuntime.checkAuth(model.provider))throw new Error(`No API key for ${model.provider}/${model.id}`);let previousModel=this.model",
+          "after": "async setModel(model,options={}){let __sepiaModelSignal=__sepiaModelDeadline.modelSignal();if(!await this._modelRuntime.checkAuth(model.provider,{signal:__sepiaModelSignal}))throw new Error(`No API key for ${model.provider}/${model.id}`);__sepiaModelSignal.throwIfAborted();let previousModel=this.model"
+        },
+        {
+          "before": "setModel:async model=>this._modelRuntime.hasConfiguredAuth(model.provider)?(await this.setModel(model),!0):!1",
+          "after": "setModel:async model=>(__sepiaModelDeadline.hasModelDeadline()||this._modelRuntime.hasConfiguredAuth(model.provider))?(await this.setModel(model),!0):!1"
+        }
+      ]
+    },
+    {
+      "file": "dist/core/agent-session.js",
+      "sha256": "ee756f6f74afe9f8930ebf216c95334605d913a275a0eec2c9702f101baef3c3",
+      "changes": [
+        {
+          "before": "    async setModel(model, options = {}) {\n        if (!(await this._modelRuntime.checkAuth(model.provider))) {\n            throw new Error(`No API key for ${model.provider}/${model.id}`);\n        }\n        const previousModel = this.model;",
+          "after": "    async setModel(model, options = {}) {\n        const __sepiaModelSignal = __sepiaModelDeadline.modelSignal();\n        if (!(await this._modelRuntime.checkAuth(model.provider, { signal: __sepiaModelSignal }))) {\n            throw new Error(`No API key for ${model.provider}/${model.id}`);\n        }\n        __sepiaModelSignal.throwIfAborted();\n        const previousModel = this.model;"
+        },
+        {
+          "before": "            setModel: async (model) => {\n                if (!this._modelRuntime.hasConfiguredAuth(model.provider))\n                    return false;",
+          "after": "            setModel: async (model) => {\n                if (!__sepiaModelDeadline.hasModelDeadline() && !this._modelRuntime.hasConfiguredAuth(model.provider))\n                    return false;"
         }
       ]
     }

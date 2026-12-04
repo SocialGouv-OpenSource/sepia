@@ -67,8 +67,8 @@ export function classifierConfigFor<T extends { models: string[]; useSessionMode
 
 export interface ProfileHost {
 	current(): Effective;
-	available(): Promise<string[]>;
-	setModel(reference: string): Promise<boolean>;
+	available(provider: string, signal: AbortSignal): Promise<string[]>;
+	setModel(reference: string, signal?: AbortSignal): Promise<boolean>;
 	setThinking(level: ThinkingLevel): void;
 	/** Idle means neither a run nor a dialog nor a compaction is active. */
 	idle(): boolean;
@@ -116,13 +116,26 @@ export class ProfileSession {
 	private async apply(): Promise<void> {
 		if (!this.host.idle() || this.state.pending === null) return;
 		const selected = this.state.pending;
-		const before = this.host.current();
-		let available: string[];
-		try { available = await this.host.available(); }
-		catch { available = []; }
-		// A later choice or a new run may have arrived while the registry answered.
-		if (selected !== this.state.pending || !this.host.idle()) return;
+		const signal = AbortSignal.timeout(10_000);
 		const profile = selected.profile;
+		const providerOf = (effective: Effective): string | undefined => {
+			const reference = this.restoring?.model ?? selected.overrides.model;
+			return reference?.slice(0, reference.indexOf("/")) ?? profile?.provider ?? effective.model?.slice(0, effective.model.indexOf("/"));
+		};
+		let before: Effective;
+		let available: string[];
+		for (;;) {
+			const provider = providerOf(this.host.current());
+			try {
+				signal.throwIfAborted();
+				available = provider ? await this.host.available(provider, signal) : [];
+			} catch { available = []; }
+			// Native controls can change the implicit target during authentication.
+			if (selected !== this.state.pending || !this.host.idle()) return;
+			before = this.host.current();
+			if (provider === providerOf(before) || signal.aborted) break;
+		}
+
 		const wanted = this.restoring?.model ?? selected.overrides.model ?? (profile?.model ? `${profile.provider}/${profile.model}` : profile ? (before.model?.startsWith(`${profile.provider}/`) ? before.model : available.find((model) => model.startsWith(`${profile.provider}/`))) : before.model);
 		if (wanted === undefined || (wanted !== null && !available.includes(wanted))) {
 			this.state.pending = null;
@@ -132,7 +145,7 @@ export class ProfileSession {
 		}
 		const level = this.restoring?.thinking ?? selected.overrides.thinking ?? profile?.thinking ?? before.thinking;
 		try {
-			if (wanted !== before.model && wanted !== null && !await this.host.setModel(wanted)) throw new Error("model refused");
+			if (wanted !== before.model && wanted !== null && !await this.host.setModel(wanted, signal)) throw new Error("model refused");
 			this.host.setThinking(level);
 			const effective = this.host.current();
 			if (effective.model !== wanted) throw new Error("model not applied");
@@ -142,7 +155,7 @@ export class ProfileSession {
 			this.state.problem = null;
 		} catch {
 			try {
-				if (this.host.current().model !== before.model && (before.model === null || !await this.host.setModel(before.model))) throw new Error("rollback refused");
+				if (this.host.current().model !== before.model && (before.model === null || !await this.host.setModel(before.model, AbortSignal.timeout(10_000)))) throw new Error("rollback refused");
 				this.host.setThinking(before.thinking);
 				const restored = this.host.current();
 				if (restored.model !== before.model || restored.thinking !== before.thinking) throw new Error("rollback not applied");
@@ -159,6 +172,11 @@ export class ProfileSession {
 	/** pi's own quick controls are session overrides as well; internal transitions suppress these callbacks. */
 	changed(overrides: Overrides): void {
 		this.state.selection.overrides = { ...this.state.selection.overrides, ...overrides };
+		if (this.state.pending) this.state.pending.overrides = { ...this.state.pending.overrides, ...overrides };
+		if (this.restoring) {
+			if (overrides.model !== undefined) this.restoring.model = overrides.model;
+			if (overrides.thinking !== undefined) this.restoring.thinking = overrides.thinking;
+		}
 		this.state.effective = this.host.current();
 		this.publish();
 	}
