@@ -170,7 +170,7 @@ describe("dom.js, the closed builder of the page", () => {
 		const made = p.made.length; const sets = p.sets.length;
 		for (const tag of ["script", "img", "iframe", "style", "link", "form", "use", "image", "foreignObject", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
-		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "type"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
+		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "formaction"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 			assert.throws(() => set(make(tag), name, "x"), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 		}

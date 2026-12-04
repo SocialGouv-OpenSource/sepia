@@ -165,6 +165,16 @@ export const THREADS_REFRESHED: Shape = { object: { refreshed: "number", unrefre
 export const PROVIDER_SAVED: Shape = { object: { revision: "string", replaced: "boolean", warnings: { array: "said" }, threads: THREADS_REFRESHED } };
 /** `/api/providers/remove` `{ id, revision, credential? }`. */
 export const PROVIDER_REMOVED: Shape = { object: { revision: "string", threads: THREADS_REFRESHED } };
+/** Builtin metadata, read without credential resolution or network discovery. */
+export const PROVIDER_CATALOG: Shape = { object: { providers: { array: { object: { id: "string", name: "string", oauth: "boolean", models: { array: LISTED_MODEL } } } } } };
+/** One bounded login state. Credentials and supplied responses are never fields of it. */
+export const LOGIN_STATE: Shape = { object: {
+	id: "string", provider: "string", status: { oneOf: ["pending", "complete", "failed", "cancelled"].map((literal) => ({ literal })) }, expires: "number",
+	event: maybe({ object: { type: "string", url: "string", code: "string" }, optional: ["code"] }),
+	prompt: maybe({ object: { id: "number", type: "string", message: "said", options: { array: { object: { id: "string", label: "said" } } } }, optional: ["options"] }),
+	threads: maybe(THREADS_REFRESHED),
+	warning: maybe("said"),
+} };
 /**
  * How far a command (`/api/command`) or a new thread (`/api/new`) went, as the server says it:
  * `refused` before pi's input was written (no thread kept), `answered` once pi's response was read,
@@ -274,5 +284,7 @@ export const answers = {
 	discovered: { models: [{ id: "claude-sonnet", contextWindow: 200_000, reasoning: null, images: null }, { id: "gpt-6-luna", contextWindow: null, reasoning: true, images: true }], hidden: 0, withheld: 1, tooLong: 0 },
 	providerSaved: { revision: "sha256:9c1e", replaced: false, warnings: [], threads: { refreshed: 1, unrefreshed: [{ id: "t3", name: { code: "thread.name", params: { number: 3 } }, why: { code: "models.refreshLate", params: {} } }] } },
 	providerRemoved: { revision: "sha256:77aa", threads: { refreshed: 2, unrefreshed: [] } },
+	providerCatalog: { providers: [{ id: "anthropic", name: "Anthropic", oauth: true, models: [{ id: "claude-sonnet", contextWindow: 200000, reasoning: true, images: true, cost: null }] }] },
+	login: { id: "login-test-handle", provider: "anthropic", status: "pending", expires: at + 10 * minute, event: { type: "auth_url", url: "https://example.test/authorize" }, prompt: { id: 1, type: "manual_code", message: { code: "login.code", params: {} } }, threads: null, warning: null },
 	eventsSnapshot: { folder: { id: "private", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
 } as const;

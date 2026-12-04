@@ -465,6 +465,15 @@ export async function saveProvider(agentDir: string, { id, definition, credentia
 			let after = before;
 			if (value !== undefined) {
 				if (read.comments) throw new Refused("comments");
+				// An edit of capabilities does not erase prices supplied by an earlier import.
+				// A changed destination may charge differently: its prices become unknown.
+				const previous = read.content.providers?.[id];
+				if (previous !== undefined && previous.baseUrl === value.baseUrl && previous.api === value.api && Array.isArray(previous.models)) {
+					for (const model of value.models as Record<string, unknown>[]) {
+						const old = previous.models.find((item) => isRecord(item) && item.id === model.id);
+						if (isRecord(old) && isRecord(old.cost)) model.cost = old.cost;
+					}
+				}
 				const text = before === undefined ? `${JSON.stringify({ $schema: MODELS_SCHEMA, providers: { [id]: value } }, null, 2)}\n` : withProvider(before.toString("utf8"), id, value);
 				after = Buffer.from(text, "utf8");
 				try {
@@ -508,7 +517,7 @@ function putBack(target: string, before: Buffer | undefined, written: Buffer | u
 }
 
 /** Writes `provider`'s credential in auth.json, or takes it out (`undefined`), under pi's lock. */
-async function storeCredential(agentDir: string, provider: string, credential: Record<string, unknown> | undefined): Promise<"ok" | "authUnreadable" | "locked" | "writeFailed"> {
+async function storeCredential(agentDir: string, provider: string, credential: Record<string, unknown> | undefined, signal?: AbortSignal): Promise<"ok" | "authUnreadable" | "locked" | "writeFailed"> {
 	const file = authFileOf(agentDir);
 	try {
 		ensureAuthFile(file);
@@ -531,6 +540,7 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 			throw error;
 		}
 		try {
+			signal?.throwIfAborted();
 			// In place, as pi writes it: its mode applies when the file is made, and a mode or an ACL the user set stays.
 			writeFileSync(lock.target, text, { encoding: "utf8", mode: 0o600 });
 		} catch {
@@ -543,6 +553,25 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 }
 
 /**
+ * Persists ONLY a credential returned by Sepia's own builtin OAuth login. Unlike pasted keys,
+ * these credentials belong to Sepia and may be refreshed by pi. Never accepts an overridden
+ * builtin destination, and checks the models revision under the same lock as other writes.
+ */
+export async function saveOAuthCredential(agentDir: string, id: string, credential: unknown, expected: Revision, signal: AbortSignal): Promise<void> {
+	if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) || !isRecord(credential) || credential.type !== "oauth" || !isStorableKey(credential.access) || typeof credential.refresh !== "string" || credential.refresh.length > LONGEST_KEY || !Number.isFinite(credential.expires) || JSON.stringify(credential).length > LARGEST_AUTH_FILE / 2) throw new Error("oauth.invalid");
+	signal.throwIfAborted();
+	mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+	const lock = await locked(modelsFileOf(agentDir));
+	try {
+		signal.throwIfAborted();
+		const read = modelsFrom(bytesOf(lock.target, LARGEST_MODELS_FILE, "unreadable"));
+		if (read.revision !== expected || Object.hasOwn(read.content.providers ?? {}, id)) throw new Error("oauth.changed");
+		const stored = await storeCredential(agentDir, id, credential, signal);
+		if (stored !== "ok") throw new Error("oauth.store");
+	} finally { lock.release(); }
+}
+
+/**
  * Removes a provider's definition from models.json (only the span of that member changes), and
  * its stored key from auth.json where `credential` says so, the key first. `expected` is the revision read:
  * a file that changed since is not written (`conflict`); a provider models.json does not define
@@ -550,12 +579,18 @@ async function storeCredential(agentDir: string, provider: string, credential: R
  */
 export async function removeProvider(agentDir: string, { id, expected, credential = false }: { id: string; expected: Revision; credential?: boolean }): Promise<Removed> {
 	try {
+		if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) throw new Refused("badId");
 		const modelsLock = await locked(modelsFileOf(agentDir));
 		try {
 			const before = bytesOf(modelsLock.target, LARGEST_MODELS_FILE, "unreadable");
 			const read = modelsFrom(before);
 			if (read.revision !== expected) throw new Refused("conflict");
-			if (read.content.providers?.[id] === undefined || before === undefined) throw new Refused("unknownProvider");
+			if (read.content.providers?.[id] === undefined || before === undefined) {
+				if (!credential) throw new Refused("unknownProvider");
+				const removed = await storeCredential(agentDir, id, undefined);
+				if (removed !== "ok") throw new Refused(removed);
+				return { ok: true, revision: read.revision };
+			}
 			if (read.comments) throw new Refused("comments");
 			const text = withProvider(before.toString("utf8"), id, undefined);
 			// The key first: a key that cannot be taken out leaves the definition as it was, never a key without its provider.

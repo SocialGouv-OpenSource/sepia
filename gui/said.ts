@@ -19,6 +19,21 @@ useLanguage("fr");
 
 /** Every code, with the names of its parameters. */
 export const CODES = Object.freeze({
+	"login.invalid": [],
+	"login.unsupported": [],
+	"login.changed": [],
+	"login.busy": [],
+	"login.unknown": [],
+	"login.stale": [],
+	"login.browser": [],
+	"login.copyCode": [],
+	"login.device": [],
+	"login.option": ["index"],
+	"login.choose": [],
+	"login.code": [],
+	"login.domain": [],
+	"login.response": [],
+	"login.refreshFailed": [],
 	// Requests (the server's and the proxy's).
 	"request.denied": [],
 	"request.tooLarge": [],

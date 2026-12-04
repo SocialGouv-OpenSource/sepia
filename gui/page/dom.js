@@ -38,7 +38,10 @@ export const TAGS = Object.freeze({
 	details: Object.freeze(["class", "open"]),
 	summary: Object.freeze([]),
 	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex", "aria-selected"]),
-	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled"]),
+	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled", "type", "autocomplete"]),
+	label: Object.freeze(["class"]),
+	select: Object.freeze(["aria-label", "disabled"]),
+	option: Object.freeze(["value"]),
 	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
 	section: Object.freeze(["hidden", "aria-label"]),
 	// The panels of index.html, named in the page's language as it loads (i18n.js), and made inert

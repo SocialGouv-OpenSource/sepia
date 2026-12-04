@@ -15,9 +15,10 @@ import { action, error } from "/controls.js";
 import { DESKTOP } from "/desktop.js";
 import { $, focused, make, set } from "/dom.js";
 import { shortcutsHere } from "/keys.js";
+import { closeProviders, providerControls, showProviders } from "/providers-panel.js";
 
 /** The tabs, in their order, by name: each is a button `tab-<name>` that shows the panel `panel-<name>`. */
-export const TABS = Object.freeze(["appearance", "language", "notifications", "shortcuts", "about"]);
+export const TABS = Object.freeze(["appearance", "language", "notifications", "providers", "shortcuts", "about"]);
 /** The tabs the page offers where it is drawn: no Notifications in the desktop application's window, which notifies by itself. */
 const offered = () => TABS.filter((name) => name !== "notifications" || !DESKTOP);
 /** The columns of the page the settings stand over, made inert while they are open. */
@@ -60,6 +61,7 @@ function showTab(name) {
 		set($(`panel-${each}`), "hidden", !shown);
 	}
 	if (name === "about") void about().catch(error);
+	if (name === "providers") showProviders();
 }
 
 /** Opens the settings on the tab shown last, the focus on that tab, the page behind them inert. */
@@ -93,6 +95,7 @@ function takesFocus(element) {
 export function closeSettings() {
 	if (!open) return;
 	open = false;
+	closeProviders();
 	set($("settings-modal"), "hidden", true);
 	for (const id of BEHIND) set($(id), "inert", false);
 	const back = before;
@@ -104,7 +107,8 @@ export function closeSettings() {
 
 /** The elements Tab goes round, in their order: the close button, the tab shown, its panel's controls that take the focus. */
 function ring() {
-	return [$("settings-close"), $(`tab-${tab}`), ...CONTROLS[tab].map((id) => $(id)).filter((element) => !element.hasAttribute("disabled"))];
+	const panel = tab === "providers" ? providerControls() : CONTROLS[tab].map((id) => $(id));
+	return [$("settings-close"), $(`tab-${tab}`), ...panel.filter(takesFocus)];
 }
 
 /** Moves the focus by `step` round the settings' controls; from outside them, to the first or the last. */

@@ -192,6 +192,8 @@ export class ElementDouble {
 	scrollIntoView(): void {}
 	onclick?: () => void;
 	oninput?: () => void;
+	onchange?: () => void;
+	checked = false;
 	onfocus?: () => void;
 	onblur?: () => void;
 	onsubmit?: (event: { preventDefault(): void }) => void;

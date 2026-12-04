@@ -81,6 +81,7 @@
     <button id="tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="panel-appearance" tabindex="0"></button>
     <button id="tab-language" type="button" role="tab" aria-selected="false" aria-controls="panel-language" tabindex="-1"></button>
     <button id="tab-notifications" type="button" role="tab" aria-selected="false" aria-controls="panel-notifications" tabindex="-1"></button>
+    <button id="tab-providers" type="button" role="tab" aria-selected="false" aria-controls="panel-providers" tabindex="-1"></button>
     <button id="tab-shortcuts" type="button" role="tab" aria-selected="false" aria-controls="panel-shortcuts" tabindex="-1"></button>
     <button id="tab-about" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1"></button>
    </div>
@@ -95,6 +96,9 @@
    <section id="panel-notifications" class="mpanel" role="tabpanel" aria-labelledby="tab-notifications" tabindex="0" hidden>
     <h3 id="notifications-title"></h3><p id="notifications-note" class="note"></p>
     <button id="notify" type="button" class="bell"></button>
+   </section>
+   <section id="panel-providers" class="mpanel" role="tabpanel" aria-labelledby="tab-providers" hidden>
+    <div id="provider-manager"></div><div id="provider-import"></div><div id="provider-profiles"></div>
    </section>
    <section id="panel-shortcuts" class="mpanel" role="tabpanel" aria-labelledby="tab-shortcuts" tabindex="0" hidden>
     <h3 id="shortcuts-title"></h3>

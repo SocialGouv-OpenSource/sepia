@@ -85,8 +85,8 @@ async function settingsPage({ threads = [], window = false, attention, folders =
 /** Whether the settings are open, on which tab, and what is inert behind them. */
 const shown = (p: Page) => ({
 	open: !p.element("settings-modal").hidden,
-	tab: ["appearance", "language", "notifications", "shortcuts", "about"].filter((name) => p.element(`tab-${name}`).getAttribute("aria-selected") === "true"),
-	panels: ["appearance", "language", "notifications", "shortcuts", "about"].filter((name) => !p.element(`panel-${name}`).hidden),
+	tab: ["appearance", "language", "notifications", "providers", "shortcuts", "about"].filter((name) => p.element(`tab-${name}`).getAttribute("aria-selected") === "true"),
+	panels: ["appearance", "language", "notifications", "providers", "shortcuts", "about"].filter((name) => !p.element(`panel-${name}`).hidden),
 	inert: ["fils", "main", "atelier"].filter((id) => p.element(id).hasAttribute("inert")),
 });
 const focusedNow = (p: Page) => p.focusedElements.at(-1);
@@ -99,7 +99,7 @@ describe("the settings of the page", () => {
 		const box = p.element("settings-box");
 		assert.deepEqual([box.getAttribute("role"), box.getAttribute("aria-modal"), box.getAttribute("aria-labelledby"), text(p.element("settings-title"))], ["dialog", "true", "settings-title", "Réglages"]);
 		assert.deepEqual([p.element("settings-tabs").getAttribute("role"), p.element("settings-tabs").getAttribute("aria-orientation")], ["tablist", "vertical"]);
-		for (const name of ["appearance", "language", "notifications", "shortcuts", "about"]) {
+		for (const name of ["appearance", "language", "notifications", "providers", "shortcuts", "about"]) {
 			assert.deepEqual([p.element(`tab-${name}`).getAttribute("role"), p.element(`tab-${name}`).getAttribute("aria-controls"), p.element(`panel-${name}`).getAttribute("role"), p.element(`panel-${name}`).getAttribute("aria-labelledby")], ["tab", `panel-${name}`, "tabpanel", `tab-${name}`], name);
 		}
 		assert.deepEqual(shown(p), { open: false, tab: ["appearance"], panels: ["appearance"], inert: [] });
@@ -148,7 +148,7 @@ describe("the settings of the page", () => {
 		await settled();
 		assert.deepEqual(shown(p).tab, ["shortcuts"]);
 		assert.deepEqual(shown(p).panels, ["shortcuts"]);
-		assert.deepEqual(["appearance", "language", "notifications", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "0", "-1"]);
+		assert.deepEqual(["appearance", "language", "notifications", "providers", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "-1", "0", "-1"]);
 		const down = key(p, { key: "ArrowDown", target: p.element("tab-shortcuts") });
 		assert.deepEqual([down.prevented, down.stopped], [true, true]);
 		await settled();
@@ -253,7 +253,7 @@ describe("the settings of the page", () => {
 		await settled();
 		key(p, { key: "ArrowDown", target: p.element("tab-language") });
 		await settled();
-		assert.deepEqual(shown(p).tab, ["shortcuts"]);
+		assert.deepEqual(shown(p).tab, ["providers"]);
 		const { p: browser } = await settingsPage();
 		assert.equal(browser.element("tab-notifications").hidden, false);
 		browser.element("gear").onclick!();

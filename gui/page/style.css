@@ -31,6 +31,12 @@ html[data-theme="dark"] { color-scheme: dark; }
 :root { font-family: system-ui, "Segoe UI", sans-serif; font-size: 15px; background: var(--bg); color: var(--fg); }
 * { box-sizing: border-box; }
 body { margin: 0; display: grid; grid-template-columns: 304px minmax(0, 1fr) 340px; height: 100dvh; overflow: hidden; }
+.provider-field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 13px; }
+.provider-field input, .provider-field select { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); background: var(--bg-card); font: inherit; }
+.provider-check { display: inline-flex; gap: 6px; margin-right: 14px; align-items: center; }
+.provider-row, .provider-model { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.provider-status { padding: 10px; background: var(--accent-quiet); border-radius: 6px; }
+#provider-manager > button, .provider-row > button, .provider-model > button { margin: 4px 8px 4px 0; }
 button { font: inherit; font-size: 13px; color: inherit; background: var(--bg-raise); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-align: left; white-space: pre-wrap; }
 button:hover:enabled { background: var(--accent-quiet); }
 button:disabled { opacity: .45; cursor: default; }

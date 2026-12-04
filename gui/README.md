@@ -941,14 +941,14 @@ line says so rather than « not sent »: « Ce fil a été
 terminé ailleurs pendant qu’un message partait vers lui, qui ne l’a peut-être pas atteint : ce qui
 est dans le champ y reste, à copier ; il n’est envoyé nulle part. » (`threads.goneSending`).
 
-## Providers: the management channel (chantier UX, lot U3-0b)
+## Providers: management and the settings wizard (chantier UX, lots U3-0b/U3-1)
 
-The server manages the agent directory's providers on five routes, which need no thread (a first
+The server manages the agent directory's providers on routes which need no thread (a first
 provider is set up before any session), take the page's key, read their body by its exact fields
 (`BODY_LIMIT`) and say every refusal as a code (`gui/said.ts`). They are in `ROUTES`, the census of
 `test/gui-server.test.ts`, the contract (`PROVIDERS`, `CREDENTIAL_HELD`, `DISCOVERED`,
 `PROVIDER_SAVED`, `PROVIDER_REMOVED` of `test/fixtures/gui-l9a-api.ts`) and the proxy's
-`routes.json`. The page's wizard comes with lot U3-1.
+`routes.json`. The settings' Providers & models tab uses these routes through `providers-panel.js`.
 
 - `/api/providers` `{}`: what models.json defines (each provider's name, its address by its place,
   its protocol, where its key comes from — `env` with the variable's name, `stored`, `none`, or
@@ -981,7 +981,63 @@ provider is set up before any session), take the page's key, read their body by 
   answer says the new revision, whether a provider was replaced, the writer's warnings (a
   subscription token sent elsewhere than Anthropic), and the threads (below).
 - `/api/providers/remove` `{ id, revision, credential? }`: through `removeProvider`, its stored key
-  with it where `credential` says so.
+  with it where `credential` says so. With `credential: true`, a builtin account can be removed
+  without adding a definition to models.json; its revision is still checked under the model lock.
+
+The form offers known providers, or a custom OpenAI Chat/Responses, Anthropic Messages or Google
+Gemini endpoint (including LiteLLM). It discovers models on request, or accepts their identifiers,
+context, reasoning and image capabilities explicitly. Unknown prices remain unknown. Editing
+capabilities preserves an existing model's prices only when its id, endpoint and protocol remain
+the same. An existing literal/command key is never read back into a field: the form asks the user
+to choose its replacement authentication. A pasted key lives in the password field until submitted,
+then only in the credential route's bounded handle. The field is cleared after submission and when
+settings close; changing provider clears it too. Discovery/save confirmation for public HTTP is an
+explicit second action. Refreshing after a revision conflict keeps the non-secret form values.
+
+The list offers edit and removal. Save, removal and sign-in show any threads which could not
+refresh, so they can be restarted. The form exports `onProviderSaved` with only `{ provider, model? }`
+for the profile editor; `provider-import` and `provider-profiles` are separate mounting slots.
+
+### Sepia's own account connection
+
+User-approved GUI sign-in uses pi 1.5.2's public `Models.login(provider, "oauth", interaction, options)`
+with a fresh in-memory credential store and no environment/file credential lookup. It never drives
+`/login` through RPC, spawns a terminal, or reads another tool's OAuth store. The provider performs
+its own browser/device flow; the page shows a safe HTTP(S) link, a device code when supplied, and
+the current choice or manual response field. The pinned prompt kinds and method ids are translated
+to fixed `login.*` codes; upstream messages, option labels, errors and progress text are discarded.
+
+- `/api/providers/catalog` `{}` returns builtin metadata, capabilities and known prices without
+  discovery or credential resolution.
+- `/api/providers/login/start` `{ provider, revision }` starts a builtin flow only if the revision
+  still matches and the provider has no custom destination override.
+- `/api/providers/login/state` `{ id }` returns status, expiry, safe event/prompt, thread refresh
+  results and a fixed warning if refresh itself failed. It never returns a credential or response.
+- `/api/providers/login/answer` `{ id, prompt, value }` answers only the current numbered prompt;
+  choices must be offered ids and text is bounded to 8192 characters. Only this dedicated route
+  receives the temporary authorization response.
+- `/api/providers/login/cancel` `{ id }` aborts a pending flow, including its provider callback.
+
+All routes require the page key and exact request fields. `ProviderLogins` retains at most four
+flows for ten minutes, permits one pending flow per provider, cancels on expiry/server close, and
+the page cancels when settings close—even when the start response arrives late. A callback that wins
+over a manual prompt aborts only that prompt. A credential returned after cancellation is not saved.
+After persistence, cancelling does not falsely claim the saved account was removed.
+
+Only `saveOAuthCredential`, in the existing provider writer, persists a returned OAuth credential.
+It locks models.json, checks revision and absence of an override again, then updates auth.json under
+pi's lock, with the cancellation check immediately before replacement. The UUID in
+`<agent>/sepia/login-device.json` is a non-secret installation identity required by ChatGPT login;
+it is unique to Sepia and is not borrowed from another tool. OAuth tokens obtained here belong to
+Sepia and may be refreshed by pi. A pasted Anthropic `claude setup-token` stays a literal `api_key`,
+never a copied OAuth refresh state: pi 1.5.2's Anthropic transport recognizes `sk-ant-oat` and uses
+the token appropriately.
+
+`test/gui-provider-login.test.ts`, `test/gui-provider-login-server.test.ts` and
+`test/gui-provider-panel.test.ts` exercise the real writer, server routes and page modules with
+synthetic providers only, including cancellation, stale prompts/revisions, count/size/time bounds,
+HTTP confirmation, secret canaries, refresh failures and closing during an in-flight start. No real
+account login is used in development checks. `test/mutations-u3-1.mjs` pairs their guards with defects.
 
 The destination (`extensions/shared/destination.ts`), one policy for discovery and for the address a
 save writes. The machine and the LAN are allowed on purpose (a local LiteLLM, an Ollama): 127/8,
