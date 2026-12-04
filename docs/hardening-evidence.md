@@ -282,3 +282,64 @@ The independent `green-v6` run subsequently passed all 12 top-level tests and
 The requested review route is Sol/max; the served model identity is unavailable.
 The final report is `review-final.md`. None of these receipts qualifies the full
 H0 exit gates or a production system sandbox.
+
+
+## R1 transactional journal core — 2026-12-04
+
+`supervisor/command-journal.ts` is an internal core receiving a trusted exclusive
+SQLite connection; it does not open a worker-selected path, own a process lease,
+write pi transcripts, or change current GUI/CLI behavior. The exact
+[storage/ownership contract](command-journal.md) remains a release prerequisite.
+A local development commit must not be interpreted as completion of R1.
+
+Receipts are under `.scratch/hardening/r1-journal/`. Every executable check used
+the established outer confinement plus hidden home, read-only host/repository and
+dependencies, private temporary/runtime/PID directories and a disposable writable
+candidate. `GOENV=off` preceded the wrapper's cache lookup. There were no real
+providers, live sessions, personal configuration reads or host inventories.
+
+- `runtime.log`: devbox Node v24.21.0 reports SQLite 3.53.3. The separate
+  `runtime-packaged.log` reports SQLite 3.53.4 in the official pinned Node of the
+  same version. Both observe WAL, synchronous=2, trusted_schema=0 and busy_timeout
+  100. These two capability probes injected no crashes. The official executable
+  hash checked by subsequent runs is
+  `7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c`.
+- `red`: all 14 initial tests failed against the empty implementation, source
+  hashes unchanged. Crash fixtures did not yet reach their SIGKILL points.
+- `green-v1`: types and 22 tests passed, including four reached SIGKILL points,
+  post-COMMIT fault simulation, full storage, lock contention, stable dedup after
+  100 commands/reopen and generation fencing. Wrapper 2.389 seconds.
+- `review-red`: both schema/encoding defects from the code review were reproduced.
+  A synthetic `sqliteX` trigger yielded two permits while durable state remained
+  accepted. A UTF-16 database acknowledged a command and then refused reopening.
+  Exit 1, 0.300 seconds, sources unchanged.
+- `precision-red`: two tests failed as intended. A source number 9007199254740993
+  was persisted as 9007199254740992 and treated as the same retry. Duplicate-member
+  and precision-loss rejection also failed. Exit 1, 0.229 seconds, sources unchanged.
+- `green-v2`: types and 26 tests passed after exact schema enumeration, UTF-8
+  enforcement, durable-state postconditions and strict numeric/member handling.
+  Wrapper 3.596 seconds.
+- `green-v3`: types plus 32/32 tests on each runtime passed, including structured
+  bounds, escaped-key layouts and altered terminal-state fault injection. Wrapper
+  4.240 seconds. `green-v4`: final 36/36 on each runtime and types passed, 3.186
+  seconds. Eight SIGKILL fixtures ran across the two final runtime suites; each
+  runtime independently checked the four crash positions.
+- `mutations`: 5,262 unique anchors, zero stale; 43/43 selected mutations detected
+  using the official Node. The one scoped filesystem-reader census test passed.
+  Wrapper 12.917 seconds, all 568 source hashes unchanged/restored.
+
+The contract review raised four high design clarifications; the initial code
+review raised three high concrete defects, reproduced as above. Reports are
+`contract-review.md` and `code-review.md`. The corrective independent review was
+requested only after these results, but the service returned a cybersecurity
+content filter error before providing a verdict or running tests. That blocked
+attempt is preserved in `code-review-final-blocked.md`. No independent final pass,
+served model identity or usage is invented. The route requested was Sol/max as
+previously authorized by the user. This is distinct from an approval denial for a
+local command. No repeated attempts to route around that filter were made.
+
+No new whole standalone gate, main advance, installation, push, live-provider,
+filesystem/power-loss, worker-lifecycle or GUI durable-acknowledgement qualification
+is claimed by this internal lot. Its final independent review and R1 integration
+gates remain open. The earlier completed hardening/preflight commits and their
+separate review receipts remain valid within their recorded scopes.

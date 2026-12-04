@@ -105,3 +105,16 @@ carrier, GUI or subagent path. [Its contract](linux-preflight.md) explicitly exc
 worker-policy, inherited-descriptor and lifecycle qualification. Before production
 activation, the supervisor must pin/package both runtime artifacts and enforce
 isolation afresh for every worker; a prior successful diagnostic is not authority.
+
+
+## R1 journal core (not integrated)
+
+`supervisor/command-journal.ts` executes fixed, main-qualified SQLite statements
+on an exclusive connection supplied by trusted control. It starts no process,
+opens no filename and receives no worker-owned authority. Opaque handles bind
+commands/generations to canonical persisted payloads. A future adapter must pass
+only that payload to transport and report terminal completion, not a prompt RPC
+acknowledgement. Private database/WAL/SHM opening, supported storage, Go lifecycle
+ownership, old-owner termination and UI response routing remain separate gates.
+The component is absent from live CLI/GUI/subagent paths; its corrective independent
+review is blocked and must complete before merge/integration qualification.

@@ -3527,6 +3527,17 @@ clearenv. An executable's write refusal can precede EROFS: also check the mount'
 read-only flag. Verify the diagnostic's own boundary and executable identity before
 it runs nested probes. ExtraFiles alone is not general descriptor sanitization.
 
+The R1 journal transaction core is internal (`docs/command-journal.md`); its final
+independent review is blocked, and no UI/owner/storage integration is qualified.
+SQLite schema names must not be filtered with LIKE 'sqlite_%': the underscore is
+a wildcard and can hide an ordinary trigger. Use exact schema objects, qualify
+main, refuse TEMP/attached state and require UTF-8 before byte reconciliation.
+Reserve bounded terminal-result capacity at acceptance; a full logical quota must
+not prevent completion/fencing. Preserve command IDs across generations and do
+not equate a prompt RPC acknowledgement with completion. Canonicalization rejects
+duplicate members and decimal lexemes changed by numeric rounding. WAL/FULL and
+process-crash tests do not establish filesystem, power-loss or lifecycle safety.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
