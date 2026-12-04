@@ -40,3 +40,8 @@ mutations.push(
  { name: "u3-session-review: an old picker changes a later draft", file: "gui/page/profiles-panel.js", find: '\t\t\tif (epoch !== generation) return;\n', replace: '', expect: "ignores a profile picker callback after its draft stopped being the screen", tests: ["test/gui-profile-page.test.ts"] },
  { name: "u3-session: unready profiles consume the next prompt", file: "gui/server.ts", find: 'if (object(command) && command.type === "prompt" && thread.state.profile()?.ready === false) throw new GuiError(409, "profiles.unavailable");', replace: '', expect: "refuses a prompt before writing when a partial profile change left the session unready", tests: ["test/gui-profiles.test.ts"] },
 );
+
+mutations.push(
+ { name: "profile availability trusts a stale compatibility snapshot", file: "extensions/shared/session-profile-extension.ts", find: 'ctx.modelRegistry.getAvailableOfType("chat", undefined, { signal: AbortSignal.timeout(10_000) })', replace: 'ctx.modelRegistry.getAvailable()', expect: "applies an authenticated profile while the compatibility availability snapshot is stale", tests: ["test/e2e/session-profiles.e2e.ts"] },
+ { name: "profile availability has no cancellation deadline", file: "extensions/shared/session-profile-extension.ts", find: 'AbortSignal.timeout(10_000)', replace: 'new AbortController().signal', expect: "bounds a stalled profile authentication and keeps the previous model without consuming a prompt", tests: ["test/e2e/session-profiles.e2e.ts"] },
+);

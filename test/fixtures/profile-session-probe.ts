@@ -3,6 +3,18 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { notify } from "../../extensions/shared/dialogs.ts";
 import { PROFILE_ENTRY } from "../../extensions/shared/session-profile.ts";
 export default function (pi: ExtensionAPI): void {
+	pi.registerCommand("profile-stale-catalog", { description: "Hold the synchronous availability snapshot empty for a test", handler: async (_args, ctx) => {
+		// pi 1.5.2 exposes a synchronous snapshot while native-provider authentication
+		// refreshes asynchronously. The live async registry remains available.
+		ctx.modelRegistry.getAvailable = () => [];
+	} });
+	pi.registerCommand("profile-stalled-catalog", { description: "Hold authentication until cancellation for a test", handler: async (_args, ctx) => {
+		ctx.modelRegistry.getAvailableOfType = (_type, _provider, options) => new Promise((_resolve, reject) => {
+			const signal = options?.signal;
+			if (signal?.aborted) reject(new Error("cancelled authentication"));
+			else signal?.addEventListener("abort", () => reject(new Error("cancelled authentication")), { once: true });
+		});
+	} });
 	let release: (() => void) | undefined;
 	let held: Promise<void> | undefined;
 	pi.registerCommand("profile-hold", { description: "Hold the next run at its start for a test", handler: async () => { held = new Promise((resolve) => { release = resolve; }); } });

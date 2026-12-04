@@ -151,6 +151,8 @@ export type DialogAnswer = (request: { method: string; title: string; options?: 
 export class Session {
 	/** Original custom-message records for presentation/model contract probes. */
 	readonly customRecords: Record<string, unknown>[] = [];
+	/** Latest status published by the real RPC runtime, including async profile transitions. */
+	readonly statuses = new Map<string, string | undefined>();
 	readonly transcript: Transcript = { toolResults: [], assistantTexts: [], customMessages: [], dialogs: [], notifications: [], widgets: [] };
 	private readonly process: AgentProcess;
 	private settled: (() => void) | undefined;
@@ -181,6 +183,7 @@ export class Session {
 				} else if (message.role === "custom") { this.transcript.customMessages.push(textOf(message.content)); this.customRecords.push(message); }
 			},
 			onUiRequest: async (request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> => {
+				if (request.method === "setStatus") { this.statuses.set(request.statusKey, request.statusText); return undefined; }
 				if (request.method === "notify") {
 					this.transcript.notifications.push(request.message);
 					return undefined;

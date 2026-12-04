@@ -43,7 +43,9 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		const profile = defaultProfile(readProfiles(getAgentDir()));
 		const controller = new ProfileSession({
 			current: () => current(ctx),
-			available: async () => (await ctx.modelRegistry.getAvailable()).map((model) => `${model.provider}/${model.id}`),
+			// getAvailable() is a synchronous compatibility snapshot: awaiting it does
+			// not wait for native-provider authentication after registration/reload.
+			available: async () => (await ctx.modelRegistry.getAvailableOfType("chat", undefined, { signal: AbortSignal.timeout(10_000) })).map((model) => `${model.provider}/${model.id}`),
 			setModel: async (reference) => {
 				const slash = reference.indexOf("/");
 				const model = ctx.modelRegistry.find(reference.slice(0, slash), reference.slice(slash + 1));

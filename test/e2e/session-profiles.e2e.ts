@@ -16,6 +16,36 @@ async function probe(session: Session): Promise<{ model: string; thinking: strin
 }
 
 describe("profiles in a real pi session", () => {
+	it("bounds a stalled profile authentication and keeps the previous model without consuming a prompt", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await probe(session);
+			await session.prompt("/profile-stalled-catalog");
+			await Promise.race([
+				session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker" } })}`),
+				new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("profile authentication exceeded its deadline")), 12_500); }),
+			]);
+			const refused = await probe(session);
+			assert.equal(refused.model, "fake/main"); assert.equal(refused.state.problem, "unavailable");
+			assert.deepEqual(session.transcript.assistantTexts, []);
+		} finally { clearTimeout(timer); await session.close(); }
+	});
+	it("applies an authenticated profile while the compatibility availability snapshot is stale", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "selected model worked" }] } });
+		const session = new Session(sandbox, () => true, extensions, { saved: true });
+		try {
+			await probe(session);
+			await session.prompt("/profile-stale-catalog");
+			await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model: "fake/thinker", thinking: "high" } })}`);
+			const applied = await probe(session);
+			assert.equal(applied.model, "fake/thinker", JSON.stringify(applied));
+			assert.equal(applied.state.ready, true); assert.equal(applied.state.problem, null);
+			await session.prompt("answer with the chosen model");
+			assert.ok(session.transcript.assistantTexts.includes("selected model worked"));
+		} finally { await session.close(); }
+	});
 	it("applies the initial snapshot and retains overrides through profile edits, reload and a fork before the choice", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "first" }, { text: "second" }] } });
 		const added = await addProfile(sandbox.agentDir, { name: "Reasoning", provider: "fake", model: "thinker", thinking: "high", classifier: "fakejudge/judge" });
@@ -70,6 +100,12 @@ describe("profiles in a real pi session", () => {
 			const during = await probe(session);
 			assert.equal(during.idle, true); assert.equal(during.state.pending?.overrides.model, "fake/thinker"); assert.equal(during.model, "fake/main");
 			answer(true); await question;
+			// pi queues ui_prompt_end without awaiting its async handlers. Observe the
+			// published completion, not the earlier response to the dialog command.
+			await session.until(() => {
+				const state = JSON.parse(session.statuses.get("sepia-profile") ?? "null") as ProfileState | null;
+				return state?.selection.overrides.model === "fake/thinker" && state.pending === null;
+			}, "the pending profile to finish after the native dialog closes");
 			const after = await probe(session);
 			assert.equal(after.model, "fake/thinker"); assert.equal(after.state.pending, null);
 		} finally { answer(false); await session.close(); }
@@ -81,6 +117,8 @@ describe("profiles in a real pi session", () => {
 		const session = new Session(sandbox, (request) => request.title.startsWith("Enable auto mode?") ? true : undefined, extensions, { saved: true });
 		try {
 			await session.prompt("make a file");
+			const refusedState = session.transcript.dialogs.length ? undefined : await probe(session);
+			assert.ok(session.transcript.dialogs[0], JSON.stringify({ transcript: session.transcript, refusedState }));
 			assert.match(session.transcript.dialogs[0].title, /Enable auto mode/);
 			assert.match(session.transcript.dialogs[0].message ?? "", /fakejudge\/missing/);
 			assert.ok(session.transcript.assistantTexts.includes("done"), "the session model must not consume a script step as a fallback classifier");
