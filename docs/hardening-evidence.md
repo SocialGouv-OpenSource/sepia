@@ -77,22 +77,33 @@ an intermittent result, not its cause. The initial gate remains status 201; it i
 not reported as an uninterrupted successful gate. The relevant matcher, filter
 and test sources are unchanged from main.
 
-All 548 source hashes matched after that run, and its pinned-pi decoy log was empty.
-The remaining sampled guarantees, full families and E2E stages are running in
-sequence on the same frozen binary, with source/binary verification before and
-after each stage. Receipts and logs are under `.scratch/hardening/gate/remaining/`.
-The sampled stage completed: 48/48 tests passed, zero failures or skips,
-3,209.373 seconds. All 548 source hashes and the binary hash still matched; the
-pinned-pi decoy log was empty. Sampled-stage log SHA-256:
-`92bb736353098fb1ba799bd908a534152c5553123ab47c0c73fe3a2d917843fb`.
+All 548 source hashes and the binary hash matched after every remaining stage;
+all pinned-pi decoy logs were empty. The sampled guarantees passed 48/48 in
+3,209.373 seconds. The 14 full families completed with status 0 in 7,367.968
+seconds: 1,045,904 candidates, 511,806 executed, zero observed violations and
+204 initial timeouts. Twelve known `tail`/`rev` cases remained explicitly unjudged.
+The key family also identifies 32 wildcard keys whose chosen name is unused by
+its generated commands; absence of execution is not evidence about another name.
+Full-family log SHA-256:
+`803807c78b0a4d649a9878100593a124c8f957429544f7253aafd0fba98df24f`.
 
-At this checkpoint eight full families have published results with no observed
-violation: options, pairs, spellings, globs, operators, pieces, files and copies.
-Options generated 421,744 lines and executed 182,391, with 150 timeouts; pairs
-generated 81,118 and executed 77,975, with 30 timeouts. The other six reported no
-timeouts. Those are completed family results, not a completed full-stage receipt.
-The remaining families and E2E stage still run in sequence. Live-provider
-qualification has not run in this wave.
+The E2E stage ended status 201: 334 tests, 323 passes, two failures and nine
+inapplicable skips, 530.096 seconds including the wrapper. The transcript fault
+fixture used `NODE_OPTIONS`, which the standalone carrier intentionally removes;
+its injected fault was therefore never reached. The web session returned its
+answer but timed out awaiting settlement on the next prompt. These are retained
+failures, not an uninterrupted green gate. Receipts and logs are under
+`.scratch/hardening/gate/remaining/`; no run remains active there. E2E log SHA-256:
+`83008706f1c82be52ce4c05e4a34027fa88903403173df276f0236b273d6f6ff`.
+
+A separate real-RPC ordering probe reproduced the harness race deterministically:
+if settlement is delivered before the prompt acknowledgement, the old harness
+waits for a second settlement that will not arrive. It failed with the actual
+answer already recorded. The correction takes the counter baseline before sending.
+The fault fixture now loads as an explicit synthetic extension, preserving the
+carrier's environment filtering. Both corrected scenarios pass through the source
+launcher and the rebuilt standalone package.
+Live-provider qualification has not run in this wave.
 
 ## Profile availability regression exposed during qualification
 
@@ -105,9 +116,20 @@ and passes after using `getAvailableOfType("chat")`, with a ten-second discovery
 deadline. That fixture does not hold the internal configured-provider snapshot
 stale. The subsequent review identified that separate setter precondition, global
 provider-auth interference, native-control races and an unbounded second auth
-check in the setter. These observations still require their prepared real-runtime
-reproductions and corrections; the signed availability change alone does not
-establish a complete transition deadline or resolve every stale-cache ordering.
+check in the setter. The real-runtime reproductions confirmed each case. The
+correction queries only the selected provider and carries a ten-second application
+signal through the real setter. A narrowly scoped bypass removes only the stale
+compatibility-cache precondition: live authentication remains mandatory and
+cancellation is checked again immediately before changing the model. Native model
+choices also have their own ten-second auth cap. Rollback has a separate ten-second
+budget. Changes to model and thinking made during lookup are reconciled separately.
+
+The real SDK tests hold the internal configured-provider snapshot stale, reject or
+stall unrelated authentication, stall the second auth check, cancel after auth
+succeeds, and reject unauthenticated providers despite the scoped cache bypass.
+The new native-selection test failed before the patch, then refused the held auth
+check after about ten seconds without a late model change. Bundled RPC cases also
+cover the extension-loader boundary and mandatory live authentication.
 
 pi also queues `ui_prompt_end` without awaiting its handlers. The dialog regression
 now observes the final profile status, rather than treating the earlier dialog
@@ -127,6 +149,15 @@ The Go sandbox suite passed. All ten selected S1 mutations were killed by their
 named tests; all 548 source hashes matched after the disposable campaign.
 The full mutation registry had 5,147 unique, non-stale anchors.
 
+A subsequent review exposed two additional cases. A lateral destination bind alias
+caused writes into the protected source before the old ancestry walk rejected it;
+a legitimate search-only ancestor was also refused. Both failed under the nested
+confinement. The correction replaces that walk with a bounded source preinventory
+that compares directory identities before any destination write. The vault and its
+relationship to the source must remain stable and inaccessible to workers across
+both passes. Both regressions and the sandbox suite now pass. This does not turn
+the copy into an atomic filesystem snapshot or an apply operation.
+
 [The execution inventory](hardening-execution-inventory.md) expands the inherited
 pi process/thread sites and records the mandatory policy projection before any
 private capture is mounted. A raw capture is not a protected-file filter.
@@ -141,20 +172,53 @@ Sol was requested for independent review. The exact served model identifier was
 not exposed. Its final R0 bounded review reported no High/Critical in the graph,
 UTF-8 and private-ancestor fixes. Some subsequent delegated attempts were
 interrupted by the service's content filter; later Sol static reviews did return.
-They identified additional profile cases, a lateral destination bind alias and a
-search-only ancestor case in private capture, and lifetime/ownership cases in an
-uncommitted model-channel prototype. These later findings have not yet been
-confirmed by executable probes.
+The later findings were reproduced on a 554-source copy: 13 expected Node failures
+(six channel, five real SDK and two profile-control cases) and two Go capture
+failures. A missing shutdown `reason` was a separate fixture type error, corrected
+without changing an oracle. A separate ordering probe failed on the test harness.
 
-A separate source-only review of revised correction drafts reported no
-High/Critical in that bounded delta. Those drafts are neither applied nor tested;
-that statement is not a verdict on a corrected production tree. The 554-file red
-reproduction copy and the revised drafts are preserved separately under
-`.scratch/hardening/review-corrections/`. They will run after the current heavy
-gate. No merge qualification or active system sandbox is claimed.
+The revised channel operation explicitly separates event iteration from producer
+settlement, retains capacity until both finish and the socket closes, binds each
+socket to its first lease, cancels on write EOF, and snapshots validated limits.
+It remains an unconnected development component; message-schema normalization,
+real provider adapters, external process supervision and entry-point integration
+are still required. See [the channel contract](model-channel-protocol.md).
+
+A source-only review of the revised drafts reported no High/Critical in that
+bounded delta. This is not a runtime qualification verdict. On the corrected
+558-source copy, typecheck, 195 targeted Node tests, the Go sandbox suite and
+14 source-launcher RPC tests passed, with all source hashes unchanged. All 5,196
+mutation anchors were unique and current. All 92 selected mutations were killed, with all source hashes restored (202.085
+seconds). The rebuilt standalone package passed the same 14 RPC scenarios in
+40.932 seconds, with unchanged sources/binary and an empty pinned-pi decoy log.
+Payload ID: `5c0e769542fc09647c16d7de60e8aec7679c89f9097a2f02d3191972f84052c9`.
+Binary SHA-256: `fce002b59901722e328d7fb659cdfd4b615b87159a770b1ceb569304e5c9866a`. The final bounded independent review ran 33 Node tests and both Go regression
+probes successfully, with 558 source hashes unchanged, and reported no
+High/Critical within that scope. Its requested route was `gpt-6.2-sol/max`; the
+served model identity was unavailable. The report, raw logs and receipts are
+preserved in `review-corrections/reports/`. Six preparatory reports originally
+kept only in temporary files were no longer available at final review; they were
+not recreated as originals. Their findings were reproduced in the preserved red
+runs and the final applied delta received the independent execution above.
+Corrected source tests do not retroactively
+qualify the older frozen binary. No merge qualification or active system sandbox
+is claimed. Reproductions, preserved drafts and receipts are under
+`.scratch/hardening/review-corrections/`.
 
 All executable probes ran inside the plan's outer user/network confinement plus
 read-only mounts, hidden home, private temporary/runtime directories and a PID
 namespace. Mutation runs use disposable source copies with restoration hashes.
 No installed dependency, real transcript or credential was used as a fixture.
 Local logs and scripts are retained under `.scratch/hardening/`.
+
+Earlier wrapper setup queried `go env GOMODCACHE` before the inner hidden-home
+mounts without `GOENV=off`. That lookup could consult a personal Go configuration;
+no such file was inspected to determine whether it existed or was read. The
+recorded test subprocesses still ran under the stated confinement, but the setup
+cannot support a claim of no personal-configuration lookup. Subsequent persistent
+wrappers and the independent review disable GOENV before this query.
+
+The independent GOENV canary used only a disposable HOME/XDG directory. Its
+synthetic cache setting affected the default lookup and was ignored with
+`GOENV=off`; both commands ran under the outer and inner confinement. This proves
+the guard's effect without inspecting the real Go configuration.

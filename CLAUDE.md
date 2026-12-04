@@ -3501,6 +3501,24 @@ Those boundaries and the observed checks are recorded in `docs/hardening-evidenc
 The current installed package predates this work; do not describe source changes
 as installed or advance main before the qualification wave finishes.
 
+The corrective qualification also covers the real SDK and bundled pi model setter.
+Profile application targets one provider, retains live authentication under a scoped
+cache bypass, and shares its cancellation signal through the native setter. Native
+model choices have a ten-second auth cap; rollback owns a separate budget. Keep the
+source hashes in `session-patches.json` and the real SDK/RPC cancellation oracles.
+
+`supervisor/model-channel.ts` is an internal, bounded socket capability with separate
+producer settlement and iterator completion. It has no production listener or provider
+adapter. Capture preinventories the source before writing and requires a stable,
+worker-inaccessible destination vault. Neither component activates strict isolation.
+
+The E2E harness counts settlement from before prompt dispatch; a fast reply can settle
+before its RPC acknowledgement. Fault injection is an explicit synthetic extension:
+never loosen the carrier's NODE_OPTIONS filtering to make a test load a preloader.
+Persist review receipts under `.scratch/hardening/`; temporary reports may disappear.
+Disable personal Go configuration with GOENV=off before wrapper cache lookups, not
+only after the hidden-home mounts. See the evidence receipt for earlier limitations.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

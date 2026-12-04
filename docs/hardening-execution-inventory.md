@@ -37,6 +37,34 @@ the pinned coding-agent manifest. Before claiming closure completeness, check th
 actual transitive payload and optional loaders, and assign every reachable path.
 Remote SSH/environment execution cannot inherit a local-machine confinement claim.
 
+## Frozen payload inspection
+
+The frozen H0/R0 candidate payload
+`a575f7c72f162e5d4cd40f951ca523658819cc4f6419bba3014c8e6565bbc69f`
+contains eight `@earendil-works` packages at 1.5.2: pi-agent-core, pi-ai,
+pi-codemode, pi-coding-agent, pi-mcp, pi-schema, pi-telemetry and pi-tui.
+There is no separately installed pi-env, pi-durable, pi-chord or pi-evals package
+in that manifest. This is a package census, not proof that no equivalent code was
+bundled or can be loaded dynamically.
+
+The shipped JavaScript also contains process execution inside provider SDKs:
+`dist/bundle/chunks/bedrock-converse-stream.js` includes the AWS
+credential-provider-process implementation and its `credential_process` path;
+`dist/bundle/chunks/node-KCMANYC2.js` contains Anthropic SDK tool helpers that spawn
+Bash and ripgrep and extract downloaded skill archives. Their presence does not
+establish that ordinary Sepia model streaming invokes them. It does establish
+that importing a provider SDK is not by itself a safe trusted-host execution
+boundary.
+
+The broker adapter must expose only the selected streaming/auth operations. It
+must neither expose SDK tool helpers nor inherit ambient AWS/configured command
+credential chains. An explicitly supported credential helper needs a separate
+reviewed launch and file/network policy; unsupported helpers must be refused.
+Provider transport configuration belongs to the supervisor, never to the worker's
+message payload or project configuration. Add synthetic tripwire tests for those
+helper paths before activating an adapter. Do not exercise real host credential
+files to establish this boundary.
+
 ## Mandatory seams before strict activation
 
 1. **Workspace projection.** `carrier/sandbox.Capture` copies source bytes; it is
