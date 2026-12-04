@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { it } from 'node:test';
 import { createSandbox, Session } from './harness.ts';
 
@@ -13,9 +12,9 @@ it('session durability RPC stops before a tool after its assistant record cannot
     ] } });
     const base = dirname(box.agentDir);
     const marker = join(base, 'injection-observed');
-    const preload = join(base, 'fault.mjs');
+    const faultExtension = join(base, 'fault.mjs');
     if (inject) {
-      fs.writeFileSync(preload, `
+      fs.writeFileSync(faultExtension, `
         import fs from 'node:fs';
         import { syncBuiltinESMExports } from 'node:module';
         const original = fs.writeFileSync;
@@ -31,8 +30,14 @@ it('session durability RPC stops before a tool after its assistant record cannot
           return original(target, data, ...rest);
         };
         syncBuiltinESMExports();
+        export default function faultExtension() {}
       `);
-      box.env.NODE_OPTIONS = `${box.env.NODE_OPTIONS ?? ''} --import=${pathToFileURL(preload).href}`;
+      // The standalone launcher intentionally removes NODE_OPTIONS. Load the
+      // synthetic fault as an explicit fixture extension before any prompt.
+      const settingsFile = join(box.agentDir, 'settings.json');
+      const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+      settings.extensions.push(faultExtension);
+      fs.writeFileSync(settingsFile, JSON.stringify(settings));
     }
     const session = new Session(box, () => undefined, [], { saved: true });
     try {

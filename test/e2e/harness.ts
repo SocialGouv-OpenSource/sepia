@@ -215,8 +215,8 @@ export class Session {
 	}
 
 	/** Wait until the session has settled `count` more times: once per run it starts. */
-	private async waitForSettles(count: number): Promise<void> {
-		const target = this.settleCount + count;
+	private async waitForSettles(count: number, before = this.settleCount): Promise<void> {
+		const target = before + count;
 		const deadline = Date.now() + this.settleMs;
 		while (this.settleCount < target) {
 			if (this.exit) throw new Error(this.exit);
@@ -234,8 +234,10 @@ export class Session {
 
 	/** Send a prompt and wait for the run to end. */
 	async prompt(text: string): Promise<Transcript> {
+		// A fast turn can settle before the RPC acknowledgement is delivered.
+		const before = this.settleCount;
 		const { started } = await this.process.prompt(text);
-		if (started) await this.waitForSettles(1);
+		if (started) await this.waitForSettles(1, before);
 		return this.transcript;
 	}
 
