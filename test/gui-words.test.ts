@@ -26,7 +26,7 @@ const MODULES = readdirSync(FOLDER).filter((name) => name.endsWith(".js") && nam
 function nativeSources(folder: URL): string[] {
 	return readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
 		const file = new URL(entry.name + (entry.isDirectory() ? "/" : ""), folder);
-		return entry.isDirectory() ? nativeSources(file) : entry.name.endsWith(".ts") ? [readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")] : [];
+		return entry.isDirectory() ? nativeSources(file) : /\.(?:ts|mjs)$/.test(entry.name) ? [readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")] : [];
 	});
 }
 const keysAskedNatively = (source: string): string[] => [...source.matchAll(/\btr\("([a-z]+(?:\.[A-Za-z0-9_]+)+)"/g), ...source.matchAll(/["'`]((?:reason|dialog)(?:\.[A-Za-z0-9_]+)+)["'`]/g)].map(match => match[1]);
@@ -78,7 +78,7 @@ describe("the catalogs", () => {
 	});
 
 	it("hold every key the page asks for, and no key it never asks for", () => {
-		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...nativeSources(new URL("../extensions/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../gui/", import.meta.url)).flatMap(keysAskedNatively), ...keysAskedByPrefix()]);
+		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...nativeSources(new URL("../extensions/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../gui/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../bin/", import.meta.url)).flatMap(keysAskedNatively), ...keysAskedByPrefix()]);
 		for (const key of asked) assert.ok(Object.hasOwn(EN, key), `the page asks for ${key}, which en.js lacks`);
 		for (const key of Object.keys(EN)) assert.ok(asked.has(key), `en.js holds ${key}, which no module asks for`);
 	});

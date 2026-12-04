@@ -3477,6 +3477,30 @@ Known limits retained:
 - The authorized real-provider write probe could not validate a model response: OpenCode Go rejected it with quota exhaustion (429). No real-provider session passed, and local synthetic-provider checks do not replace that evidence.
 
 
+## Harness hardening — 2026-12-04
+
+Contracts and sequencing are in `docs/harness-hardening-plan.md` and ADR 0003. The
+system sandbox is not yet a production feature. H0's nine component probes are not
+an end-to-end containment qualification; its integration gates remain open.
+
+R0 adapts pi 1.5.2 in memory through `bin/session-patch.mjs`, with original-source
+hashes in `bin/session-patches.json`. Installed dependencies are never rewritten.
+`bin/pi` supplies its executable entry for bootstrap verification; library-only
+consumers still verify every transformed module, without executing a bootstrap.
+The pinned writer owns `bin/session-storage.mjs`: bounded descriptor reads with
+ownership/link checks, atomic replacement or no-clobber creation, file/directory
+sync, and a poisoned writer after uncertain persistence. This is the explicit
+transcript-writer reader in the `named-code` census; ordinary readers still use
+`shared/regular-file.ts`. It is not a second concurrent JSONL writer.
+
+Recovery is an explicit new private file, preserving the original bytes and
+stopping at the first invalid record, graph link or UTF-8 sequence. R0 does not
+promise durable GUI/RPC acceptance, multiple writers, exactly-once effects,
+filesystem restoration, complete message-schema validation or power-loss proof.
+Those boundaries and the observed checks are recorded in `docs/hardening-evidence.md`.
+The current installed package predates this work; do not describe source changes
+as installed or advance main before the qualification wave finishes.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

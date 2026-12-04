@@ -3343,3 +3343,18 @@ Tests create their temporary directories in a directory made for each run under
 
 pi loads the repository from its location: an extension change takes effect at the next
 `/reload`.
+
+## Recovering a damaged transcript (Linux)
+
+Builds carrying the session durability patch use atomic publication for new or rewritten transcripts and synchronize appended records. A failed write or sync stops that writer from appending again until the session is reopened. Reopening rejects malformed JSON, unsupported formats and invalid current-format parent links. A file appearing in history is only a listing, not a successful recovery. The explicit `--pi=system` escape uses an external runtime and does not carry this storage guarantee.
+
+If a transcript cannot reopen, preserve it and export its intact prefix into a **new** file in a private directory:
+
+```sh
+store="$(sepia self path)"
+"$store/node" "$store/pkg/bin/session-recover.mjs" /path/damaged.jsonl /path/recovered.jsonl
+```
+
+The destination must not exist. Recovery leaves the source unchanged, assigns a new session ID and reports the first omitted line. Review the result before resuming: records after the damaged line are not recovered, and model/tool activity may have occurred after the last saved record. An interrupted no-clobber publication can leave a temporary hard link; recovery can export that owned file without removing either original link. This operation restores conversation data, not workspace files or external actions. It requires a build that includes `session-recover.mjs`; it does not change an already installed older build.
+
+These writes assume one logical writer on a local Linux filesystem that honors flushes. They do not make a GUI event or RPC answer a durable execution acknowledgement, guarantee storage hardware, or provide a system sandbox. Durable command recovery and universal session ownership are separate work.

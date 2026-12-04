@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -117,10 +117,18 @@ describe("the gate of the standalone binary", { skip: NO_BWRAP }, () => {
 		assert.equal(run(made.root, "true").status, 0);
 	});
 
-	it("puts the decoy in the place of the pi that bin/pi of this checkout starts", () => {
+	it("refuses the gate's substituted bootstrap before the launcher can execute it, while a direct start reaches the decoy", () => {
 		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-gate-here-"));
-		const outcome = gate({ root: REPO_ROOT, folder, command: NODE, args: [path.join(REPO_ROOT, "bin", "pi"), "--version"], stdio: "ignore" });
-		assert.equal(outcome.status, STARTED);
-		assert.equal(outcome.starts.length, 1);
+		const errorFile = path.join(folder, "launcher-error");
+		const errors = openSync(errorFile, "w", 0o600);
+		try {
+			const outcome = gate({ root: REPO_ROOT, folder, command: NODE, args: [path.join(REPO_ROOT, "bin", "pi"), "--version"], stdio: ["ignore", "ignore", errors] });
+			assert.equal(outcome.status, 1);
+			assert.equal(outcome.starts.length, 0);
+		} finally { closeSync(errors); }
+		assert.match(readFileSync(errorFile, "utf8"), /SEPIA_SESSION_PATCH_ENTRY_MISMATCH/);
+		const direct = gate({ root: REPO_ROOT, folder, command: NODE, args: [pinnedPrograms(REPO_ROOT)[0]], stdio: "ignore" });
+		assert.equal(direct.status, STARTED);
+		assert.equal(direct.starts.length, 1);
 	});
 });

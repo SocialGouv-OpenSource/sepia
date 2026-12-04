@@ -1,0 +1,61 @@
+{
+  "entries": {
+    "dist/bundle/cli.js": "e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774",
+    "dist/bundle/cli-runtime.js": "8fdd4161be64f4aadb8bec47ae77b56dcbeab288da6e55dcab3e0243e50f80fc",
+    "dist/bundle/rpc-entry.js": "790ab617fafc044f7c13922f838906e90cd75eb1c19c0889efce441804564550"
+  },
+  "modules": [
+    {
+      "file": "dist/core/session-manager.js",
+      "sha256": "7e24f1c857c9f0e7be6485e9be12ba528fad9eea3423abf2c96fc27585a88b61",
+      "changes": [
+        {
+          "before": "function loadEntriesFromFile(filePath) {\n    const resolvedFilePath = normalizePath(filePath);\n    if (!existsSync(resolvedFilePath))\n        return [];\n    const entries = [];\n    let pending = \"\";\n    const fd = openSync(resolvedFilePath, \"r\");\n    try {\n        const decoder = new StringDecoder(\"utf8\");\n        const buffer = Buffer.allocUnsafe(SESSION_READ_BUFFER_SIZE);\n        while (true) {\n            const bytesRead = readSync(fd, buffer, 0, buffer.length, null);\n            if (bytesRead === 0)\n                break;\n            pending += decoder.write(buffer.subarray(0, bytesRead));\n            let lineStart = 0;\n            let newlineIndex = pending.indexOf(\"\\n\", lineStart);\n            while (newlineIndex !== -1) {\n                const entry = parseSessionEntryLine(pending.slice(lineStart, newlineIndex));\n                if (entry)\n                    entries.push(entry);\n                lineStart = newlineIndex + 1;\n                newlineIndex = pending.indexOf(\"\\n\", lineStart);\n            }\n            pending = pending.slice(lineStart);\n        }\n        pending += decoder.end();\n        const finalEntry = parseSessionEntryLine(pending);\n        if (finalEntry)\n            entries.push(finalEntry);\n    }\n    finally {\n        closeSync(fd);\n    }\n    // Validate session header before repairing the file.\n    if (entries.length === 0)\n        return entries;\n    const header = entries[0];\n    if (header.type !== \"session\" || typeof header.id !== \"string\") {\n        return [];\n    }\n    if (pending)\n        appendFileSync(resolvedFilePath, \"\\n\");\n    return entries;\n}\n",
+          "after": "function loadEntriesFromFile(filePath) { return __sepiaSessionStorage.load(normalizePath(filePath)); }\n\n"
+        },
+        {
+          "before": "    _rewriteFile() {\n        if (!this.persist || !this.sessionFile)\n            return;\n        const fd = openSync(this.sessionFile, \"w\");\n        try {\n            for (const entry of this.fileEntries) {\n                writeFileSync(fd, `${JSON.stringify(entry)}\\n`);\n            }\n        }\n        finally {\n            closeSync(fd);\n        }\n    }\n",
+          "after": "    _rewriteFile(replace = true) { return __sepiaSessionStorage.rewrite(this, replace); }\n"
+        },
+        {
+          "before": "    _persist(entry) {\n        if (!this.persist || !this.sessionFile)\n            return;\n        if (!this.flushed) {\n            if (!this._hasConversation())\n                return;\n            const fd = openSync(this.sessionFile, \"wx\");\n            try {\n                for (const e of this.fileEntries) {\n                    writeFileSync(fd, `${JSON.stringify(e)}\\n`);\n                }\n            }\n            finally {\n                closeSync(fd);\n            }\n            this.flushed = true;\n        }\n        else {\n            appendFileSync(this.sessionFile, `${JSON.stringify(entry)}\\n`);\n        }\n    }\n",
+          "after": "    _persist(entry) { return __sepiaSessionStorage.persist(this, entry); }\n"
+        },
+        {
+          "before": "if (this._hasConversation()) {\n                this._rewriteFile();",
+          "after": "if (this._hasConversation()) {\n                this._rewriteFile(false);"
+        },
+        {
+          "before": "        const fd = openSync(newSessionFile, \"wx\");\n        try {\n            writeFileSync(fd, `${JSON.stringify(newHeader)}\\n`);\n            for (const entry of sourceEntries) {\n                if (entry.type !== \"session\") {\n                    writeFileSync(fd, `${JSON.stringify(entry)}\\n`);\n                }\n            }\n        }\n        finally {\n            closeSync(fd);\n        }\n",
+          "after": "        __sepiaSessionStorage.publish(newSessionFile, [newHeader, ...sourceEntries.filter(entry => entry.type !== \"session\")], false);\n"
+        }
+      ]
+    },
+    {
+      "file": "dist/bundle/chunks/chunk-VEJDBY3O.js",
+      "sha256": "effbbd5d6247983dc11c7ae5796eb24bda88f9ebf78c707d3f92ca73cbb8b51e",
+      "changes": [
+        {
+          "before": "function loadEntriesFromFile(filePath){let resolvedFilePath=normalizePath(filePath);if(!existsSync6(resolvedFilePath))return[];let entries=[],pending=\"\",fd=openSync(resolvedFilePath,\"r\");try{let decoder=new StringDecoder(\"utf8\"),buffer=Buffer.allocUnsafe(SESSION_READ_BUFFER_SIZE);for(;;){let bytesRead=readSync(fd,buffer,0,buffer.length,null);if(bytesRead===0)break;pending+=decoder.write(buffer.subarray(0,bytesRead));let lineStart=0,newlineIndex=pending.indexOf(`\n`,lineStart);for(;newlineIndex!==-1;){let entry=parseSessionEntryLine(pending.slice(lineStart,newlineIndex));entry&&entries.push(entry),lineStart=newlineIndex+1,newlineIndex=pending.indexOf(`\n`,lineStart)}pending=pending.slice(lineStart)}pending+=decoder.end();let finalEntry=parseSessionEntryLine(pending);finalEntry&&entries.push(finalEntry)}finally{closeSync(fd)}if(entries.length===0)return entries;let header=entries[0];return header.type!==\"session\"||typeof header.id!=\"string\"?[]:(pending&&appendFileSync(resolvedFilePath,`\n`),entries)}",
+          "after": "function loadEntriesFromFile(filePath){return __sepiaSessionStorage.load(normalizePath(filePath))}"
+        },
+        {
+          "before": "_rewriteFile(){if(!this.persist||!this.sessionFile)return;let fd=openSync(this.sessionFile,\"w\");try{for(let entry of this.fileEntries)writeFileSync3(fd,`${JSON.stringify(entry)}\n`)}finally{closeSync(fd)}}",
+          "after": "_rewriteFile(replace=true){return __sepiaSessionStorage.rewrite(this,replace)}"
+        },
+        {
+          "before": "_persist(entry){if(!(!this.persist||!this.sessionFile))if(this.flushed)appendFileSync(this.sessionFile,`${JSON.stringify(entry)}\n`);else{if(!this._hasConversation())return;let fd=openSync(this.sessionFile,\"wx\");try{for(let e of this.fileEntries)writeFileSync3(fd,`${JSON.stringify(e)}\n`)}finally{closeSync(fd)}this.flushed=!0}}",
+          "after": "_persist(entry){return __sepiaSessionStorage.persist(this,entry)}"
+        },
+        {
+          "before": "this._hasConversation()?(this._rewriteFile(),this.flushed=!0):this.flushed=!1",
+          "after": "this._hasConversation()?(this._rewriteFile(!1),this.flushed=!0):this.flushed=!1"
+        },
+        {
+          "before": ",fd=openSync(newSessionFile,\"wx\");try{writeFileSync3(fd,`${JSON.stringify(newHeader)}\n`);for(let entry of sourceEntries)entry.type!==\"session\"&&writeFileSync3(fd,`${JSON.stringify(entry)}\n`)}finally{closeSync(fd)}",
+          "after": ";__sepiaSessionStorage.publish(newSessionFile,[newHeader,...sourceEntries.filter(entry=>entry.type!==\"session\")],!1);"
+        }
+      ]
+    }
+  ]
+}

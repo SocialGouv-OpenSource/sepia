@@ -93,5 +93,7 @@ void (async () => {
 	if (missing !== undefined) stop(`${shown(written)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);
 	// A link of the package is a name of the package, and the file it leads to may be anyone's.
 	if (!entry.startsWith(`${pack}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which leads out of pi's package, to ${shown(entry)}. ${setup}.`);
+	const { installSessionStorage } = await import(pathToFileURL(path.join(root, "bin", "session-patch.mjs")).href);
+	installSessionStorage(pack, entry);
 	await import(pathToFileURL(entry).href);
 })();

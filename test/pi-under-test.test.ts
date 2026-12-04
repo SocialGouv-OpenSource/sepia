@@ -62,6 +62,7 @@ function repository(name: string, options: { bin?: unknown; kind?: "module" | "c
 	const elsewhere = path.join(base, "elsewhere");
 	for (const folder of [path.dirname(pi), elsewhere]) mkdirSync(folder, { recursive: true });
 	copyFileSync(REPO_PI, pi);
+	writeFileSync(path.join(root, "bin/session-patch.mjs"), "export function installSessionStorage() {}\n");
 	if (options.kind !== undefined) writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: options.kind }));
 	if (options.installed === false) return { base, root, pi, manifest, entry, elsewhere };
 	for (const folder of [path.dirname(entry), path.dirname(left)]) mkdirSync(folder, { recursive: true });
@@ -578,6 +579,9 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// The definition: `bin/pi` of this repository; what this file holds it to, and the
 			// lines its reading of the tasks is seen to refuse.
 			"test/pi-under-test.ts": 1,
+			// A mutation target and an intentionally refused bootstrap path, never executed.
+			"test/mutations-session-durability.mjs": 1,
+			"test/session-durability.test.ts": 1,
 			"test/pi-under-test.test.ts": 4,
 			// A program of that name put on a PATH, for the decoy of a run to stand in front of; the files of the decoy, listed.
 			"test/scratch.test.ts": 3,

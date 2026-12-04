@@ -394,11 +394,15 @@ describe("a start in a project that holds what cannot be read", () => {
 
 	it("is read by a launcher of bin/ through a descriptor of its own, no further than a bound it says: a launcher runs before any module of this package is there to read for it", () => {
 		const root = new URL("..", import.meta.url).pathname;
-		const launchers = readdirSync(path.join(root, "bin")).map((name) => path.join("bin", name));
+		// The patch table contains upstream source as data, not code executed by this package.
+		const launchers = readdirSync(path.join(root, "bin")).filter((name) => !name.endsWith(".json")).map((name) => path.join("bin", name));
 		const reads = /\b(?:readFileSync|readFile|createReadStream|openSync|readSync|readvSync|createRequire|opendirSync)\b|\bfs\.promises\b|node:fs\/promises|\bwith: \{ type:/;
 		const readers = launchers.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
-		assert.deepEqual(readers.sort(), LAUNCHERS_OF_THIS_PACKAGE.filter((launcher) => launcher.startsWith("bin/")).sort());
-		for (const file of readers) {
+		// The pinned writer must check ownership, links and byte bounds on the same descriptor
+		// it appends to. Its fault/hostile-file contract is exercised by session-durability.test.ts.
+		const writer = "bin/session-storage.mjs";
+		assert.deepEqual(readers.sort(), [...LAUNCHERS_OF_THIS_PACKAGE.filter((launcher) => launcher.startsWith("bin/")), writer].sort());
+		for (const file of readers.filter((file) => file !== writer)) {
 			const text = readFileSync(path.join(root, file), "utf8");
 			// Nothing that reads a file whole: what it opens, it reads in whole units, up to a bound past which it stops.
 			assert.doesNotMatch(text, /\b(?:readFileSync|readFile|createReadStream|readvSync)\b|\bfs\.promises\b|node:fs\/promises/, file);

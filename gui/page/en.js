@@ -5,6 +5,9 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"session.recoveryUsage": "Usage: session-recover.mjs SOURCE NEW_DESTINATION. The source remains unchanged.",
+	"session.recoverySaved": "Recovery saved {count} records. First omitted line: {line}. Review the new transcript before resuming; later records were not recovered.",
+	"session.recoveryFailed": "Recovery failed: {detail}. The source was not modified; inspect any destination left by an interrupted write.",
 	"dialog.grantsAskProviderBody": "Allow agents to use {name} with the models of {provider}, on its currently configured account and endpoint? This includes later turns and messages for the life of this permission.",
 	"grants.recipientsChanged": "The recipients changed during the permission check. No message was sent. Check the team and retry if needed.",
 	"cards.agentProfile": "Profile: {name}",

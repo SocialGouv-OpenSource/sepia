@@ -41,7 +41,7 @@ const LATEST_MTIME = 0o77777777777;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store"];
+export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
 
 /**
  * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no

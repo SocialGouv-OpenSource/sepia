@@ -122,6 +122,7 @@ function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-sto
 	}
 	mkdirSync(path.join(root, "bin"));
 	for (const name of ["pi", "pi-store"]) copyFileSync(path.join(REPO_ROOT, "bin", name), path.join(root, "bin", name));
+	writeFileSync(path.join(root, "bin/session-patch.mjs"), "export function installSessionStorage() {}\n");
 	// A copy and not a link: what a module of the store resolves is held to the store, where the
 	// kernel puts it.
 	cpSync(JITI, path.join(root, "node_modules", "jiti"), { recursive: true });

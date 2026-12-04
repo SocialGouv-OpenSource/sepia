@@ -3195,3 +3195,18 @@ Les tests font leurs dossiers temporaires dans un dossier créé pour chaque ex�
 
 Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au
 prochain `/reload`.
+
+## Récupérer une transcription endommagée (Linux)
+
+Les versions intégrant le correctif de persistance publient les nouvelles transcriptions et les réécritures de façon atomique, puis synchronisent les enregistrements ajoutés. Après un échec d’écriture ou de synchronisation, le processus ne peut plus ajouter de données avant une réouverture de la session. Celle-ci refuse le JSON mal formé, les formats non pris en charge et les liens parents invalides du format courant. Une ligne dans l’historique est un aperçu, pas une récupération réussie. Le mode explicite `--pi=system` utilise un moteur externe et ne bénéficie pas de cette garantie.
+
+Si une transcription ne se rouvre plus, conservez-la et exportez son préfixe intact vers un **nouveau** fichier, dans un dossier privé :
+
+```sh
+store="$(sepia self path)"
+"$store/node" "$store/pkg/bin/session-recover.mjs" /chemin/endommage.jsonl /chemin/recupere.jsonl
+```
+
+La destination ne doit pas exister. La récupération conserve la source, attribue un nouvel identifiant de session et indique la première ligne omise. Vérifiez le résultat avant de reprendre : les enregistrements suivants ne sont pas récupérés, et des appels au modèle ou des outils ont pu avoir lieu après le dernier enregistrement sauvegardé. Une publication interrompue peut laisser un lien physique temporaire ; la récupération exporte alors le fichier appartenant à l’utilisateur sans supprimer ses liens d’origine. Elle restaure les données de conversation, pas les fichiers du projet ni les actions externes. Cette commande nécessite une version contenant `session-recover.mjs` ; elle ne met pas à jour une ancienne installation.
+
+Ces écritures supposent un seul processus écrivain et un système de fichiers Linux local respectant les synchronisations. Elles ne font pas d’un événement GUI ou d’une réponse RPC un accusé d’exécution durable, ne garantissent pas le matériel de stockage et ne constituent pas un sandbox système. La reprise durable des commandes et la propriété commune des sessions restent des chantiers distincts.

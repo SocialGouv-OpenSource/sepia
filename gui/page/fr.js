@@ -4,6 +4,9 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+	"session.recoveryUsage": "Utilisation : session-recover.mjs SOURCE NOUVELLE_DESTINATION. La source reste inchangée.",
+	"session.recoverySaved": "Récupération enregistrée : {count} enregistrements. Première ligne omise : {line}. Vérifiez la nouvelle transcription avant de reprendre ; les enregistrements suivants n’ont pas été récupérés.",
+	"session.recoveryFailed": "Échec de la récupération : {detail}. La source n’a pas été modifiée ; examinez toute destination laissée par une écriture interrompue.",
 	"dialog.grantsAskProviderBody": "Autoriser les agents à utiliser {name} avec les modèles de {provider}, sur le compte et l’adresse actuellement configurés ? Cela inclut les tours suivants et les messages pendant la durée de cette autorisation.",
 	"grants.recipientsChanged": "Les destinataires ont changé pendant la vérification des autorisations. Aucun message n’a été envoyé. Vérifie l’équipe avant de réessayer si nécessaire.",
 	"cards.agentProfile": "Profil : {name}",
