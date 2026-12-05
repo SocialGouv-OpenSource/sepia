@@ -1,3 +1,4 @@
+import { mutations as sessionPathsMutations } from "./mutations-session-paths.mjs";
 import { mutations as transcriptStoreMutations } from "./mutations-transcript-store.mjs";
 import { mutations as mountedRuntimeMutations } from "./mutations-mounted-runtime.mjs";
 import { mutations as capsuleMutations } from "./mutations-capsule.mjs";
@@ -68,7 +69,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
-	...transcriptStoreMutations,
+	...transcriptStoreMutations, ...sessionPathsMutations,
 	...mountedRuntimeMutations,
 	...capsuleMutations,
 	...runtimeClosureMutations,

@@ -1,3 +1,4 @@
+import type { SessionPaths } from "./session-paths.ts";
 import { presentationOf } from "../extensions/shared/presentation.ts";
 /**
  * The saved sessions of the GUI's threads, in folders the server chooses: for each folder the
@@ -503,11 +504,14 @@ export class SessionFolder {
 	/** Whether a header's folder is one of the group's: an added folder's real path, or a private folder by its shape. */
 	readonly accepts: (cwd: string) => boolean;
 	private readonly handles: Handles;
+	private readonly paths?: SessionPaths;
 
-	constructor(folder: string, group: string, accepts: (cwd: string) => boolean, handles: Handles) {
+	constructor(folder: string, group: string, accepts: (cwd: string) => boolean, handles: Handles, paths?: SessionPaths) {
+		this.paths = paths;
+		if (paths && paths.sessions !== folder) throw new GuiError(500, "sessions.notAFolder");
 		this.folder = folder;
 		this.group = group;
-		this.accepts = accepts;
+		this.accepts = paths ? (cwd) => { try { return accepts(paths.hostCwd(cwd)); } catch { return false; } } : accepts;
 		this.handles = handles;
 	}
 
@@ -530,7 +534,7 @@ export class SessionFolder {
 
 	/** Whether pi's session file is one of the folder: pi writes a new one there, by the name it makes. */
 	holds(file: string): boolean {
-		return dirname(file) === this.folder && basename(file).endsWith(".jsonl");
+		return this.paths ? this.paths.holds(file) : dirname(file) === this.folder && basename(file).endsWith(".jsonl");
 	}
 
 	/** The handle of a file of the folder: what the page names it by. */
@@ -552,11 +556,12 @@ export class SessionFolder {
 	 * Not when it cannot be read, a link and a file another process holds included.
 	 */
 	ofTheFolder(file: string, folderPath: string, id?: string): boolean {
+		if (this.paths && !this.paths.holds(file)) return false;
 		const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
 		if ("missing" in head) return id === undefined;
 		if (!("bytes" in head)) return false;
 		const header = headerOf(wholeLines(head.bytes, false, head.bytes.length >= HEAD_BYTES).map(parsed).find((entry) => entry !== undefined));
-		return header !== undefined && header.cwd === folderPath && (id === undefined || header.id === id);
+		return header !== undefined && (this.paths ? header.cwd === "/project" && this.paths.project === folderPath : header.cwd === folderPath) && (id === undefined || header.id === id);
 	}
 
 	/**
@@ -725,6 +730,7 @@ export class SessionFolder {
 	located(name: Buffer): { opened: Opened; size: number } {
 		this.folderStats();
 		const file = join(this.folder, name.toString("utf8"));
+		if (this.paths && !this.paths.holds(file)) throw new GuiError(404, NOT_FOUND);
 		let stats: Stats | undefined;
 		try { stats = lstatSync(file, { throwIfNoEntry: false }); } catch { stats = undefined; }
 		if (stats === undefined || !stats.isFile()) throw new GuiError(404, NOT_FOUND);
@@ -735,7 +741,7 @@ export class SessionFolder {
 		const header = headerOf(first);
 		if (header === undefined) throw new GuiError(422, "session.unreadable");
 		if (!this.accepts(header.cwd)) throw new GuiError(409, "session.otherFolder");
-		return { opened: { file, id: header.id, cwd: header.cwd, dev: stats.dev, ino: stats.ino }, size: stats.size };
+		return { opened: { file, id: header.id, cwd: this.paths ? this.paths.hostCwd(header.cwd) : header.cwd, dev: stats.dev, ino: stats.ino }, size: stats.size };
 	}
 
 	/**

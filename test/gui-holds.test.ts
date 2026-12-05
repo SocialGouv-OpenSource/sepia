@@ -87,16 +87,21 @@ it("holds the server and a session in a folder of the user's alone, takes a sock
 	assert.deepEqual(readdirSync(holds), []);
 });
 
-it("leaves a name a live process holds in the folder, and takes it once that process is killed", async () => {
+it("leaves a name a live process holds in the folder, and takes it once that process is killed", async t => {
 	const { agent, holds, file } = agentDirectory();
 	const probe = await holdSession(agent, file);
 	const [name] = readdirSync(holds);
 	probe!.release();
 	const live = await planted(holds, name, "live");
-	assert.equal(await holdSession(agent, file), undefined);
+	let killed = false;
+	t.after(async () => { if (!killed) await live!.kill(); });
+	const refused = await holdSession(agent, file);
+	t.after(() => refused?.release());
+	assert.equal(refused, undefined);
 	assert.ok(lstatSync(path.join(holds, name)).isSocket(), "the live socket stays");
-	await live!.kill();
+	await live!.kill(); killed = true;
 	const taken = await holdSession(agent, file);
+	t.after(() => taken?.release());
 	assert.ok(taken, "the name of a killed process stays held");
 	taken.release();
 });

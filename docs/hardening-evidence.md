@@ -764,3 +764,20 @@ passing runs.
 No product dispatcher, physical/global disk quota, real provider call, browser
 run, full release gate, installation, merge or push is claimed for this lot.
 GLM 5.4 review and retrospective remain deferred by operator decision.
+
+## Host/guest session mapping — 2026-12-05
+
+See `session-mapping.md`. mapping-v2 passed three real capsule scenarios,
+including GUI fork and resume, and types. Its mutations found the foreign-prefix
+fixture was insufficient (12/13); a same-length foreign prefix now sees the
+missing check. mapping-v3 passed 234 unit tests (one expected skip), types and
+131 mutants before a legacy live-hold mutant leaked its fixture listener. The
+owned control was cancelled at 9m52s, its one planted mutation saved then restored
+and all frozen source hashes verified. This is not a successful full run.
+
+mapping-v5 passed ten mapping/hold tests, types and the remaining 15 mutants in
+68.695s after cleanup was fixed. mapping-v4's intermediate type error in the next
+uncommitted worker-config increment is preserved. The nominative union contains
+146 distinct killed mutants, with 5483 unique anchors. Logs, source hashes and
+interruption evidence remain under `.scratch/hardening/runtime-closure/`.
+No browser or full release gate was run; product admission remains closed.

@@ -1,3 +1,4 @@
+import type { SessionPaths } from "./session-paths.ts";
 import type { ModelLease } from "../supervisor/model-channel.ts";
 import { modelsUntilExit } from "../supervisor/owned-model-channel.ts";
 import { tr } from "../extensions/shared/words.ts";
@@ -18,7 +19,7 @@ import { withoutColours } from "./page/text.js";
 import { answerOf, forwardedCommand, GuiError, object } from "./protocol.ts";
 
 /** The host supplies this once, never through an HTTP request. No executable lookup uses PATH. */
-export type Launch = (args: readonly string[]) => { program: string; args: string[]; models?: ModelLease };
+export type Launch = (args: readonly string[]) => { program: string; args: string[]; models?: ModelLease; sessions?: SessionPaths };
 /**
  * No `--permission-mode`: a thread starts in the mode a terminal session would, the one the
  * user's configuration gives (`defaultMode`). A flag would replace it, plan by a looser mode too.
@@ -76,6 +77,7 @@ export function forkWithAgents(names: readonly string[]): GuiError {
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
 	private revokeModels: () => void;
+	private sessionPaths?: SessionPaths;
 	private pending = new Map<string, { type: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; delivery?: Delivery }>();
 	private sequence = 0;
 	private ready = false;
@@ -136,6 +138,7 @@ export class ThreadChild {
 			this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
 		} catch (error) { invocation.models?.revoke(); throw error; }
 		this.revokeModels = modelsUntilExit(invocation.models, this.child);
+		this.sessionPaths = invocation.sessions;
 		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
 			const length = JSON.stringify(request).length;
 			this.log?.(tr("console.questionLarge", { length, max: MAX_PENDING_BYTES }));
@@ -380,7 +383,11 @@ export class ThreadChild {
 	 */
 	async sessionOf(): Promise<{ id: string; file: string | undefined }> {
 		const state = await this.request({ type: "get_state" });
-		return { id: object(state) && typeof state.sessionId === "string" ? state.sessionId : "", file: object(state) && typeof state.sessionFile === "string" ? state.sessionFile : undefined };
+		const file = object(state) && typeof state.sessionFile === "string" ? state.sessionFile : undefined;
+		let host = file;
+		try { if (file !== undefined && this.sessionPaths) host = this.sessionPaths.toHost(file); }
+		catch { throw new GuiError(502, "pi.sessionNotHeld"); }
+		return { id: object(state) && typeof state.sessionId === "string" ? state.sessionId : "", file: host };
 	}
 
 	/** Records of the thread's history, which the server read from its session file: handed on as pi's own are. */

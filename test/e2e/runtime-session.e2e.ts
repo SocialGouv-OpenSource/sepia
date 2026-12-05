@@ -6,6 +6,8 @@ import { createServer } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { it, type TestContext } from "node:test";
+import { SessionPaths } from "../../gui/session-paths.ts";
+import { SessionFolder, Handles } from "../../gui/sessions.ts";
 import { ThreadChild } from "../../gui/child.ts";
 import { modelLease, type ModelAdapter } from "../../supervisor/model-channel.ts";
 import { modelsUntilExit } from "../../supervisor/owned-model-channel.ts";
@@ -49,8 +51,9 @@ async function fixture(t: TestContext, slow = false, box = newBox()) {
  const server = createServer(socket => lease.attach(socket)); server.listen(path.join(broker, "model.sock")); await once(server, "listening");
  t.after(async () => { lease.revoke(); await new Promise<void>(yes => server.close(() => yes())); });
  const id = "capsule_session_01";
- const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease });
- return { box, id, launch, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
+ const paths = new SessionPaths(path.join(box.vault, id, "data"), box.project);
+ const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease, sessions: paths });
+ return { box, id, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
 }
 const args = ["--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fixture/main"];
 function observedLauncher(log: string, words: string[]) {
@@ -67,7 +70,8 @@ it("complete immutable runtime runs real CLI sessions and resumes their private 
  if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
  const first = await fixture(t); let before = "";
  for (const [index, f] of [first, await fixture(t, false, first.box)].entries()) {
-  const words = ["--mode", "json", "-p", ...args, `capsule prompt ${index}`];
+  const host = ["--session-dir", f.paths.sessions, "--session", path.join(f.paths.sessions, "current.jsonl")];
+  const words = ["--mode", "json", "-p", ...f.paths.arguments(host), "--model", "fixture/main", `capsule prompt ${index}`];
   const launch = f.launch(words);
   const child = spawn(launch.program, launch.args, { env: env(), stdio: ["ignore", "pipe", "pipe"] });
   const revoke = modelsUntilExit(f.lease, child); t.after(() => { revoke(); child.kill("SIGTERM"); });
@@ -90,4 +94,32 @@ it("complete immutable runtime carries real GUI RPC and revokes its broker befor
  await bounded(child.stop()); await bounded(f.aborted); await bounded(f.settled);
  observedLauncher(log, ["--mode", "rpc", "--no-mcp", ...args]);
  assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false, log);
+});
+
+
+it("mapped capsule GUI sessions retain host identity across a real fork and resume", async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
+ const f = await fixture(t); let log = ""; let ended = deferred();
+ const current = path.join(f.paths.sessions, "current.jsonl");
+ const folder = new SessionFolder(f.paths.sessions, "fixture", cwd => cwd === f.box.project, new Handles(Buffer.alloc(32, 2)), f.paths);
+ const child = new ThreadChild({ launch: words => f.launch([...words.slice(0, 3), ...f.paths.arguments(words.slice(3)), "--model", "fixture/main"]), session: folder.argsFor(current), file: current, cwd: f.box.project, env: env(), emit: record => { if (record.type === "agent_end") ended.resolve(); }, log: line => { log += line; }, requestMs: 30_000 });
+ t.after(async () => { await child.stop(); });
+ await child.trust("/opt/sepia/pkg");
+ await child.command({ type: "prompt", message: "mapped GUI prompt" }); await bounded(ended.promise);
+ const held = await child.sessionOf(); assert.equal(held.file, current, log);
+ assert.equal(folder.ofTheFolder(current, f.box.project, held.id), true);
+ const records = readFileSync(current, "utf8").trim().split("\n").map(line => JSON.parse(line));
+ const entry = records.find(record => record.type === "message" && record.message.role === "user"); assert.ok(entry);
+ await child.command({ type: "fork", entryId: entry.id });
+ ended = deferred();
+ await child.command({ type: "prompt", message: "persist mapped fork" }); await bounded(ended.promise);
+ const fork = await child.sessionOf(); assert.ok(fork.file); assert.notEqual(fork.file, current);
+ assert.equal(folder.holds(fork.file), true); assert.equal(folder.ofTheFolder(fork.file, f.box.project, fork.id), true);
+ const opened = folder.located(Buffer.from(path.basename(fork.file))).opened;
+ assert.equal(opened.cwd, f.box.project); assert.equal(folder.stillOpened(opened, f.box.project), true);
+ await child.stop();
+ const resumed = await fixture(t, false, f.box);
+ const resume = new ThreadChild({ launch: words => resumed.launch([...words.slice(0, 3), ...resumed.paths.arguments(words.slice(3)), "--model", "fixture/main"]), session: folder.argsFor(fork.file), file: fork.file, cwd: f.box.project, env: env(), emit: () => {}, requestMs: 30_000 });
+ t.after(async () => { await resume.stop(); }); await resume.trust("/opt/sepia/pkg");
+ assert.deepEqual(await resume.sessionOf(), fork); await resume.stop();
 });
