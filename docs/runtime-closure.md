@@ -1,8 +1,10 @@
 # Selected files and native resource ownership
 
 This increment adds internal Linux amd64 components. Product admission remains
-unchanged: `SEPIA_SANDBOX=required` refuses startup. There is no qualified complete
-immutable runtime or production CLI/GUI/broker integration yet. R1 is separate.
+unchanged: `SEPIA_SANDBOX=required` refuses startup. A complete pinned pi runtime
+is now built and mounted read-only by native init, with real CLI/resume and GUI RPC
+tests through a synthetic broker. Production activation and provider integration
+remain pending. R1 is separate.
 
 ## Selected-file projection
 
@@ -94,10 +96,9 @@ Mutation and type-check results are recorded with immutable source hashes under
 `.scratch/hardening/runtime-closure/`; do not credit a skipped or interrupted run.
 Astra's reviews are static and separate from the author's executed controls.
 
-An isolated build experiment produced a static bubblewrap 0.13.1 with libcap 2.78.
-It is not a packaged runtime capsule or an activation gate. The persistent offline
-build recipe, complete immutable loader/library/tool closure, bounded private
-filesystem, real broker and CLI/GUI host/guest session mapping remain outstanding.
+The earlier static-launcher experiment is now a persistent offline build recipe
+and a native mount path, described below. This does not activate the product
+sandbox or establish quotas on persistent writable files.
 
 
 ## Sealed archive component
@@ -145,3 +146,91 @@ filesystem quotas and product broker/session binding are still outstanding.
 The two static Astra draft reviews and executed regression/mutation evidence are
 kept under `.scratch/hardening/runtime-closure/`; the deferred GLM review remains
 separate. No R1 review result or product activation follows from this component.
+
+
+## Offline runtime build
+
+`scripts/static-launcher.py ARCHIVES NEW_OUTPUT` accepts only the pinned release
+SHA-256 identities for bubblewrap 0.13.1 and libcap 2.78. It checks a bounded regular
+input through one no-follow descriptor, then extracts those same verified bytes.
+Only files, directories and the two known license aliases are materialized. It
+builds with explicit compiler arguments and a private, minimal environment, checks
+static amd64 program headers, and saves licenses and a build manifest. No fetching
+occurs. Run the recipe in the build confinement; it is not an installer.
+
+`go build -C carrier -o ../.scratch/runtime-pack ./cmd/runtime-pack` builds the
+archive assembler. Its arguments are `PAYLOAD STATIC_BWRAP NEW_ARCHIVE [TOOL...]`.
+The payload goes under `/opt/sepia`; the static launcher is `/libexec/bwrap`.
+The packer resolves ELF interpreters and DT_NEEDED libraries from bounded program
+headers without executing inspected inputs or invoking ldd. Source inputs and
+symlink topology must remain trusted and stable throughout this build. Relocated
+payload libraries and individual absolute system/Nix library files are copied;
+no host `/usr` or `/nix` tree is exposed to the worker. Unsupported relative search
+roots fail. An entirely empty RPATH/RUNPATH is ignored, matching glibc's
+[decompose_rpath](https://codebrowser.dev/glibc/glibc/elf/dl-load.c.html); empty
+components in nonempty paths are rejected. Foreign npm prebuilds stay opaque data.
+
+Sorted USTAR entries have modes 0444/0555, normalized metadata and explicit parents.
+Existing output files are never overwritten, even if a later manifest write fails.
+A private partial new output may remain on failure; only a successfully admitted
+archive may be published. The sidecar records archive and member digests, byte and
+entry counts, modes and source paths. It is build evidence, not an authority that
+an untrusted worker may choose. Product packaging must bind the accepted digest
+and ship the launcher and runtime licenses.
+
+This closure is for the pinned payload and explicitly selected ELF tools. It is
+not a general Linux distribution: arbitrary script interpreters, dlopen assets,
+Git external helpers, compiler toolchains and CA data need explicit inclusion and
+qualification before their use. The exercised tools are Node/pi, ripgrep, fd,
+Bash, Git's built-in hash-object and env. Passing `git hash-object` does not qualify
+all Git subcommands or networking.
+
+## Native read-only mount
+
+`WorkerSpec.Runtime` requires a sealed init image, a resource group and the fixed
+launcher path `/libexec/bwrap`. The owner sends a separately owned sealed archive
+FD and copied identity/limits to init; closed or invalid archive metadata fails
+before reservation. `RuntimeBytes` bounds tmpfs allocation (1 MiB–2 GiB, page
+aligned) and must cover logical archive bytes. Filesystem overhead can still make
+expansion fail closed; this is not an allocation guarantee.
+
+Inside its already private mount/PID namespace, trusted init mounts a new tmpfs
+on `/mnt` with size and inode ceilings, revalidates the sealed archive, expands it,
+remounts it RDONLY/NOSUID/NODEV and verifies the held mount's flag. The native test
+tries create, chmod and unlink before bubblewrap exists; all fail with EROFS.
+Init closes the archive FD before the static launcher runs and shifts only the
+explicitly assigned worker descriptors. Archive preparation in the controller is
+not charged retroactively to the worker cgroup.
+
+The caller still supplies bubblewrap arguments. A strict product controller must
+construct a fixed mount/environment policy from authorized held inputs; arbitrary
+worker-supplied arguments are not acceptable. The qualified test layout uses the
+capsule as root, private proc/dev/tmp/agent, no IP networking, the existing syscall
+filter and dropped capabilities. No host directory descriptor is left in Node.
+
+## CLI, GUI RPC and broker qualification
+
+`test/fixtures/capsule-session/main.go` binds this native owner to real pi print and
+RPC sessions. `test/e2e/runtime-session.e2e.ts` exercises CLI restart with preserved
+transcript prefix and the real GUI `ThreadChild` RPC/trust/stop path. Both use a
+scoped `modelLease`; GUI stop revokes it and observes provider cancellation before
+native cleanup releases the transcript reservation. `runtime-launch.ts` records
+only the synthetic test argv and executable inside the capsule, proving the actual
+CLI and RPC entry used. This dedicated census cannot replace the sealed entry with
+the mutable outer launcher used by the general suite.
+
+The broker adapter and credentials are synthetic. Session/project RW binds are
+private disposable fixture directories, not a persistent storage quota solution.
+The helper reports resource/lease cleanup failures and is not a product entrypoint.
+No claim is made for real provider cancellation settlement, browser rendering,
+interactive terminal handling, classifier/child profiles or product host/guest
+session mapping. The existing strict admission still refuses instead of falling
+back to an unconfined worker.
+
+Next product work: package the authorized capsule and licenses, provision bounded
+persistent/session/project storage, generate private non-secret configuration and
+map session identities across CLI/GUI, then connect a trusted provider adapter.
+The pinned SDK's stream/result completion alone does not establish that all
+underlying provider work has stopped; qualify that boundary before releasing a
+broker concurrency slot. GLM 5.4 review and the retrospective remain deferred to
+this evening under the operator's explicit decision.

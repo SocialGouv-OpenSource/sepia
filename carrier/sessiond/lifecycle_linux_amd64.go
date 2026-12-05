@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
 	"sepia/carrier/resource"
 )
@@ -26,6 +27,8 @@ var ErrCleanup = errors.New("session cleanup not confirmed")
 // Files are the exact descriptors delegated to that prepared program at fd 3+.
 // No environment is inherited. Stdio are files, never blocking Go copy callbacks.
 type WorkerSpec struct {
+	Runtime               *capsule.Archive      // optional authenticated archive; requires sealed init
+	RuntimeBytes          int64                 // private runtime tmpfs ceiling, not worker writable storage
 	Resources             *resource.Group       // optional exclusive, one-shot worker budget
 	InitImage             *immutable.Executable // optional sealed bootstrap, mutually exclusive with Init
 	Init, Program         string
@@ -77,6 +80,13 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	}
 	if lease == nil || !validSpec(spec) {
 		return nil, ErrUnsafe
+	}
+	runtimeArgs, runtimeFile, err := runtimeArguments(spec)
+	if err != nil {
+		return nil, err
+	}
+	if runtimeFile != nil {
+		defer runtimeFile.Close()
 	}
 	// Snapshot the controller's argument/file tables before handing them to init.
 	spec.Args = append([]string{}, spec.Args...)
@@ -148,6 +158,10 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		return failedStart(err)
 	}
 	args := []string{strconv.FormatInt(spec.Limit.Milliseconds(), 10), strconv.Itoa(len(spec.Files)), spec.Program}
+	if runtimeFile != nil {
+		args[2] = capsuleEntry
+		args = append(args, runtimeArgs...)
+	}
 	args = append(args, spec.Args...)
 	command := exec.Command(spec.Init, args...)
 	command.Env = []string{}
@@ -155,7 +169,11 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	command.Stdin = spec.Stdin
 	command.Stdout = spec.Stdout
 	command.Stderr = spec.Stderr
-	command.ExtraFiles = append([]*os.File{read}, spec.Files...)
+	command.ExtraFiles = []*os.File{read}
+	if runtimeFile != nil {
+		command.ExtraFiles = append(command.ExtraFiles, runtimeFile)
+	}
+	command.ExtraFiles = append(command.ExtraFiles, spec.Files...)
 	// The pidfd is acquired atomically with clone, never by a child-reported PID.
 	// Pdeathsig cannot be used here: Go's parent-PID check crosses CLONE_NEWPID.
 	command.SysProcAttr = &syscall.SysProcAttr{
@@ -215,6 +233,12 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 }
 
 func validSpec(s WorkerSpec) bool {
+	if s.Runtime != nil && (s.InitImage == nil || s.Resources == nil || s.Program != "/libexec/bwrap") {
+		return false
+	}
+	if s.Runtime == nil && (s.RuntimeBytes != 0 || s.Program == capsuleEntry) {
+		return false
+	}
 	if (s.InitImage == nil && !filepath.IsAbs(s.Init)) || (s.InitImage != nil && s.Init != "") || !filepath.IsAbs(s.Program) || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Files) > 16 || len(s.Args) > 4096 {
 		return false
 	}
@@ -356,14 +380,23 @@ func Init(args []string) int {
 	if syscall.Mount("proc", "/proc", "proc", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, "") != nil {
 		return 126
 	}
-	command := exec.Command(args[2], args[3:]...)
+	program, words, first := args[2], args[3:], 4
+	if program == capsuleEntry {
+		var err error
+		program, words, err = prepareRuntime(words)
+		if err != nil {
+			return 126
+		}
+		first = 5
+	}
+	command := exec.Command(program, words...)
 	command.Env = []string{}
 	command.Dir = "/"
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	for i := 0; i < count; i++ {
-		command.ExtraFiles = append(command.ExtraFiles, os.NewFile(uintptr(4+i), fmt.Sprintf("assigned-%d", i)))
+		command.ExtraFiles = append(command.ExtraFiles, os.NewFile(uintptr(first+i), fmt.Sprintf("assigned-%d", i)))
 	}
 	if err := command.Run(); err != nil {
 		var exit *exec.ExitError

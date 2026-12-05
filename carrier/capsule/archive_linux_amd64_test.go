@@ -482,3 +482,33 @@ func TestArchiveBudgetsAndPrivateExpansion(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestArchiveDescriptionIsOwnedAndClosesWithArchive(t *testing.T) {
+	body := encoded(t, fixture(t))
+	expected := sha256.Sum256(body)
+	limits := Limits{Entries: 4, Bytes: 1 << 20, Depth: 10}
+	archive, err := Snapshot(stored(t, body), expected, int64(len(body)), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description, err := archive.Description()
+	if err != nil || description.Digest != expected || description.Size != int64(len(body)) || description.Limits != limits || description.DataBytes != int64(len(elfFixture())+len("qualified")) {
+		t.Fatal("incorrect description", description, err)
+	}
+	description.Digest[0] ^= 1
+	description.Limits.Bytes = 0
+	actual, err := archive.Description()
+	if err != nil || actual.Digest != expected || actual.Limits != limits {
+		t.Fatal("borrowed description", actual, err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := archive.Description(); err == nil {
+		t.Fatal("closed archive described")
+	}
+	var absent *Archive
+	if _, err := absent.Description(); err == nil {
+		t.Fatal("nil archive described")
+	}
+}

@@ -3588,8 +3588,12 @@ bounded USTAR files/directories into a private destination. FD duplication is
 nonblocking, physical tar headers/padding/termination are checked, and the static
 amd64 bootstrap's program headers are parsed without touching ELF sections.
 See `docs/runtime-closure.md` for ceilings, ownership and publication contracts.
-This component is not wired into native init or product sessions; a readonly
-mount, complete runtime closure and real CLI/GUI/broker activation remain pending.
+The component now feeds native init through an owned sealed FD. The pinned runtime
+is assembled offline and remounted read-only on bounded private tmpfs before its
+static launcher runs. Real CLI/resume and GUI ThreadChild RPC pass through a test
+adapter and scoped synthetic broker, with an in-capsule launcher census. Product
+activation, real-provider settlement and bounded persistent storage remain pending.
+See docs/runtime-closure.md for the build/mount contract and explicit tool coverage.
 The signed hardening baseline was merged locally with the operator's explicit
 GLM 5.4 review/retrospective deferral. No push or installation was performed.
 

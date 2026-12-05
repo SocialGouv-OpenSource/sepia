@@ -1,3 +1,4 @@
+import { mutations as mountedRuntimeMutations } from "./mutations-mounted-runtime.mjs";
 import { mutations as capsuleMutations } from "./mutations-capsule.mjs";
 import { mutations as runtimeClosureMutations } from "./mutations-runtime-closure.mjs";
 import { mutations as productSandboxMutations } from "./mutations-product-sandbox.mjs";
@@ -66,6 +67,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+	...mountedRuntimeMutations,
 	...capsuleMutations,
 	...runtimeClosureMutations,
 	...sessionBindingMutations,

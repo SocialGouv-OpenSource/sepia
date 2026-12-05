@@ -689,3 +689,47 @@ Stage receipts: `capsule-{stub,draft-red,green}-v1-receipt.json`,
 executed. Kernel-seal fixtures check the effective bits independently. This lot
 has no complete capsule build, native read-only-mount test, provider test, product
 activation, new standalone/desktop rebuild or full release-gate claim.
+
+
+## Immutable runtime mount and session exercise — 2026-12-05
+
+The offline static launcher recipe reproduced the same 1,103,704-byte binary in
+separate build directories: SHA-256
+`7e44768495fcf2f085784af8f6079f6e78c1eb6ff09dae198e044070eddf94e0`.
+The runtime packer closed the pinned Node/pi payload and selected ELF tools without
+running inspected inputs, then native init mounted the sealed archive read-only.
+Create/chmod/unlink were refused before bubblewrap; worker execution additionally
+observed no inherited directory FDs, no host canary, IP denial and scoped socket use.
+Bash, Git hash-object, rg, fd and env ran from the capsule.
+
+Final confined control `runtime-sessions-v2` passed in 44.438 s: affected Go packages,
+real CLI/resume and GUI ThreadChild RPC tests (2/2), in-capsule launcher census and
+types. It also repeated the static build and the last corrected mutation. Archive
+and native resource tests ran with explicit runtime and disposable cgroup inputs;
+the corresponding tests skip without those inputs and skipped runs count for no
+qualification. No production provider credentials or external network were used.
+
+The mutation union has 80/80 named kills: 27 new build/mount guards and 53 existing
+affected capsule/lifecycle guards. All 5426 registry anchors were unique. Preserve
+`runtime-mounted-mut-v1`, `runtime-mounted-mut-v2` and `runtime-sessions-v2`: the first
+pass had an ambiguous output-file anchor and a surviving dynamic-ELF oracle; the
+second exposed an overwrite oracle masked by the later manifest failure. Distinct
+LOAD+DYNAMIC headers and an existing-output byte sentinel now kill those defects.
+`mounted-runtime-evidence.json` records per-name results and the 15 final code/test
+file hashes, equal to the qualified confined snapshots. A final targeted
+`runtime-pack-platform-v1` pass validates explicit Linux amd64 build tags on the
+packer; its source bodies are otherwise byte-identical to runtime-sessions-v2.
+
+Earlier failed runs remain evidence: real closure rejected an empty whole RUNPATH
+and foreign npm prebuild before those cases were handled; a runtime socket fixture
+failed to close its host peer and timed out despite correct boundary facts; one
+wrapper used an unavailable bare tsc. Final controls corrected the cases, used the
+same verified capsule boundaries and passed. No failure was erased or credited.
+
+This increment is on the integration branch, not an installed product release.
+The session bridge is a test adapter, uses synthetic model events and disposable
+RW data/project directories, and does not establish persistent write quotas. Full
+product policy/configuration, CLI/GUI identity mapping, real provider settlement,
+interactive terminal and R1 journal integration are still open. No new browser or
+full release gate, installation, push or independent review is credited here.
+GLM 5.4 review and the retrospective remain deferred by explicit operator decision.

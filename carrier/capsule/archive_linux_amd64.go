@@ -41,10 +41,32 @@ type entry struct {
 }
 
 type Archive struct {
-	mu      sync.Mutex
-	file    *os.File
-	entries []entry
-	bytes   int64
+	mu          sync.Mutex
+	file        *os.File
+	entries     []entry
+	bytes       int64
+	description Description
+}
+
+// Description is the immutable admission identity, suitable for a trusted
+// init's argv. It contains no archive contents, paths or provider credentials.
+type Description struct {
+	Digest    [32]byte
+	Size      int64
+	Limits    Limits
+	DataBytes int64
+}
+
+func (a *Archive) Description() (Description, error) {
+	if a == nil {
+		return Description{}, ErrArchive
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.file == nil {
+		return Description{}, ErrArchive
+	}
+	return a.description, nil
 }
 
 func valid(l Limits, size int64) bool {
@@ -126,7 +148,7 @@ func ReadSealed(source *os.File, expected [32]byte, size int64, limits Limits) (
 		return nil, err
 	}
 	keep = true
-	return &Archive{file: file, entries: entries, bytes: bytes}, nil
+	return &Archive{file: file, entries: entries, bytes: bytes, description: Description{Digest: expected, Size: size, Limits: limits, DataBytes: bytes}}, nil
 }
 
 type counted struct {

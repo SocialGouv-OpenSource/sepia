@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { it, type TestContext } from "node:test";
+import { ThreadChild } from "../../gui/child.ts";
+import { modelLease, type ModelAdapter } from "../../supervisor/model-channel.ts";
+import { modelsUntilExit } from "../../supervisor/owned-model-channel.ts";
+import { REPO_ROOT } from "../pi-under-test.ts";
+
+const archive = process.env.SEPIA_TEST_SESSION_CAPSULE;
+let helper: string | undefined;
+function nativeHelper(): string {
+ if (helper) return helper;
+ const root = mkdtempSync(path.join(os.tmpdir(), "sepia-capsule-helper-"));
+ for (const [source, name] of [["../test/fixtures/capsule-session/main.go", "session"], ["./cmd/session-init", "init"]]) {
+  const built = spawnSync("go", ["build", "-C", path.join(REPO_ROOT, "carrier"), "-o", path.join(root, name!), source!], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(built.status, 0, built.stderr);
+ }
+ return helper = path.join(root, "session");
+}
+function deferred() { let resolve!: () => void; const promise = new Promise<void>(yes => { resolve = yes; }); return { promise, resolve }; }
+async function bounded<T>(promise: Promise<T>): Promise<T> {
+ let timer: ReturnType<typeof setTimeout> | undefined;
+ try { return await Promise.race([promise, new Promise<T>((_, no) => { timer = setTimeout(() => no(new Error("capsule fixture deadline")), 45_000); })]); }
+ finally { clearTimeout(timer); }
+}
+function newBox() {
+ const root = mkdtempSync(path.join(os.tmpdir(), "sepia-runtime-session-"));
+ const vault = path.join(root, "vault"), project = path.join(root, "project"), settings = path.join(root, "settings.json");
+ for (const dir of [vault, project]) mkdirSync(dir, { mode: 0o700 });
+ writeFileSync(settings, JSON.stringify({ packages: ["/opt/sepia/pkg"], extensions: ["/opt/sepia/pkg/fixtures/broker-provider.ts", "/opt/sepia/pkg/fixtures/runtime-launch.ts"], enableInstallTelemetry: false }));
+ return { root, vault, project, settings };
+}
+async function fixture(t: TestContext, slow = false, box = newBox()) {
+ const broker = mkdtempSync(path.join(box.root, "broker-"));
+ const requested = deferred(), settled = deferred(), aborted = deferred(); let calls = 0;
+ const adapter: ModelAdapter = (_request, signal) => {
+  calls++; requested.resolve(); signal.addEventListener("abort", aborted.resolve, { once: true });
+  async function* events() { try { if (slow) await aborted.promise; else yield { text: "capsule response" }; } finally { settled.resolve(); } }
+  return { events: events(), settled: settled.promise };
+ };
+ const lease = modelLease({ models: new Map([["fixture/main", adapter]]), maxConnections: 10, maxActive: 2, requestBytes: 1 << 20, responseBytes: 65536, frameBytes: 4096, maxTokens: 128, requestMs: 30_000, leaseMs: 120_000 });
+ const server = createServer(socket => lease.attach(socket)); server.listen(path.join(broker, "model.sock")); await once(server, "listening");
+ t.after(async () => { lease.revoke(); await new Promise<void>(yes => server.close(() => yes())); });
+ const id = "capsule_session_01";
+ const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease });
+ return { box, id, launch, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
+}
+const args = ["--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fixture/main"];
+function observedLauncher(vault: string, id: string, words: string[]) {
+ const seen = JSON.parse(readFileSync(path.join(vault, id, "data/launch.json"), "utf8"));
+ assert.equal(seen.executable, "/opt/sepia/node");
+ assert.deepEqual(seen.argv, ["/opt/sepia/node", "/opt/sepia/pkg/bin/pi", ...words]);
+}
+const env = () => ({ SEPIA_TEST_CGROUP: process.env.SEPIA_TEST_CGROUP });
+
+it("complete immutable runtime runs real CLI sessions and resumes their private transcript through the broker", async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
+ const first = await fixture(t); let before = "";
+ for (const [index, f] of [first, await fixture(t, false, first.box)].entries()) {
+  const words = ["--mode", "json", "-p", ...args, `capsule prompt ${index}`];
+  const launch = f.launch(words);
+  const child = spawn(launch.program, launch.args, { env: env(), stdio: ["ignore", "pipe", "pipe"] });
+  const revoke = modelsUntilExit(f.lease, child); t.after(() => { revoke(); child.kill("SIGTERM"); });
+  let out = "", errors = ""; child.stdout.on("data", bytes => { out += bytes; }); child.stderr.on("data", bytes => { errors += bytes; });
+  const [code] = await bounded(once(child, "close")); assert.equal(code, 0, errors); assert.match(out, /capsule response/); assert.equal(f.calls(), 1);
+  observedLauncher(f.box.vault, f.id, words);
+  const transcript = readFileSync(path.join(f.box.vault, f.id, "data/current.jsonl"), "utf8");
+  assert.ok(transcript.startsWith(before), "resume changed its durable prefix"); assert.match(transcript, new RegExp(`capsule prompt ${index}`)); before = transcript;
+  assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false);
+ }
+});
+
+it("complete immutable runtime carries real GUI RPC and revokes its broker before native cleanup", async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
+ const f = await fixture(t, true); let log = "";
+ const child = new ThreadChild({ launch: words => f.launch([...words, ...args]), cwd: f.box.project, env: env(), emit: () => {}, log: line => { log += line; }, requestMs: 30_000 });
+ t.after(async () => { await child.stop(); });
+ await child.trust("/opt/sepia/pkg").catch(error => { throw new Error(`${error} ${log}`); });
+ await child.command({ type: "prompt", message: "capsule GUI" }); await bounded(f.requested);
+ await bounded(child.stop()); await bounded(f.aborted); await bounded(f.settled);
+ observedLauncher(f.box.vault, f.id, ["--mode", "rpc", "--no-mcp", ...args]);
+ assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false, log);
+});
