@@ -21,3 +21,9 @@ it("worker configuration refuses unbounded or inconsistent model catalogs", () =
   assert.throws(() => workerConfiguration([changed], changed.provider + "/" + changed.id));
  }
 });
+
+it("worker configuration rejects token caps outside broker admission",()=>{
+ for(const maxTokens of [1,1_000_000])assert.equal(JSON.parse(workerConfiguration([{...model(),maxTokens}],"local/main").broker).models[0].maxTokens,maxTokens);
+ assert.throws(()=>workerConfiguration([{...model(),maxTokens:1_000_001}],"local/main"),/SEPIA_WORKER_CONFIG_REFUSED/);
+ for(const value of [null,undefined])assert.throws(()=>workerConfiguration([value as any],"local/main"),/SEPIA_WORKER_CONFIG_REFUSED/);
+});

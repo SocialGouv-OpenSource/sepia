@@ -3477,6 +3477,27 @@ Known limits retained:
 - The authorized real-provider write probe could not validate a model response: OpenCode Go rejected it with quota exhaustion (429). No real-provider session passed, and local synthetic-provider checks do not replace that evidence.
 
 
+## Current hardening checkpoint — 2026-12-05
+
+The opt-in strict carrier supports `cgroup: "auto"` in private `sandbox.json`.
+The native provisioner uses the fixed user bus, confirms peer/unit/membership,
+creates a fresh transient scope for its own PID, checks finite kernel budgets and
+enables controllers only inside that scope. No persistent service/root change or
+unsandboxed fallback. Explicit already-delegated paths remain supported.
+Public runtime overmounts are excluded from canonical data/project paths; worker
+model metadata uses the same one-million output-token ceiling as broker admission.
+
+Cumulative GLM-5.4 source review of six surfaces plus bounded closure is complete,
+with no substantiated high/critical finding; see `docs/hardening-cumulative-review.md`
+for accepted/refuted claims, open limits and the local retrospective. The six-run
+load sample passed but does not diagnose the earlier NoModel/NoAPI transient.
+R1 stays inactive; never retry/reroute its filtered review. Tests still use isolated
+copies, env-i, hidden HOME, private PID/network and one bounded heavy control.
+Automatic native provisioning and public CLI/GUI are exercised separately and in
+an author harness chain; do not claim one public `cgroup:auto` deployment E2E,
+installed/default activation, interactive/desktop parity or a full release gate.
+The following dated entries describe historical component checkpoints.
+
 ## Harness hardening — 2026-12-04
 
 Contracts and sequencing are in `docs/harness-hardening-plan.md` and ADR 0003. The

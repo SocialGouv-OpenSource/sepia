@@ -354,3 +354,44 @@ func TestWorkspaceAncestorSwapCannotCaptureOutsideCanary(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceReadOnlySourceKeepsEvidenceButAllowsPrivateEdits(t *testing.T) {
+	for _, project := range []bool{false, true} {
+		source, destination := private(t), private(t)
+		name := filepath.Join(source, "readonly")
+		put(t, name, "original")
+		if e := os.Chmod(name, 0444); e != nil {
+			t.Fatal(e)
+		}
+		var view *View
+		var err error
+		if project {
+			root, e := os.Open(source)
+			if e != nil {
+				t.Fatal(e)
+			}
+			view, err = Project(root, destination, []string{"readonly"}, small)
+			root.Close()
+		} else {
+			view, err = Capture(source, destination, small)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.Entries()["readonly"].Mode.Perm() != 0444 {
+			t.Fatal("source evidence lost")
+		}
+		view.Close()
+		if e := os.WriteFile(filepath.Join(destination, "readonly"), []byte("edited"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		text, e := os.ReadFile(name)
+		if e != nil || string(text) != "original" {
+			t.Fatal("source changed", e)
+		}
+		info, e := os.Stat(name)
+		if e != nil || info.Mode().Perm() != 0444 {
+			t.Fatal("source mode changed", e)
+		}
+	}
+}

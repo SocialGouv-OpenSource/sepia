@@ -169,3 +169,14 @@ func TestWorkerPolicyHelper(t *testing.T) {
 		t.Fatalf("new namespace: %v", e)
 	}
 }
+
+func TestWorkerPolicyFitsPrestartPipe(t *testing.T) {
+	read, write, e := os.Pipe()
+	must(t, e)
+	defer read.Close()
+	defer write.Close()
+	size, _, errno := syscall.Syscall(syscall.SYS_FCNTL, write.Fd(), 1032, 0)
+	if errno != 0 || len(Filter()) > int(size) {
+		t.Fatalf("filter %d exceeds actual pipe %d: %v", len(Filter()), size, errno)
+	}
+}

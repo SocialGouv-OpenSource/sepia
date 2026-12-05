@@ -1032,3 +1032,64 @@ missing directories rather than retaining empty ones. Preserve failed controls a
 review transport failures so a later rollout cannot mistake a component pass for
 cumulative/default-production qualification. The broader hardening retrospective
 and cumulative GLM audit remain open alongside the release-wide gates.
+
+
+## Automatic user-scope delegation and cumulative audit (2026-12-05)
+
+Private version-1 deployment settings now accept `cgroup: "auto"`. The native
+carrier authenticates the fixed user bus, verifies the manager's UID and its own
+connection PID, creates a fresh transient systemd scope, checks its own unified
+membership and the actual kernel limits, then enables controllers inside that
+scope only. The scope admits its owner alone initially; its leaf has no authority
+over ancestors or unrelated processes. Aggregate limits: 4 GiB memory, no swap,
+1024 tasks, two CPUs of CFS bandwidth and a one-hour lifetime. Failure refuses
+strict startup. Explicit delegation remains supported; no service/root change or
+installation was performed.
+
+The native final-source probe `delegation-real-final-v1` succeeded against the real
+user manager, read back its limits and verified that its scope was collected after
+exit. Earlier `delegation-qualified-v3` chained native automatic acquisition into
+the existing confined harness, then passed Go, types, strict build and public
+CLI/resume/GUI; its overall exit was 1 because four mutation definitions failed
+compilation (24/28 valid kills). Those four were repaired and killed separately.
+This chain is not a single public-carrier `cgroup:auto` E2E: the outer confinement
+only exposes the specific new scope once its native owner has acquired it. That
+exact monolithic deployment case still needs a dedicated fixture.
+
+Final qualification, under `.scratch/hardening/runtime-closure`:
+
+- `cumulative-final-v1`: 302.742 s, 676 sources restored/unchanged. Go delegation,
+  bootstrap, carrier, resource, workerpolicy, sandbox, sessiond, transcriptstore
+  and product packages pass; TypeScript passes; **105/105 targeted Node tests**,
+  full offline `standalone:strict` build and **one real public CLI/resume/GUI E2E
+  with no skip** pass (29.197 s). The final exit is 1 only because one mutant did
+  not compile; 58 of 59 mutations were valid kills.
+- `cumulative-final-probes-v1`: exit 0, 24.008 s, 676 sources unchanged. The repaired
+  canonical-path mutant is killed by its regression test; **59/59 distinct
+  affected mutants, including 33 new guards**, are now covered. All **5719**
+  aggregate anchors occur exactly once. No production byte changed between these
+  two controls. The final code/tests match the qualified copies.
+- Native contract probes verify that legacy clone high bits leave the child's
+  own cgroup membership unchanged, syscall 332 is statx and 334 reaches rseq
+  (EINVAL for the deliberately invalid request). The pinned transcript client
+  connected to a deliberately silent private socket exits on SIGTERM in 0.001 s.
+  Source-mode preservation/private editing and actual prestart pipe capacity have
+  dedicated passing Go tests.
+- `public-load-v1`: six identical-binary public E2Es, exit 0 in 289.512 s, 18 local
+  synthetic provider calls, two-CPU quota. Four rounds wholly under two added CPU
+  burners, one partly, one after those bounded burners ended. The earlier
+  NoModel/NoAPI incident did not recur; its cause is still unknown.
+
+`delegation-cumulative-evidence.json` indexes the source hashes, scopes, logs,
+mutation accounting and review inventories. All tests remained under env-i,
+read-only host/hidden home, private PID/network (synthetic loopback only), and
+finite cgroup budgets; one heavy control at a time. No personal provider call,
+full gate, desktop/browser qualification, main advancement or installation is
+claimed. The build remains opt-in.
+
+The [cumulative review and retrospective](hardening-cumulative-review.md) records
+six GLM-5.4 source reviews and one bounded closure, their transport failures and
+accepted/refuted findings. No high/critical finding was substantiated; this does
+not substitute for runtime proof or a release gate. The accepted product fixes
+refuse roots hidden by bootstrap overmounts, align token admission with the broker
+and type-check null models. R1 remains inactive and its filtered review untouched.

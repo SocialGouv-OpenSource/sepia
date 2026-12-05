@@ -36,7 +36,7 @@ root is `${XDG_DATA_HOME:-$HOME/.local/share}/sepia`. The configuration schema i
 ```json
 {
   "version": 1,
-  "cgroup": "/sys/fs/cgroup/your-existing-delegated-subtree",
+  "cgroup": "auto",
   "projects": [{ "path": "/absolute/canonical/project", "selection": ["src", "README.md"] }],
   "provider": {
     "credential": "provider-id-in-sepia-auth",
@@ -62,10 +62,27 @@ file. The bootstrap does not expand environment variables, run credential comman
 import another application's configuration, or refresh OAuth tokens. Its provider
 subprocess receives only the selected credential over a private pipe.
 
-The cgroup v2 parent must already be delegated with cpu/memory/pids enabled. This
-increment does not create system services, modify host controllers or move existing
-processes. Native per-worker admission enforces 768 MiB, 256 tasks and two CPUs of
-CFS bandwidth. A missing/invalid delegation refuses worker creation.
+With `cgroup: "auto"`, the native carrier connects to the current user's systemd
+manager over the fixed local user bus before starting a worker or PID namespace.
+It creates a fresh transient scope and moves only its own process there. It verifies
+the scope identity, v2 membership, delegation and kernel limits, then creates the
+owner leaf and enables cpu/memory/pids inside that new scope only. No ancestor
+controller is changed and no other PID is migrated. The scope has a 4 GiB memory
+ceiling, no swap, 1024 tasks, two CPUs of CFS bandwidth and a one-hour lifetime.
+The bootstrap owns child cleanup; systemd collects the scope after its last process
+exits. No persistent service is installed and no root authentication is needed.
+
+An unavailable manager, incompatible namespace, missing controller or failed budget
+check refuses startup. There is no fallback to unsandboxed operation. An explicit
+absolute path to an already delegated cgroup v2 parent remains supported for managed
+or nested environments. Native per-worker admission still enforces 768 MiB, 256
+tasks and two CPUs; the automatic scope additionally bounds their aggregate work.
+
+The version-1 object has exactly the four top-level keys shown above; extra keys
+are refused. `SEPIA_SANDBOX` is reserved: only `required` is accepted when present,
+including on legacy binaries (which refuse strict execution). Unset it for ordinary
+execution. Canonical project/data roots under `/mnt`, `/proc`, the covered library
+roots or loader metadata paths are refused before those paths can be hidden.
 
 ## Sessions and persistence
 
@@ -99,7 +116,7 @@ native fixture checks read-only runtime and loader identity, private procfs, fix
 environment, usable Node `execPath`, descriptor closure and cancellation. These do
 not constitute a real personal-provider call or broad distribution qualification.
 
-Still separate: automatic system-service/cgroup provisioning, interactive CLI,
+Still separate: system-wide service installation, interactive CLI,
 desktop shortcut admission, dynamic profiles/grants, OAuth refresh, provider native
 OS budgets, continuous workspace journaling, recovery/apply UX and the full release
 gate. Ordinary GUI admission remains closed under `required`; the strict binary

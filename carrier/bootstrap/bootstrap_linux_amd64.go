@@ -17,9 +17,11 @@ import (
 	"os/exec"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"runtime"
 	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -29,6 +31,20 @@ var ErrBootstrap = errors.New("SEPIA_BOOTSTRAP_REFUSED")
 // The strict packager rejects loaders with any other compiled-in search root.
 // Broad roots precede their mountpoints; the union preserves the multiarch directory.
 var hostLibraryRoots = [...]string{"/lib", "/usr/lib", "/lib64", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu"}
+
+// HostPathVisible accepts canonical authority paths that survive our overmounts.
+func HostPathVisible(name string) bool {
+	if !filepath.IsAbs(name) || filepath.Clean(name) != name || strings.ContainsAny(name, "\x00\r\n") {
+		return false
+	}
+	roots := append([]string{"/mnt", "/proc", "/etc/ld.so.cache", "/etc/ld.so.preload"}, hostLibraryRoots[:]...)
+	for _, root := range roots {
+		if name == root || strings.HasPrefix(name, root+"/") {
+			return false
+		}
+	}
+	return true
+}
 
 // Packet is supplied by the carrier from embedded build receipts and private
 // deployment settings. No worker, HTTP request or environment supplies artifacts.

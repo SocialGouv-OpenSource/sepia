@@ -1,6 +1,14 @@
 # Sepia harness hardening plan
 
-Date: 2026-12-04. Implementation authorized and started, based on [the gap audit](claude-code-gap-audit.md). R0 and the profile availability correction have signed local commits and passing targeted tests. The S1 private-capture and bounded model-channel components are implemented and tested; an internal Linux capability preflight has been added; the system launcher remains inactive and H0 integration gates remain open. The R1 transactional command core now has passing focused tests, but its final independent review is blocked and ownership/storage/UI integration remains open. See [the evidence receipt](hardening-evidence.md) for results, failed runs, review limits and pending qualification. See [ADR 0003](adr/0003-linux-isolation-and-recovery.md) for selected contracts and outstanding H0 gates.
+Date: 2026-12-04; current checkpoint 2026-12-05. R0, immutable runtime,
+quotas, persistent workspace/transcripts, provider broker and prepared CLI/GUI
+sessions are implemented in signed local increments. The opt-in strict carrier now
+constructs its authenticated controller, and this increment adds automatic systemd
+user-scope delegation. Six load repetitions passed. The cumulative GLM audit and
+bounded correction review are documented in [the review](hardening-cumulative-review.md).
+R1 stays inactive and its filtered review remains excluded. Default activation,
+interactive/desktop qualification and the full release gate remain open; see
+[the evidence](hardening-evidence.md) and [ADR 0003](adr/0003-linux-isolation-and-recovery.md).
 
 The independent S1 transcript-binding lot now supplies a private data-directory lease and
 real-pi namespace resume evidence; see [its contract](session-transcript-binding.md).
@@ -17,6 +25,9 @@ projection, resource, broker and session-mapping gates are listed in
 [the product sandbox contract](product-sandbox.md).
 
 ## Local integration decision — 5 December 2026
+
+Historical decision: the cumulative review below has since been performed on six
+surfaces, with R1 excluded; see the current checkpoint above.
 
 The operator authorized merging the signed hardening components into local main
 while deferring the independent ZAI GLM 5.4 review until its allowance returns,
@@ -226,7 +237,7 @@ GLM review below does not constitute a cumulative hardening audit or an R1 resul
 `task standalone:strict` embeds the runtime, static bootstrap and receipt. With
 `SEPIA_SANDBOX=required`, that binary automatically enters the authenticated host
 runtime and prepares the controller for bounded print/JSON CLI or `self gui`.
-Private `sandbox.json` selects an existing cgroup delegation, finite projects and
+Private `sandbox.json` selects `cgroup: "auto"` or an existing delegation, finite projects and
 one API credential from Sepia's own store. See [public-sandbox.md](public-sandbox.md)
 for the deployment contract. The ordinary binary and desktop shortcut remain
 outside this opt-in activation; no user installation or service was changed.
@@ -234,13 +245,20 @@ outside this opt-in activation; no user installation or service was changed.
 GLM 5.4 was actually served through Claude Code/Z.ai for a bootstrap review and bounded
 library-closure rereads. Its confirmed loader fallback findings were fixed
 and the two conditional CLI/symlink claims were checked against their producers.
-This is a scoped review, not the previously requested cumulative review of all
-hardening since `c03f478`; that broader review remains open. The local retrospective
-and review limits are recorded in [hardening-evidence.md](hardening-evidence.md).
-R1 stays inactive. Next are deployment/cgroup setup, capacity/busy/recovery UX,
-provider OS budgets and profile/auth/grant lifecycle, then interactive CLI/desktop,
-cumulative review and the full release gate.
+That first scoped review is now followed by a cumulative six-surface audit of the
+hardening since `c03f478` (excluding R1), plus a bounded correction/contract review.
+See [the cumulative disposition and retrospective](hardening-cumulative-review.md).
+Automatic native delegation is exercised with the real user manager and finite
+aggregate budgets. Native acquisition and public strict execution are also chained
+by the confined harness; a single public `cgroup:auto` end-to-end invocation through
+the real manager is not claimed. A dedicated fixture is still needed for that
+exact deployment path without relaxing the outer confinement.
 
+Next: improve capacity/busy/recovery diagnostics and explicit reconciliation;
+qualify public auto admission as one path; add provider OS budgets and the
+profile/auth/grant lifecycle; then interactive CLI/desktop and the full release
+matrix. Main, the installed application and default admission are not moved by
+this increment.
 Before making strict mode the default, reproduce and diagnose the preserved
-high-load no-model/no-key transient with bounded stress runs; a successful isolated
-replay is not evidence that the underlying reliability risk has disappeared.
+high-load no-model/no-key transient on a wider reliability matrix. Six successful
+bounded stress repetitions did not reproduce it and do not establish its cause.

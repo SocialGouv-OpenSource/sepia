@@ -79,3 +79,16 @@ func TestBootstrapLibraryUnionRejectsConflictingCopies(t *testing.T) {
 		root.Close()
 	}
 }
+
+func TestBootstrapAuthoritiesStayOutsideOvermounts(t *testing.T) {
+	for _, name := range []string{"/mnt", "/mnt/project", "/proc", "/proc/self", "/lib", "/lib/sepia", "/lib64/data", "/usr/lib", "/usr/lib/x86_64-linux-gnu/project", "/etc/ld.so.cache", "/etc/ld.so.preload", "relative", "/tmp/../usr/lib/data", "/tmp/bad\n"} {
+		if HostPathVisible(name) {
+			t.Errorf("shadowed or noncanonical authority accepted: %q", name)
+		}
+	}
+	for _, name := range []string{"/home/test/project", "/tmp/project", "/usr/library", "/mnt2/project", "/etc/ld.so.cache-backup"} {
+		if !HostPathVisible(name) {
+			t.Errorf("visible authority refused: %q", name)
+		}
+	}
+}

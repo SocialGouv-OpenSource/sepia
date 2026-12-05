@@ -364,3 +364,11 @@ it("model channel conservatively retains a settled producer whose iterator is st
 	assert.match(await f.exchange(request()), /"type":"end"/);
 	assert.equal(calls, 2);
 });
+
+it("model channel frame budget counts the complete encoded wire envelope",{timeout:5000},async t=>{
+ const cap=128,overhead=Buffer.byteLength(JSON.stringify({type:"event",event:""})+"\n");
+ const value="x".repeat(cap-overhead);
+ const good=await fixture(t,async function*(){yield value;},{frameBytes:cap});const out=await good.exchange(request());
+ assert.equal(Buffer.byteLength(out.split("\n")[0]+"\n"),cap);assert.match(out,/"type":"end"/);
+ const large=await fixture(t,async function*(){yield value+"x";},{frameBytes:cap});assert.match(await large.exchange(request()),/"code":"response"/);
+});

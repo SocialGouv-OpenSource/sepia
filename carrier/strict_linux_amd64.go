@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"sepia/carrier/bootstrap"
 	"sepia/carrier/capsule"
+	"sepia/carrier/delegation"
 	"sepia/carrier/immutable"
 	"sepia/carrier/instance"
-	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -74,7 +74,7 @@ func strictLaunch(args []string) int {
 	}
 	// The mount used by the bootstrap must not hide an authority or the project.
 	for _, name := range []string{data, project} {
-		if name == "/mnt" || strings.HasPrefix(name, "/mnt/") || strings.ContainsAny(name, "\x00\r\n") {
+		if !bootstrap.HostPathVisible(name) {
 			return refuse()
 		}
 	}
@@ -92,6 +92,8 @@ func strictLaunch(args []string) int {
 	if err != nil || len(raw) > 1<<20 {
 		return refuse()
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
 	var receipt strictIdentity
 	if json.Unmarshal(strictReceipt, &receipt) != nil || receipt.Size != int64(len(strictRuntime)) {
 		return refuse()
@@ -120,9 +122,11 @@ func strictLaunch(args []string) int {
 	if os.Getenv("SEPIA_LANGUAGE") == "fr" {
 		lang = "fr"
 	}
+	raw, err = delegation.Resolve(ctx, raw)
+	if err != nil {
+		return refuse()
+	}
 	packet := bootstrap.Packet{Data: data, Project: project, Language: lang, Args: args, Configuration: raw, InitSHA256: receipt.InitSHA256, InitSize: receipt.InitSize}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer cancel()
 	if bootstrap.Start(ctx, image, archive, packet, os.Stdin, os.Stdout, os.Stderr) != nil {
 		if ctx.Err() != nil {
 			return 130

@@ -11,9 +11,10 @@ export function workerConfiguration(models: readonly Model<Api>[], primary: stri
  if (!Array.isArray(models) || !models.length || models.length > 64) return bad();
  const seen = new Set<string>();
  const catalog = models.map((model: Model<Api>) => {
+  if (!model || typeof model !== "object") return bad();
   const reference = model.provider + "/" + model.id;
   if (!name(model.provider) || model.provider.includes("/") || !name(model.id) || !BROKER_APIS.includes(model.api) || seen.has(reference) ||
-   typeof model.name !== "string" || model.name.length > 256 || typeof model.reasoning !== "boolean" || !positive(model.contextWindow) || !positive(model.maxTokens) ||
+   typeof model.name !== "string" || model.name.length > 256 || typeof model.reasoning !== "boolean" || !positive(model.contextWindow) || !positive(model.maxTokens) || model.maxTokens > 1_000_000 ||
    !Array.isArray(model.input) || !model.input.length || model.input.length > 2 || model.input.some(value => value !== "text" && value !== "image")) return bad();
   seen.add(reference);
   const cost = { input: model.cost?.input, output: model.cost?.output, cacheRead: model.cost?.cacheRead, cacheWrite: model.cost?.cacheWrite };
