@@ -42,7 +42,7 @@ const LATEST_MTIME = 0o77777777777;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["supervisor/native-session.ts", "supervisor/session-controller.ts", "supervisor/cli-start.ts","supervisor/owned-model-channel.ts", "supervisor/worker-config.ts", "supervisor/model-channel.ts", "supervisor/provider-process.ts", "supervisor/provider-host.mjs", "supervisor/provider-events.mjs", "bin/broker-provider.mjs", "extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/remote-session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
+export const CARRIED = ["supervisor/public-start.ts", "supervisor/native-session.ts", "supervisor/session-controller.ts", "supervisor/cli-start.ts","supervisor/owned-model-channel.ts", "supervisor/worker-config.ts", "supervisor/model-channel.ts", "supervisor/provider-process.ts", "supervisor/provider-host.mjs", "supervisor/provider-events.mjs", "bin/broker-provider.mjs", "extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/remote-session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
 
 /**
  * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no

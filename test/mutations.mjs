@@ -1,3 +1,4 @@
+import { mutations as publicStartMutations } from "./mutations-public-start.mjs";
 import { mutations as startupControllerMutations } from "./mutations-startup-controller.mjs";
 import { mutations as provisionMutations } from "./mutations-provision.mjs";
 import { mutations as providerBrokerMutations } from "./mutations-provider-broker.mjs";
@@ -72,6 +73,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...publicStartMutations,
  ...startupControllerMutations,
  ...provisionMutations,
  ...providerBrokerMutations,

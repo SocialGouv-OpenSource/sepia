@@ -211,6 +211,17 @@ tasks:
       - env CGO_ENABLED=0 go build -C carrier -tags sepia_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
       - node scripts/elf.mjs static {{.CARRIER}}
 
+  standalone:strict:
+    desc: Build the authenticated strict launcher with an explicitly supplied static BWRAP; no runtime or helper is selected from PATH at startup
+    deps: [payload]
+    requires:
+      vars: [BWRAP]
+    cmds:
+      - node scripts/strict-package.mjs {{.PAYLOAD_TREE}} {{shellQuote .BWRAP}}
+      - mkdir -p {{.STANDALONE_DIR}}
+      - env CGO_ENABLED=0 go build -C carrier -tags sepia_payload,sepia_strict -trimpath -ldflags '-s -w' -o {{.STANDALONE_DIR}}/sepia-strict .
+      - node scripts/elf.mjs static {{.STANDALONE_DIR}}/sepia-strict
+
   check:standalone:
     desc: Everything `check` runs, with the standalone binary as the pi under test, where the pi this checkout pins cannot be started - the binary is verified only after this (long, and it builds the payload)
     deps: [standalone]

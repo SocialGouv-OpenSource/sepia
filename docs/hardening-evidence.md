@@ -932,3 +932,103 @@ dynamic profile/auth/grant integration retain the limits described in
 `product-provisioning.md`. No browser/desktop smoke, full release gate, paid-provider
 test, installation, main merge or push is credited. GLM 5.4 cumulative review and
 the retrospective remain deferred by Jo; R1 stays inactive.
+
+
+## Automatic public strict bootstrap (2026-12-05)
+
+The opt-in `standalone:strict` carrier now owns public dispatch before historical
+startup. Its embedded helper/runtime/receipt are authenticated and sealed, then a
+private user/mount/PID bootstrap expands a bounded tmpfs, refreshes procfs, makes
+the runtime read-only and starts the fixed host entry. Explicit private deployment
+settings select projects, an existing cgroup delegation and a stored Sepia API key.
+The real CLI JSON/resume and GUI catalog use the persistent controller and SDK
+broker. This is automatic controller construction for configured strict deployments,
+not a default-mode switch, automatic system service or user installation. See
+[public-sandbox.md](public-sandbox.md) for the exact activation and limits.
+
+Qualification artifacts live under `.scratch/hardening/runtime-closure`:
+
+- `public-qualified-v3`: **exit 0, 79.755 s, 672 source files unchanged**. Go
+  bootstrap/carrier/capsule/runtime-pack tests, TypeScript, **40 unit/source tests**,
+  complete offline strict build and actual public E2E all pass. The E2E (17.010 s,
+  no skip) checks CLI completion/resume with exact prompts at the synthetic SDK
+  endpoint, durable session prefixes, selected workspace import, GUI catalog/RPC,
+  rejection of a second worker without revoking the first, cleanup and absence of
+  the synthetic credential in public output. Ambient `NODE_OPTIONS` and `PATH`
+  are deliberately unusable.
+- Native witnesses check authenticated inode identities for all five loader roots,
+  read-only runtime/archive, usable Node `execPath` and child execution, private
+  procfs, fixed environment, closed helper descriptor and owner cancellation.
+  Incomplete capsules (missing dependency roots or the whole loader closure)
+  refuse; conflicting authenticated libraries refuse. The fixture's inode bound
+  now uses its actual archive entry count.
+- **129/129 distinct affected mutants killed, including 37 new ones; 5686
+  unique anchors.** Mutation accounting and the final probe receipt are indexed
+  in `public-evidence.json`. `public-final-probes-v1` passed in **13.631 s**,
+  checking the final native witnesses (cache/preload opens fail with EROFS), types,
+  public unit tests and anchor census; its 672 source files stayed unchanged. The fixture for absent library roots was corrected after
+  mutant 32 survived: it had retained empty root directories, allowing broad
+  mounts to mask the weakened narrow-root branch. With those roots actually absent,
+  the production skip-missing-root mutant fails the named negative test.
+
+Failures remain part of the evidence. Initial null configuration acceptance was
+fixed. Anonymous memfd rebinding across user namespaces was refused, so the sealed
+archive is copied inside the private bounded tmpfs before its read-only remount.
+The controller could not exec `/proc/self/fd/...` with inherited procfs; a procfs
+for the new PID namespace fixes that. Directly invoking ld-linux made Node report
+the loader as `process.execPath`; direct Node execution against the authenticated
+library mounts fixes provider children. A test-copy-only synthetic controller
+diagnostic was never credited as qualification.
+
+`public-qualified-v1` built and passed units, but its first CLI received no selected
+model/API key under very high shared host load. `public-qualified-replay-v1` passed
+with the byte-identical binary (16.733 s); the failure is retained, not counted as
+a pass or hidden by a speculative model change. Load/reliability qualification
+remains a prerequisite for a default rollout. `public-qualified-v2` caught a real
+inode-budget regression introduced by the broader library union: tmpfs hard links
+consume its inode allowance too. Reserving `3*Entries+32` covers archive entries
+plus the two possible union placements per member; the exact-count native witness
+and a production mutation exercise this bound. The final v3 run is green.
+
+### GLM review and local retrospective
+
+Claude Code 2.1.282 routed to the configured Z.ai endpoint and actually served
+**glm-5.4**, confirmed in returned model metadata. The reviewer had no tools, no
+personal filesystem mounts, no hooks/MCP, a disposable HOME and no session
+persistence. Only selected Sepia source/test text was supplied. These are static
+independent reviews; all execution evidence was obtained separately by the author.
+No primary remote gate or cumulative review of the entire hardening series is
+claimed. R1's previously filtered command-journal review was not retried/rerouted.
+
+- `glm-public-final` (124.798 s): zero high, two medium reports. Missing archive
+  roots leaving host libraries reachable was reproduced by an incomplete capsule
+  printing `HOST_LIBRARY_FALLBACK`, then fixed by an authenticated union mounted
+  over every supported root. The conditional CLI flag-adjacency claim was refuted
+  by the parser contract and exact-prompt real public CLI/resume test.
+- `glm-public-bounded` (34.816 s): zero high. The symlink claim was refuted by
+  `runtime-pack` resolving input symlinks and the capsule refusing link members.
+  The compiled-in default-path concern was confirmed: the actual loader also lists
+  `/lib` and `/usr/lib`. Both are now covered; packaging executes bounded diagnostics
+  of the digest-matching trusted loader with an empty environment and refuses any
+  unsupported default path. A wholly empty library closure was added to the test.
+- `glm-public-closure` (62.631 s): the single extra bounded reread after those
+  production fixes, **no high or critical regression**, no further product fix.
+  Its informational cache/preload read-only probe and mount-target prerequisite
+  were incorporated into tests/documentation. Review scope excludes worker-policy,
+  provider OS-budget and OAuth/profile lifecycles.
+
+Earlier review attempts (startup-r1/public-r1/public-r2) timed out or exhausted the
+output budget in thinking mode; none is credited as a review. Disabling that
+non-converging mode yielded actual reports. Requested effort was low on the served
+GLM route; this does not stand in for the repository's full high-effort release gate.
+Three local review dispositions are journaled separately; model usage is kept in
+the transport artifacts, not invented as subagent-token telemetry.
+
+The practical lessons are now executable: an authenticated archive alone does not
+close host loader lookup; enumerate the actual loader defaults and mask each root.
+Exercise namespace/proc and interpreter identity through the real public binary,
+not only helper doubles. Use the actual archive budget in a fixture, and remove
+missing directories rather than retaining empty ones. Preserve failed controls and
+review transport failures so a later rollout cannot mistake a component pass for
+cumulative/default-production qualification. The broader hardening retrospective
+and cumulative GLM audit remain open alongside the release-wide gates.

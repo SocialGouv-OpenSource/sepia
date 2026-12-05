@@ -1,30 +1,40 @@
 # Product sandbox admission and native bootstrap
 
-This increment is not an enabled product sandbox. `SEPIA_SANDBOX=required` makes
-real carrier, desktop and GUI startup refuse with `SEPIA_SANDBOX_UNAVAILABLE`.
-There is no qualified product runtime to admit yet. Only an absent variable selects
-the existing runtime; every other value, including an empty value, is refused with
-`SEPIA_SANDBOX_SELECTION`. Neither a caller-supplied path nor a worker's claim can
-satisfy admission. Unsetting this variable uses the historical runtime and does not
-provide system isolation.
+The dedicated `standalone:strict` build now carries an authenticated public
+bootstrap. With `SEPIA_SANDBOX=required`, that binary dispatches directly to the
+native bootstrap before legacy parsing, extraction, defaults or GUI reuse. It
+supports bounded print/JSON CLI sessions and `self gui` on explicitly provisioned
+projects. It never falls back to historical startup after a strict failure.
 
-## Product entry points
+Ordinary builds, the desktop shortcut and direct GUI-server startup still refuse
+`required`; an absent variable retains their historical behavior. Empty or other
+values remain invalid. This increment does not silently change existing users'
+mode, install a release, enable interactive terminals or reuse an existing GUI.
+See [Public strict deployment](public-sandbox.md) for the build and deployment
+contract and the remaining product gates.
 
-The carrier checks admission before parsing, management commands, store extraction,
-agent defaults or interface locks. Thus `self launch` cannot reuse an existing
-historical GUI under a required selection. The desktop checks before looking for
-its sibling carrier, reading state or contacting an existing interface. This also
-refuses management/help commands while the variable is present.
+## Authenticated host bootstrap
 
-The GUI command checks before validating launcher paths; `startGui` also checks
-before generating credentials, making state directories or opening a listener.
-A worker environment may require isolation but cannot cancel the host's selection.
-No HTTP field enables or downgrades this policy. The choice governs this startup;
-it does not retrofit or shut down an already running historical interface.
+The carrier embeds the complete capsule, its build-produced identity and the
+static bootstrap image. It snapshots and seals their bytes before starting a
+private user/mount/PID namespace. There is no runtime-path, receipt-path or helper
+selection in environment variables, CLI arguments or HTTP fields. The private
+host packet and separate owner lifetime pipe are bounded and closed on exec.
 
-Future strict admission must dispatch separately to the native owner before legacy
-startup effects. Making this refusal return success and falling through to the
-existing startup path would not activate confinement.
+The bootstrap creates its own procfs, expands the verified archive into a bounded
+private tmpfs, copies the sealed archive backing there, and remounts it read-only.
+It builds a union of authenticated library files (different bytes at a colliding
+relative name are refused), covers every host library search root with that union,
+including absent capsule roots and aliased host directories, and masks
+existing loader cache/preload files. Node is executed directly so `process.execPath`
+continues to identify Node in provider subprocesses. Invoking ld-linux as the main
+executable would break that identity even though the first Node process runs.
+
+The fixed host entry constructs the prepared controller, model broker and public
+worker configuration from private administrator deployment settings. It launches
+only through that controller. The host intentionally retains provider and storage
+authority; the independently confined worker receives only its projected workspace,
+read-only runtime/transcripts, public settings and scoped broker sockets.
 
 ## Immutable native image
 
@@ -77,26 +87,18 @@ The complete-capsule CLI/GUI fixture combines the sealed native init, read-only
 runtime, fixed filter, native owner and SDK broker against local synthetic HTTP.
 It now calls the shared native product controller with permanent catalog
 reservations and a private persistent workspace backed by an actively bounded
-tmpfs. The fixture still supplies the trusted artifact receipt, public settings
-and explicit test cgroup. Public startup dispatch is not enabled. See
+tmpfs. The original fixture supplies the artifact receipt and test cgroup; the public
+fixture uses the binary’s embedded receipt and private deployment configuration. The strict build now also exercises public startup dispatch. See
 `product-provisioning.md` for the reservation and publication contracts.
 
-Before admitting a real product session, provide and qualify:
-
-1. An immutable runtime closure, including the prepared mount launcher, Node,
-   loaders/libraries and approved tools. A checked path and store flock alone do
-   not prevent same-uid byte replacement.
-2. A stable private filesystem, authorized workspace projection, generated worker
-   agent configuration, minimal devices/proc and a fully qualified final FD set.
-3. Enforced memory, process and CPU resource budgets before the first worker.
-   A cgroup namespace is not a resource budget.
-4. Host-owned credentials and a real bounded model broker, including classifier
-   and granted child paths, cancellation and settlement.
-5. Host/guest transcript mapping and opaque session/fork identities in the actual
-   GUI owner, preserving ownership until verified native cleanup. RPC stdout and
-   a UI child-exit event do not certify cleanup.
-6. Interactive terminal and supported-distribution qualification, then the release
-   gate. R1 replay/admission remains separately blocked and is not retried here.
+The opt-in public deployment now includes the immutable closure, read-only host
+and worker runtime, persistent quota slots, explicit workspace projection, native
+worker budgets, the SDK broker and shared CLI/GUI transcript catalog. Qualification
+and deployment limits are detailed in [public-sandbox.md](public-sandbox.md).
+Remaining release-wide work is automatic service/cgroup provisioning, interactive
+CLI and desktop admission, dynamic classifier/profile/granted-child lifecycles,
+provider OS budgets, recovery/apply UX, supported distributions and the full release
+gate. R1 replay/admission remains separately blocked and is not retried here.
 
 Sources: [Linux executable memfd policy](https://docs.kernel.org/userspace-api/mfd_noexec.html),
 [Linux seccomp filter contract](https://docs.kernel.org/userspace-api/seccomp_filter.html).

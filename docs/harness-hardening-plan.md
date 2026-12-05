@@ -214,9 +214,33 @@ The product controller is now used by `startGui({controller})` and the bounded
 `startControllerCLI` entry, through a packaged native helper with private control
 and owner-lifetime descriptors. The prepared catalog populates the GUI at startup
 and maps CLI/GUI transcripts through the same persistent slots. This is host API
-integration, not automatic stock-carrier activation; strict admission stays closed.
-Next: authenticate and provision the public bootstrap, surface capacity/busy/recovery
-states in product flows, finish provider OS budgets and profile/auth/grant lifecycle,
-then qualify interactive CLI and the full release gate. GLM 5.4 cumulative review
-and the retrospective remain deferred to this evening by Jo; no independent review
-or R1 result is claimed by this implementation lot.
+integration at commit `1396b06`; automatic stock-carrier activation was still
+closed at that point. The subsequent public-bootstrap increment below supersedes
+that startup limit. Capacity/busy/recovery UX, provider OS budgets, profile/auth/
+grant lifecycle, interactive CLI and the full release gate remain open; the scoped
+GLM review below does not constitute a cumulative hardening audit or an R1 result.
+
+
+### Opt-in automatic public bootstrap (2026-12-05)
+
+`task standalone:strict` embeds the runtime, static bootstrap and receipt. With
+`SEPIA_SANDBOX=required`, that binary automatically enters the authenticated host
+runtime and prepares the controller for bounded print/JSON CLI or `self gui`.
+Private `sandbox.json` selects an existing cgroup delegation, finite projects and
+one API credential from Sepia's own store. See [public-sandbox.md](public-sandbox.md)
+for the deployment contract. The ordinary binary and desktop shortcut remain
+outside this opt-in activation; no user installation or service was changed.
+
+GLM 5.4 was actually served through Claude Code/Z.ai for a bootstrap review and bounded
+library-closure rereads. Its confirmed loader fallback findings were fixed
+and the two conditional CLI/symlink claims were checked against their producers.
+This is a scoped review, not the previously requested cumulative review of all
+hardening since `c03f478`; that broader review remains open. The local retrospective
+and review limits are recorded in [hardening-evidence.md](hardening-evidence.md).
+R1 stays inactive. Next are deployment/cgroup setup, capacity/busy/recovery UX,
+provider OS budgets and profile/auth/grant lifecycle, then interactive CLI/desktop,
+cumulative review and the full release gate.
+
+Before making strict mode the default, reproduce and diagnose the preserved
+high-load no-model/no-key transient with bounded stress runs; a successful isolated
+replay is not evidence that the underlying reliability risk has disappeared.

@@ -4,3 +4,8 @@ node_modules/
 .devbox/
 *.log
 carrier/payload/
+
+# Authenticated strict build outputs (embedded only in release binaries).
+/carrier/payload/strict-runtime.tar
+/carrier/payload/strict-receipt.json
+/carrier/payload/public-bootstrap

@@ -54,6 +54,9 @@ func whatStarts(chosen Selection) string {
 }
 
 func main() {
+	if os.Getenv("SEPIA_SANDBOX") == "required" && strictAvailable {
+		os.Exit(strictLaunch(os.Args[1:]))
+	}
 	if err := instance.SandboxAdmission(os.LookupEnv("SEPIA_SANDBOX")); err != nil {
 		stop(78, err.Error())
 	}

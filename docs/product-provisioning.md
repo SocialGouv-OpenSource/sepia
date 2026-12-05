@@ -2,8 +2,9 @@
 
 `carrier/product.Run` composes the native owner for a trusted host controller.
 Prepared host APIs now connect real CLI and GUI RPC startup and the GUI catalog
-to this implementation. The stock carrier does not bootstrap this authority:
-`SEPIA_SANDBOX=required` still refuses public carrier/desktop/server startup.
+to this implementation. The dedicated strict carrier build now bootstraps this authority from embedded
+artifacts and private deployment settings; see `public-sandbox.md`. Ordinary
+carrier/desktop/direct-server startup still refuses `required`.
 No historical session directory is silently migrated.
 
 ## Global admission
@@ -74,13 +75,12 @@ through workspace publication. The host supplies the trusted artifact receipt,
 public configuration, broker and delegated cgroup; arbitrary CLI or HTTP input
 cannot become such an authority. Tests use synthetic settings and credentials.
 
-Before automatic public activation, finish authenticated deployment/bootstrap,
-concurrent project-session and fork workspace policy, permission/profile/grant projection,
+Before automatic public activation, finish concurrent project-session and fork workspace policy, permission/profile/grant projection,
 provider native OS budgets and credential refresh, supported interactive/platform
 qualification and the full release gate. The provider tests use the pinned SDK
 against synthetic local HTTP. No personal account call or independent GLM review
-is credited. GLM 5.4 review and retrospective remain deferred to allowance return
-this evening by the operator's decision; R1 stays inactive.
+is credited. GLM 5.4 review is now requested immediately by the operator; completed verdicts
+and failed transport attempts are distinguished in the evidence log. R1 stays inactive.
 
 
 ## Prepared host startup and the GUI catalog
@@ -118,9 +118,9 @@ Prepared GUI sessions currently reject private projects, unprepared projects,
 dynamic profiles/grants/provider changes and transcript deletion/measurement. The
 prepared public model configuration and host broker define their authority. The
 ordinary GUI path remains compatible when no controller is supplied. The packaged
-helper and exported host APIs are available, but the stock carrier does not yet
-bootstrap this authority automatically: `SEPIA_SANDBOX=required` still refuses.
-Interactive CLI, authenticated deployment/bootstrap, provider OS budgets and the
+helper and exported host APIs are available, and the strict carrier bootstraps them automatically for configured projects.
+Ordinary builds and direct server/desktop admission still refuse `required`.
+Interactive CLI, automatic cgroup provisioning, provider OS budgets and the
 full profile/auth lifecycle remain activation gates. Persistent quotas still bound
 logical content and entries, not physical filesystem allocation; workspaces are
 checkpointed at shutdown, not continuously journaled.
