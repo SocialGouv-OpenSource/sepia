@@ -3581,6 +3581,18 @@ recreating them before retry; a non-nil Worker owns its cleanup. Live cgroup tes
 require a disposable explicit delegation and otherwise skip. None of this enables
 strict product admission, supplies a complete immutable runtime or clears R1.
 
+## Runtime capsule component — 2026-12-05
+
+`carrier/capsule` authenticates a sealed non-executable archive and expands only
+bounded USTAR files/directories into a private destination. FD duplication is
+nonblocking, physical tar headers/padding/termination are checked, and the static
+amd64 bootstrap's program headers are parsed without touching ELF sections.
+See `docs/runtime-closure.md` for ceilings, ownership and publication contracts.
+This component is not wired into native init or product sessions; a readonly
+mount, complete runtime closure and real CLI/GUI/broker activation remain pending.
+The signed hardening baseline was merged locally with the operator's explicit
+GLM 5.4 review/retrospective deferral. No push or installation was performed.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

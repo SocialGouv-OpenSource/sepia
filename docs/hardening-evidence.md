@@ -646,3 +646,46 @@ The real provider test and deferred independent review are not credited here.
 R1 is not marked reviewed; its journal remains inactive. Strict sandbox mode
 still refuses product startup. The complete runtime capsule, read-only mount,
 product quota provisioning and real CLI/GUI/broker wiring remain outstanding.
+
+
+## Sealed capsule component — 2026-12-05
+
+The new `carrier/capsule` package is a standalone internal component; no native
+init or product entry point imports it. It authenticates a sealed archive and
+expands a bounded physical USTAR grammar into private output. The required
+bootstrap is structurally checked with a bounded ELF program-header reader.
+It does not publish an immutable mount or prove the complete runtime closure.
+
+Two static Astra reviews of drafts found no High/Critical, but identified FD
+blocking, physical tar termination/metadata/padding issues, insufficient ELF
+qualification and unneeded section decompression, plus test-oracle shortcomings.
+The requested route was gpt-6.2-astra/high; served-model metadata was unavailable.
+Reports: `runtime-closure/sepia-capsule-draft-review.md` and
+`runtime-closure/sepia-capsule-corrected-review.md`. The final fixes after the second
+report were checked by the author; there was no third independent review. GLM
+review remains deferred and must include this component.
+
+The stub was seen red on successful admission/expansion. The original draft was
+then seen red on the inherited FIFO (helper killed at its own three-second
+deadline), missing terminators, hidden PAX headers, padding, unloadable/misaligned
+segments and section-metadata handling. The corrected copy passed. Helpers use
+explicit minimal environments; only synthetic files in the confined test tree
+were read. No full parent environment was passed to the FIFO helper in any run.
+Section metadata is now never read, rather than decompressed in a memory probe.
+
+Final tests and type checking passed. All 5399 aggregate mutation anchors occur
+exactly once. The first campaign killed 26 of 29 capsule mutations; three mutants
+failed to compile because removing a check left an unused Go variable, so those
+results were not credited. Corrected mutants remained executable and all three
+were killed on retry. The union is 29/29 with identical product/test source bytes,
+recorded by name and log digest in `runtime-closure/capsule-mutation-union.json`.
+Every frozen source hash remained unchanged. No coverage or parallel heavy run
+was used. One unit wrapper failed before tests because its working directory was
+unset; the corrected absolute working directory ran the same snapshot.
+
+Stage receipts: `capsule-{stub,draft-red,green}-v1-receipt.json`,
+`capsule-final-v1-receipt.json` and `capsule-final-v2-receipt.json` below
+`.scratch/hardening/runtime-closure/`. ELF fixtures have fixed bytes and are not
+executed. Kernel-seal fixtures check the effective bits independently. This lot
+has no complete capsule build, native read-only-mount test, provider test, product
+activation, new standalone/desktop rebuild or full release-gate claim.

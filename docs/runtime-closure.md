@@ -98,3 +98,50 @@ An isolated build experiment produced a static bubblewrap 0.13.1 with libcap 2.7
 It is not a packaged runtime capsule or an activation gate. The persistent offline
 build recipe, complete immutable loader/library/tool closure, bounded private
 filesystem, real broker and CLI/GUI host/guest session mapping remain outstanding.
+
+
+## Sealed archive component
+
+`carrier/capsule` provides an internal Linux amd64 archive boundary, not the
+complete runtime or a product launcher. Snapshot copies a regular input into a
+non-executable memfd, seals its content, length and executable mode, then compares
+SHA-256 against a digest supplied by the trusted controller. ReadSealed duplicates
+an inherited FD atomically before inspecting it; an unexpected FIFO cannot block
+admission. Borrowed FDs remain owned by their caller. Archive.Close and separately
+owned read-only Descriptor references have distinct lifetimes.
+
+Limits bound physical archive bytes to 2 GiB, logical file bytes to 1 GiB, entries
+to 65536 and path depth to 64; callers supply smaller positive budgets as needed.
+These are API ceilings, not product defaults. Preparation and memfd pages consume
+controller resources; a worker cgroup does not retroactively bound them.
+
+The archive grammar is USTAR regular files and explicit directories only. Parents
+must precede children, names must be canonical, and duplicate names, links, special
+files, privileged or writable modes, auxiliary PAX/GNU headers, nonzero padding,
+and incomplete terminators are rejected. The writer must fail on names that USTAR
+cannot represent; there is no extended-format fallback. File modes are 0444 or
+0555, directory modes 0555. Ownership and timestamps in source headers are not
+restored. Every physical header is checked before the general tar reader sees it.
+
+The required `libexec/bwrap` member is at most 16 MiB. Its ELF64 little-endian
+amd64 ET_EXEC header and at most 1024 program headers are read directly within the
+member. PT_INTERP and PT_DYNAMIC are refused; file/memory extents and segment
+alignment are checked, and the entry must lie in file-backed executable PT_LOAD
+bytes. Section tables are neither read nor decompressed. This structural check is
+not a bwrap identity or behavior attestation: the controller must authorize the
+digest of a separately qualified build, and the kernel remains the execution
+validator. The fixed ELF fixtures in tests are never executed.
+
+Expand writes each held member into an empty private 0700 root owned by the caller,
+with normalized modes and synchronized regular files. The controller must keep
+that root and mount topology private and stable. A failure can leave partial
+private output; there is no publication or implicit rollback. **The caller must
+mount the finished private filesystem read-only before starting any worker.**
+Files with 0444/0555 modes alone are not immutable against their owner.
+
+This component is not imported by the native init or CLI/GUI. The persistent
+static-launcher build recipe, loader/library/tool closure, read-only mount,
+filesystem quotas and product broker/session binding are still outstanding.
+The two static Astra draft reviews and executed regression/mutation evidence are
+kept under `.scratch/hardening/runtime-closure/`; the deferred GLM review remains
+separate. No R1 review result or product activation follows from this component.
