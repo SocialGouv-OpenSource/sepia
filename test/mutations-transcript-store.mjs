@@ -341,7 +341,7 @@ export const mutations = [
   },
   {
     "name": "S1 persistence leaves persistent mount writable",
-    "file": "test/fixtures/capsule-session/main.go",
+    "file": "carrier/product/session_linux_amd64.go",
     "find": "\"--ro-bind-fd\", \"3\", \"/session\"",
     "replace": "\"--bind-fd\", \"3\", \"/session\"",
     "expect": "complete immutable runtime runs real CLI sessions and resumes their private transcript through the broker",
@@ -351,7 +351,7 @@ export const mutations = [
   },
   {
     "name": "S1 persistence omits writer transport",
-    "file": "test/fixtures/capsule-session/main.go",
+    "file": "carrier/product/session_linux_amd64.go",
     "find": "\"--setenv\", \"SEPIA_SESSION_STORAGE\", \"broker\",",
     "replace": "",
     "expect": "complete immutable runtime runs real CLI sessions and resumes their private transcript through the broker",

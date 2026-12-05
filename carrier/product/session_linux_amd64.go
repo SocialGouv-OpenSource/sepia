@@ -1,0 +1,168 @@
+//go:build linux && amd64
+
+// Package product composes the qualified native boundaries for a trusted host
+// controller. Strict public admission remains closed until the platform and
+// provider resource gates are qualified; this is not a worker-controlled API.
+package product
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"sepia/carrier/capsule"
+	"sepia/carrier/immutable"
+	"sepia/carrier/resource"
+	"sepia/carrier/sessiond"
+	"sepia/carrier/transcriptstore"
+	"sepia/carrier/workerpolicy"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Spec contains only host-held authorities. Settings/config are generated public
+// bytes, never credential files. Source/Selection are an explicit projection,
+// and Broker is an owned private endpoint directory. The caller retains these
+// descriptors and the sealed runtime for the complete synchronous Run lifetime.
+type Spec struct {
+	Vault                                          *sessiond.Vault
+	ID                                             string
+	Runtime                                        *capsule.Archive
+	InitImage                                      *immutable.Executable
+	Parent, Source, Settings, Broker, BrokerConfig *os.File
+	Selection                                      []string
+	Args                                           []string
+	Language                                       string
+	Stdin, Stdout, Stderr                          *os.File
+	Limit                                          time.Duration
+}
+
+// Run holds the global reservation, per-session lease and persistence authority
+// through verified native reap, resource cleanup and workspace publication.
+// A failure is never downgraded to the historical, unconfined launcher.
+func Run(ctx context.Context, spec Spec) (result error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !validSpec(spec) {
+		return sessiond.ErrUnsafe
+	}
+	spec.Args = append([]string{}, spec.Args...)
+	spec.Selection = append([]string{}, spec.Selection...)
+	budget, err := resource.New(spec.Parent, "product-"+spec.ID, resource.Limits{MemoryBytes: 768 << 20, Pids: 256, CPUQuotaMicros: 200000})
+	if err != nil {
+		if budget != nil {
+			err = errors.Join(err, budget.Close())
+		}
+		return err
+	}
+	defer func() { result = errors.Join(result, budget.Close()) }()
+	lease, err := spec.Vault.Acquire(spec.ID)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, lease.Close()) }()
+	data, err := lease.Data()
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	storage, err := lease.OpenStorage()
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, storage.Close()) }()
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: fmt.Sprintf("/proc/self/fd/%d/session.sock", spec.Broker.Fd()), Net: "unix"})
+	if err != nil {
+		return err
+	}
+	persistence, err := transcriptstore.Serve(storage, listener, 65536, 30*time.Second)
+	if err != nil {
+		listener.Close()
+		return err
+	}
+	defer func() { result = errors.Join(result, persistence.Close()) }()
+
+	filter, write, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer filter.Close()
+	if _, err = write.Write(workerpolicy.Filter()); err != nil {
+		write.Close()
+		return err
+	}
+	if err = write.Close(); err != nil {
+		return err
+	}
+	working, err := lease.PrepareWorkspace(spec.Source, spec.Selection)
+	if err != nil {
+		return err
+	}
+	workspace, err := working.Seed()
+	if err != nil {
+		return err
+	}
+	defer workspace.Close()
+	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--ro-bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", spec.Language, "--setenv", "SEPIA_SESSION_STORAGE", "broker", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
+	files := []*os.File{data, filter, spec.Settings, workspace, spec.Broker}
+	if config := spec.BrokerConfig; config != nil {
+		files = append(files, config)
+		trailer := args[len(args)-5:]
+		mounted := append([]string{}, args[:len(args)-5]...)
+		mounted = append(mounted, "--ro-bind-data", "8", "/agent/sepia/broker.json")
+		args = append(mounted, trailer...)
+	}
+	args = append(args, spec.Args...)
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Workspace: working, WorkspaceIndex: 3, Storage: persistence, Runtime: spec.Runtime, RuntimeBytes: 512 << 20, InitImage: spec.InitImage, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: spec.Stdin, Stdout: spec.Stdout, Stderr: spec.Stderr, Limit: spec.Limit})
+	if err != nil {
+		if worker != nil {
+			err = errors.Join(err, worker.RetryCleanup())
+		}
+		return err
+	}
+	exit, err := worker.Wait(context.Background())
+	if err != nil {
+		return err
+	}
+	if exit.Err != nil {
+		return exit.Err
+	}
+	if exit.Code != 0 && !exit.Stopped {
+		return fmt.Errorf("capsule session exit %d", exit.Code)
+	}
+	return nil
+}
+
+func validSpec(s Spec) bool {
+	if s.Vault == nil || s.Runtime == nil || s.InitImage == nil || s.Parent == nil || s.Source == nil || s.Settings == nil || s.Broker == nil || (s.Language != "en" && s.Language != "fr") || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Args) > 128 {
+		return false
+	}
+	total := 0
+	for _, word := range s.Args {
+		total += len(word)
+		if strings.ContainsRune(word, 0) || total > 1<<20 {
+			return false
+		}
+	}
+	for _, f := range []*os.File{s.Settings, s.BrokerConfig} {
+		if f == nil {
+			continue
+		}
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > 1<<20 {
+			return false
+		}
+	}
+	source, err := s.Source.Stat()
+	if err != nil || !source.IsDir() {
+		return false
+	}
+	broker, err := s.Broker.Stat()
+	if err != nil || broker.Mode() != os.ModeDir|0700 || broker.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
+		return false
+	}
+	return true
+}

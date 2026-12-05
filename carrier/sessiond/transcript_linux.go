@@ -29,11 +29,13 @@ const pathOnly = 0x200000 // Linux O_PATH: inspect before opening a possible dev
 // Neither flock nor Close revokes an already exported directory descriptor/mount.
 // This is not a process supervisor, generation fence or command journal.
 type TranscriptLease struct {
-	mu      sync.Mutex
-	data    *os.File
-	lock    *os.File
-	control *os.Root
-	running bool
+	mu        sync.Mutex
+	data      *os.File
+	lock      *os.File
+	control   *os.Root
+	running   bool
+	provision *ProvisionLimits
+	workspace *WorkspaceRun
 }
 
 // OpenTranscript opens one controller-chosen identity (not a transcript header).
@@ -259,7 +261,7 @@ func (l *TranscriptLease) closeLocked() error {
 	if l.running {
 		return ErrBusy
 	}
-	err := errors.Join(l.data.Close(), l.lock.Close(), l.control.Close())
+	err := errors.Join(l.workspace.close(), l.data.Close(), l.lock.Close(), l.control.Close())
 	l.data, l.lock = nil, nil
 	return err
 }

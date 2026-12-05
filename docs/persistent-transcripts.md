@@ -83,8 +83,9 @@ sync failure, malformed requests, cancellation/closure and dirty reservation.
 Mutations include making the persistent mount writable and omitting the writer
 transport; neither is allowed to pass the real CLI test.
 
-This is not yet a production CLI/GUI dispatcher. The fixture's project is still a
-disposable RW directory. An additional fixture now uses the real provider SDK
-against local synthetic HTTP. Product aggregate quotas, workspace apply semantics,
-profile/auth binding and interactive terminal handling are not inferred from it. The GLM 5.4 review
-and retrospective remain explicitly deferred to this evening.
+The fixture now uses the shared native controller, permanent global content/entry
+reservations and a persistent private workspace backed by a bounded active tmpfs;
+see `product-provisioning.md`. It still is not the public CLI/GUI startup dispatcher.
+The real provider SDK is exercised against local synthetic HTTP. Workspace apply,
+profile/auth binding and interactive terminal handling are not inferred from it.
+The GLM 5.4 review and retrospective remain deferred by operator decision.

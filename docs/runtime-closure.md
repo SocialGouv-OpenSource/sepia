@@ -223,16 +223,17 @@ Earlier cases use a synthetic adapter; the added generated-config case runs the
 real pinned SDK through the trusted subprocess against local synthetic HTTP.
 The session view is read-only and writes use the supervised content-quota backend
 in [persistent transcripts](persistent-transcripts.md). The host/guest mapping is
-qualified through CLI and real GUI fork/resume. The project remains a private
-disposable RW fixture directory without persistent workspace quotas.
+qualified through CLI and real GUI fork/resume. The project now uses a bounded private tmpfs and persistent generation publication
+through the shared native controller. Global content/entry reservations include
+its staging overhead; see [product provisioning](product-provisioning.md).
 
 The helper reports resource/lease cleanup failures and is not a product entrypoint.
 No browser rendering, interactive terminal, live account, OAuth refresh or dynamic
 classifier/child-profile qualification is inferred. Strict admission still refuses
 instead of falling back to an unconfined worker.
 
-Next product work: package the authorized capsule and licenses, provision the
-bounded durable catalog and workspace persistence, then install the native product
+Next product work: package the authorized capsule and licenses, connect the
+provisioned durable catalog to the actual CLI/GUI catalog and install the native product
 dispatcher using the generated catalog, session mapping and provider adapter.
 Provider work needs native OS budgets and the trusted auth/profile/grant lifecycle.
 The SDK's stream/result completion alone never releases a broker slot: the adapter

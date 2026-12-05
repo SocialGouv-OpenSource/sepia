@@ -181,15 +181,22 @@ Native provider close establishes local settlement; owner death, suspension and
 cancellation have explicit tests. These are qualified components, not completed
 S1/S2/R1/R2 exit gates or enabled product startup.
 
+Global content/entry reservations, private workspace generations and the shared
+native controller are now implemented; see `product-provisioning.md`. Real CLI/GUI
+capsule scenarios exercise this controller, including kernel ENOSPC and refused
+workspace publication. These tests do not activate the public startup selector.
+
 Continue in this order:
 
-1. Provision the private durable catalog and aggregate admission budgets, including
-   staging overhead and explicit recovery of dirty leases; qualify ENOSPC and
-   restart. Content budgets must not be presented as filesystem block quotas.
-2. Finish authorized workspace persistence/apply, then the native dispatcher that
-   binds real CLI/GUI startup to immutable capsule, configuration, session mapping,
-   worker budgets and cleanup ownership. Keep strict admission closed until this
-   path replaces all legacy startup side effects under the required selector.
+1. Package/authenticate the product runtime and controller; route actual public
+   CLI/GUI startup through separate strict dispatch before historical side effects.
+   Bind the GUI catalog to provisioned slots, including concurrent sessions, fork
+   workspace identity and explicit dirty-state reconciliation. Keep admission
+   closed until the complete path is qualified.
+2. Add authorized workspace apply/conflict handling and the permission-rule
+   projection compiler. Persisted snapshot budgets are logical content/entry
+   limits, not host filesystem block reservations. Qualify persistent-disk ENOSPC
+   and crash/power-loss points separately from the demonstrated tmpfs ENOSPC.
 3. Bind provider work to native OS budgets and trusted credential resolution/
    refresh. Carry profile, reasoning, classifier and granted-child changes through
    scope regeneration/revocation. The current model wire protocol has only model,

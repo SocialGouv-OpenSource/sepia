@@ -75,8 +75,11 @@ line discipline/settings; FIONBIO changes the descriptor’s nonblocking mode.
 
 The complete-capsule CLI/GUI fixture combines the sealed native init, read-only
 runtime, fixed filter, native owner and SDK broker against local synthetic HTTP.
-It still uses disposable workspace bindings and an explicitly prepared test
-cgroup. It is not the product dispatcher.
+It now calls the shared native product controller with permanent catalog
+reservations and a private persistent workspace backed by an actively bounded
+tmpfs. The fixture still supplies the trusted artifact receipt, public settings
+and explicit test cgroup. Public startup dispatch is not enabled. See
+`product-provisioning.md` for the reservation and publication contracts.
 
 Before admitting a real product session, provide and qualify:
 

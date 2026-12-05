@@ -58,7 +58,7 @@ async function fixture(t: TestContext, slow = false, box = newBox(), supplied?: 
  const server = createServer(socket => lease.attach(socket)); server.listen(path.join(broker, "model.sock")); await once(server, "listening");
  t.after(async () => { lease.revoke(); await new Promise<void>(yes => server.close(() => yes())); });
  const id = "capsule_session_01";
- const paths = new SessionPaths(path.join(box.vault, id, "data"), box.project);
+ const paths = new SessionPaths(path.join(box.vault, "slots", id, "data"), box.project);
  const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease, sessions: paths });
  return { box, id, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
 }
@@ -85,9 +85,12 @@ it("complete immutable runtime runs real CLI sessions and resumes their private 
   let out = "", errors = ""; child.stdout.on("data", bytes => { out += bytes; }); child.stderr.on("data", bytes => { errors += bytes; });
   const [code] = await bounded(once(child, "close")); assert.equal(code, 0, errors); assert.match(out, /capsule response/); assert.equal(f.calls(), 1);
   observedLauncher(errors, words);
-  const transcript = readFileSync(path.join(f.box.vault, f.id, "data/current.jsonl"), "utf8");
+  assert.match(errors, new RegExp(`"generation":${index+1}`));
+  assert.equal(existsSync(path.join(f.box.project, "workspace-generation.txt")), false, "original workspace was mounted writable");
+  assert.equal(readFileSync(path.join(f.box.vault, "slots", f.id, "control/workspace/current/workspace-generation.txt"), "utf8"), String(index+1));
+  const transcript = readFileSync(path.join(f.box.vault, "slots", f.id, "data/current.jsonl"), "utf8");
   assert.ok(transcript.startsWith(before), "resume changed its durable prefix"); assert.match(transcript, new RegExp(`capsule prompt ${index}`)); before = transcript;
-  assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false);
+  assert.equal(existsSync(path.join(f.box.vault, "slots", f.id, "control/active")), false);
  }
 });
 
@@ -100,7 +103,7 @@ it("complete immutable runtime carries real GUI RPC and revokes its broker befor
  await child.command({ type: "prompt", message: "capsule GUI" }); await bounded(f.requested);
  await bounded(child.stop()); await bounded(f.aborted); await bounded(f.settled);
  observedLauncher(log, ["--mode", "rpc", "--no-mcp", ...args]);
- assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false, log);
+ assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, "slots", f.id, "control/active")), false, log);
 });
 
 
@@ -160,4 +163,29 @@ it("generated worker configuration connects real CLI and GUI to the host provide
  t.after(async () => { await child.stop(); }); await child.trust("/opt/sepia/pkg");
  await child.command({ type: "prompt", message: "provider through isolated GUI" }); await bounded(ended.promise); await child.stop();
  assert.match(seen, /real SDK broker response/); assert.doesNotMatch(seen, /SYNTHETIC_CAPSULE_KEY/); assert.equal(calls, 2);
+});
+
+for (const probe of ["probe-workspace-quotas", "probe-unsafe-workspace"]) it(`product controller ${probe} retains bounded persistent state`, async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built capsule and owned cgroup"); return; }
+ const f = await fixture(t);
+ const words = ["--mode", "json", "-p", ...args, probe]; const launch = f.launch(words);
+ const child = spawn(launch.program, launch.args, { env: env(), stdio: ["ignore", "pipe", "pipe"] });
+ const revoke = modelsUntilExit(f.lease, child); t.after(() => { revoke(); child.kill("SIGTERM"); });
+ let errors = ""; child.stdout.resume(); child.stderr.on("data", bytes => { errors += bytes; });
+ const [code] = await bounded(once(child, "close"));
+ const slot = path.join(f.box.vault, "slots", f.id);
+ if (probe === "probe-workspace-quotas") {
+  assert.equal(code, 0, errors); assert.match(errors, /"bytes":"ENOSPC"/); assert.match(errors, /"entries":"ENOSPC"/);
+  assert.equal(readFileSync(path.join(slot, "control/workspace/current/workspace-generation.txt"), "utf8"), "1");
+  assert.equal(existsSync(path.join(slot, "control/active")), false);
+ } else {
+  assert.notEqual(code, 0, errors);
+  assert.match(errors, /sandbox workspace entry is not safely copyable/, "controller hid the publication failure");
+  assert.equal(existsSync(path.join(slot, "control/active")), true, "uncertain workspace released its reservation");
+  assert.equal(existsSync(path.join(slot, "control/workspace/current/workspace-generation.txt")), false, "partial workspace was published");
+  const retry = spawn(launch.program, launch.args, { env: env(), stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => retry.kill("SIGTERM")); retry.stdout.resume(); retry.stderr.resume();
+  const [again] = await bounded(once(retry, "close")); assert.notEqual(again, 0, "dirty session was silently recovered");
+ }
+ assert.equal(existsSync(path.join(f.box.project, "workspace-generation.txt")), false);
 });

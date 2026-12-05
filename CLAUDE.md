@@ -3617,6 +3617,27 @@ quota provisioning, bounded workspace persistence, native CLI/GUI dispatch,
 provider OS budgets, auth refresh and dynamic profile/grant binding still gate
 activation. No paid provider test or GLM review is credited yet.
 
+## Product provisioning — 2026-12-05
+
+`carrier/product.Run` is the shared native assembly used by real CLI/GUI capsule
+scenarios. `sessiond.OpenVault` reserves global content/entry budgets durably,
+including transcript staging and two workspace generations. Reservations survive
+close/restart; a short global flock does not serialize worker lifetimes. Policy
+changes/unknown entries and dirty sessions are refused without automatic repair.
+
+A new workspace imports only an explicit selection. The sealed init copies the
+baseline into a tmpfs with byte/inode limits and transfers its FD privately to the
+owner. Publication follows verified native cleanup and transcript drain, bounded
+capture, directory sync, atomic exchange and old-generation cleanup. Failure keeps
+the dirty marker and lease. The original host project is not mounted writable or
+changed. See `docs/product-provisioning.md`; logical persistent budgets are not
+physical block reservations, and tmpfs ENOSPC is not a disk power-loss test.
+
+The public strict selector still refuses. Authenticated controller packaging,
+real CLI/GUI catalog dispatch, apply/conflicts, permission/profile/grant projection,
+provider OS budgets/auth refresh and release qualification remain open. No new
+GLM review is credited; it and the retrospective remain deferred by Jo's decision.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

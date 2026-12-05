@@ -818,3 +818,54 @@ bounded workspace persistence, native product dispatch/provider OS budgets,
 auth refresh, dynamic profiles/grants/classifiers, interactive platforms and the
 release gate remain required. These results do not activate R1 or demonstrate
 cancellation of remote billed work.
+
+
+## Global provisioning and private workspace publication — 2026-12-05
+
+The shared `carrier/product` controller now owns the provisioned transcript store,
+workspace transfer and native lifecycle in the real CLI/GUI capsule scenarios.
+`sessiond.OpenVault` charges permanent global content/entry reservations under a
+short flock. The sealed init prepares a tmpfs with byte/inode ceilings; publication
+happens after verified native cleanup and transcript drain. Resume keeps private
+edits, executable bits and deletions. The original host project is unchanged.
+
+Final confined control `provision-final-v1` exited 0 in **92.960 seconds**; all 651
+snapshot files remained unchanged. It ran the affected Go packages with both
+native runtime witnesses enabled, rebuilt the actual standalone and complete
+runtime, passed all **six real CLI/GUI scenarios**, and passed **193 source/packaging
+tests with one expected development-environment skip**. Types passed in
+`provision-v8`. Both controls used the prepared private cgroup, empty environment,
+network confinement and disk-backed private tmp; one heavy control at a time.
+
+**109 distinct affected mutations, including 59 new ones, were killed.** The full
+`provision-v8` run killed 107; two corrected catalog witnesses killed the remaining
+two in `provision-final-v1`. All **5588** aggregate anchors occur exactly once.
+The named union and receipts are in
+`.scratch/hardening/runtime-closure/provision-evidence.json`. The witnesses prove
+kernel ENOSPC for workspace bytes and inodes, durable resume, no writes into the
+original project, and preservation of dirty ownership after refused capture.
+
+Failures remain in the logs: `provision-v1` found an unsafe-package name collision;
+`v2` showed that mounting over /tmp hid host descriptor paths during bubblewrap
+resolution, fixed with the runtime's dedicated /project mountpoint. `v3` passed the
+four original scenarios; `v4` rebuilt and passed the expanded six. `v5` stopped on
+mutation anchors moved out of the fixture into the controller. `v6` stopped before
+mutation because a native runtime witness lacked its explicit archive variable;
+no skipped witness was credited. `v7` killed 95/108: some quota checks masked other
+checks, several substitutions left Go variables/imports unused, and a redundant
+positive-byte predicate was implied by the positive per-file bound. The redundant
+predicate was removed, witnesses and substitutions corrected. `v8` exposed two
+remaining catalog witnesses that only checked final failure; they now also check
+that a replaced root cannot acquire a reservation and that an unknown root entry
+is refused independently of the directory-count bound. All were seen red and then
+green; invalid substitutions and skipped controls count as no evidence.
+
+The persistent budgets are logical content/entry ceilings, not physical block
+reservations. Snapshot-on-cleanup is not continuous workspace journaling, original
+project apply, reboot/power-loss testing or automatic reconciliation. The product
+controller is currently called by the qualified test adapter, not public startup.
+Strict admission remains closed pending authenticated packaging, actual CLI/GUI
+catalog dispatch, permission/profile/grant projection, provider OS budgets/auth
+refresh and platform/release qualification. No browser, paid account, full release
+gate, main merge, installation or push is credited. GLM 5.4 review and retrospective
+remain deferred to allowance return by Jo's decision; R1 stays inactive.

@@ -28,6 +28,8 @@ var ErrCleanup = errors.New("session cleanup not confirmed")
 // Files are the exact descriptors delegated to that prepared program at fd 3+.
 // No environment is inherited. Stdio are files, never blocking Go copy callbacks.
 type WorkerSpec struct {
+	Workspace             *WorkspaceRun
+	WorkspaceIndex        int                     // assigned Files slot replaced by a private, bounded tmpfs
 	Storage               *transcriptstore.Server // optional scoped persistence authority; closed before lease release
 	Runtime               *capsule.Archive        // optional authenticated archive; requires sealed init
 	RuntimeBytes          int64                   // private runtime tmpfs ceiling, not worker writable storage
@@ -47,6 +49,8 @@ type Exit struct {
 }
 
 type Worker struct {
+	workspace *WorkspaceRun
+	started   bool
 	storage   *transcriptstore.Server
 	mu        sync.Mutex
 	lease     *TranscriptLease
@@ -91,6 +95,17 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	if runtimeFile != nil {
 		defer runtimeFile.Close()
 	}
+	var transfer *os.File
+	if spec.Workspace != nil {
+		if spec.Runtime == nil || spec.InitImage == nil || spec.Resources == nil || spec.WorkspaceIndex < 0 || spec.WorkspaceIndex >= len(spec.Files) {
+			return nil, ErrUnsafe
+		}
+		transfer, err = spec.Workspace.transfer(lease, spec.Files[spec.WorkspaceIndex])
+		if err != nil {
+			return nil, err
+		}
+		runtimeArgs = append(runtimeArgs, workspaceWord, strconv.Itoa(spec.WorkspaceIndex), strconv.FormatInt(spec.Workspace.limits.Bytes, 10), strconv.Itoa(spec.Workspace.limits.Entries), strconv.Itoa(spec.Workspace.limits.Depth))
+	}
 	// Snapshot the controller's argument/file tables before handing them to init.
 	spec.Args = append([]string{}, spec.Args...)
 	spec.Files = append([]*os.File{}, spec.Files...)
@@ -133,7 +148,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		return nil, err
 	}
 	lease.running = true
-	w := &Worker{storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
+	w := &Worker{workspace: spec.Workspace, storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
 	err = marker.Chmod(0600)
 	if err == nil {
 		_, err = marker.WriteString("1\n")
@@ -180,6 +195,9 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	if runtimeFile != nil {
 		command.ExtraFiles = append(command.ExtraFiles, runtimeFile)
 	}
+	if transfer != nil {
+		command.ExtraFiles = append(command.ExtraFiles, transfer)
+	}
 	command.ExtraFiles = append(command.ExtraFiles, spec.Files...)
 	// The pidfd is acquired atomically with clone, never by a child-reported PID.
 	// Pdeathsig cannot be used here: Go's parent-PID check crosses CLONE_NEWPID.
@@ -206,6 +224,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		// os/exec reaps a child whose exec failed; no init program ran.
 		return failedStart(err)
 	}
+	w.started = true
 	read.Close()
 	if w.pidfd < 0 { // Required capability absent: do not advertise a live handle.
 		write.Close()
@@ -325,6 +344,9 @@ func (w *Worker) cleanup() error {
 	if err := w.storage.Close(); err != nil {
 		return errors.Join(ErrCleanup, err)
 	}
+	if err := w.workspace.checkpoint(w.started); err != nil {
+		return errors.Join(ErrCleanup, err)
+	}
 	l := w.lease
 	l.mu.Lock()
 	info, err := l.control.Lstat("active")
@@ -401,6 +423,16 @@ func Init(args []string) int {
 		}
 		first = 5
 	}
+	var workspace *os.File
+	workspaceIndex := -1
+	if len(words) > 0 && words[0] == workspaceWord {
+		words, workspace, workspaceIndex, err = prepareWorkspace(words, first, count)
+		if err != nil {
+			return 126
+		}
+		defer workspace.Close()
+		first++
+	}
 	command := exec.Command(program, words...)
 	command.Env = []string{}
 	command.Dir = "/"
@@ -408,7 +440,11 @@ func Init(args []string) int {
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	for i := 0; i < count; i++ {
-		command.ExtraFiles = append(command.ExtraFiles, os.NewFile(uintptr(first+i), fmt.Sprintf("assigned-%d", i)))
+		if i == workspaceIndex {
+			command.ExtraFiles = append(command.ExtraFiles, workspace)
+		} else {
+			command.ExtraFiles = append(command.ExtraFiles, os.NewFile(uintptr(first+i), fmt.Sprintf("assigned-%d", i)))
+		}
 	}
 	if err := command.Run(); err != nil {
 		var exit *exec.ExitError
