@@ -105,7 +105,10 @@ pool of concurrent sessions for the same project.
 
 The native helper takes no arguments or ambient environment. FD 3 carries at most
 2 MiB of control JSON, including public settings; FD 4 independently carries the
-host's lifetime. Neither descriptor reaches the worker. Incomplete packets have a
+host's lifetime. FD 5 is a separate, close-on-exec diagnostic pipe carrying only a
+fixed failure code. None of these host channels reaches the worker. The Node owner
+accepts a diagnostic only after EOF, within 64 bytes, with exact framing and native
+exit 78; worker stderr is never admission authority. Incomplete packets have a
 five-second deadline. Owner loss, the execution deadline or termination cancels
 the real worker; an interrupted native run cannot report successful completion.
 Normal shutdown awaits native cleanup and workspace publication before releasing the

@@ -91,7 +91,7 @@ describe("what the server says to the page", () => {
 		for (const code of proxied) assert.ok(Object.hasOwn(CODES, code), `the proxy's ${code}`);
 		// « Sans dossier » is the page's own code for the group the server sends without a label (triage.js): the page's modules are read too, its catalogs aside.
 		const pageModules = readdirSync(new URL("gui/page/", ROOT)).filter((name) => name.endsWith(".js") && !["en.js", "fr.js", "said.js"].includes(name)).map((name) => read(`gui/page/${name}`));
-		const sources = [...readdirSync(new URL("gui/", ROOT)).filter((name) => name.endsWith(".ts") && name !== "said.ts").map((name) => read(`gui/${name}`)), read("desktop/internal/proxy/proxy.go"), ...pageModules].join("\n");
+		const sources = [...readdirSync(new URL("gui/", ROOT)).filter((name) => name.endsWith(".ts") && name !== "said.ts").map((name) => read(`gui/${name}`)), read("desktop/internal/proxy/proxy.go"), read("supervisor/native-session.ts"), ...pageModules].join("\n");
 		for (const code of Object.keys(CODES)) assert.ok(sources.includes(`"${code}"`), `${code} is said somewhere`);
 	});
 

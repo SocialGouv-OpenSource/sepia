@@ -5,6 +5,9 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"said.sandbox.capacity": "This session reached a storage or session capacity limit. Review its quota before retrying; no data was removed.",
+	"said.sandbox.busy": "This project already has an active session. Return to it or end it before starting another.",
+	"said.sandbox.recovery": "This session needs recovery after an interrupted or uncertain write. Preserve its files and reconcile them before retrying.",
 	"model.brokerRefused": "The model request could not be completed.",
 	"model.brokerName": "Sepia broker",
 	"sandbox.selection": "SEPIA_SANDBOX_SELECTION: unset SEPIA_SANDBOX for the historical runtime, or use required. No runtime was started.",

@@ -127,9 +127,12 @@ func strictLaunch(args []string) int {
 		return refuse()
 	}
 	packet := bootstrap.Packet{Data: data, Project: project, Language: lang, Args: args, Configuration: raw, InitSHA256: receipt.InitSHA256, InitSize: receipt.InitSize}
-	if bootstrap.Start(ctx, image, archive, packet, os.Stdin, os.Stdout, os.Stderr) != nil {
+	if err := bootstrap.Start(ctx, image, archive, packet, os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if ctx.Err() != nil {
 			return 130
+		}
+		if code := bootstrap.FailureExit(err); code != 0 {
+			return code
 		}
 		return refuse()
 	}

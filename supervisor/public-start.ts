@@ -1,6 +1,7 @@
 /** Fixed entry of the authenticated native bootstrap, never the legacy GUI or pi
  * launcher. The private deployment selects projects and one stored API credential;
  * neither an HTTP request nor a worker can choose a runtime, program or policy. */
+import { SessionFailure, sessionDiagnostic } from "./native-session.ts";
 import { tr } from "../extensions/shared/words.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
@@ -57,7 +58,7 @@ export async function publicStart(packet:any):Promise<void>{
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;
   const server=createServer(socket=>current?current.attach(socket):socket.destroy());server.listen(join(directory,"model.sock"));await once(server,"listening");
   resources.push({close:async()=>{current?.revoke();await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
-  authorities.push({request,broker:()=>{if(current)return refused();const models=modelLease({models:new Map([[c.provider.model.provider+"/"+c.provider.model.id,adapter]]),maxConnections:1024,maxActive:2,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:c.provider.model.maxTokens,requestMs:120_000,leaseMs:3_600_000});const owned={attach:models.attach,revoke:()=>{models.revoke();if(current===owned)current=undefined;}};current=owned;return {directory,models:owned};}});
+  authorities.push({request,broker:()=>{if(current)throw new SessionFailure("BUSY");const models=modelLease({models:new Map([[c.provider.model.provider+"/"+c.provider.model.id,adapter]]),maxConnections:1024,maxActive:2,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:c.provider.model.maxTokens,requestMs:120_000,leaseMs:3_600_000});const owned={attach:models.attach,revoke:()=>{models.revoke();if(current===owned)current=undefined;}};current=owned;return {directory,models:owned};}});
  }
   const controller=await SessionController.prepare("/mnt/opt/sepia/libexec/session-controller",authorities);
   if(abort.signal.aborted)return refused();
@@ -68,6 +69,6 @@ export async function publicStart(packet:any):Promise<void>{
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const timer=setTimeout(()=>process.exit(78),5000);const chunks:Buffer[]=[];let size=0;
  try{for await(const chunk of createReadStream("",{fd:3,autoClose:true})){size+=(chunk as Buffer).length;if(size>2<<20)returnTooLarge();chunks.push(chunk as Buffer);}clearTimeout(timer);await publicStart(JSON.parse(Buffer.concat(chunks).toString("utf8")));}
- catch{clearTimeout(timer);process.stderr.write("SEPIA_BOOTSTRAP_REFUSED\n");process.exitCode=78;}
+ catch(error){clearTimeout(timer);const detail=sessionDiagnostic(error);process.stderr.write(detail?`${(error as Error).message}: ${tr("said."+detail.code)}\n`:"SEPIA_BOOTSTRAP_REFUSED\n");process.exitCode=detail?.exit??78;}
 }
 function returnTooLarge():never{return refused();}

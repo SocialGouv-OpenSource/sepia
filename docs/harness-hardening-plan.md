@@ -248,15 +248,16 @@ and the two conditional CLI/symlink claims were checked against their producers.
 That first scoped review is now followed by a cumulative six-surface audit of the
 hardening since `c03f478` (excluding R1), plus a bounded correction/contract review.
 See [the cumulative disposition and retrospective](hardening-cumulative-review.md).
-Automatic native delegation is exercised with the real user manager and finite
-aggregate budgets. Native acquisition and public strict execution are also chained
-by the confined harness; a single public `cgroup:auto` end-to-end invocation through
-the real manager is not claimed. A dedicated fixture is still needed for that
-exact deployment path without relaxing the outer confinement.
+The dedicated public `cgroup:auto` E2E now uses the real user manager: CLI,
+resume, GUI, busy, recovery and capacity refusal pass, with seven fresh scopes,
+finite kernel budgets and verified collection. This uses the explicitly authorized
+exception for the pinned carrier before its own native bootstrap; the test runner
+retains its outer confinement. Fixed private admission diagnostics now reach the
+public CLI (79/80/81) and GUI (507/409/409), with EN/FR messages and unchanged data
+on refusal. Recovery and capacity remain distinct from automatic reconciliation.
 
-Next: improve capacity/busy/recovery diagnostics and explicit reconciliation;
-qualify public auto admission as one path; add provider OS budgets and the
-profile/auth/grant lifecycle; then interactive CLI/desktop and the full release
+Next: explicit reconciliation and reservation management; provider OS budgets and
+the profile/auth/grant lifecycle; then interactive CLI/desktop and the full release
 matrix. Main, the installed application and default admission are not moved by
 this increment.
 Before making strict mode the default, reproduce and diagnose the preserved

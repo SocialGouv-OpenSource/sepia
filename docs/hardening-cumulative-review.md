@@ -41,8 +41,8 @@ These resolve specific disputed facts, not a claim of qualification on every ker
 ## Accepted limits and remaining work
 
 - A pre-handoff init failure conservatively consumes a recovery-fenced session slot.
-  Interrupted `.pending-transcript` staging can currently surface a generic SESSION
-  refusal rather than the more useful RECOVERY code; no automatic deletion occurs.
+  The later public-admission increment now identifies `.pending-transcript` as
+  RECOVERY; no automatic deletion or reconciliation occurs.
 - Cancellation racing a reaped worker can classify a nonzero exit as stopped.
   A library retry of StartWorker after an early failure can require a fresh lease
   because workspace transfer is single-use. The shipped Run makes one attempt.
@@ -87,3 +87,37 @@ Six byte-identical public-launcher repetitions completed under a two-CPU quota
 CPU burners, one partly, and the last after those bounded burners ended. The earlier
 NoModel/NoAPI incident did not recur; its root cause is not established and this
 sample does not prove elimination. Default rollout still needs a broader matrix.
+
+## Public auto qualification and diagnostics follow-up
+
+Two scoped GLM-5.4 source reviews (diagnostics and the dedicated auto fixture) and
+one bounded closure completed through the same Claude Code/Z.ai route. The initial
+high-effort attempts both timed out at 420 seconds without a verdict. Same-source
+low-effort retries completed in 112.266 and 120.682 seconds; the closure completed
+in 43.628 seconds. Model metadata confirms `glm-5.4`; no tools, hooks, MCP or
+personal HOME were available. All three report no substantiated high/critical;
+the closure also reports no substantiated medium introduced by this increment.
+
+| Probe | Disposition |
+| --- | --- |
+| Typed diagnostic origin absent from the auto dossier | Actual `nativeFailure` and `sessionDiagnostic` require the private pipe, EOF, exact frame, bounded size, exit 78 and the typed host exception; no stderr parsing. |
+| GUI idle-output completion might race private EOF | `whenOutputEnds` uses close or one second of idle after exit; fd5 is independently closed and never passed to the worker. A bounded descendant-retaining-stdout test exercises this route. |
+| Commands could address a failed handshake | Server inserts the thread in its command map only after successful trust; failed admission is stopped and rethrown. No production change needed. |
+| Optimized Python strips the auto fixture assertions | Accepted test-boundary hardening: the module now refuses import when `__debug__` is false. Ordinary authorized invocations already use env-i and no `-O`. |
+| Capacity and recovery precedence lacked caller evidence | Preparation provisions every configured project. The real E2E exhausts all eight reservations; native `pending-full` and joined quota/cleanup tests cover the two precedence contracts. |
+| An unstatable pending name remains generic refusal | Deliberate limit: an I/O/permission error does not establish interrupted staging. It still refuses; do not promise recovery authority that was not observed. |
+
+The closure's incidental claim that prepare continues buffering beyond its stdout
+limit is not borne out by the source: the over-limit branch kills and returns before
+`output.push`. Already provisioned reservations are intentionally not rolled back
+when a later project refuses; they remain quota-accounted. No new product change
+was needed from these conditional probes. The optimized-Python guard is test-only.
+
+Retrospective: provide real producer/consumer contracts in the first review dossier
+to avoid conditional findings caused by missing callers. A redundant invalid-state
+mutation could not change behavior because overflow also cleared and froze the
+buffer; the replacement disables overflow invalidation and the test now handshakes
+between chunks. A mutation batch omitted the session capsule and skipped its native
+E2E prerequisites; that attempt is not credited. Keep these failed attempts alongside
+successful replays. Static reviewer statements never substitute for the author's
+runtime evidence. R1 remains excluded and inactive.

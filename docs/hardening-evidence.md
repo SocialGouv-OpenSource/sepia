@@ -1052,9 +1052,9 @@ exit. Earlier `delegation-qualified-v3` chained native automatic acquisition int
 the existing confined harness, then passed Go, types, strict build and public
 CLI/resume/GUI; its overall exit was 1 because four mutation definitions failed
 compilation (24/28 valid kills). Those four were repaired and killed separately.
-This chain is not a single public-carrier `cgroup:auto` E2E: the outer confinement
-only exposes the specific new scope once its native owner has acquired it. That
-exact monolithic deployment case still needs a dedicated fixture.
+At that checkpoint this chain was not a single public-carrier `cgroup:auto` E2E:
+the outer confinement exposed the specific new scope only after acquisition.
+The dedicated public-auto qualification recorded below closes that evidence gap.
 
 Final qualification, under `.scratch/hardening/runtime-closure`:
 
@@ -1093,3 +1093,67 @@ accepted/refuted findings. No high/critical finding was substantiated; this does
 not substitute for runtime proof or a release gate. The accepted product fixes
 refuse roots hidden by bootstrap overmounts, align token admission with the broker
 and type-check null models. R1 remains inactive and its filtered review untouched.
+
+## Public auto admission and actionable diagnostics — 2026-12-05
+
+The public strict carrier now preserves trusted capacity, busy and recovery diagnoses
+through CLI startup and GUI admission. Native fd5 is distinct from control, lifetime
+and worker output; its reader requires EOF, at most 64 bytes, the exact closed frame
+and native exit 78. Authenticated host exits 79/80/81 cross both native launchers;
+unknown failures remain generic. GUI admission uses 507/409/409 and EN/FR catalog
+keys. Interrupted transcript staging is identified before quota enumeration, remains
+untouched, and recovery outranks quota when cleanup is uncertain. This is diagnostic
+classification, not automatic repair, deletion or reservation reclamation.
+
+The dedicated auto fixture pins the built carrier by SHA-256, checks only synthetic
+private deployment data, supplies a fixed minimal environment, and queries systemd
+only for children it created. By Jo's explicit authorization, that carrier starts
+before the outer PID/mount confinement so it can authenticate to the real user bus;
+its own immutable bootstrap provides product confinement. The test runner retains
+read-only host/hidden HOME/private PID confinement. The fixture and carrier remain
+inside a private network namespace with synthetic loopback HTTP and finite quotas.
+`setpriv --pdeathsig KILL`, bounded transport/deadlines and explicit cleanup tie the
+carrier to its fixture owner. Optimized Python is refused before assertions can be
+stripped. No arbitrary executable, user credentials or process inventory is used.
+
+Completed controls under `.scratch/hardening/runtime-closure`:
+
+| Control | Observed result |
+| --- | --- |
+| `public-auto-v2` | Baseline signed binary: real public auto path, four own scopes, limits/collection verified, 16.940 s. Superseded for this increment by the runs below. |
+| `diagnostics-build-v1` | Full offline strict build and extended explicit-cgroup public E2E pass. Overall exit 1 only for one redundant mutant; 64/65 kills, 271.890 s. |
+| `diagnostics-mut-1-v2`, `-2`, `-3` | 65/65, 65/65 and 2/2 affected mutants; 210.508, 186.187 and 2.129 s. |
+| `diagnostics-final-probes-v2` | Go bootstrap/product/transcriptstore tests, native-helper compilation, types, **58/58 Node tests with no skip**, all **5740 anchors unique**, two noisy-diagnostic mutants killed; optimized fixture baseline import succeeds and final import refuses. 22.752 s. |
+| `diagnostics-exit-mut-v1` | Three additional native-launcher mutations killed by rebuilt real public E2Es, 147.777 s. Stored TAP shows the intended defects: BUSY becomes 78, or a spurious bootstrap-refusal line appears. |
+| `public-auto-diagnostics-v1`, `-v2` | Same newly built strict binary, real `cgroup:auto`, 60.030 and 36.593 s. Final fixture/assertions pass with no skip. Each run observes seven fresh scopes, reads all four kernel budgets and verifies collection. |
+
+Across controls, **200 distinct affected mutants** are valid kills, including **21
+new mutations**. The first redundant mutant is not credited; the replacement makes
+an over-limit diagnostic eligible again and is killed after a deterministic chunk
+handshake. An earlier mutation batch omitted the session capsule and stopped on
+skipped prerequisites; it is not credited. Early type/census and duplicate-import
+failures are retained as failed attempts, not defect reproductions. Assertion-red
+admission/staging probes are recorded separately.
+
+The final public auto sequence exercises CLI completion/resume, GUI catalog/RPC,
+a concurrent refusal without revoking the active broker, interrupted staging with
+saved bytes intact, all eight slot reservations exhausted and invalid CLI flags.
+Its seven observed exits are 0, 0, 80, 130, 81, 79 and 78 (GUI exits after the busy
+CLI). Every scope has 4 GiB memory, zero swap, 1024 tasks and CPU 200000/100000;
+every recorded path is absent after collection. Three local synthetic SDK calls
+complete per successful E2E. No personal provider call is inferred.
+
+`public-auto-diagnostics-evidence.json` indexes receipts, all 200 mutant names,
+source hashes, binary identity, scope records and review names. All 13 changed
+production files match the built/qualified copy byte-for-byte; controlled snapshots
+are restored/unchanged and the eight indexed test units are collected. Tests run
+one heavy control at a time. Two GLM-5.4 source reviews and a bounded closure report
+no substantiated high/critical; their actual conditional probes and disposition are
+in [the cumulative follow-up](hardening-cumulative-review.md). Execution belongs to
+the author, not the static reviewer. Two RVA rounds were appended.
+
+Not claimed: full release/platform gate, interactive CLI, desktop admission,
+personal-provider reliability, default installation, main advancement or a push.
+R1 stays inactive/excluded. Explicit reconciliation, provider OS budgets and the
+profile/auth/grant lifecycle remain subsequent work; the previous high-load
+NoModel/NoAPI transient still has no established root cause.

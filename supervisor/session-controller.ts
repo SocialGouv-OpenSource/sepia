@@ -1,3 +1,4 @@
+import { GuiError } from "../gui/protocol.ts";
 /** Explicit host authority for provisioned projects. Neither environment values
  * nor HTTP fields construct this catalog or choose a native executable. */
 import { once } from "node:events";
@@ -5,7 +6,7 @@ import { isAbsolute, join, normalize } from "node:path";
 import type { Launch } from "../gui/child.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
 import type { ModelLease } from "./model-channel.ts";
-import { spawnNativeSession } from "./native-session.ts";
+import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "./native-session.ts";
 
 export type NativeRequest = {
  Version: 1; Vault: string; ID: string; Project: string; Cgroup: string;
@@ -40,7 +41,8 @@ export class SessionController {
    child.stdout.on("data",chunk=>{bytes+=chunk.length;if(bytes>16384){child.kill("SIGKILL");return;}output.push(Buffer.from(chunk));});
    const timer=setTimeout(()=>child.kill("SIGKILL"),10_000);
    let code:unknown;try{[code]=await once(child,"close");}finally{clearTimeout(timer);}
-   if(code!==0||bytes>16384)return refused();
+   if(bytes>16384)return refused();
+   if(code!==0)throw nativeFailure(child,code);
    let binding:any;try{binding=JSON.parse(Buffer.concat(output).toString("utf8"));}catch{return refused();}
    if(!binding||Object.keys(binding).sort().join(",")!=="id,project,sessions,version"||binding.version!==1||binding.id!==r.ID||binding.project!==r.Project||binding.sessions!==paths.sessions)return refused();
   }
@@ -67,6 +69,7 @@ export class SessionController {
  }
  gui(project:string,language:"en"|"fr"="en"):Launch{return args=>{
   if(args.length!==7||args[0]!=="--mode"||args[1]!=="rpc"||args[2]!=="--no-mcp")return refused();
-  return this.launch(project,args.slice(0,3),args.slice(3),language);
+  try{return this.launch(project,args.slice(0,3),args.slice(3),language);}
+  catch(error){const detail=sessionDiagnostic(error);if(detail)throw new GuiError(detail.status,detail.code);throw error;}
  };}
 }

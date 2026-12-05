@@ -107,11 +107,42 @@ and waits for the native owner; forced termination/uncertain publication leaves 
 existing recovery marker. Normal owner cleanup publishes the workspace snapshot
 before releasing the slot. There is no automatic dirty-session takeover or replay.
 
+## Admission diagnostics
+
+The public CLI distinguishes three trusted admission failures. Messages are localized
+in English/French; the stable code and exit status are suitable for callers.
+
+| Condition | Stable code | CLI exit | GUI status/code |
+| --- | --- | --- | --- |
+| Finite slot or transcript quota reached | `SEPIA_CONTROLLER_CAPACITY` | 79 | 507 / `sandbox.capacity` |
+| An owner already holds the session or broker | `SEPIA_CONTROLLER_BUSY` | 80 | 409 / `sandbox.busy` |
+| Interrupted staging or uncertain cleanup requires reconciliation | `SEPIA_CONTROLLER_RECOVERY` | 81 | 409 / `sandbox.recovery` |
+
+A capacity refusal does not delete or reclaim reservations. Return to the active
+session for BUSY. Preserve the vault and resolve uncertain state explicitly for
+RECOVERY; no automatic deletion, takeover or repair is performed. Recovery takes
+precedence over quota when both are reported. Unknown, malformed or untrusted
+failures retain the generic refusal (78); carrier cancellation retains 130.
+The GUI status applies to admission requests; a startup preparation refusal still
+terminates the public launcher before an HTTP server is available.
+
+These codes originate in a dedicated native-controller pipe, not worker stderr or
+worker exit status. The host requires EOF, at most 64 bytes, the exact closed frame
+and native exit 78. Only the authenticated host's resulting 79–81 exit statuses
+cross the bootstrap and carrier. They do not add a misleading bootstrap-failure
+message. A failed concurrent admission leaves the active broker usable.
+
 ## Limits and evidence
 
 The public integration test uses a real built strict binary and synthetic local HTTP
 through the pinned provider SDK: CLI completion/resume, GUI catalog and RPC, a refused
-second worker, cleanup, and absence of the synthetic key in public output. A separate
+second worker, exhausted capacity, interrupted staging without changing saved bytes,
+cleanup, and absence of the synthetic key in public output. The dedicated auto
+fixture also runs the pinned public carrier against the real user systemd manager,
+reads the budgets of only its own seven scopes and verifies their collection. Only
+that verified carrier starts before outer PID/mount confinement; the test runner
+remains confined, with synthetic HOME/data, private network and finite limits. This
+narrow qualification exception was explicitly authorized. A separate
 native fixture checks read-only runtime and loader identity, private procfs, fixed
 environment, usable Node `execPath`, descriptor closure and cancellation. These do
 not constitute a real personal-provider call or broad distribution qualification.

@@ -224,8 +224,8 @@ export const mutations = [
   {
     "name": "S1 startup 27 code!==0||bytes>16384",
     "file": "supervisor/session-controller.ts",
-    "find": "code!==0||bytes>16384",
-    "replace": "bytes>16384",
+    "find": "if(code!==0)throw nativeFailure(child,code);",
+    "replace": "",
     "expect": "controller preparation rejects forged bindings, duplicate slots and malformed replies",
     "tests": [
       "test/session-controller.test.ts"

@@ -47,8 +47,23 @@ func run() error {
 	return err
 }
 func main() {
+	// This dedicated pipe is never among a worker's ExtraFiles. It carries only a
+	// closed diagnostic code; stderr remains untrusted worker output for the host.
+	diagnostic := os.NewFile(5, "diagnostic")
+	if info, err := diagnostic.Stat(); err != nil || info.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 {
+		diagnostic.Close()
+		diagnostic = nil
+	} else {
+		syscall.CloseOnExec(5)
+		defer diagnostic.Close()
+	}
+
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, product.ControlCode(err))
+		if diagnostic != nil {
+			fmt.Fprintln(diagnostic, product.ControlCode(err))
+		} else {
+			fmt.Fprintln(os.Stderr, product.ControlCode(err))
+		}
 		os.Exit(78)
 	}
 }

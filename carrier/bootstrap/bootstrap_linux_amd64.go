@@ -131,12 +131,22 @@ func Start(ctx context.Context, image *immutable.Executable, archive *capsule.Ar
 	return errors.Join(err, <-sent)
 }
 
+// FailureExit accepts only the fixed admission statuses emitted by authenticated
+// host code. Unknown failures and cancellation retain the bootstrap refusal.
+func FailureExit(err error) int {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() >= 79 && exit.ExitCode() <= 81 {
+		return exit.ExitCode()
+	}
+	return 0
+}
+
 // Init is the static helper entry. It cannot run as an ordinary host process.
 // A direct invocation without a sealed archive and private packet/life pipes fails.
 func Init() (code int) {
 	stage := "INPUT"
 	defer func() {
-		if code != 0 {
+		if code != 0 && (code < 79 || code > 81) {
 			os.Stderr.WriteString("SEPIA_BOOTSTRAP_" + stage + "\n")
 		}
 	}()
@@ -295,6 +305,11 @@ func Init() (code int) {
 	case <-ctx.Done():
 		cmd.Process.Signal(syscall.SIGTERM)
 		err = <-done
+	}
+	if ctx.Err() == nil {
+		if code := FailureExit(err); code != 0 {
+			return code
+		}
 	}
 	if err != nil || ctx.Err() != nil {
 		return 78

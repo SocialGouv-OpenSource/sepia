@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
 import { modelsUntilExit } from "./owned-model-channel.ts";
-import { spawnNativeSession } from "./native-session.ts";
+import { spawnNativeSession, nativeFailure } from "./native-session.ts";
 import type { SessionController } from "./session-controller.ts";
 export async function startControllerCLI(options:{controller:SessionController;project:string;prompt:string;session?:string;language?:"en"|"fr";stdout:Writable;stderr:Writable;signal?:AbortSignal}):Promise<{code:number;session:string}>{
  if(typeof options.prompt!=="string"||Buffer.byteLength(options.prompt)>1<<20||options.signal?.aborted)throw new Error("SEPIA_CONTROLLER_REFUSED");
@@ -18,6 +18,6 @@ export async function startControllerCLI(options:{controller:SessionController;p
  const revoke=modelsUntilExit(invocation.models,child);
  const stop=()=>{revoke();child.kill("SIGTERM");};options.signal?.addEventListener("abort",stop,{once:true});if(options.signal?.aborted)stop();
  child.stdin.end();child.stdout.pipe(options.stdout,{end:false});child.stderr.pipe(options.stderr,{end:false});
- try{const [code]=await once(child,"close");if(code!==0)throw new Error("SEPIA_CONTROLLER_REFUSED");return {code:0,session};}
+ try{const [code]=await once(child,"close");if(code!==0)throw nativeFailure(child,code);return {code:0,session};}
  finally{options.signal?.removeEventListener("abort",stop);revoke();}
 }

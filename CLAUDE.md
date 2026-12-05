@@ -3493,9 +3493,15 @@ for accepted/refuted claims, open limits and the local retrospective. The six-ru
 load sample passed but does not diagnose the earlier NoModel/NoAPI transient.
 R1 stays inactive; never retry/reroute its filtered review. Tests still use isolated
 copies, env-i, hidden HOME, private PID/network and one bounded heavy control.
-Automatic native provisioning and public CLI/GUI are exercised separately and in
-an author harness chain; do not claim one public `cgroup:auto` deployment E2E,
-installed/default activation, interactive/desktop parity or a full release gate.
+A dedicated, explicitly authorized fixture now qualifies the real public
+`cgroup:auto` path (CLI/resume/GUI/busy/recovery/capacity): seven owned scopes,
+actual kernel budgets and collection. Only the pinned strict carrier starts before
+outer PID/mount isolation; its own authenticated bootstrap still confines the host
+runtime and workers. Test HOME/data are synthetic and the network remains private.
+Native fd5 diagnostics preserve capacity/busy/recovery through CLI exits 79/80/81
+and GUI 507/409/409; worker stderr is never diagnostic authority and interrupted
+staging is preserved. No installed/default activation, interactive/desktop parity,
+automatic reconciliation or full release gate is claimed.
 The following dated entries describe historical component checkpoints.
 
 ## Harness hardening — 2026-12-04

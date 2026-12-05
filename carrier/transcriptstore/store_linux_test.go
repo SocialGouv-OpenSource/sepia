@@ -133,7 +133,7 @@ func TestStoreAdmissionRefusesUnsafeEntriesAndBudgets(t *testing.T) {
 			t.Fatal("invalid limits", limits, err)
 		}
 	}
-	for _, kind := range []string{"symlink", "hardlink", "fifo", "directory", "mode", "oversize", "count", "pending", "root-mode"} {
+	for _, kind := range []string{"symlink", "hardlink", "fifo", "directory", "mode", "oversize", "count", "pending", "pending-full", "root-mode"} {
 		t.Run(kind, func(t *testing.T) {
 			root := t.TempDir()
 			require(t, os.Chmod(root, 0700))
@@ -155,8 +155,11 @@ func TestStoreAdmissionRefusesUnsafeEntriesAndBudgets(t *testing.T) {
 			case "count":
 				require(t, os.WriteFile(target, nil, 0600))
 				require(t, os.WriteFile(filepath.Join(root, "two.jsonl"), nil, 0600))
-			case "pending":
+			case "pending", "pending-full":
 				require(t, os.WriteFile(filepath.Join(root, ".pending-transcript"), nil, 0600))
+				if kind == "pending-full" {
+					require(t, os.WriteFile(target, nil, 0600))
+				}
 			case "root-mode":
 				require(t, os.Chmod(root, 0755))
 			}
@@ -166,6 +169,9 @@ func TestStoreAdmissionRefusesUnsafeEntriesAndBudgets(t *testing.T) {
 			s, err := Open(dir, Limits{Bytes: 4, FileBytes: 4, Files: 1})
 			if err == nil || s != nil {
 				t.Fatal("unsafe storage admitted")
+			}
+			if (kind == "pending" || kind == "pending-full") && !errors.Is(err, ErrRecovery) {
+				t.Fatal("staging needs recovery diagnostic", err)
 			}
 		})
 	}

@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -90,5 +92,23 @@ func TestBootstrapAuthoritiesStayOutsideOvermounts(t *testing.T) {
 		if !HostPathVisible(name) {
 			t.Errorf("visible authority refused: %q", name)
 		}
+	}
+}
+
+func TestBootstrapKeepsOnlyAuthenticatedAdmissionExitStatuses(t *testing.T) {
+	for _, code := range []int{0, 1, 78, 79, 80, 81, 82, 130} {
+		cmd := exec.Command("/bin/sh", "-c", "exit "+strconv.Itoa(code))
+		cmd.Env = []string{}
+		got := FailureExit(cmd.Run())
+		want := 0
+		if code >= 79 && code <= 81 {
+			want = code
+		}
+		if got != want {
+			t.Fatalf("exit %d became %d", code, got)
+		}
+	}
+	if FailureExit(context.Canceled) != 0 {
+		t.Fatal("cancellation classified as admission")
 	}
 }

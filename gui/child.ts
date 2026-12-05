@@ -1,4 +1,4 @@
-import { spawnNativeSession } from "../supervisor/native-session.ts";
+import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
 import type { SessionPaths } from "./session-paths.ts";
 import type { ModelLease } from "../supervisor/model-channel.ts";
 import { modelsUntilExit } from "../supervisor/owned-model-channel.ts";
@@ -84,6 +84,8 @@ export class ThreadChild {
 	private sequence = 0;
 	private ready = false;
 	private stopping?: Promise<void>;
+ private native=false;
+ private admissionError?: GuiError;
 	private closed: Promise<void>;
 	private emit: (record: RecordData) => void;
 	private log?: (line: string) => void;
@@ -135,7 +137,7 @@ export class ThreadChild {
 		this.agents = options.agents ?? (() => []);
 		this.file = options.file;
 		const invocation = options.launch([...THREAD_ARGS, ...(options.session ?? [])]);
- if (invocation.control) this.stopKillMs = 30000;
+ if (invocation.control) {this.stopKillMs = 30000;this.native=true;}
 		try {
 			if (!isAbsolute(invocation.program)) throw new GuiError(500, "launch.notAbsolute");
 			this.child = invocation.control ? spawnNativeSession(invocation.program, invocation.control) : spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
@@ -188,11 +190,13 @@ export class ThreadChild {
 
 	private fail(code: number | null = null, signal: NodeJS.Signals | null = null): void {
 		if (this.exited) return;
-		this.exitCode = code;
+		const diagnostic=this.native?sessionDiagnostic(nativeFailure(this.child,code)):undefined;
+  if(diagnostic)this.admissionError=new GuiError(diagnostic.status,diagnostic.code);
+  this.exitCode = code;
 		this.exitSignal = signal;
 		this.exited = true;
 		this.ready = false;
-		for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "pi.stopped")); }
+		for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(this.admissionError??new GuiError(502, "pi.stopped")); }
 		this.pending.clear();
 		this.dialogs.cancelAll();
 		this.emit({ type: "child_exit", code: this.exitCode, signal: this.exitSignal });
@@ -246,7 +250,7 @@ export class ThreadChild {
 
 	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be; `delivery` says how far it went. */
 	private request(command: RecordData, limit = this.requestMs, kind = String(command.type), delivery?: Delivery): Promise<unknown> {
-		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "thread.ended"));
+		if (this.exited || this.stopping) return Promise.reject(this.admissionError??new GuiError(410, "thread.ended"));
 		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "thread.tooManyCommands"));
 		const id = `gui-${++this.sequence}`;
 		return new Promise((resolve, reject) => {
@@ -279,6 +283,7 @@ export class ThreadChild {
 	 * at its start, ends it so).
 	 */
 	private unproven(error: unknown): GuiError {
+  if(this.admissionError)return this.admissionError;
 		return new GuiError(502, error instanceof GuiError && error.status === 504 ? "pi.unprovenSilent" : this.exited ? "pi.unprovenStopped" : "pi.unprovenNoCommands");
 	}
 
@@ -293,7 +298,7 @@ export class ThreadChild {
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
 			this.grantCommand = refreshCommandOf(commands, packageRoot, GRANTS_COMMAND);
-			if (this.exited || this.stopping) throw new GuiError(502, "pi.stoppedWhileChecking");
+			if (this.exited || this.stopping) throw this.admissionError??new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
 	}

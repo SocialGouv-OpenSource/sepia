@@ -15,6 +15,7 @@ import (
 	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
 	"sepia/carrier/sessiond"
+	"sepia/carrier/transcriptstore"
 	"strings"
 	"syscall"
 	"time"
@@ -240,12 +241,12 @@ func publicFile(body string) (*os.File, error) {
 
 func ControlCode(err error) string {
 	switch {
-	case errors.Is(err, sessiond.ErrCapacity):
+	case errors.Is(err, sessiond.ErrRecovery), errors.Is(err, sessiond.ErrCleanup), errors.Is(err, transcriptstore.ErrRecovery):
+		return "SEPIA_CONTROLLER_RECOVERY"
+	case errors.Is(err, sessiond.ErrCapacity), errors.Is(err, transcriptstore.ErrQuota):
 		return "SEPIA_CONTROLLER_CAPACITY"
 	case errors.Is(err, sessiond.ErrBusy):
 		return "SEPIA_CONTROLLER_BUSY"
-	case errors.Is(err, sessiond.ErrRecovery), errors.Is(err, sessiond.ErrCleanup):
-		return "SEPIA_CONTROLLER_RECOVERY"
 	default:
 		var stage *controlFailure
 		if errors.As(err, &stage) {

@@ -105,6 +105,13 @@ func Open(directory *os.File, limits Limits) (_ *Store, result error) {
 			held.Close()
 		}
 	}()
+	// Interrupted staging takes precedence even when all committed file slots
+	// are occupied. Inspect the reserved name without opening or removing it.
+	if _, err := root.Lstat(".pending-transcript"); err == nil {
+		return nil, ErrRecovery
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
 	entries, err := held.ReadDir(limits.Files + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
