@@ -16,6 +16,22 @@ admission boundaries, not product activation; the exact remaining runtime,
 projection, resource, broker and session-mapping gates are listed in
 [the product sandbox contract](product-sandbox.md).
 
+## Local integration decision — 5 December 2026
+
+The operator authorized merging the signed hardening components into local main
+while deferring the independent ZAI GLM 5.4 review until its allowance returns,
+expected this evening (Europe/Paris). A retrospective follows that review, using
+the preserved failures, findings, fixes and test receipts. This is a pending action,
+not a completed review or an automatic scheduled run.
+
+The review covers the cumulative hardening changes since c03f478, including the
+remaining journal/lifecycle integration risks and the distinctions between tested
+components and product activation. The service-filtered R1 review is not credited
+as passed. This decision permits local integration; it does not enable the journal,
+strict sandbox admission, install a release or authorize a push. Required pre-merge
+unit and affected-surface checks still apply. Keep the final merged commit and its
+receipts in the handover so the deferred review has an exact target.
+
 ## Release objective and boundaries
 
 Ship a qualified Linux harness whose system boundary covers all agent-controlled tools and whose accepted work survives failures without silently losing or duplicating actions. Then add safe workspace restoration and demonstrate task-level benefits. Keep the existing provider/profile UX, permission engine, EN/FR surfaces and standalone delivery.
