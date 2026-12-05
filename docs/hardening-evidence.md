@@ -605,3 +605,44 @@ rephrased or sent to another model.
 No new standalone build, full release gate, real-provider test, installation, main
 advance or push was performed for this checkpoint. The static bubblewrap build
 experiment remains an unintegrated artifact, not a packaged runtime closure.
+
+
+## Local integration checkpoint — 2026-12-05
+
+The operator authorized local integration with ZAI GLM 5.4 review and a
+retrospective pending its allowance return this evening. Qualified code head:
+`a77577ab5b6634dae322efee30e18985fcc8b2ae`; the evidence commit adds documentation
+only. The untracked capsule draft is excluded from this integration.
+
+Pre-merge controls used frozen copies, an empty environment, hidden home, private
+PID/run/tmp surfaces and no external network. One heavy control ran at a time.
+Build/type checks, all carrier Go tests with an owned cgroup delegation, desktop Go
+tests, standalone and desktop builds passed. Unit tests: 2982 total, 2981 passed,
+no failures, one expected skip. The full standalone E2E run behind pinned-entry
+decoys finished with 332 passed, nine expected skips and one readiness timeout;
+that exact test passed unchanged in an isolated retry (25.611 s). All 26 desktop
+smoke scenarios then passed (411.667 s), including the real WebKit surfaces.
+
+The first E2E attempt was interrupted by the enclosing test unit's 4 GiB limit:
+its local counters recorded 20 OOM events. That failure remains preserved. The
+retry retained the same confinement and exact built binaries, ran E2E files
+sequentially and placed its private temporary filesystem on owned disk storage
+instead of tmpfs. The completed E2E retry recorded no OOM or OOM kill; its single
+readiness timeout is not described as an uninterrupted green suite. The final
+isolated/desktop unit recorded no OOM and peaked at 1594486784 bytes. An earlier
+wrapper start failed before tests because its PATH omitted devbox; the corrected
+explicit PATH started the same frozen copy successfully.
+
+Receipts and SHA-256 identities are indexed in
+`.scratch/hardening/runtime-closure/premerge-evidence-index.json`, with the stage
+logs under `merge-validation-v1`, `merge-surfaces-v2` and `merge-isolated-v3`.
+Every frozen source hash remained unchanged. Target-main history, executable
+script changes and the local post-commit/post-merge hooks were checked before
+integration; no workflow changed in this range. Personal untracked files remain
+untouched. No push or installation is part of this checkpoint.
+
+This is the pre-merge perimeter, not a new uninterrupted full release gate.
+The real provider test and deferred independent review are not credited here.
+R1 is not marked reviewed; its journal remains inactive. Strict sandbox mode
+still refuses product startup. The complete runtime capsule, read-only mount,
+product quota provisioning and real CLI/GUI/broker wiring remain outstanding.
