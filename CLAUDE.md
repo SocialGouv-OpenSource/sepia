@@ -3508,8 +3508,8 @@ model choices have a ten-second auth cap; rollback owns a separate budget. Keep 
 source hashes in `session-patches.json` and the real SDK/RPC cancellation oracles.
 
 `supervisor/model-channel.ts` is an internal, bounded socket capability with separate
-producer settlement and iterator completion. It has no production listener or provider
-adapter. Capture preinventories the source before writing and requires a stable,
+producer settlement and iterator completion. Its provider subprocess adapter is qualified against local synthetic HTTP,
+but there is no production dispatcher/listener yet. Capture preinventories the source before writing and requires a stable,
 worker-inaccessible destination vault. Neither component activates strict isolation.
 
 The E2E harness counts settlement from before prompt dispatch; a fast reply can settle
@@ -3592,7 +3592,8 @@ The component now feeds native init through an owned sealed FD. The pinned runti
 is assembled offline and remounted read-only on bounded private tmpfs before its
 static launcher runs. Real CLI/resume and GUI ThreadChild RPC pass through a test
 adapter and scoped synthetic broker, with an in-capsule launcher census. Product
-activation, real-provider settlement and bounded persistent storage remain pending.
+activation remains pending. Supervised transcript quotas and the SDK subprocess
+boundary are documented below; their fixtures do not enable strict product startup.
 See docs/runtime-closure.md for the build/mount contract and explicit tool coverage.
 The signed hardening baseline was merged locally with the operator's explicit
 GLM 5.4 review/retrospective deferral. No push or installation was performed.
@@ -3608,8 +3609,13 @@ file count, not physical filesystem allocation or all sessions globally. A poiso
 store refuses subsequent writes and keeps native cleanup from releasing the dirty
 reservation. See `docs/persistent-transcripts.md` for ownership and failure contracts.
 The packaged static helper and empty-environment shim are exercised by real CLI/
-resume and GUI RPC capsule fixtures. Project persistence, generated configuration,
-product session mapping and real provider integration still gate activation.
+resume and GUI RPC capsule fixtures. `SessionPaths` and the GUI transcript owner
+map bound host/guest identities, including real fork/resume. A generated public
+catalog and the pinned SDK subprocess now connect those fixtures to local HTTP.
+See `docs/session-mapping.md` and `docs/provider-broker.md`. Product catalog/global
+quota provisioning, bounded workspace persistence, native CLI/GUI dispatch,
+provider OS budgets, auth refresh and dynamic profile/grant binding still gate
+activation. No paid provider test or GLM review is credited yet.
 
 ## Working on it
 

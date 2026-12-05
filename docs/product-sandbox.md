@@ -47,9 +47,10 @@ The standalone task builds our static Go init and packages it at
 covers its bytes like every other file. The build tool's optional `--session-init`
 parameter and interpreter check are not general runtime qualification of arbitrary
 ELF files. The synthetic packaging fixture proves transport and manifest inclusion;
-execution qualification must use the actual compiled helper. The payload also
-contains exactly `supervisor/owned-model-channel.ts`, the runtime import required
-by GUI child revocation, without enabling or packaging the R1 command journal.
+execution qualification must use the actual compiled helper. The payload now explicitly carries the owned model channel, generated public
+catalog, worker proxy and trusted provider subprocess modules. These are source
+components for the dispatcher; no credential is embedded and the R1 command
+journal remains unshipped/inactive.
 
 ## Fixed worker syscall policy
 
@@ -72,9 +73,10 @@ line discipline/settings; FIONBIO changes the descriptor’s nonblocking mode.
 
 ## Qualification still required before activation
 
-The real-pi CLI print and GUI RPC test adapter now combines the sealed native init,
-fixed filter and native owner with a synthetic Unix-socket broker. It still uses
-host bubblewrap and test-only filesystem bindings. It is not the product launcher.
+The complete-capsule CLI/GUI fixture combines the sealed native init, read-only
+runtime, fixed filter, native owner and SDK broker against local synthetic HTTP.
+It still uses disposable workspace bindings and an explicitly prepared test
+cgroup. It is not the product dispatcher.
 
 Before admitting a real product session, provide and qualify:
 

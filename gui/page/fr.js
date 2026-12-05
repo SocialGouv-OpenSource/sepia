@@ -4,6 +4,8 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+	"model.brokerRefused": "Impossible de terminer la requête au modèle.",
+	"model.brokerName": "Relais Sepia",
 	"sandbox.selection": "SEPIA_SANDBOX_SELECTION : retirez SEPIA_SANDBOX pour le runtime historique, ou utilisez required. Aucun runtime n’a été lancé.",
 	"sandbox.unavailable": "SEPIA_SANDBOX_UNAVAILABLE : le runtime du sandbox obligatoire n’est pas provisionné. Aucune session ni interface n’a été lancée ou réutilisée.",
 	"session.recoveryUsage": "Utilisation : session-recover.mjs SOURCE NOUVELLE_DESTINATION. La source reste inchangée.",

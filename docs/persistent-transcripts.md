@@ -2,8 +2,9 @@
 
 The isolated writer can now use a trusted native storage service. This does not
 activate the product sandbox or the R1 command journal. The product still needs
-bounded workspace persistence, aggregate provisioning, generated configuration,
-host/guest session mapping and the real provider bridge.
+bounded workspace persistence, aggregate provisioning and production dispatch.
+The generated catalog, explicit host/guest mapping and SDK bridge now have
+qualified components; see `session-mapping.md` and `provider-broker.md`.
 
 ## Authority and quotas
 
@@ -83,7 +84,7 @@ Mutations include making the persistent mount writable and omitting the writer
 transport; neither is allowed to pass the real CLI test.
 
 This is not yet a production CLI/GUI dispatcher. The fixture's project is still a
-disposable RW directory and its model broker is synthetic. Product aggregate quotas,
-workspace apply semantics, session configuration/mapping, provider settlement and
-interactive terminal handling are not inferred from these tests. The GLM 5.4 review
+disposable RW directory. An additional fixture now uses the real provider SDK
+against local synthetic HTTP. Product aggregate quotas, workspace apply semantics,
+profile/auth binding and interactive terminal handling are not inferred from it. The GLM 5.4 review
 and retrospective remain explicitly deferred to this evening.

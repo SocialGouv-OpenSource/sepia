@@ -219,20 +219,23 @@ persistent-write refusal to the captured test diagnostics, proving the actual CL
 and RPC entry used. This dedicated census cannot replace the sealed entry with
 the mutable outer launcher used by the general suite.
 
-The broker adapter and credentials are synthetic. The session view is now read-only and writes use the supervised content-quota
-backend described in [persistent transcripts](persistent-transcripts.md). The
-project remains a private disposable RW fixture directory without persistent
-workspace quotas.
-The helper reports resource/lease cleanup failures and is not a product entrypoint.
-No claim is made for real provider cancellation settlement, browser rendering,
-interactive terminal handling, classifier/child profiles or product host/guest
-session mapping. The existing strict admission still refuses instead of falling
-back to an unconfined worker.
+Earlier cases use a synthetic adapter; the added generated-config case runs the
+real pinned SDK through the trusted subprocess against local synthetic HTTP.
+The session view is read-only and writes use the supervised content-quota backend
+in [persistent transcripts](persistent-transcripts.md). The host/guest mapping is
+qualified through CLI and real GUI fork/resume. The project remains a private
+disposable RW fixture directory without persistent workspace quotas.
 
-Next product work: package the authorized capsule and licenses, provision bounded
-persistent/session/project storage, generate private non-secret configuration and
-map session identities across CLI/GUI, then connect a trusted provider adapter.
-The pinned SDK's stream/result completion alone does not establish that all
-underlying provider work has stopped; qualify that boundary before releasing a
-broker concurrency slot. GLM 5.4 review and the retrospective remain deferred to
-this evening under the operator's explicit decision.
+The helper reports resource/lease cleanup failures and is not a product entrypoint.
+No browser rendering, interactive terminal, live account, OAuth refresh or dynamic
+classifier/child-profile qualification is inferred. Strict admission still refuses
+instead of falling back to an unconfined worker.
+
+Next product work: package the authorized capsule and licenses, provision the
+bounded durable catalog and workspace persistence, then install the native product
+dispatcher using the generated catalog, session mapping and provider adapter.
+Provider work needs native OS budgets and the trusted auth/profile/grant lifecycle.
+The SDK's stream/result completion alone never releases a broker slot: the adapter
+waits for native close. See [provider broker](provider-broker.md) for its explicit
+scope and evidence. GLM 5.4 review and the retrospective remain deferred to this
+evening under the operator's decision.

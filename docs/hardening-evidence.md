@@ -781,3 +781,40 @@ uncommitted worker-config increment is preserved. The nominative union contains
 146 distinct killed mutants, with 5483 unique anchors. Logs, source hashes and
 interruption evidence remain under `.scratch/hardening/runtime-closure/`.
 No browser or full release gate was run; product admission remains closed.
+
+## Provider SDK bridge and public configuration — 2026-12-05
+
+See `provider-broker.md`. The trusted subprocess, public model catalog, worker
+proxy and explicit payload transport now pass real pinned-SDK tests against a
+local synthetic HTTP endpoint. No account credential was read and no paid provider
+call was attempted. Live provider/auth qualification remains deferred under the
+operator's quota decision, separately from the GLM 5.4 review and retrospective.
+
+Final source copy: runtime-closure/provider-release-v1. In 80.853s it passed 29
+provider/client/config/catalog-language tests, types, the actual standalone build,
+four real immutable-capsule scenarios (CLI/resume, GUI cancellation, GUI fork/resume
+and CLI+GUI through the real SDK), then 193 packaging/source-census tests with one
+expected devbox skip. All 5529 aggregate mutation anchors occur exactly once.
+
+Mutation evidence: provider-final-v1 passed 119/119 in 174.535s. Author inspection
+then added an owner-liveness descriptor and independent provider watchdog;
+provider-owner-v4 passed seven provider tests, types and all 22 affected mutations
+in 24.250s. The final union contains **121 distinct killed mutants**, including
+46 new broker mutations. Source hashes are unchanged after every successful run
+and compared again before commit. No full release gate or browser run is claimed.
+
+Preserved intermediate failures: provider-v1's test variable shadowed process;
+provider-v2 needed module declarations (its initial launcher had a PATH typo and
+ran no tests). provider-runtime-v1 passed the first full build and four scenarios
+in 76.700s. provider-mutations-v1 killed 109/112: an invalid total-budget witness
+was masked by the frame relation, a frame witness was masked by the stream budget,
+and a mutation replacement was invalid syntax. The corrected independent witnesses
+and runnable mutation pass. provider-owner-v2 needed nullable stdio annotations;
+v3 killed 20/21 because two deadlines masked each other. A paused-owner witness and
+separate timing bounds now prove both deadlines. All failed controls remain saved.
+
+The strict product selector remains closed. Aggregate/durable catalog provisioning,
+bounded workspace persistence, native product dispatch/provider OS budgets,
+auth refresh, dynamic profiles/grants/classifiers, interactive platforms and the
+release gate remain required. These results do not activate R1 or demonstrate
+cancellation of remote billed work.

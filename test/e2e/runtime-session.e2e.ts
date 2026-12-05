@@ -1,3 +1,6 @@
+import { createServer as createHTTPServer } from "node:http";
+import { providerAdapter } from "../../supervisor/provider-process.ts";
+import { workerConfiguration } from "../../supervisor/worker-config.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -30,14 +33,17 @@ async function bounded<T>(promise: Promise<T>): Promise<T> {
  try { return await Promise.race([promise, new Promise<T>((_, no) => { timer = setTimeout(() => no(new Error("capsule fixture deadline")), 45_000); })]); }
  finally { clearTimeout(timer); }
 }
-function newBox() {
+function newBox(generated?: { settings: string; broker: string }) {
  const root = mkdtempSync(path.join(os.tmpdir(), "sepia-runtime-session-"));
  const vault = path.join(root, "vault"), project = path.join(root, "project"), settings = path.join(root, "settings.json");
  for (const dir of [vault, project]) mkdirSync(dir, { mode: 0o700 });
- writeFileSync(settings, JSON.stringify({ packages: ["/opt/sepia/pkg"], extensions: ["/opt/sepia/pkg/fixtures/broker-provider.ts", "/opt/sepia/pkg/fixtures/runtime-launch.ts"], enableInstallTelemetry: false }));
- return { root, vault, project, settings };
+ const config = generated ? JSON.parse(generated.settings) : { packages: ["/opt/sepia/pkg"], extensions: ["/opt/sepia/pkg/fixtures/broker-provider.ts"], enableInstallTelemetry: false };
+ config.extensions.push("/opt/sepia/pkg/fixtures/runtime-launch.ts"); writeFileSync(settings, JSON.stringify(config));
+ const workerConfig = generated ? path.join(root, "broker.json") : undefined;
+ if (workerConfig) writeFileSync(workerConfig, generated!.broker, { mode: 0o600 });
+ return { root, vault, project, settings, workerConfig };
 }
-async function fixture(t: TestContext, slow = false, box = newBox()) {
+async function fixture(t: TestContext, slow = false, box = newBox(), supplied?: ModelAdapter) {
  // Keep Unix socket names short even when mutation tests nest scratch wrappers.
  const broker = mkdtempSync(path.join(os.tmpdir(), "broker-"));
  assert.ok(Buffer.byteLength(path.join(broker, "session.sock")) <= 100, "capsule fixture socket path too long");
@@ -47,7 +53,8 @@ async function fixture(t: TestContext, slow = false, box = newBox()) {
   async function* events() { try { if (slow) await aborted.promise; else yield { text: "capsule response" }; } finally { settled.resolve(); } }
   return { events: events(), settled: settled.promise };
  };
- const lease = modelLease({ models: new Map([["fixture/main", adapter]]), maxConnections: 10, maxActive: 2, requestBytes: 1 << 20, responseBytes: 65536, frameBytes: 4096, maxTokens: 128, requestMs: 30_000, leaseMs: 120_000 });
+ const selected: ModelAdapter = supplied ? (request, signal) => { calls++; requested.resolve(); return supplied(request, signal); } : adapter;
+ const lease = modelLease({ models: new Map([["fixture/main", selected]]), maxConnections: 10, maxActive: 2, requestBytes: 1 << 20, responseBytes: 65536, frameBytes: 4096, maxTokens: 128, requestMs: 30_000, leaseMs: 120_000 });
  const server = createServer(socket => lease.attach(socket)); server.listen(path.join(broker, "model.sock")); await once(server, "listening");
  t.after(async () => { lease.revoke(); await new Promise<void>(yes => server.close(() => yes())); });
  const id = "capsule_session_01";
@@ -122,4 +129,35 @@ it("mapped capsule GUI sessions retain host identity across a real fork and resu
  const resume = new ThreadChild({ launch: words => resumed.launch([...words.slice(0, 3), ...resumed.paths.arguments(words.slice(3)), "--model", "fixture/main"]), session: folder.argsFor(fork.file), file: fork.file, cwd: f.box.project, env: env(), emit: () => {}, requestMs: 30_000 });
  t.after(async () => { await resume.stop(); }); await resume.trust("/opt/sepia/pkg");
  assert.deepEqual(await resume.sessionOf(), fork); await resume.stop();
+});
+
+
+it("generated worker configuration connects real CLI and GUI to the host provider SDK", async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
+ const key = "SYNTHETIC_CAPSULE_KEY"; let calls = 0;
+ const http = createHTTPServer((request, response) => {
+  assert.equal(request.headers.authorization, "Bearer " + key); calls++;
+  let body = ""; request.on("data", bytes => { body += bytes; }); request.on("end", () => {
+   const input = JSON.parse(body); assert.equal(input.model, "main"); assert.ok(Array.isArray(input.messages));
+   response.writeHead(200, { "content-type": "text/event-stream" });
+   for (const [delta, finish_reason] of [[{ role: "assistant", content: "real SDK broker response" }, null], [{}, "stop"]]) response.write(`data: ${JSON.stringify({ id: "local", object: "chat.completion.chunk", created: 1, model: "main", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+   response.end("data: [DONE]\n\n");
+  });
+ });
+ http.listen(0, "127.0.0.1"); await once(http, "listening");
+ t.after(async () => { http.closeAllConnections(); await new Promise<void>(yes => http.close(() => yes())); });
+ const model = { provider: "fixture", id: "main", name: "Fixture", api: "openai-completions", baseUrl: `http://127.0.0.1:${(http.address() as { port: number }).port}/v1`, reasoning: false, input: ["text"] as ("text")[], contextWindow: 8192, maxTokens: 128, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+ const box = newBox(workerConfiguration([model], "fixture/main")); const adapter = providerAdapter({ model, apiKey: key });
+ const first = await fixture(t, false, box, adapter); const environment = { ...env(), SEPIA_TEST_WORKER_CONFIG: box.workerConfig };
+ const words = ["--mode", "json", "-p", ...args, "provider through isolated CLI"];
+ const invocation = first.launch(words); const native = spawn(invocation.program, invocation.args, { env: environment, stdio: ["ignore", "pipe", "pipe"] });
+ t.after(() => { first.lease.revoke(); native.kill("SIGTERM"); }); modelsUntilExit(first.lease, native);
+ let output = "", errors = ""; native.stdout.on("data", bytes => { output += bytes; }); native.stderr.on("data", bytes => { errors += bytes; });
+ const [code] = await bounded(once(native, "close")); assert.equal(code, 0, errors); assert.match(output, /real SDK broker response/); observedLauncher(errors, words);
+ assert.doesNotMatch(output + errors, /SYNTHETIC_CAPSULE_KEY/);
+ const second = await fixture(t, false, box, adapter); const ended = deferred(); let seen = "";
+ const child = new ThreadChild({ launch: words => second.launch([...words, ...args]), cwd: box.project, env: environment, emit: event => { seen += JSON.stringify(event); if (event.type === "agent_end") ended.resolve(); }, requestMs: 30_000 });
+ t.after(async () => { await child.stop(); }); await child.trust("/opt/sepia/pkg");
+ await child.command({ type: "prompt", message: "provider through isolated GUI" }); await bounded(ended.promise); await child.stop();
+ assert.match(seen, /real SDK broker response/); assert.doesNotMatch(seen, /SYNTHETIC_CAPSULE_KEY/); assert.equal(calls, 2);
 });

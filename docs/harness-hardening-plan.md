@@ -169,3 +169,33 @@ Land in the integration checkout first, following the repository's existing revi
 Migration is additive and versioned, with backups/receipts before state changes. Old transcripts remain readable. A rollback must not let an old binary append to a new unsupported journal schema; detect the version and refuse or use a reviewed export path. Disabling a feature flag must not silently disable confinement. Existing sessions retain an explicit policy state until restarted under the new supervisor.
 
 The current real-provider quota block is a recorded prerequisite for live qualification, not a reason to block static implementation or synthetic fault tests. Do not spend or switch accounts without authorization. Implementation was authorized on 2026-12-04. H0 and R0 are in progress; no new release has been installed and production sessions remain untouched. No push.
+
+
+## Product activation progress — 2026-12-05
+
+The transcript service now enforces persistent content/file budgets behind a
+read-only worker mount. CLI/GUI host-to-guest bindings preserve session identity
+through real resume and fork. Generated public model configuration and a pinned
+SDK subprocess connect the immutable capsule to a local synthetic HTTP provider.
+Native provider close establishes local settlement; owner death, suspension and
+cancellation have explicit tests. These are qualified components, not completed
+S1/S2/R1/R2 exit gates or enabled product startup.
+
+Continue in this order:
+
+1. Provision the private durable catalog and aggregate admission budgets, including
+   staging overhead and explicit recovery of dirty leases; qualify ENOSPC and
+   restart. Content budgets must not be presented as filesystem block quotas.
+2. Finish authorized workspace persistence/apply, then the native dispatcher that
+   binds real CLI/GUI startup to immutable capsule, configuration, session mapping,
+   worker budgets and cleanup ownership. Keep strict admission closed until this
+   path replaces all legacy startup side effects under the required selector.
+3. Bind provider work to native OS budgets and trusted credential resolution/
+   refresh. Carry profile, reasoning, classifier and granted-child changes through
+   scope regeneration/revocation. The current model wire protocol has only model,
+   messages and maxTokens; its static host reasoning preset is not dynamic profile
+   support. The SDK helper reads no personal credential store.
+4. Qualify actual provider/auth behavior when account allowance returns, supported
+   terminal/platform behavior, full release gate and the deferred GLM 5.4 review
+   with a retrospective of the accumulated fixes. R1 remains inactive and its
+   earlier filtered review is not rerouted or retried here.

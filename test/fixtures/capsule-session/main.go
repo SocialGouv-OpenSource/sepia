@@ -145,8 +145,21 @@ func run() (result error) {
 	}
 	defer endpoint.Close()
 	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--ro-bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", "en", "--setenv", "SEPIA_SESSION_STORAGE", "broker", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
+	files := []*os.File{data, filter, settings, workspace, endpoint}
+	if configPath := os.Getenv("SEPIA_TEST_WORKER_CONFIG"); configPath != "" {
+		config, err := os.Open(configPath)
+		if err != nil {
+			return err
+		}
+		defer config.Close()
+		files = append(files, config)
+		trailer := args[len(args)-5:]
+		mounted := append([]string{}, args[:len(args)-5]...)
+		mounted = append(mounted, "--ro-bind-data", "8", "/agent/sepia/broker.json")
+		args = append(mounted, trailer...)
+	}
 	args = append(args, os.Args[7:]...)
-	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Storage: persistence, Runtime: archive, RuntimeBytes: 512 << 20, InitImage: image, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: []*os.File{data, filter, settings, workspace, endpoint}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: 90 * time.Second})
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Storage: persistence, Runtime: archive, RuntimeBytes: 512 << 20, InitImage: image, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: 90 * time.Second})
 	if err != nil {
 		if worker != nil {
 			err = errors.Join(err, worker.RetryCleanup())
