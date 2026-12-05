@@ -550,3 +550,58 @@ The full release gate, real-provider test, resource quotas, immutable runtime
 closure, authorized workspace projection, real broker, host/guest session mapping,
 interactive terminal, classifier and granted-child integration remain open. No
 main advancement, local installation, release or push is part of this increment.
+
+
+## Selected projection and native resource ownership — 2026-12-05
+
+The checkpoint described by `docs/runtime-closure.md` adds explicit-file projection,
+delegated cgroup budgets and ownership through the native session lifecycle. Strict
+product admission remains a refusal. No complete immutable runtime, production
+CLI/GUI/broker path or R1 recovery admission is claimed.
+
+Receipts and frozen source hashes are under `.scratch/hardening/runtime-closure/`:
+
+- `session-resource-red`: both new admission tests failed before lifecycle wiring;
+  `session-resource-green-v1` passed the resource, sandbox and sessiond suites in
+  9.193 seconds, with all 601 frozen hashes unchanged.
+- `astra-projection-red`: the named zero-size regular proc fixture supplied content
+  but was accepted as an empty copy. The expected failure took 4.480 seconds. The
+  EOF witness correction never writes an extra byte into the destination.
+- `astra-corrections-green-v1` failed on two fixture assumptions: v1 membership may
+  accompany v2, and cgroup v2 rename is forbidden. `...green-v2` passed in 9.635
+  seconds after exact v2-line comparison and an empty child blocking rmdir instead.
+- `astra-baseline-v3`: all three Go packages passed; the subsequent types step ended
+  nonzero without a diagnostic under a 1 GiB enclosing unit. Its cause is not proven
+  by that receipt. `astra-mutations-v1`, with a 3 GiB enclosing limit, passed task
+  typecheck and all 5370 unique-anchor checks. Its 53 affected mutants detected 51:
+  the hardlink mutant failed compilation, and the alignment mutant was masked by
+  kernel rounding/readback rejection. Neither was counted as detected.
+- `astra-final-v2`: all three component suites plus 16 targeted mutant replays
+  passed in 26.437 seconds, with 603 frozen hashes unchanged. The hardlink mutation
+  now compiles; inotify observes invalid-budget admission before any leaf creation,
+  with a successful-creation positive control in its own delegated subtree. Union
+  with the earlier named detections is 53/53; `astra-mutation-union.json` records
+  every name and both log hashes. Types did not change after their successful run.
+
+Live cgroup controls ran in unique user test units, with only each unit's own PID
+moved into its owner child and only its subtree writable inside the nested bwrap.
+The units are disposable; no machine-wide process inventory or signaling occurred.
+Intentional leaf OOM tests increment hierarchical memory counters, so those counters
+alone do not establish an enclosing-unit OOM. Kernel probes test memory, pids and
+CPU separately, not full product workload support.
+
+Astra reviewed the projection/resource corrections, then native ownership, then
+one bounded corrective diff. No High/Critical was reported in those static scopes.
+The EOF defect was reproduced before correction. The late test-supervisor PGID
+concern was addressed with an atomic pidfd and a private PID namespace. Reports
+are retained as `sepia-astra-*-review.md`. The requested route was
+`gpt-6.2-astra/high`; the served-model identifier is unavailable. Earlier Sol notes
+and red/green receipts remain separate. A final bounded test-only Astra read
+reported no High/Critical/Medium; one Low remains: the invalid-budget fixture
+ignores errors in two deferred directory/leaf cleanup operations. Its external
+disposable-unit cleanup was not independently reviewed. R1's service-filtered review was not
+rephrased or sent to another model.
+
+No new standalone build, full release gate, real-provider test, installation, main
+advance or push was performed for this checkpoint. The static bubblewrap build
+experiment remains an unintegrated artifact, not a packaged runtime closure.

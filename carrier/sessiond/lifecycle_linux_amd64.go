@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"sepia/carrier/immutable"
+	"sepia/carrier/resource"
 )
 
 var ErrCleanup = errors.New("session cleanup not confirmed")
@@ -25,6 +26,7 @@ var ErrCleanup = errors.New("session cleanup not confirmed")
 // Files are the exact descriptors delegated to that prepared program at fd 3+.
 // No environment is inherited. Stdio are files, never blocking Go copy callbacks.
 type WorkerSpec struct {
+	Resources             *resource.Group       // optional exclusive, one-shot worker budget
 	InitImage             *immutable.Executable // optional sealed bootstrap, mutually exclusive with Init
 	Init, Program         string
 	Args                  []string
@@ -42,6 +44,7 @@ type Exit struct {
 type Worker struct {
 	mu        sync.Mutex
 	lease     *TranscriptLease
+	resources *resource.Group
 	marker    *os.File
 	directory *os.File
 	owner     *os.File
@@ -53,12 +56,17 @@ type Worker struct {
 	syncState func(*os.Root) error
 }
 
-// StartWorker consumes the lease after creating its dirty marker. On a failed
+// StartWorker consumes the lease and Resources after creating its dirty marker.
+// The caller must not reuse or close Resources after that ownership transfer.
+// On a failed
 // start, a non-nil Worker with an error retains ownership for RetryCleanup; no
 // child was started and Done is already closed. Earlier allocation failures leave
-// the idle lease with its caller. A
+// the idle lease and resource budget with their caller. A
 // crash leaves that marker for explicit reconciliation; no automatic recovery or
 // command replay is provided. A running lease cannot be closed by its caller.
+// On nil Worker with an error, always Close both input objects idempotently and
+// recreate them before retrying: rollback may already have consumed them. On a
+// non-nil Worker with an error, only that Worker owns cleanup via RetryCleanup.
 func StartWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec) (*Worker, error) {
 	return startWorker(ctx, lease, spec, (*os.File).Sync)
 }
@@ -108,7 +116,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		return nil, err
 	}
 	lease.running = true
-	w := &Worker{lease: lease, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
+	w := &Worker{lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
 	err = marker.Chmod(0600)
 	if err == nil {
 		_, err = marker.WriteString("1\n")
@@ -159,11 +167,15 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	if err := ctx.Err(); err != nil {
 		return failedStart(err)
 	}
-	var startErr error
+	starter := (*exec.Cmd).Start
 	if spec.InitImage != nil {
-		startErr = spec.InitImage.Start(command)
+		starter = spec.InitImage.Start
+	}
+	var startErr error
+	if w.resources != nil {
+		startErr = w.resources.Start(command, starter)
 	} else {
-		startErr = command.Start()
+		startErr = starter(command)
 	}
 	if err := startErr; err != nil {
 		// os/exec reaps a child whose exec failed; no init program ran.
@@ -271,6 +283,11 @@ func (w *Worker) cleanup() error {
 	}
 	if !w.reaped {
 		return ErrCleanup
+	}
+	// The resource boundary remains owned until init has been reaped. Any
+	// uncertain cgroup removal retains the dirty marker and transcript flock.
+	if err := w.resources.Close(); err != nil {
+		return errors.Join(ErrCleanup, err)
 	}
 	l := w.lease
 	l.mu.Lock()

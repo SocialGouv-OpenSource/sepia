@@ -3570,6 +3570,17 @@ The standalone payload includes `libexec/session-init` outside PATH and the GUI'
 `supervisor/owned-model-channel.ts` import. Runtime closure, authorized projection,
 resource quotas, real broker and host/guest session mapping remain prerequisites.
 
+Selected-file projection and delegated native quotas are now separate internal
+components (`docs/runtime-closure.md`). Project accepts explicit file names only;
+never enumerate excluded content to produce a projection. The destination must
+remain private, outside source and without lateral bind aliases. Resource.New
+creates a fresh leaf in an already delegated cgroup v2 domain, and Start places
+init atomically inside it. Cleanup failure keeps the session marker/flock until
+RetryCleanup succeeds. A nil Worker plus error requires closing both inputs and
+recreating them before retry; a non-nil Worker owns its cleanup. Live cgroup tests
+require a disposable explicit delegation and otherwise skip. None of this enables
+strict product admission, supplies a complete immutable runtime or clears R1.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
