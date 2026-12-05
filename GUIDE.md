@@ -3360,3 +3360,11 @@ store="$(sepia self path)"
 The destination must not exist. Recovery leaves the source unchanged, assigns a new session ID and reports the first omitted line. Review the result before resuming: records after the damaged line are not recovered, and model/tool activity may have occurred after the last saved record. An interrupted no-clobber publication can leave a temporary hard link; recovery can export that owned file without removing either original link. This operation restores conversation data, not workspace files or external actions. It requires a build that includes `session-recover.mjs`; it does not change an already installed older build.
 
 These writes assume one logical writer on a local Linux filesystem that honors flushes. They do not make a GUI event or RPC answer a durable execution acknowledgement, guarantee storage hardware, or provide a system sandbox. Durable command recovery and universal session ownership are separate work.
+
+## System sandbox status
+
+The system sandbox is still being qualified. In builds containing the admission
+guard, `SEPIA_SANDBOX=required` currently refuses CLI, GUI and desktop startup with `SEPIA_SANDBOX_UNAVAILABLE`, before any
+state creation or interface reuse. An empty or unknown value is also refused.
+Unset the variable to use the historical runtime; that runtime does not provide
+system isolation. See [the implementation status](docs/product-sandbox.md).

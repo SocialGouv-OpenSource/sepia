@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"sepia/carrier/immutable"
 )
 
 var ErrCleanup = errors.New("session cleanup not confirmed")
@@ -23,6 +25,7 @@ var ErrCleanup = errors.New("session cleanup not confirmed")
 // Files are the exact descriptors delegated to that prepared program at fd 3+.
 // No environment is inherited. Stdio are files, never blocking Go copy callbacks.
 type WorkerSpec struct {
+	InitImage             *immutable.Executable // optional sealed bootstrap, mutually exclusive with Init
 	Init, Program         string
 	Args                  []string
 	Files                 []*os.File
@@ -156,7 +159,13 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	if err := ctx.Err(); err != nil {
 		return failedStart(err)
 	}
-	if err := command.Start(); err != nil {
+	var startErr error
+	if spec.InitImage != nil {
+		startErr = spec.InitImage.Start(command)
+	} else {
+		startErr = command.Start()
+	}
+	if err := startErr; err != nil {
 		// os/exec reaps a child whose exec failed; no init program ran.
 		return failedStart(err)
 	}
@@ -194,7 +203,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 }
 
 func validSpec(s WorkerSpec) bool {
-	if !filepath.IsAbs(s.Init) || !filepath.IsAbs(s.Program) || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Files) > 16 || len(s.Args) > 4096 {
+	if (s.InitImage == nil && !filepath.IsAbs(s.Init)) || (s.InitImage != nil && s.Init != "") || !filepath.IsAbs(s.Program) || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Files) > 16 || len(s.Args) > 4096 {
 		return false
 	}
 	size := len(s.Init) + len(s.Program)

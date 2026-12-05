@@ -3212,3 +3212,12 @@ store="$(sepia self path)"
 La destination ne doit pas exister. La récupération conserve la source, attribue un nouvel identifiant de session et indique la première ligne omise. Vérifiez le résultat avant de reprendre : les enregistrements suivants ne sont pas récupérés, et des appels au modèle ou des outils ont pu avoir lieu après le dernier enregistrement sauvegardé. Une publication interrompue peut laisser un lien physique temporaire ; la récupération exporte alors le fichier appartenant à l’utilisateur sans supprimer ses liens d’origine. Elle restaure les données de conversation, pas les fichiers du projet ni les actions externes. Cette commande nécessite une version contenant `session-recover.mjs` ; elle ne met pas à jour une ancienne installation.
 
 Ces écritures supposent un seul processus écrivain et un système de fichiers Linux local respectant les synchronisations. Elles ne font pas d’un événement GUI ou d’une réponse RPC un accusé d’exécution durable, ne garantissent pas le matériel de stockage et ne constituent pas un sandbox système. La reprise durable des commandes et la propriété commune des sessions restent des chantiers distincts.
+
+## État du sandbox système
+
+Le sandbox système est encore en cours de qualification. Dans les builds qui
+contiennent ce contrôle, `SEPIA_SANDBOX=required` refuse actuellement le démarrage CLI, GUI et desktop avec
+`SEPIA_SANDBOX_UNAVAILABLE`, avant toute création d’état ou réutilisation de
+l’interface. Une valeur vide ou inconnue est également refusée. Retirez la
+variable pour utiliser le runtime historique ; celui-ci ne fournit pas
+d’isolation système. Voir [l’état de l’implémentation](docs/product-sandbox.md).

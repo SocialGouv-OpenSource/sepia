@@ -5,12 +5,15 @@ package sessiond
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sepia/carrier/immutable"
 	"syscall"
 	"testing"
 	"time"
@@ -451,7 +454,7 @@ func TestWorkerStopClosesLivenessWhenSignalUnavailable(t *testing.T) {
 func TestWorkerRejectsInvalidSpecBeforeReservation(t *testing.T) {
 	_, l := owned(t)
 	base := WorkerSpec{Init: "/missing-init", Program: "/bin/true", Limit: time.Second}
-	bad := []WorkerSpec{base, base, base, base, base, base, base}
+	bad := []WorkerSpec{base, base, base, base, base, base, base, base}
 	bad[0].Init = "relative"
 	bad[1].Program = "relative"
 	bad[2].Limit = 0
@@ -459,6 +462,7 @@ func TestWorkerRejectsInvalidSpecBeforeReservation(t *testing.T) {
 	bad[4].Files = []*os.File{nil}
 	bad[5].Files = make([]*os.File, 17)
 	bad[6].Args = make([]string, 4097)
+	bad[7].InitImage = &immutable.Executable{}
 	for _, s := range bad {
 		if w, e := StartWorker(context.Background(), l, s); w != nil || !errors.Is(e, ErrUnsafe) {
 			t.Fatalf("invalid spec accepted: %v", e)
@@ -485,4 +489,29 @@ func TestWorkerCancellationDuringReservationNeverStartsProgram(t *testing.T) {
 	next, e := OpenTranscript(root, sessionA)
 	must(t, e)
 	next.Close()
+}
+
+func TestWorkerSealedInitSurvivesSourceChangeAndClosesItsImage(t *testing.T) {
+	_, l := owned(t)
+	path := initBinary(t)
+	bytes, e := os.ReadFile(path)
+	must(t, e)
+	source, e := os.Open(path)
+	must(t, e)
+	defer source.Close()
+	image, e := immutable.Seal(source, sha256.Sum256(bytes), int64(len(bytes)))
+	must(t, e)
+	defer image.Close()
+	must(t, os.WriteFile(path, []byte("changed source"), 0700))
+	data, e := os.CreateTemp(t.TempDir(), "assigned")
+	must(t, e)
+	defer data.Close()
+	// FD3 is delegated data. FD4 is the old source slot and FD5 the init image.
+	spec := WorkerSpec{InitImage: image, Program: "/bin/sh", Args: []string{"-c", "test -e /proc/self/fd/3 || exit 21; test ! -e /proc/self/fd/4 || exit 22; test ! -e /proc/self/fd/5 || exit 23; exit 17"}, Files: []*os.File{data}, Limit: time.Second}
+	w, e := StartWorker(context.Background(), l, spec)
+	must(t, e)
+	result := waitWorker(t, w)
+	if result.Code != 17 || result.Err != nil {
+		t.Fatalf("sealed init or descriptor closure: %+v", result)
+	}
 }

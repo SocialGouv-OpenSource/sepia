@@ -4,12 +4,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sepia/carrier/immutable"
 	"sepia/carrier/sessiond"
+	"sepia/carrier/workerpolicy"
 	"syscall"
 	"time"
 )
@@ -40,7 +43,7 @@ func run() error {
 		return fmt.Errorf("missing command separator")
 	}
 	mounted := append([]string{}, args[:at]...)
-	mounted = append(mounted, "--bind-fd", "3", sessiond.GuestDirectory)
+	mounted = append(mounted, "--bind-fd", "3", sessiond.GuestDirectory, "--seccomp", "4")
 	mounted = append(mounted, args[at:]...)
 	launcher, err := exec.LookPath(os.Args[3])
 	if err != nil {
@@ -50,9 +53,37 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	initPath := filepath.Join(filepath.Dir(self), "init")
+	body, err := os.ReadFile(initPath)
+	if err != nil {
+		return err
+	}
+	source, err := os.Open(initPath)
+	if err != nil {
+		return err
+	}
+	image, err := immutable.Seal(source, sha256.Sum256(body), int64(len(body)))
+	source.Close()
+	if err != nil {
+		return err
+	}
+	defer image.Close()
+	filter, writer, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer filter.Close()
+	_, err = writer.Write(workerpolicy.Filter())
+	closeErr := writer.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
-	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Init: filepath.Join(filepath.Dir(self), "init"), Program: launcher, Args: mounted, Files: []*os.File{data}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: time.Minute})
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{InitImage: image, Program: launcher, Args: mounted, Files: []*os.File{data, filter}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: time.Minute})
 	if err != nil {
 		return err
 	}

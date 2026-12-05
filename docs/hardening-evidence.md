@@ -449,3 +449,104 @@ qualification, interactive TUI, classifier/granted-child broker path or packaged
 strict-launch activation is claimed. The earlier real-provider quota limitation
 and whole-gate failures remain recorded. R1's service-filtered final review was
 neither retried nor treated as passed. Main, installation and remote are unchanged.
+
+## Immutable bootstrap, worker filter and product admission — 2026-12-05
+
+The scope is [product-sandbox.md](product-sandbox.md). The optional required
+selection refuses unprovisioned starts; no general product sandbox is enabled.
+All receipts below live in `.scratch/hardening/product-sandbox/`.
+
+- The initial image and policy stubs were seen red. Subsequent kernel tests cover
+  sealed bytes after source replacement, wrong digest/ABI/dynamic formats, mode
+  and write/resize seals, explicit environment/cwd and FD sources 63/128. The
+  session owner accepts an image mutually exclusively with a pathname. Its
+  declared data FD is separate from the init image and liveness descriptors.
+- Sol identified Go remapping of a hidden FD during design. The implementation
+  uses an explicit final ExtraFiles slot. Its later static observations moved
+  digest/ELF verification after sealing and made TSYNC's test use an OS thread
+  that already existed. A separate reviewer oracle confirmed that thread's   pre-
+  filter AF_INET success and post-filter EPERM. The bounded replay passed   eight
+  image tests, three policy assertions plus helper, the real sealed-init
+  namespace test and three Node cases in 10.09 seconds; 11 source hashes matched.
+- The first combined real-pi run failed on stdout setup. A synthetic syscall-only
+  trace identified FIONBIO and TCGETS2; both were added to the bounded ioctl set.
+  The actual CLI print and GUI/RPC adapter now installs that filter before pi.
+  Its broad host test mounts and dynamic host bubblewrap remain test scaffolding.
+- Packaging now includes the missing GUI value import   `supervisor/owned-model-
+  channel.ts` and the compiled native init at   `libexec/session-init`. Sol's
+  static review moved the helper out of PATH and   kept the root type check before
+  inspecting libexec. The packaging fixture only   asserts transport/manifest
+  bytes; it does not qualify arbitrary supplied ELFs.
+- Admission was red in the carrier and actual GUI before implementation. Sol
+  identified self-launch/desktop reuse and direct GUI argument inspection as
+  earlier paths. Required selection now refuses before these operations, before
+  defaults, state or listeners. Only absent selection permits the historical
+  runtime. Host selection cannot be removed by the GUI's worker environment.
+- `packaged-green-v5` passed all carrier Go packages, types, 60 Node tests without
+  skips (including six E2E), GUI catalog checks and a fresh standalone build with
+  its actual GUI import check, in 88.901 seconds. All 596 frozen hashes matched.
+  The resulting carrier SHA-256 is
+  `e8be3753f4a7ed24510583b0640539eb7f7c22ef9a2655d4896231df865b2da1`.   The native
+  helper is 2,490,530 bytes, mode 0555, one manifest piece SHA-256
+  `99e7c5bcaa02ce8262b3831ee2d7c7b2bbd2267ff5371a887cc3eec2b8423c9b`.
+- `qualification-v2` passed all desktop Go packages, a real desktop build and
+  metadata check, 14 carrier and six desktop EN/FR refusal cases (status 78,
+  fixed code, no state writes), two GUI admission tests and six E2E with the new
+  standalone under pinned-entry decoys. The decoy log is empty. The assembled
+  helper separately matched its manifest, ran through InitImage after its copied
+  source changed, retained declared FD3, closed FD4/5 and exited 17. This is not
+  an exhaustive final-descriptor qualification. The run took 82.106 seconds;   all
+  596 source hashes and the standalone binary remained unchanged.
+- The mutation campaign covers 347 affected mutations, all detected by their
+  named tests. The first 190 detections were retained from `mutations-v2`, which
+  reached its 2,400-second wrapper limit. Its interrupted source was archived,
+  restored by hash, and all 596 frozen sources verified. No timeout is counted as
+  a successful campaign. `remaining-v1` added 3 named detections but was
+  interrupted after a   second existing test leaked a listener on its failed
+  rejection assertion. That   test now registers unexpected servers for cleanup
+  after assertions.   `remaining-v2` detected the remaining 154 in a completed run
+  (557.568 seconds), with all 596 sources unchanged and all 5,338   mutation
+  anchors unique. The earlier source E2E and its final-standalone E2E each passed
+  six   cases; the corrected GUI lifecycle file and types also passed. The new
+  real-pi oracle observes EPERM for IPv4 listen; omitting the adapter's   seccomp
+  installation is detected by that assertion.
+- An existing GUI fixture could keep a synthetic child alive after a mutation
+  correctly failed its stop assertion. Test-owned stop markers now clean up only
+  after every assertion, including assertions following GUI closure. Sol checked
+  that ordering statically. `orphan-oracle-v2` passed all 61 GUI session cases,
+  types and the offending L4 mutant in 15.84 seconds, with all frozen   sources
+  unchanged. The earlier twenty-minute mutant timeout remains recorded.
+- `desktop-mutation-v1` (26.105 seconds) extracted the actual final   standalone
+  into a fresh private home, verified its store and helper manifest,   then sealed
+  and ran that extracted helper after replacing its source bytes.   The declared
+  FD3 survived, FD4/5 were absent, and the worker exited 17. A separate   mutation
+  removed the real desktop entry's admission: the native refusal oracle   failed,
+  then passed after source restoration and rebuild. This adds one native   entry
+  mutation outside the 347-mutation registry selection; all 596 frozen   source
+  hashes were restored.
+
+- `policy-oracle-v1` (15.62 seconds) preserves the precise paired result:
+  without the adapter filter the same worker's IPv4 listen returned `allowed`,
+  failing the exact EPERM assertion; after source restoration the test passed.
+  All 596 frozen hashes matched. This demonstrates that the real-pi test   depends
+  on filter installation; the separate raw-syscall Go oracle qualifies   the
+  socket restriction itself. Sol's review of these late test oracles and   both
+  fixture-cleanup fixes was static, with no structural false green found.
+
+Failures are preserved, not reclassified as passing runs: combined-green-v4 ended
+on the parent's nonexistent `task types` command; packaged-green-v1's new fixture
+omitted its transform table; packaged-green-v2 caught an optional test-field type
+error. Mutations-v1 stopped before injection because dynamically selected GUI
+translation keys were not recognized by the catalog census. Explicit literal
+translation calls fixed that integration defect. The final GUI test also checks
+empty and unknown selections without reflecting their values into diagnostics.
+
+Sol's supplementary admission/payload review and documentation review were static;
+its earlier component replay was executed independently. No High/Critical remained
+in those bounded scopes. The requested route was gpt-6.2-sol/max; the served model
+identifier was unavailable. No new R1 review was attempted.
+
+The full release gate, real-provider test, resource quotas, immutable runtime
+closure, authorized workspace projection, real broker, host/guest session mapping,
+interactive terminal, classifier and granted-child integration remain open. No
+main advancement, local installation, release or push is part of this increment.

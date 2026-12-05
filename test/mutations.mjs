@@ -1,3 +1,4 @@
+import { mutations as productSandboxMutations } from "./mutations-product-sandbox.mjs";
 import { mutations as sessionLifecycleMutations } from "./mutations-session-lifecycle.mjs";
 import { mutations as sessionBindingMutations } from "./mutations-session-binding.mjs";
 import { mutations as commandJournalMutations } from "./mutations-command-journal.mjs";
@@ -64,6 +65,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...sessionBindingMutations,
+	...productSandboxMutations,
 	...sessionLifecycleMutations,
 	...harnessOrderMutations,
 	...modelChannelMutations,
@@ -1606,8 +1608,8 @@ export const mutations = [
 	{
 		name: "the carrier is built with cgo, and links the loader of the machine it is built on",
 		file: "Taskfile.yml",
-		find: `      - env CGO_ENABLED=0 go build -C carrier `,
-		replace: `      - go build -C carrier `,
+		find: `      - env CGO_ENABLED=0 go build -C carrier -tags sepia_payload `,
+		replace: `      - go build -C carrier -tags sepia_payload `,
 		expect: "builds the carrier with cgo off, then refuses one that names a program interpreter",
 	},
 	{

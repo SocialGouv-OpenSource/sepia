@@ -193,7 +193,9 @@ tasks:
           mkdir -p {{.NODE_HOME}}
           tar -xf {{.PAYLOAD_HOME}}/node.tar.xz --strip-components=1 -C {{.NODE_HOME}}
         fi
-      - node scripts/payload.mjs build {{.PAYLOAD_TREE}} {{.PAYLOAD_OUT}} --package {{.PACKAGE_DIR}} --node {{.NODE_HOME}}/bin/node --node-version {{.NODE_VERSION}} --node-sha256 {{.NODE_PROGRAM_SHA}} --rg {{.RG_PROGRAM}} --fd {{.FD_PROGRAM}}
+      - env CGO_ENABLED=0 go build -C carrier -trimpath -ldflags '-s -w' -o {{.PAYLOAD_HOME}}/session-init ./cmd/session-init
+      - node scripts/elf.mjs static {{.PAYLOAD_HOME}}/session-init
+      - node scripts/payload.mjs build {{.PAYLOAD_TREE}} {{.PAYLOAD_OUT}} --package {{.PACKAGE_DIR}} --node {{.NODE_HOME}}/bin/node --node-version {{.NODE_VERSION}} --node-sha256 {{.NODE_PROGRAM_SHA}} --rg {{.RG_PROGRAM}} --fd {{.FD_PROGRAM}} --session-init {{.PAYLOAD_HOME}}/session-init
 
   standalone:
     desc: Build the standalone binary - `task payload` first, then the carrier that carries it

@@ -30,6 +30,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { interpreterOf } from "./elf.mjs";
 
 /** The time every entry of a store is given: 2000-01-01T00:00:00Z. */
 export const MTIME = 946684800;
@@ -41,7 +42,7 @@ const LATEST_MTIME = 0o77777777777;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
+export const CARRIED = ["supervisor/owned-model-channel.ts", "extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
 
 /**
  * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no
@@ -513,7 +514,10 @@ export function isPayloadTree(folder) {
 		const listed = readdirSync(path.join(folder, relative)).sort(compareNames);
 		return listed.length === names.length && listed.every((name, at) => name === names[at]);
 	};
-	if (kind("") !== "folder" || !holds("", ["bin", "node", "pkg"])) return false;
+	if (kind("") !== "folder") return false;
+	const roots = kind("libexec") === "folder" ? ["bin", "libexec", "node", "pkg"] : ["bin", "node", "pkg"];
+	if (!holds("", roots)) return false;
+	if (roots.includes("libexec") && (!holds("libexec", ["session-init"]) || kind("libexec/session-init") !== "file")) return false;
 	if (kind("node") !== "file" || kind("bin") !== "folder" || kind("pkg") !== "folder") return false;
 	if (!holds("bin", ["fd", "rg"]) || kind("bin/fd") !== "file" || kind("bin/rg") !== "file") return false;
 	return kind("pkg/package.json") === "file" && kind("pkg/node_modules") === "folder";
@@ -525,7 +529,7 @@ export function isPayloadTree(folder) {
  * not place would be met by node before the one it did (`misplaced` reads the places, not the
  * disk).
  */
-function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
+function fill(into, { packageRoot, node, rg, fd, nodeSha256, sessionInit }) {
 	const body = readFileSync(node);
 	const sum = createHash("sha256").update(body).digest("hex");
 	if (nodeSha256 !== undefined && sum !== nodeSha256) {
@@ -537,6 +541,16 @@ function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
 	// link, and node's copy refuses a link to a file that is there.
 	for (const [name, source] of [["bin/rg", rg], ["bin/fd", fd]]) cpSync(realpathSync(source), path.join(into, name));
 	for (const name of ["node", "bin/rg", "bin/fd"]) chmodSync(path.join(into, name), 0o555);
+
+	if (sessionInit !== undefined) {
+		// This build-time check is not runtime qualification. The production task
+		// compiles our static Go bootstrap; execution still requires sealed bytes.
+		mkdirSync(path.join(into, "libexec"));
+		const native = path.join(into, "libexec/session-init");
+		cpSync(realpathSync(sessionInit), native);
+		if (interpreterOf(native) !== undefined) throw new Error("session init must be a static ELF program");
+		chmodSync(native, 0o555);
+	}
 
 	const pkg = path.join(into, "pkg");
 	mkdirSync(pkg, { recursive: true });
@@ -763,7 +777,7 @@ function versionOf(program) {
 function usage() {
 	return [
 		"usage:",
-		"  payload.mjs build <tree> <out dir> --package <repository> --node <program> [--node-version <v>] [--node-sha256 <hex>] --rg <program> --fd <program>",
+		"  payload.mjs build <tree> <out dir> --package <repository> --node <program> [--node-version <v>] [--node-sha256 <hex>] --rg <program> --fd <program> [--session-init <static program>]",
 		"  payload.mjs pack <tree> <out dir> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]...",
 		"  payload.mjs manifest <tree> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]... [--out <file>]",
 	].join("\n");
@@ -810,6 +824,9 @@ function main(argv) {
 				break;
 			case "node-version":
 				options.nodeVersion = value;
+				break;
+			case "session-init":
+				options.sessionInit = value;
 				break;
 			case "rg":
 				options.rg = value;

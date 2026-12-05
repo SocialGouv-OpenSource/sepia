@@ -54,6 +54,9 @@ func whatStarts(chosen Selection) string {
 }
 
 func main() {
+	if err := instance.SandboxAdmission(os.LookupEnv("SEPIA_SANDBOX")); err != nil {
+		stop(78, err.Error())
+	}
 	chosen, err := parseArguments(os.Args[1:])
 	if err != nil {
 		stop(2, err.Error())

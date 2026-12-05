@@ -5,6 +5,8 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"sandbox.selection": "SEPIA_SANDBOX_SELECTION: unset SEPIA_SANDBOX for the historical runtime, or use required. No runtime was started.",
+	"sandbox.unavailable": "SEPIA_SANDBOX_UNAVAILABLE: the required sandbox runtime is not provisioned. No session or interface was started or reused.",
 	"session.recoveryUsage": "Usage: session-recover.mjs SOURCE NEW_DESTINATION. The source remains unchanged.",
 	"session.recoverySaved": "Recovery saved {count} records. First omitted line: {line}. Review the new transcript before resuming; later records were not recovered.",
 	"session.recoveryFailed": "Recovery failed: {detail}. The source was not modified; inspect any destination left by an interrupted write.",

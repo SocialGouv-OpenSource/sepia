@@ -33,9 +33,17 @@ export function transcriptFixture() {
  writeFileSync(path.join(agent, "script.json"), JSON.stringify({ lead: [{ text: "isolated response" }] }));
  writeFileSync(path.join(agent, "boundary.ts"), `
  import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
- export default function(pi) { pi.on("session_start", () => {
+ import { createServer } from "node:net";
+ export default function(pi) { pi.on("session_start", async () => {
+  // No connection or external address: socket creation itself must be denied.
+  const inetSocket = await new Promise(resolve => {
+   const server = createServer();
+   server.once("error", error => resolve(error.code));
+   server.listen(0, "127.0.0.1", () => server.close(() => resolve("allowed")));
+  });
   const hidden = ${JSON.stringify([vault, path.join(root, "other-history"), "/session/../control/owner.lock", "/session/control/owner.lock", "/session/owner.lock"])};
   writeFileSync("/session/boundary.json", JSON.stringify({
+   inetSocket,
    hidden: hidden.map(p => [p, existsSync(p)]),
    names: readdirSync("/session"),
    status: readFileSync("/proc/self/status", "utf8"),

@@ -141,3 +141,13 @@ new GUI path, including an alternate executable. This does not mark the producer
 table complete: carrier/run.go default launch, GUI-server scope allocation,
 classifier, granted children, interactive TUI, runtime/FD/policy qualification and
 real provider adapters remain open. See [the lifecycle contract](session-lifecycle.md).
+
+## Product admission increment — 2026-12-05
+
+Carrier main (including self launch), desktop startup and both direct/programmatic
+GUI entry points refuse `SEPIA_SANDBOX=required` before state and interface reuse.
+No actual product worker is yet admitted. `libexec/session-init` is the packaged
+static native bootstrap; `InitImage` snapshots verified bytes into a sealed memfd.
+The test adapter couples it and the fixed syscall filter to real print/RPC calls.
+This closes component and refusal-path gaps in the inventory, not the remaining
+product runtime/projection/resource/broker gates. See `product-sandbox.md`.

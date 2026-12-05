@@ -1,3 +1,4 @@
+import { sandboxAdmission } from "./sandbox.ts";
 import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
@@ -410,6 +411,7 @@ export const MAX_THREADS = 16;
  * (REFRESH_MS by default): both for the tests.
  */
 export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false; resolve?: Resolver; refreshMs?: number; loginEngine?: () => LoginEngine } = {}) {
+	sandboxAdmission(process.env, options.env);
 	// The key never leaves the server but in the answer that trades a one-time code for it: the
 	// browser writes the address it opens, fragment included, to its history and its sessions,
 	// and a code written there has opened its page already.
@@ -1153,6 +1155,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	let stopReading: (() => void) | undefined;
 	try {
+		sandboxAdmission(process.env);
 		const { launched, ...configuration } = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
 		process.exitCode = await untilShutdown(async () => {
 			const gui = await startGui({ ...configuration, announce: (url) => console.log(tr("console.addressUsed", { url })) });

@@ -3562,6 +3562,14 @@ on exit/error/close. This is not default product activation or provider settleme
 The packaged launcher, policy/FD/resource/filesystem qualification, classifier,
 granted children, interactive terminal and R1 gates remain open.
 
+The next product boundary is recorded in `docs/product-sandbox.md`: a sealed
+static init image, a fixed amd64 syscall policy and fail-closed product admission.
+`SEPIA_SANDBOX=required` refuses carrier/desktop/GUI startup before state or reuse;
+only absence selects the historical runtime. This is not sandbox activation.
+The standalone payload includes `libexec/session-init` outside PATH and the GUI's
+`supervisor/owned-model-channel.ts` import. Runtime closure, authorized projection,
+resource quotas, real broker and host/guest session mapping remain prerequisites.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

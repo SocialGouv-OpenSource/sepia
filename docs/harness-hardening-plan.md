@@ -9,6 +9,13 @@ synthetic-broker checks; see [its contract](session-lifecycle.md).
 This closes component proofs only: fork mapping, production lifecycle integration, filesystem
 qualification and product activation remain open. It does not unblock R1 review.
 
+The 5 December increment adds a sealed static bootstrap, a fixed amd64 syscall
+filter and `SEPIA_SANDBOX=required` refusal at real carrier, desktop and GUI entry
+points. The native init is packaged outside PATH. These are preparation and
+admission boundaries, not product activation; the exact remaining runtime,
+projection, resource, broker and session-mapping gates are listed in
+[the product sandbox contract](product-sandbox.md).
+
 ## Release objective and boundaries
 
 Ship a qualified Linux harness whose system boundary covers all agent-controlled tools and whose accepted work survives failures without silently losing or duplicating actions. Then add safe workspace restoration and demonstrate task-level benefits. Keep the existing provider/profile UX, permission engine, EN/FR surfaces and standalone delivery.

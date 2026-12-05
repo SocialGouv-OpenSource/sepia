@@ -176,7 +176,12 @@ it("runs one server for an agent directory, whatever path names it, until it clo
 	let beside: Awaited<ReturnType<typeof startGui>> | undefined;
 	try {
 		for (const agentDir of [agent, path.join(where, "through")]) {
-			await assert.rejects(startGui({ cwd: where, env: env(agentDir), launch }), (error: Error) => {
+			// A mutant may start this forbidden server. Keep it for cleanup only
+			// after assert.rejects has observed the unexpected fulfillment.
+			await assert.rejects(startGui({ cwd: where, env: env(agentDir), launch }).then(gui => {
+				t.after(() => gui.close());
+				return gui;
+			}), (error: Error) => {
 				assert.equal(error.message, `Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${where}), ou quittez-la d’abord.`);
 				return true;
 			}, agentDir);

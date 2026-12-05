@@ -4,6 +4,8 @@ import "strings"
 
 // Messages owned by the carrier. Protocol words and addresses are never translated.
 var carrierWords = map[string]Translation{
+	"sandbox.selection":               {EN: "SEPIA_SANDBOX_SELECTION: unset SEPIA_SANDBOX for the historical runtime, or use required. No runtime was started.", FR: "SEPIA_SANDBOX_SELECTION : retirez SEPIA_SANDBOX pour le runtime historique, ou utilisez required. Aucun runtime n’a été lancé."},
+	"sandbox.unavailable":             {EN: "SEPIA_SANDBOX_UNAVAILABLE: the required sandbox runtime is not provisioned. No session or interface was started or reused.", FR: "SEPIA_SANDBOX_UNAVAILABLE : le runtime du sandbox obligatoire n’est pas provisionné. Aucune session ni interface n’a été lancée ou réutilisée."},
 	"carrier.unknownRequest":          {EN: "unknown request", FR: "demande inconnue"},
 	"carrier.refusedFolder":           {EN: "folder refused", FR: "dossier refusé"},
 	"carrier.noWindow":                {EN: "no window", FR: "pas de fenêtre"},

@@ -26,6 +26,7 @@ it("resumes real pi through a held session directory without exposing another hi
  assert.match(context, /first isolated prompt/);
  assert.match(context, /second isolated prompt/);
  const boundary = JSON.parse(readFileSync(path.join(box.vault, id, "data", "boundary.json"), "utf8"));
+ assert.equal(boundary.inetSocket, "EPERM", "the actual pi worker must inherit the syscall filter");
  assert.ok(boundary.hidden.every((item: [string, boolean]) => !item[1]), JSON.stringify(boundary.hidden));
  assert.match(boundary.status, /^NoNewPrivs:\s+1$/m);
  assert.match(boundary.status, /^CapEff:\s+0+$/m);

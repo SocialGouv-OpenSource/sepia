@@ -11,7 +11,7 @@ import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync
 import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
 import { ERRORS, Folders } from "../gui/folders.ts";
@@ -488,7 +488,7 @@ const PERMISSIONS = path.join(REPO_ROOT, "extensions/permissions/index.ts");
  * `said-done` make it say it compacts, and no more. It writes the project its server named to
  * `log.env`.
  */
-type Says = { id?: string; file?: string; forkFile?: string; forkCwd?: string; forkEmpty?: boolean; forkNotice?: boolean; forkDelayMs?: number; forkError?: boolean; forkRefused?: boolean; stateFails?: boolean; stateFailsAfterFork?: boolean; stateDelayMs?: number; stateGate?: string };
+type Says = { stopFile?: string; id?: string; file?: string; forkFile?: string; forkCwd?: string; forkEmpty?: boolean; forkNotice?: boolean; forkDelayMs?: number; forkError?: boolean; forkRefused?: boolean; stateFails?: boolean; stateFailsAfterFork?: boolean; stateDelayMs?: number; stateGate?: string };
 function fake(log: string, cwd: string, says: Says = {}) {
 	const script = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
@@ -501,6 +501,9 @@ appendFileSync(${JSON.stringify(`${log}.env`)}, JSON.stringify(process.env.SEPIA
 appendFileSync(${JSON.stringify(`${log}.cwd`)}, JSON.stringify([process.cwd(), process.env.PI_CODING_AGENT_DIR ?? null]) + '\\n');
 let id; try { id = JSON.parse(readFileSync(file, 'utf8').split('\\n')[0]).id; } catch { id = 'new'; }
 const says = ${JSON.stringify(says)};
+// Test-owned cleanup runs after assertions, even when a mutant loses the child.
+// This timer does not keep a normally stopped fixture alive.
+if (says.stopFile) setInterval(() => { if (existsSync(says.stopFile)) process.exit(0); }, 10).unref();
 let name; let streaming = false; let compacting = false; let forkedOnce = false;
 createInterface({ input: process.stdin }).on('line', (line) => {
 	const request = JSON.parse(line);
@@ -563,9 +566,19 @@ function alive(pid: number): boolean {
  * A server of a project (a new one, or `p`) whose threads' children are `fake`, with the requests
  * of a page; `before` runs as each child is started, `commandMs` is the server's bound of a page's command.
  */
+// These tests run serially within this file. Cleanup is after every assertion,
+// including assertions after gui.close(), so it cannot make a missing product
+// stop look successful. Only our synthetic children watch these private markers.
+const fixtureStops = new Set<string>();
+afterEach(() => {
+	for (const file of fixtureStops) writeFileSync(file, "stop");
+	fixtureStops.clear();
+});
 async function served(says: Says = {}, { p = project(), before, commandMs, secondServer }: { p?: ReturnType<typeof project>; before?: (args: readonly string[]) => void; commandMs?: number; secondServer?: true } = {}) {
 	const log = path.join(p.root, `args-${randomBytes(4).toString("hex")}.jsonl`);
-	const launch = fake(log, p.project, says);
+	const stopFile = `${log}.stop`;
+	fixtureStops.add(stopFile);
+	const launch = fake(log, p.project, { ...says, stopFile });
 	// The project is a folder of the list already, as one that had a session: its saved sessions are listed.
 	const folder = await added(p.env, p.cwd);
 	const gui = await startGui({ cwd: p.cwd, env: { ...p.env, PI_CODING_AGENT_SESSION_DIR: path.join(p.root, "elsewhere") }, packageRoot: REPO_ROOT, commandMs, secondServer, launch: (args) => { before?.(args); return launch(args); } });

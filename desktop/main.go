@@ -51,6 +51,10 @@ func main() {
 }
 
 func run() int {
+	if err := instance.SandboxAdmission(os.LookupEnv("SEPIA_SANDBOX")); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		return 78
+	}
 	for _, word := range os.Args[1:] {
 		if word == "--help" || word == "-h" {
 			fmt.Print(instance.ProcessText("desktop.help", nil))
