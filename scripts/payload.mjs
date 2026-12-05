@@ -42,7 +42,7 @@ const LATEST_MTIME = 0o77777777777;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["supervisor/owned-model-channel.ts", "supervisor/worker-config.ts", "supervisor/model-channel.ts", "supervisor/provider-process.ts", "supervisor/provider-host.mjs", "supervisor/provider-events.mjs", "bin/broker-provider.mjs", "extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/remote-session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
+export const CARRIED = ["supervisor/native-session.ts", "supervisor/session-controller.ts", "supervisor/cli-start.ts","supervisor/owned-model-channel.ts", "supervisor/worker-config.ts", "supervisor/model-channel.ts", "supervisor/provider-process.ts", "supervisor/provider-host.mjs", "supervisor/provider-events.mjs", "bin/broker-provider.mjs", "extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store", "bin/session-storage.mjs", "bin/remote-session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs"];
 
 /**
  * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no
@@ -517,7 +517,9 @@ export function isPayloadTree(folder) {
 	if (kind("") !== "folder") return false;
 	const roots = kind("libexec") === "folder" ? ["bin", "libexec", "node", "pkg"] : ["bin", "node", "pkg"];
 	if (!holds("", roots)) return false;
-	const nativeNames = kind("libexec/transcript-client") === "file" ? ["session-init", "transcript-client"] : ["session-init"];
+	const nativeNames = ["session-init"];
+ if (kind("libexec/transcript-client") === "file") nativeNames.push("transcript-client");
+ if (kind("libexec/session-controller") === "file") nativeNames.unshift("session-controller");
 	if (roots.includes("libexec") && (!holds("libexec", nativeNames) || kind("libexec/session-init") !== "file")) return false;
 	if (kind("node") !== "file" || kind("bin") !== "folder" || kind("pkg") !== "folder") return false;
 	if (!holds("bin", ["fd", "rg"]) || kind("bin/fd") !== "file" || kind("bin/rg") !== "file") return false;
@@ -530,7 +532,7 @@ export function isPayloadTree(folder) {
  * not place would be met by node before the one it did (`misplaced` reads the places, not the
  * disk).
  */
-function fill(into, { packageRoot, node, rg, fd, nodeSha256, sessionInit, transcriptClient }) {
+function fill(into, { packageRoot, node, rg, fd, nodeSha256, sessionInit, transcriptClient, sessionController }) {
 	const body = readFileSync(node);
 	const sum = createHash("sha256").update(body).digest("hex");
 	if (nodeSha256 !== undefined && sum !== nodeSha256) {
@@ -559,6 +561,14 @@ function fill(into, { packageRoot, node, rg, fd, nodeSha256, sessionInit, transc
   cpSync(realpathSync(transcriptClient), transport);
   if (interpreterOf(transport) !== undefined) throw new Error("transcript client must be a static ELF program");
   chmodSync(transport, 0o555);
+ }
+
+ if (sessionController !== undefined) {
+  if (sessionInit === undefined || transcriptClient === undefined) throw new Error("session controller requires init and transcript client");
+  const controller = path.join(into,"libexec/session-controller");
+  cpSync(realpathSync(sessionController),controller);
+  if (interpreterOf(controller) !== undefined) throw new Error("session controller must be a static ELF program");
+  chmodSync(controller,0o555);
  }
 
 	const pkg = path.join(into, "pkg");
@@ -786,7 +796,7 @@ function versionOf(program) {
 function usage() {
 	return [
 		"usage:",
-		"  payload.mjs build <tree> <out dir> --package <repository> --node <program> [--node-version <v>] [--node-sha256 <hex>] --rg <program> --fd <program> [--session-init <static program>] [--transcript-client <static program>]",
+		"  payload.mjs build <tree> <out dir> --package <repository> --node <program> [--node-version <v>] [--node-sha256 <hex>] --rg <program> --fd <program> [--session-init <static program>] [--transcript-client <static program>] [--session-controller <static program>]",
 		"  payload.mjs pack <tree> <out dir> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]...",
 		"  payload.mjs manifest <tree> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]... [--out <file>]",
 	].join("\n");
@@ -834,7 +844,10 @@ function main(argv) {
 			case "node-version":
 				options.nodeVersion = value;
 				break;
-			case "transcript-client":
+			case "session-controller":
+        options.sessionController = value;
+        break;
+      case "transcript-client":
 				options.transcriptClient = value;
 				break;
 			case "session-init":

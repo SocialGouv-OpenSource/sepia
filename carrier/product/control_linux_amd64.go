@@ -1,0 +1,264 @@
+//go:build linux && amd64
+
+package product
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sepia/carrier/capsule"
+	"sepia/carrier/immutable"
+	"sepia/carrier/sessiond"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+// ControlRequest is a bounded host-to-native protocol, never an HTTP or worker
+// request. Artifact digests and capabilities must come from the trusted owner.
+// Public settings are passed through a private pipe, never argv/environment.
+type ControlRequest struct {
+	Version                            int
+	Operation                          string
+	Vault, ID, Project, Cgroup, Broker string
+	Policy                             sessiond.ProvisionLimits
+	Selection                          []string
+	Settings, Models                   string
+	Runtime                            Artifact
+	Init                               Artifact
+	RuntimeLimits                      capsule.Limits
+	Args                               []string
+	Language                           string
+	LimitMS                            int64
+}
+type Artifact struct {
+	Path, SHA256 string
+	Size         int64
+}
+type Binding struct {
+	Version  int    `json:"version"`
+	ID       string `json:"id"`
+	Project  string `json:"project"`
+	Sessions string `json:"sessions"`
+}
+
+func DecodeControl(reader io.Reader) (ControlRequest, error) {
+	var request ControlRequest
+	data, err := io.ReadAll(io.LimitReader(reader, 2<<20+1))
+	if err != nil || len(data) > 2<<20 {
+		return request, sessiond.ErrUnsafe
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&request); err != nil {
+		return request, sessiond.ErrUnsafe
+	}
+	if err = decoder.Decode(new(any)); err != io.EOF {
+		return request, sessiond.ErrUnsafe
+	}
+	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 {
+		return request, sessiond.ErrUnsafe
+	}
+	return request, nil
+}
+
+func absolute(name string) bool {
+	return filepath.IsAbs(name) && filepath.Clean(name) == name && name != "/" && !strings.ContainsAny(name, "\x00\r\n")
+}
+func directoryInput(name string) (*os.File, error) {
+	if !absolute(name) {
+		return nil, sessiond.ErrUnsafe
+	}
+	before, err := os.Lstat(name)
+	if err != nil || !before.IsDir() {
+		return nil, sessiond.ErrUnsafe
+	}
+	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	after, err := f.Stat()
+	if err != nil || !os.SameFile(before, after) {
+		f.Close()
+		return nil, sessiond.ErrUnsafe
+	}
+	return f, nil
+}
+func artifactInput(a Artifact) (*os.File, [32]byte, error) {
+	var digest [32]byte
+	bytes, err := hex.DecodeString(a.SHA256)
+	if err != nil || len(bytes) != 32 || a.Size <= 0 || a.Size > 1<<30 || !absolute(a.Path) {
+		return nil, digest, sessiond.ErrUnsafe
+	}
+	copy(digest[:], bytes)
+	f, err := os.OpenFile(a.Path, 0x200000|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, digest, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != a.Size {
+		f.Close()
+		return nil, digest, sessiond.ErrUnsafe
+	}
+	read, err := os.Open(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
+	f.Close()
+	if err != nil {
+		return nil, digest, err
+	}
+	return read, digest, nil
+}
+
+// Control provisions a durable catalog identity or runs its native owner.
+// The lifetime of caller-owned descriptors and broker authority includes this
+// whole call. No error or response includes request bytes or provider details.
+func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.File) (_ *Binding, result error) {
+	phase := "PROJECT"
+	defer func() {
+		if result != nil {
+			result = &controlFailure{phase, result}
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.Version != 1 || (r.Operation != "provision" && r.Operation != "run") {
+		return nil, sessiond.ErrUnsafe
+	}
+	project, err := directoryInput(r.Project)
+	if err != nil {
+		return nil, err
+	}
+	defer project.Close()
+	phase = "VAULT"
+	pool, err := sessiond.OpenVault(r.Vault, r.Policy)
+	if err != nil {
+		return nil, err
+	}
+	defer pool.Close()
+	if r.Operation == "provision" {
+		lease, err := pool.Acquire(r.ID)
+		if err != nil {
+			return nil, err
+		}
+		_, err = lease.PrepareWorkspace(project, r.Selection)
+		err = errors.Join(err, lease.Close())
+		if err != nil {
+			return nil, err
+		}
+		return &Binding{1, r.ID, r.Project, filepath.Join(r.Vault, "slots", r.ID, "data")}, nil
+	}
+	phase = "RUNTIME"
+	source, hash, err := artifactInput(r.Runtime)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	runtime, err := capsule.Snapshot(source, hash, r.Runtime.Size, r.RuntimeLimits)
+	if err != nil {
+		return nil, err
+	}
+	defer runtime.Close()
+	phase = "INIT"
+	sourceInit, hash, err := artifactInput(r.Init)
+	if err != nil {
+		return nil, err
+	}
+	defer sourceInit.Close()
+	init, err := immutable.Seal(sourceInit, hash, r.Init.Size)
+	if err != nil {
+		return nil, err
+	}
+	defer init.Close()
+	phase = "CGROUP"
+	parent, err := directoryInput(r.Cgroup)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	phase = "BROKER"
+	broker, err := directoryInput(r.Broker)
+	if err != nil {
+		return nil, err
+	}
+	defer broker.Close()
+	phase = "CONFIG"
+	settings, err := publicFile(r.Settings)
+	if err != nil {
+		return nil, err
+	}
+	defer settings.Close()
+	models, err := publicFile(r.Models)
+	if err != nil {
+		return nil, err
+	}
+	defer models.Close()
+	if r.LimitMS < 1 || r.LimitMS > 86_400_000 {
+		return nil, sessiond.ErrUnsafe
+	}
+	phase = "SESSION"
+	err = Run(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond})
+	if err == nil {
+		err = ctx.Err()
+	}
+	return nil, err
+}
+
+// Anonymous, sealed, non-executable public configuration. No temporary path or
+// ambient HOME/TMPDIR is consulted. The fixed worker mount reads these bytes.
+func publicFile(body string) (*os.File, error) {
+	name, _ := syscall.BytePtrFromString("sepia-public-config")
+	fd, _, errno := syscall.Syscall(319, uintptr(unsafe.Pointer(name)), 11, 0)
+	if errno != 0 {
+		return nil, errno
+	}
+	f := os.NewFile(fd, "public-config")
+	if err := f.Chmod(0400); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if _, err := f.WriteString(body); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		f.Close()
+		return nil, err
+	}
+	if _, _, errno = syscall.Syscall(syscall.SYS_FCNTL, fd, 1033, 15); errno != 0 {
+		f.Close()
+		return nil, errno
+	}
+	return f, nil
+}
+
+func ControlCode(err error) string {
+	switch {
+	case errors.Is(err, sessiond.ErrCapacity):
+		return "SEPIA_CONTROLLER_CAPACITY"
+	case errors.Is(err, sessiond.ErrBusy):
+		return "SEPIA_CONTROLLER_BUSY"
+	case errors.Is(err, sessiond.ErrRecovery), errors.Is(err, sessiond.ErrCleanup):
+		return "SEPIA_CONTROLLER_RECOVERY"
+	default:
+		var stage *controlFailure
+		if errors.As(err, &stage) {
+			return stage.Error()
+		}
+		return "SEPIA_CONTROLLER_REFUSED"
+	}
+}
+
+type controlFailure struct {
+	phase string
+	cause error
+}
+
+func (e *controlFailure) Error() string { return "SEPIA_CONTROLLER_" + e.phase }
+func (e *controlFailure) Unwrap() error { return e.cause }

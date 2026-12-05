@@ -49,7 +49,7 @@ export function isPayloadTree(folder: string): boolean;
 /** Puts the payload tree of a repository under a target, from named sources. */
 export function assemble(
 	target: string,
-	sources: { packageRoot: string; node: string; rg: string; fd: string; nodeSha256?: string },
+	sources: { packageRoot: string; node: string; rg: string; fd: string; nodeSha256?: string; sessionInit?: string; transcriptClient?: string; sessionController?: string },
 ): string;
 
 /** The table of transforms a store carries, beside the launcher the carrier starts (`bin/pi-store`). */

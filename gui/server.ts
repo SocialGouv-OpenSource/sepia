@@ -1,3 +1,4 @@
+import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
 import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -410,8 +411,9 @@ export const MAX_THREADS = 16;
  * (the system's resolver by default) and `refreshMs` bounds a thread's answer to a refresh of its models
  * (REFRESH_MS by default): both for the tests.
  */
-export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false; resolve?: Resolver; refreshMs?: number; loginEngine?: () => LoginEngine } = {}) {
+export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false; resolve?: Resolver; refreshMs?: number; loginEngine?: () => LoginEngine; controller?: SessionController } = {}) {
 	sandboxAdmission(process.env, options.env);
+ if (options.controller && (!(options.controller instanceof SessionController) || !options.controller.owns() || options.launch)) throw new GuiError(503, "sandbox.controller");
 	// The key never leaves the server but in the answer that trades a one-time code for it: the
 	// browser writes the address it opens, fragment included, to its history and its sessions,
 	// and a code written there has opened its page already.
@@ -436,6 +438,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let folders: Folders;
 	try {
 		folders = await Folders.open({ agent, env, ...(options.start === false ? {} : { start: located.project }) });
+  for (const project of options.controller?.projects() ?? []) await folders.addReal(project, { confirmed: true });
 	} catch (error) { hold?.release(); throw error; }
 	const handles = new Handles(randomBytes(32));
 	/** The providers of the agent directory, and the keys held for a moment (gui/providers.ts). */
@@ -446,11 +449,14 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	/** The folders of sessions made, by their folder: one SessionFolder each, made at its first use. */
 	const made = new Map<string, SessionFolder>();
 	/** The folder of a group's sessions, made the user's alone at its first use; `key` undefined for a folder not added yet. */
-	const sessionsOf = (dir: string, key: string | undefined, accepts: (cwd: string) => boolean): SessionFolder => {
+	const sessionsOf = (dir: string, key: string | undefined, accepts: (cwd: string) => boolean, project?: string): SessionFolder => {
+  const paths = options.controller ? (project && options.controller.has(project) ? options.controller.paths(project) : undefined) : undefined;
+  if (options.controller && !paths) throw new GuiError(409, "sandbox.project");
+  if (paths) dir = paths.sessions;
 		let sessions = made.get(dir);
 		if (sessions === undefined) {
-			try { makeSessionFolder(agent, dir); } catch (error) { throw error instanceof GuiError ? error : new GuiError(500, "sessions.notMade", { detail: detailOf(error) }); }
-			sessions = new SessionFolder(dir, key ?? "", accepts, handles);
+			try { if (!paths) makeSessionFolder(agent, dir); } catch (error) { throw error instanceof GuiError ? error : new GuiError(500, "sessions.notMade", { detail: detailOf(error) }); }
+			sessions = new SessionFolder(dir, key ?? "", accepts, handles, paths);
 			made.set(dir, sessions);
 		}
 		if (key !== undefined) sessions.group = key;
@@ -460,12 +466,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const groupSessions = (id: string): SessionFolder => {
 		if (id === PRIVATE) return privateSessions();
 		const group = folders.sessionFolderFor(id);
-		return sessionsOf(group.dir, id, group.accepts);
+		return sessionsOf(group.dir, id, group.accepts, group.path ?? undefined);
 	};
 	/** The group a folder of sessions is of, by the folder: an added folder's id, `private`, or undefined for one no longer in the list. */
 	const groupOfDir = (dir: string): string | undefined => {
 		if (dir === folders.privateSessions) return PRIVATE;
-		return folders.view().folders.find((folder) => folders.sessionFolderFor(folder.id).dir === dir)?.id;
+		return folders.view().folders.find((folder) => (options.controller ? (options.controller.has(folder.path) ? options.controller.paths(folder.path).sessions : undefined) : folders.sessionFolderFor(folder.id).dir) === dir)?.id;
 	};
 	/** The label and the path a page is shown of a thread's folder. */
 	const folderOf = (thread: Thread): FolderShown => {
@@ -571,7 +577,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			await thread.child.stop();
 			throw new GuiError(502, "pi.forkOtherFolder");
 		}
-		const lock = await holdSession(agent, held.file);
+		const lock = await holdSession(agent, held.file, options.controller?.paths(folderPath));
 		if (lock === undefined) {
 			await thread.child.stop();
 			throw new GuiError(502, "session.heldElsewhereStopped");
@@ -621,9 +627,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	};
 	/** The groups in the page's order: pinned first, by their order, then the most recently active, « Sans dossier » last. */
 	const ordered = (): string[] => {
-		const shown = folders.view().folders;
+		const shown = folders.view().folders.filter(folder => !options.controller || options.controller.has(folder.path));
 		const rank = (folder: (typeof shown)[number]) => [folder.pinned ? 0 : 1, folder.order ?? Number.MAX_SAFE_INTEGER, -(folder.lastActivity ?? -1)];
-		return [...shown].sort((a, b) => { const x = rank(a); const y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).map((folder) => folder.id).concat(PRIVATE);
+		return [...shown].sort((a, b) => { const x = rank(a); const y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).map((folder) => folder.id).concat(options.controller ? [] : PRIVATE);
 	};
 	let origin = "";
 	let ending = false;
@@ -694,6 +700,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			acting.add(answering);
 			answered = () => { acting.delete(answering); settle(); };
 			if (!object(data)) throw new GuiError(400, "request.object");
+   if (options.controller && (route === "/api/profile" || route === "/api/grants/list" || route === "/api/grants/change" || route === "/api/profiles/save" || route === "/api/profiles/remove" || route === "/api/profiles/default" || route === "/api/providers/login/start" || route === "/api/providers/login/state" || route === "/api/providers/login/answer" || route === "/api/providers/login/cancel" || route === "/api/providers/import/preview" || route === "/api/providers/import/save" || route === "/api/providers/credential" || route === "/api/providers/discover" || route === "/api/providers/save" || route === "/api/providers/remove" || route === "/api/sessions/measure" || route === "/api/sessions/delete")) throw new GuiError(409,"sandbox.operation");
 			// Only a command that carries images takes their room: body() gave it to /api/command alone.
 			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "request.tooLarge");
 			if (route === "/api/key") {
@@ -766,7 +773,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				const dir = typeof data.id === "string" && data.id !== PRIVATE && folders.view().folders.some((folder) => folder.id === data.id) ? folders.sessionFolderFor(data.id).dir : undefined;
 				json(response, 200, folders.forget(data, liveIn));
 				// The handles of its sessions open nothing from now on.
-				if (dir !== undefined) { handles.forget(dir); made.delete(dir); }
+				if (dir !== undefined) {
+      const actual = [...made.values()].find(session => session.group === data.id)?.folder ?? dir;
+      handles.forget(actual); made.delete(actual);
+     }
 				foldersChanged(); return;
 			}
 			if (route === "/api/folders/proposal") {
@@ -864,7 +874,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// The thread counts while its folder is chosen too, which may wait on a look at the disk.
 				const profileId = data.profileId;
 				if (profileId !== undefined && (route === "/api/open" || typeof profileId !== "string")) throw new GuiError(400, "profiles.invalid");
-				const selectedProfile = route === "/api/new" ? profiles.selection(profileId ?? null) : undefined;
+				if (options.controller && profileId !== undefined) throw new GuiError(409, "sandbox.operation");
+ const selectedProfile = route === "/api/new" && !options.controller ? profiles.selection(profileId ?? null) : undefined;
 				const initialProfile = selectedProfile?.profile ? selectedProfile : undefined;
 				delete data.profileId;
 				choosing++;
@@ -893,6 +904,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					} else if (data.private !== undefined) {
 						exactly(data, "private");
 						if (data.private !== true) throw new GuiError(400, ERRORS.badRequest);
+						if (options.controller) throw new GuiError(409, "sandbox.project");
 						madePrivate = folders.privateFolder();
 						folder = { key: PRIVATE, path: madePrivate, private: true, sessions: privateSessions() };
 					} else if (data.folder !== undefined) {
@@ -908,7 +920,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 							folder = { key: usable.id, path: usable.path, private: false, sessions: groupSessions(usable.id) };
 						} else {
 							const group = folders.sessionsOfPath(checked.path);
-							folder = { key: undefined, path: checked.path, private: false, sessions: sessionsOf(group.dir, undefined, group.accepts) };
+							folder = { key: undefined, path: checked.path, private: false, sessions: sessionsOf(group.dir, undefined, group.accepts, checked.path) };
 							adding = { path: checked.path, confirmed: data.confirmed === true };
 						}
 					}
@@ -920,7 +932,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
-				thread.lock = await holdSession(agent, file).then((lock) => {
+				thread.lock = await holdSession(agent, file, options.controller?.paths(folder.path)).then((lock) => {
 					if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
 					if (ending) { lock.release(); throw new GuiError(503, STOPPING); }
 					return lock;
@@ -930,7 +942,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				const childEnv: NodeJS.ProcessEnv = { ...env, [ENV_GUI_PROJECT]: folder.path, PI_CODING_AGENT_DIR: agent };
 				if (language !== undefined) childEnv.SEPIA_LANGUAGE = language;
 				// A child's error output is the server's own: its console, under the name of the thread.
-				try { thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+				try { thread.child = new ThreadChild({ launch: options.controller ? options.controller.gui(folder.path, language ?? processLanguage(env)) : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {
@@ -979,7 +991,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of thread.clients) stream(client, record);
 				} }); } catch (error) { pending.delete(thread); thread.lock.release(); refused(); throw error; }
 				try {
-					await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT);
+					await thread.child.trust(options.controller ? "/opt/sepia/pkg" : options.packageRoot ?? PACKAGE_ROOT);
 					if (initialProfile !== undefined) {
 						await thread.child.applyProfile(() => initialProfile);
 						if (thread.state.profile()?.ready !== true || thread.state.profile()?.problem !== null) throw new GuiError(409, "profiles.unavailable");
@@ -992,7 +1004,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 						// By the real path that was checked and that the child works in, never resolved again.
 					const added = await folders.addReal(adding.path, { confirmed: adding.confirmed });
 						folder.key = added.id;
-						folder.sessions = sessionsOf(folder.sessions.folder, added.id, folder.sessions.accepts);
+						folder.sessions = sessionsOf(folder.sessions.folder, added.id, folder.sessions.accepts, folder.path);
 						foldersChanged();
 					}
 				} catch (error) {

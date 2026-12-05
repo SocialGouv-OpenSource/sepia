@@ -206,3 +206,17 @@ Continue in this order:
    terminal/platform behavior, full release gate and the deferred GLM 5.4 review
    with a retrospective of the accumulated fixes. R1 remains inactive and its
    earlier filtered review is not rerouted or retried here.
+
+
+### Prepared startup integration (2026-12-05)
+
+The product controller is now used by `startGui({controller})` and the bounded
+`startControllerCLI` entry, through a packaged native helper with private control
+and owner-lifetime descriptors. The prepared catalog populates the GUI at startup
+and maps CLI/GUI transcripts through the same persistent slots. This is host API
+integration, not automatic stock-carrier activation; strict admission stays closed.
+Next: authenticate and provision the public bootstrap, surface capacity/busy/recovery
+states in product flows, finish provider OS budgets and profile/auth/grant lifecycle,
+then qualify interactive CLI and the full release gate. GLM 5.4 cumulative review
+and the retrospective remain deferred to this evening by Jo; no independent review
+or R1 result is claimed by this implementation lot.

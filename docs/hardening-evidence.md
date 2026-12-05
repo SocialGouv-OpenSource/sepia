@@ -869,3 +869,66 @@ catalog dispatch, permission/profile/grant projection, provider OS budgets/auth
 refresh and platform/release qualification. No browser, paid account, full release
 gate, main merge, installation or push is credited. GLM 5.4 review and retrospective
 remain deferred to allowance return by Jo's decision; R1 stays inactive.
+
+
+## Prepared CLI/GUI startup and catalog — 2026-12-05
+
+The packaged native `session-controller` now serves `SessionController.prepare`,
+`startControllerCLI` and `startGui({controller})`. Preparation snapshots host
+authority, provisions the catalog and validates its exact response. Private FD 3
+carries bounded control JSON; FD 4 independently carries owner lifetime. CLI
+prompts follow the fixed session tuple as positional data. The GUI loads prepared
+projects at startup, lists a CLI transcript before creating a GUI thread, and
+reopens it after restarting the server. No historical launcher is selected for
+an unprepared project. Native cancellation is reported after cleanup rather than
+as successful completion; execution and packet deadlines have independent witnesses.
+
+Final confined control **startup-final-v2** exited 0 in **127.018 seconds**, with
+all **660 snapshot files unchanged**. Types and Go product/sessiond/sandbox/
+transcriptstore tests passed, including available native runtime witnesses.
+**343 unit/source/packaging tests passed, with one expected development-environment
+skip.** The actual standalone and complete runtime were rebuilt, then all **nine
+native CLI/GUI scenarios passed without skips**. They include shared catalog startup,
+server restart/reopen, real fork/resume, provider SDK over synthetic local HTTP,
+workspace quota and unsafe-publication cases, owner loss and execution deadline.
+The deadline witness requires timely shutdown before the broker's own timeout.
+
+**485 distinct affected mutations were killed, including 61 new mutations.** The
+six existing-code batches killed 75/75/75/75/75/49; their durations were
+287.637/586.946/284.731/218.455/249.608/66.555 seconds. `startup-mut-new-v5` killed
+61/61 in 172.040 seconds. All **5649 aggregate mutation anchors** occur exactly
+once. Every snapshot was restored. The 23 committed code/test files were compared
+to the final qualified snapshot. Named mutations, source hashes and control receipts
+are preserved in `.scratch/hardening/runtime-closure/startup-evidence.json`.
+
+Earlier failures are retained, not counted as passed checks. Startup v1–v5 exposed
+missing GUI error-code declarations, wrong receipt field casing in the JS fixture,
+a signed numeric budget, and legacy session holds rejecting mapped external paths.
+The expanded unit checks exposed outdated payload fixtures and a route-prefix guard
+outside the exact-route census; both were corrected. Build v3 passed six original
+E2E cases but exposed an incorrect GUI polling field and cancellation reported as
+success. `startup-mut-new-v2` then passed eight E2E cases and killed 48/55 mutants:
+some refusal witnesses were masked by other guards, one substitution left a Go
+import unused, and the private-project witness omitted filesystem side effects.
+These witnesses were isolated and strengthened. New-v4 killed 57/58: the extra
+host deadline duplicated the native init deadline. The duplicate was removed and
+the test now mutates the actual forwarded execution limit and measures shutdown.
+The UTF-8 reply witness detects a multibyte path split across transport chunks.
+Transport-v1 stopped on test-only stdio nullability before running its mutants;
+new-v5 qualified the corrected argv, pipe-kind and packet-deadline witnesses.
+Prepared new-v1/new-v3 and final-v1 copies were never executed.
+
+A chat interruption lost the coordinator's tool handle during existing batch 5.
+Only the two owned units 5/6 were inspected: 5 finished with its success receipt,
+6 had not started. Batch 6 was then launched once, after both units were inactive.
+No process inventory, concurrent heavy control or cancellation of another task
+was used. Every control kept empty-environment, network, filesystem, PID and cgroup
+confinement; no personal credential store or account was read or exercised.
+
+This qualifies prepared host API integration, **not automatic stock-carrier
+activation**. Strict sandbox admission remains closed. Logical persistent quotas,
+shutdown checkpointing, provider OS budgets, public authenticated bootstrap and
+dynamic profile/auth/grant integration retain the limits described in
+`product-provisioning.md`. No browser/desktop smoke, full release gate, paid-provider
+test, installation, main merge or push is credited. GLM 5.4 cumulative review and
+the retrospective remain deferred by Jo; R1 stays inactive.

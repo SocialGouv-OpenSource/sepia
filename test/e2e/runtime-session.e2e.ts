@@ -1,3 +1,11 @@
+import { dataRootOf } from "../../extensions/shared/data-root.ts";
+import { spawnNativeSession } from "../../supervisor/native-session.ts";
+import { SessionController, type NativeRequest } from "../../supervisor/session-controller.ts";
+import { startControllerCLI } from "../../supervisor/cli-start.ts";
+import { startGui } from "../../gui/server.ts";
+import { homeBeside } from "../fixtures/gui-home.ts";
+import { createHash } from "node:crypto";
+import { Writable } from "node:stream";
 import { createServer as createHTTPServer } from "node:http";
 import { providerAdapter } from "../../supervisor/provider-process.ts";
 import { workerConfiguration } from "../../supervisor/worker-config.ts";
@@ -21,7 +29,7 @@ let helper: string | undefined;
 function nativeHelper(): string {
  if (helper) return helper;
  const root = mkdtempSync(path.join(os.tmpdir(), "sepia-capsule-helper-"));
- for (const [source, name] of [["../test/fixtures/capsule-session/main.go", "session"], ["./cmd/session-init", "init"]]) {
+ for (const [source, name] of [["../test/fixtures/capsule-session/main.go", "session"], ["./cmd/session-init", "init"], ["./cmd/session-controller", "controller"]]) {
   const built = spawnSync("go", ["build", "-C", path.join(REPO_ROOT, "carrier"), "-o", path.join(root, name!), source!], { encoding: "utf8", timeout: 60_000 });
   assert.equal(built.status, 0, built.stderr);
  }
@@ -60,7 +68,7 @@ async function fixture(t: TestContext, slow = false, box = newBox(), supplied?: 
  const id = "capsule_session_01";
  const paths = new SessionPaths(path.join(box.vault, "slots", id, "data"), box.project);
  const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease, sessions: paths });
- return { box, id, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
+ return { box, id, broker, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
 }
 const args = ["--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fixture/main"];
 function observedLauncher(log: string, words: string[]) {
@@ -188,4 +196,58 @@ for (const probe of ["probe-workspace-quotas", "probe-unsafe-workspace"]) it(`pr
   const [again] = await bounded(once(retry, "close")); assert.notEqual(again, 0, "dirty session was silently recovered");
  }
  assert.equal(existsSync(path.join(f.box.project, "workspace-generation.txt")), false);
+});
+
+it("real GUI startup and CLI share the provisioned catalog and refuse historical fallback", async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built capsule and owned cgroup"); return; }
+ const first=await fixture(t);const scopes=[first,await fixture(t,false,first.box),await fixture(t,false,first.box)];let used=0;
+ const {request,program}=authorityOf(first);
+ const controller=await SessionController.prepare(program,[{request,broker:()=>{const f=scopes[used++]!;return {directory:f.broker,models:f.lease};}}]);
+ assert.equal(used,0,"provision acquired model authority");
+ // Prepared values cannot be changed through the original mutable input.
+ request.Project="/wrong";request.ID="wrong";
+ let output="",errors="";const stdout=new Writable({write(chunk,_encoding,done){output+=chunk;done();}});const stderr=new Writable({write(chunk,_encoding,done){errors+=chunk;done();}});
+ const cli=await startControllerCLI({controller,project:first.box.project,prompt:"catalog CLI",stdout,stderr}).catch(error=>{throw new Error(`${error} ${errors} ${output}`);});assert.match(output,/capsule response/);assert.equal(cli.code,0);
+ const makeGUI=()=>startGui({controller,cwd:first.box.project,env:{...homeBeside(first.box.project),SEPIA_LANGUAGE:"en",LANG:"C.UTF-8"},packageRoot:REPO_ROOT,commandMs:30000});
+ let gui=await makeGUI();t.after(async()=>gui.close());
+ const api=async(route:string,data:unknown={})=>{const response=await fetch(gui.origin+"/api/"+route,{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify(data)});return {status:response.status,body:await response.json() as any};};
+ const initial=await api("sessions");assert.equal(initial.body.groups.flatMap((g:any)=>g.sessions).length,1,"CLI catalog missing at GUI startup");
+ assert.equal((await api("new",{private:true})).status,409);
+ assert.equal(existsSync(path.join(dataRootOf(homeBeside(first.box.project)),"gui-private")),false,"refused private project left a directory");
+ const foreign=mkdtempSync(path.join(os.tmpdir(),"unprepared-"));assert.equal((await api("new",{path:foreign})).status,409);assert.equal(used,1);
+ const made=await api("new",{path:first.box.project});assert.equal(made.status,201,JSON.stringify(made.body));
+ assert.equal((await api("profile",{thread:made.body.id,profileId:null})).status,409);
+ const command=await api("command",{thread:made.body.id,command:{type:"prompt",message:"catalog GUI"}});assert.equal(command.status,200,JSON.stringify(command.body));
+ let settled=false;for(let i=0;i<200;i++){const state=await api("command",{thread:made.body.id,command:{type:"get_state"}});const files=(await api("sessions",{})).body.groups?.flatMap((g:any)=>g.sessions)??[];if(files.length>=2&&state.body.data?.isStreaming===false){settled=true;break;}await new Promise(yes=>setTimeout(yes,50));}
+ assert.equal(settled,true,"GUI session never settled");assert.equal((await api("end",{thread:made.body.id})).status,200);
+ const listed=await api("sessions");assert.equal(listed.status,200,JSON.stringify(listed.body));const rows=listed.body.groups.flatMap((g:any)=>g.sessions);assert.equal(rows.length,2,JSON.stringify(listed.body));
+ const cliRow=rows.find((row:any)=>row.title.includes("catalog CLI"));assert.ok(cliRow);
+ await gui.close();gui=await makeGUI();
+ const again=await api("sessions");const reopenedRows=again.body.groups.flatMap((g:any)=>g.sessions);assert.equal(reopenedRows.length,2);
+ const chosen=reopenedRows.find((row:any)=>row.title.includes("catalog CLI"));assert.ok(chosen);
+ const opened=await api("open",{handle:chosen.handle});assert.equal(opened.status,201,JSON.stringify(opened.body));
+ assert.equal((await api("end",{thread:opened.body.id})).status,200);assert.equal(used,3);
+ assert.equal(readFileSync(path.join(first.box.vault,"slots",first.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"3");
+ assert.equal(existsSync(path.join(first.box.project,"workspace-generation.txt")),false);
+});
+function authorityOf(first:Awaited<ReturnType<typeof fixture>>) {
+ const program=path.join(path.dirname(nativeHelper()),"controller");const init=path.join(path.dirname(program),"init");
+ const info=JSON.parse(readFileSync(archive+".json","utf8"));const initBody=readFileSync(init);
+ const settings=JSON.parse(readFileSync(first.box.settings,"utf8"));settings.defaultProvider="fixture";settings.defaultModel="main";
+ const request:NativeRequest={Version:1,Vault:first.box.vault,ID:first.id,Project:first.box.project,Cgroup:process.env.SEPIA_TEST_CGROUP!,Policy:{Slots:4,Bytes:2**31,Entries:65536,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:32},Workspace:{Bytes:8<<20,Entries:1024,Depth:32}},Runtime:{Path:archive!,SHA256:info.sha256,Size:info.size},RuntimeLimits:{Bytes:info.dataBytes,Entries:info.entries,Depth:64},Init:{Path:init,SHA256:createHash("sha256").update(initBody).digest("hex"),Size:initBody.length},Selection:[],Settings:JSON.stringify(settings),Models:'{"version":1,"models":[]}',LimitMS:90000};
+ return {request,program};
+}
+
+for (const ending of ["owner loss","deadline"]) it(`native controller ${ending} cancels the real worker before releasing its slot`,async t=>{
+ if(!archive||!process.env.SEPIA_TEST_CGROUP){t.skip("requires a built capsule and owned cgroup");return;}
+ const f=await fixture(t,true);const {request,program}=authorityOf(f);if(ending==="deadline")request.LimitMS=5000;
+ const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:f.broker,models:f.lease})}]);
+ const paths=controller.paths(f.box.project);const call=controller.launch(f.box.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",path.join(paths.sessions,"lost.jsonl")]);
+ const packet=JSON.parse(call.control!.toString());packet.Args.push("--","owner loss");
+ const child=spawnNativeSession(program,Buffer.from(JSON.stringify(packet)));const revoke=modelsUntilExit(f.lease,child);t.after(()=>{revoke();child.kill("SIGKILL");});
+ child.stdin.end();child.stdout.resume();let errors="";child.stderr.on("data",b=>errors+=b);const closed=once(child,"close");
+ await bounded(f.requested);const activeAt=Date.now();if(ending==="owner loss")(child.stdio[4] as unknown as Writable).destroy();
+ const [code]=await bounded(closed);assert.notEqual(code,0,errors);if(ending==="deadline")assert.ok(Date.now()-activeAt<10000,"native limit was not enforced before broker timeout");await bounded(f.aborted);await bounded(f.settled);
+ assert.equal(existsSync(path.join(f.box.vault,"slots",f.id,"control/active")),false,errors);
+ assert.equal(readFileSync(path.join(f.box.vault,"slots",f.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"1");
 });

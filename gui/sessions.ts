@@ -200,7 +200,11 @@ export const HOLDS = join("sepia", "holds");
  * socket named after the file's path under the agent directory (`holdIn`). Undefined when a live
  * process holds it already: another server of the user's, or this one.
  */
-export async function holdSession(agent: string, file: string): Promise<Hold | undefined> {
+export async function holdSession(agent: string, file: string, paths?: SessionPaths): Promise<Hold | undefined> {
+ if (paths) {
+  if (!paths.holds(file)) throw new GuiError(500, "hold.notUnder");
+  return holdIn(agent, `session-${createHash("sha256").update("native:"+file).digest("hex")}`, said("hold.whatSession"));
+ }
 	const under = relative(agent, file);
 	if (under === "" || under.startsWith("..") || resolve(agent, under) !== resolve(file)) throw new GuiError(500, "hold.notUnder");
 	return holdIn(agent, `session-${createHash("sha256").update(under).digest("hex")}`, said("hold.whatSession"));

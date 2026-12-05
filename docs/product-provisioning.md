@@ -1,11 +1,10 @@
 # Global reservations and persistent isolated workspaces
 
 `carrier/product.Run` composes the native owner for a trusted host controller.
-The real CLI and GUI RPC capsule tests now call this implementation instead of
-assembling their own mount policy. This is an internal integration boundary;
+Prepared host APIs now connect real CLI and GUI RPC startup and the GUI catalog
+to this implementation. The stock carrier does not bootstrap this authority:
 `SEPIA_SANDBOX=required` still refuses public carrier/desktop/server startup.
-The normal `startGui` folder catalog and the public CLI dispatcher do not yet
-provision these slots. No historical session directory is silently migrated.
+No historical session directory is silently migrated.
 
 ## Global admission
 
@@ -71,15 +70,57 @@ The shared native controller takes only host-held immutable runtime/init,
 provisioning policy, explicit source selection, bounded public configuration,
 private broker endpoint and cgroup delegation. It fixes the worker policy and
 empty environment, obtains storage limits from the reservation, and owns cleanup
-through workspace publication. The fixture still supplies the trusted artifact
-receipt, synthetic settings/credentials and delegated cgroup; arbitrary CLI or
-HTTP input cannot become such an authority.
+through workspace publication. The host supplies the trusted artifact receipt,
+public configuration, broker and delegated cgroup; arbitrary CLI or HTTP input
+cannot become such an authority. Tests use synthetic settings and credentials.
 
-Before public activation, finish authenticated runtime/controller packaging and
-separate CLI/GUI startup dispatch, catalog-to-slot mapping (including concurrent
-sessions and fork workspace policy), permission/profile/grant projection,
+Before automatic public activation, finish authenticated deployment/bootstrap,
+concurrent project-session and fork workspace policy, permission/profile/grant projection,
 provider native OS budgets and credential refresh, supported interactive/platform
 qualification and the full release gate. The provider tests use the pinned SDK
 against synthetic local HTTP. No personal account call or independent GLM review
 is credited. GLM 5.4 review and retrospective remain deferred to allowance return
 this evening by the operator's decision; R1 stays inactive.
+
+
+## Prepared host startup and the GUI catalog
+
+`SessionController.prepare(program, authorities)` binds an explicit trusted host
+catalog to native vault slots. It snapshots all project, policy, selected-file and
+public-configuration values before its first await, provisions each slot through
+the packaged `libexec/session-controller`, and accepts only the exact returned
+binding. Preparing storage does not qualify the runtime or enable strict product
+admission. The host supplies the helper from its authenticated installation and
+owns the cgroup delegation and per-run broker factory; HTTP fields and environment
+values cannot create a controller or select its executable.
+
+`startControllerCLI` runs bounded print/JSON sessions; `startGui({controller})`
+starts real RPC workers with the same native owner and catalog. The GUI adds the
+prepared projects at startup, lists CLI transcripts before creating a GUI thread,
+and reopens them after a server restart. Session paths are translated only through
+`SessionPaths`; the worker sees `/session`, `/project` and `/opt/sepia/pkg`. Host GUI
+holds are keyed by the mapped absolute transcript, and the native slot lease remains
+the cross-process authority. A slot serves one live worker at a time; it is not a
+pool of concurrent sessions for the same project.
+
+The native helper takes no arguments or ambient environment. FD 3 carries at most
+2 MiB of control JSON, including public settings; FD 4 independently carries the
+host's lifetime. Neither descriptor reaches the worker. Incomplete packets have a
+five-second deadline. Owner loss, the execution deadline or termination cancels
+the real worker; an interrupted native run cannot report successful completion.
+Normal shutdown awaits native cleanup and workspace publication before releasing the
+slot. The GUI allows thirty seconds for this native shutdown before its final
+owned-child kill. A forced kill is not proof of clean publication: existing dirty
+slot recovery rules continue to apply. Broker leases are revoked on abort or child
+exit. Native diagnostics are fixed codes, never control or credential contents.
+
+Prepared GUI sessions currently reject private projects, unprepared projects,
+dynamic profiles/grants/provider changes and transcript deletion/measurement. The
+prepared public model configuration and host broker define their authority. The
+ordinary GUI path remains compatible when no controller is supplied. The packaged
+helper and exported host APIs are available, but the stock carrier does not yet
+bootstrap this authority automatically: `SEPIA_SANDBOX=required` still refuses.
+Interactive CLI, authenticated deployment/bootstrap, provider OS budgets and the
+full profile/auth lifecycle remain activation gates. Persistent quotas still bound
+logical content and entries, not physical filesystem allocation; workspaces are
+checkpointed at shutdown, not continuously journaled.
