@@ -733,3 +733,34 @@ product policy/configuration, CLI/GUI identity mapping, real provider settlement
 interactive terminal and R1 journal integration are still open. No new browser or
 full release gate, installation, push or independent review is credited here.
 GLM 5.4 review and the retrospective remain deferred by explicit operator decision.
+
+## Persistent transcript service — 2026-12-05
+
+The native supervisor now owns bounded durable transcript writes. The worker's
+/session mount is read-only; the existing pinned pi writer uses a fixed native
+Unix transport. Content bytes, per-file bytes and file count survive reopening.
+These are content budgets, not filesystem block quotas or global provisioning.
+Partial writes and uncertain sync keep the lease dirty after native reap.
+
+Evidence lives in `.scratch/hardening/runtime-closure/transcript-*`. The final
+standalone build, Go storage/session lifecycle tests and two real capsule tests
+(CLI/resume and GUI RPC) passed in final-v1. Its broader JS run had 215 passes,
+one expected skip and one source-census failure. The missing census entry was
+corrected; final-v2 passed that file (40 passes, one expected skip), types and all
+44 new mutations. Regression-v3 passed 124 mutations; two overlap the new set.
+The union in transcript-evidence.json contains 166 distinct killed mutants. All
+5470 aggregate mutation anchors occur exactly once. Qualified copies were hash
+checked before and after each control.
+
+Preserved failures: the invalid-frame test initially rejected a legitimate
+ECONNRESET; invalid-limit fixtures lacked a positive private-directory witness;
+a per-file quota assertion was masked by a full aggregate budget. Surviving
+mutants exposed those inadequate oracles. A nested real-runtime test failed
+because its Unix socket path exceeded the native bound; the fixture now uses
+a short private path and checks its byte length. An inotify negative control
+proves special entries are refused before open. These are not credited as
+passing runs.
+
+No product dispatcher, physical/global disk quota, real provider call, browser
+run, full release gate, installation, merge or push is claimed for this lot.
+GLM 5.4 review and retrospective remain deferred by operator decision.

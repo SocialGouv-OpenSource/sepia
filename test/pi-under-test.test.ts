@@ -565,6 +565,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/e2e/egress.e2e.ts": 1,
 			// The title a pi gives its process; a program of that name in the project of a session, and the decoy of the run, named and never started.
 			"test/e2e/pi-under-test.e2e.ts": 5,
+			// Expected argv of the sealed capsule entry, observed by its in-capsule census.
+			"test/e2e/runtime-session.e2e.ts": 1,
 			// The launcher of this repository as a file a session is asked before it changes: named and copied, never started.
 			"test/e2e/started-programs.e2e.ts": 1,
 			"test/started-programs.test.ts": 1,

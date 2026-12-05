@@ -214,13 +214,15 @@ filter and dropped capabilities. No host directory descriptor is left in Node.
 RPC sessions. `test/e2e/runtime-session.e2e.ts` exercises CLI restart with preserved
 transcript prefix and the real GUI `ThreadChild` RPC/trust/stop path. Both use a
 scoped `modelLease`; GUI stop revokes it and observes provider cancellation before
-native cleanup releases the transcript reservation. `runtime-launch.ts` records
-only the synthetic test argv and executable inside the capsule, proving the actual
-CLI and RPC entry used. This dedicated census cannot replace the sealed entry with
+native cleanup releases the transcript reservation. `runtime-launch.ts` emits only the synthetic test argv, executable and direct
+persistent-write refusal to the captured test diagnostics, proving the actual CLI
+and RPC entry used. This dedicated census cannot replace the sealed entry with
 the mutable outer launcher used by the general suite.
 
-The broker adapter and credentials are synthetic. Session/project RW binds are
-private disposable fixture directories, not a persistent storage quota solution.
+The broker adapter and credentials are synthetic. The session view is now read-only and writes use the supervised content-quota
+backend described in [persistent transcripts](persistent-transcripts.md). The
+project remains a private disposable RW fixture directory without persistent
+workspace quotas.
 The helper reports resource/lease cleanup failures and is not a product entrypoint.
 No claim is made for real provider cancellation settlement, browser rendering,
 interactive terminal handling, classifier/child profiles or product host/guest

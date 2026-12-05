@@ -3597,6 +3597,20 @@ See docs/runtime-closure.md for the build/mount contract and explicit tool cover
 The signed hardening baseline was merged locally with the operator's explicit
 GLM 5.4 review/retrospective deferral. No push or installation was performed.
 
+## Supervised transcript quotas — 2026-12-05
+
+`carrier/transcriptstore` is the storage backend of the existing pinned pi writer,
+not another logical writer or an R1 implementation. The worker's `/session` mount
+is read-only. A bounded Unix channel accepts create/replace/append for private
+JSONL basenames and acknowledges only after file/directory sync. Quotas survive
+reopen and include an explicit single staging allowance; they bound content and
+file count, not physical filesystem allocation or all sessions globally. A poisoned
+store refuses subsequent writes and keeps native cleanup from releasing the dirty
+reservation. See `docs/persistent-transcripts.md` for ownership and failure contracts.
+The packaged static helper and empty-environment shim are exercised by real CLI/
+resume and GUI RPC capsule fixtures. Project persistence, generated configuration,
+product session mapping and real provider integration still gate activation.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"sepia/carrier/immutable"
 	"sepia/carrier/resource"
 	"sepia/carrier/sessiond"
+	"sepia/carrier/transcriptstore"
 	"sepia/carrier/workerpolicy"
 )
 
@@ -99,6 +101,22 @@ func run() (result error) {
 		return err
 	}
 	defer data.Close()
+	storage, err := transcriptstore.Open(data, transcriptstore.Limits{Bytes: 128 << 20, FileBytes: 64 << 20, Files: 32})
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, storage.Close()) }()
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(broker, "session.sock"), Net: "unix"})
+	if err != nil {
+		return err
+	}
+	persistence, err := transcriptstore.Serve(storage, listener, 65536, 30*time.Second)
+	if err != nil {
+		listener.Close()
+		return err
+	}
+	defer func() { result = errors.Join(result, persistence.Close()) }()
+
 	filter, write, err := os.Pipe()
 	if err != nil {
 		return err
@@ -126,9 +144,9 @@ func run() (result error) {
 		return err
 	}
 	defer endpoint.Close()
-	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", "en", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
+	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--ro-bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", "en", "--setenv", "SEPIA_SESSION_STORAGE", "broker", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
 	args = append(args, os.Args[7:]...)
-	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Runtime: archive, RuntimeBytes: 512 << 20, InitImage: image, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: []*os.File{data, filter, settings, workspace, endpoint}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: 90 * time.Second})
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Storage: persistence, Runtime: archive, RuntimeBytes: 512 << 20, InitImage: image, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: []*os.File{data, filter, settings, workspace, endpoint}, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Limit: 90 * time.Second})
 	if err != nil {
 		if worker != nil {
 			err = errors.Join(err, worker.RetryCleanup())

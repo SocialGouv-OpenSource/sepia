@@ -370,7 +370,7 @@ describe("the payload tree of this repository", () => {
 		mkdirSync(path.join(made, "bin"));
 		// The two launchers a store carries: bin/pi, and bin/pi-store the carrier starts.
 		for (const launcher of ["pi", "pi-store"]) writeFileSync(path.join(made, "bin", launcher), "#!/usr/bin/env node\n", { mode: 0o755 });
-		for (const name of ["session-storage.mjs", "session-patch.mjs", "session-patches.json", "session-recover.mjs"]) writeFileSync(path.join(made, "bin", name), "{}\n");
+		for (const name of ["session-storage.mjs", "remote-session-storage.mjs", "session-patch.mjs", "session-patches.json", "session-recover.mjs"]) writeFileSync(path.join(made, "bin", name), "{}\n");
 		// What the package's extensions import: where the needs of a store start.
 		writeFileSync(path.join(made, "package.json"), JSON.stringify({ name: "sepia", peerDependencies: { "@earendil-works/pi-coding-agent": "*" } }));
 		for (const [packageName, manifest] of Object.entries(dependencies)) {
@@ -396,11 +396,13 @@ describe("the payload tree of this repository", () => {
 		bytes.writeUInt16LE(2, 16); bytes.writeUInt16LE(62, 18);
 		const native = path.join(root, "native-init-program");
 		writeFileSync(native, bytes);
-		const sources = { packageRoot, node: program("native-node", "node"), rg: program("native-rg", "rg"), fd: program("native-fd", "fd"), sessionInit: native };
+		const sources = { packageRoot, node: program("native-node", "node"), rg: program("native-rg", "rg"), fd: program("native-fd", "fd"), sessionInit: native, transcriptClient: native };
 		const target = path.join(root, "native-init-tree");
 		assemble(target, sources);
 		assert.deepEqual(readFileSync(path.join(target, "libexec/session-init")), bytes);
 		assert.equal(lstatSync(path.join(target, "libexec/session-init")).mode & 0o777, 0o555);
+		assert.deepEqual(readFileSync(path.join(target, "libexec/transcript-client")), bytes);
+		assert.equal(lstatSync(path.join(target, "libexec/transcript-client")).mode & 0o777, 0o555);
 		assert.equal(isPayloadTree(target), true);
 		writeFileSync(path.join(target, "pkg/bin/transforms.json"), JSON.stringify({ format: 1, transforms: {} }));
 		assert.equal(entriesOf(target).find((entry) => entry.path === "libexec/session-init")?.pieces?.[0], sha(bytes));
@@ -440,14 +442,14 @@ describe("the payload tree of this repository", () => {
 		cpSync(path.join(REPO_ROOT, "supervisor/owned-model-channel.ts"), path.join(packageRoot, "supervisor/owned-model-channel.ts"));
 		mkdirSync(path.join(packageRoot, "extensions/shared"));
 		cpSync(path.join(REPO_ROOT, "extensions/shared/visible.ts"), path.join(packageRoot, "extensions/shared/visible.ts"));
-		for (const name of ["session-storage.mjs", "session-patch.mjs", "session-patches.json", "session-recover.mjs"]) cpSync(path.join(REPO_ROOT, "bin", name), path.join(packageRoot, "bin", name));
+		for (const name of ["session-storage.mjs", "remote-session-storage.mjs", "session-patch.mjs", "session-patches.json", "session-recover.mjs"]) cpSync(path.join(REPO_ROOT, "bin", name), path.join(packageRoot, "bin", name));
 		const target = path.join(root, "gui-tree");
 		assemble(target, { packageRoot, node: program("node-gui", "node\n"), rg: program("rg-gui", "rg\n"), fd: program("fd-gui", "fd\n") });
 		// This fixture's launcher is inert; its table still has the shape pack requires.
 		writeFileSync(path.join(target, "pkg/bin/transforms.json"), JSON.stringify({ format: 1, transforms: {} }));
 		const manifest = manifestOf(target);
 		const archive = tarOf(target, JSON.parse(manifest).entries);
-		for (const name of ["supervisor/owned-model-channel.ts", "bin/session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs", "gui/server.ts", "gui/child.ts", "gui/thread-state.ts", "gui/page/index.html", "gui/page/app.js", "gui/page/api.js", "gui/page/controls.js", "gui/page/dialogs.js", "gui/page/dom.js", "gui/page/threads.js", "gui/page/transcript.js", "gui/page/text.js", "gui/page/style.css", "extensions/shared/visible.ts"]) {
+		for (const name of ["supervisor/owned-model-channel.ts", "bin/session-storage.mjs", "bin/remote-session-storage.mjs", "bin/session-patch.mjs", "bin/session-patches.json", "bin/session-recover.mjs", "gui/server.ts", "gui/child.ts", "gui/thread-state.ts", "gui/page/index.html", "gui/page/app.js", "gui/page/api.js", "gui/page/controls.js", "gui/page/dialogs.js", "gui/page/dom.js", "gui/page/threads.js", "gui/page/transcript.js", "gui/page/text.js", "gui/page/style.css", "extensions/shared/visible.ts"]) {
 			assert.ok(existsSync(path.join(target, "pkg", name)), `carried ${name}`);
 			const bytes = readFileSync(path.join(REPO_ROOT, name));
 			assert.deepEqual(readFileSync(path.join(target, "pkg", name)), bytes);

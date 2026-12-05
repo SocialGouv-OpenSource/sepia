@@ -36,7 +36,9 @@ function newBox() {
  return { root, vault, project, settings };
 }
 async function fixture(t: TestContext, slow = false, box = newBox()) {
- const broker = mkdtempSync(path.join(box.root, "broker-"));
+ // Keep Unix socket names short even when mutation tests nest scratch wrappers.
+ const broker = mkdtempSync(path.join(os.tmpdir(), "broker-"));
+ assert.ok(Buffer.byteLength(path.join(broker, "session.sock")) <= 100, "capsule fixture socket path too long");
  const requested = deferred(), settled = deferred(), aborted = deferred(); let calls = 0;
  const adapter: ModelAdapter = (_request, signal) => {
   calls++; requested.resolve(); signal.addEventListener("abort", aborted.resolve, { once: true });
@@ -51,8 +53,11 @@ async function fixture(t: TestContext, slow = false, box = newBox()) {
  return { box, id, launch, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
 }
 const args = ["--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fixture/main"];
-function observedLauncher(vault: string, id: string, words: string[]) {
- const seen = JSON.parse(readFileSync(path.join(vault, id, "data/launch.json"), "utf8"));
+function observedLauncher(log: string, words: string[]) {
+ const matches = [...log.matchAll(/SEPIA_CAPSULE_LAUNCH (.+)/g)];
+ assert.ok(matches.length > 0, "missing in-capsule launch census: " + log);
+ const seen = JSON.parse(matches[0]![1]!);
+ assert.equal(seen.write, "EROFS", "worker can bypass persistent quota");
  assert.equal(seen.executable, "/opt/sepia/node");
  assert.deepEqual(seen.argv, ["/opt/sepia/node", "/opt/sepia/pkg/bin/pi", ...words]);
 }
@@ -68,7 +73,7 @@ it("complete immutable runtime runs real CLI sessions and resumes their private 
   const revoke = modelsUntilExit(f.lease, child); t.after(() => { revoke(); child.kill("SIGTERM"); });
   let out = "", errors = ""; child.stdout.on("data", bytes => { out += bytes; }); child.stderr.on("data", bytes => { errors += bytes; });
   const [code] = await bounded(once(child, "close")); assert.equal(code, 0, errors); assert.match(out, /capsule response/); assert.equal(f.calls(), 1);
-  observedLauncher(f.box.vault, f.id, words);
+  observedLauncher(errors, words);
   const transcript = readFileSync(path.join(f.box.vault, f.id, "data/current.jsonl"), "utf8");
   assert.ok(transcript.startsWith(before), "resume changed its durable prefix"); assert.match(transcript, new RegExp(`capsule prompt ${index}`)); before = transcript;
   assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false);
@@ -83,6 +88,6 @@ it("complete immutable runtime carries real GUI RPC and revokes its broker befor
  await child.trust("/opt/sepia/pkg").catch(error => { throw new Error(`${error} ${log}`); });
  await child.command({ type: "prompt", message: "capsule GUI" }); await bounded(f.requested);
  await bounded(child.stop()); await bounded(f.aborted); await bounded(f.settled);
- observedLauncher(f.box.vault, f.id, ["--mode", "rpc", "--no-mcp", ...args]);
+ observedLauncher(log, ["--mode", "rpc", "--no-mcp", ...args]);
  assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, f.id, "control/active")), false, log);
 });

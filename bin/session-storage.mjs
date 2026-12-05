@@ -1,11 +1,12 @@
 /** Durable storage used by the pinned pi session writer, not a second transcript writer. */
 import fs from 'node:fs';
+import { remoteSessionStorage } from './remote-session-storage.mjs';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 
 export const MAX_SESSION_BYTES = 256 * 1024 * 1024;
 
-export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES) {
+export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
   const c = io.constants;
   function regular(fd, allowLinks = false) {
     const stat = io.fstatSync(fd);
@@ -100,6 +101,17 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES) {
   }
   function publish(file, entries, replace) {
     validate(entries);
+    if (remote) {
+      const chunks = []; let remoteBytes = 0;
+      for (const entry of entries) {
+        const bytes = Buffer.from(`${JSON.stringify(entry)}\n`);
+        remoteBytes += bytes.length;
+        if (remoteBytes > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
+        chunks.push(bytes);
+      }
+      remote.publish(file, Buffer.concat(chunks, remoteBytes), replace);
+      return;
+    }
     const held = folder(file);
     const temporary = `/proc/self/fd/${held.fd}/.sepia-session-${randomUUID()}.tmp`;
     let fd;
@@ -132,6 +144,12 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES) {
     }
   }
   function append(file, entry) {
+    if (remote) {
+      const bytes = Buffer.from(`${JSON.stringify(entry)}\n`);
+      if (bytes.length > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
+      remote.append(file, bytes);
+      return;
+    }
     const held = folder(file);
     let fd;
     try {
@@ -177,7 +195,9 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES) {
   return { load, publish, append, recover };
 }
 
-const storage = sessionStorage();
+const mode = process.env.SEPIA_SESSION_STORAGE;
+if (mode !== undefined && mode !== 'broker') throw new Error('SEPIA_SESSION_STORAGE_SELECTION');
+const storage = sessionStorage(fs, MAX_SESSION_BYTES, mode === 'broker' ? remoteSessionStorage() : undefined);
 const poisoned = new WeakSet();
 export const load = storage.load;
 export const publish = storage.publish;

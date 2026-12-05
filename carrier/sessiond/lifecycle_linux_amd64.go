@@ -17,6 +17,7 @@ import (
 	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
 	"sepia/carrier/resource"
+	"sepia/carrier/transcriptstore"
 )
 
 var ErrCleanup = errors.New("session cleanup not confirmed")
@@ -27,10 +28,11 @@ var ErrCleanup = errors.New("session cleanup not confirmed")
 // Files are the exact descriptors delegated to that prepared program at fd 3+.
 // No environment is inherited. Stdio are files, never blocking Go copy callbacks.
 type WorkerSpec struct {
-	Runtime               *capsule.Archive      // optional authenticated archive; requires sealed init
-	RuntimeBytes          int64                 // private runtime tmpfs ceiling, not worker writable storage
-	Resources             *resource.Group       // optional exclusive, one-shot worker budget
-	InitImage             *immutable.Executable // optional sealed bootstrap, mutually exclusive with Init
+	Storage               *transcriptstore.Server // optional scoped persistence authority; closed before lease release
+	Runtime               *capsule.Archive        // optional authenticated archive; requires sealed init
+	RuntimeBytes          int64                   // private runtime tmpfs ceiling, not worker writable storage
+	Resources             *resource.Group         // optional exclusive, one-shot worker budget
+	InitImage             *immutable.Executable   // optional sealed bootstrap, mutually exclusive with Init
 	Init, Program         string
 	Args                  []string
 	Files                 []*os.File
@@ -45,6 +47,7 @@ type Exit struct {
 }
 
 type Worker struct {
+	storage   *transcriptstore.Server
 	mu        sync.Mutex
 	lease     *TranscriptLease
 	resources *resource.Group
@@ -96,6 +99,10 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		lease.mu.Unlock()
 		return nil, ErrClosed
 	}
+	if spec.Storage != nil && !spec.Storage.Owns(lease.data) {
+		lease.mu.Unlock()
+		return nil, ErrUnsafe
+	}
 	if lease.running {
 		lease.mu.Unlock()
 		return nil, ErrBusy
@@ -126,7 +133,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		return nil, err
 	}
 	lease.running = true
-	w := &Worker{lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
+	w := &Worker{storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
 	err = marker.Chmod(0600)
 	if err == nil {
 		_, err = marker.WriteString("1\n")
@@ -311,6 +318,11 @@ func (w *Worker) cleanup() error {
 	// The resource boundary remains owned until init has been reaped. Any
 	// uncertain cgroup removal retains the dirty marker and transcript flock.
 	if err := w.resources.Close(); err != nil {
+		return errors.Join(ErrCleanup, err)
+	}
+	// No persistence operation may outlive the session reservation. A poisoned
+	// store retains the dirty marker even after its transport has been closed.
+	if err := w.storage.Close(); err != nil {
 		return errors.Join(ErrCleanup, err)
 	}
 	l := w.lease
