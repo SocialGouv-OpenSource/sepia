@@ -3518,8 +3518,11 @@ runtime proof. Tests remain isolated, one heavy control at a time.
 No full release gate, default installation, interactive/desktop parity, dynamic
 profile/auth/grant projection, continuous workspace journal or apply/conflict UI
 is claimed. R1 remains inactive/excluded: never retry/reroute its filtered review.
-The known NoModel/NoAPI transient recurred in this increment’s GUI E2E and still
-has no established root cause; do not infer elimination from successful replays.
+The strict GUI NoModel/NoAPI transient is reproduced as an awaited availability
+refresh superseded before publication. Explicit default/restore selection now
+uses bounded live provider auth in the pinned source and bundle, instead of that
+snapshot. See docs/model-startup.md for the deterministic regression, review and
+qualification limits; no global refresh serialization is shipped.
 The following dated entries describe historical component checkpoints.
 
 ## Harness hardening — 2026-12-04

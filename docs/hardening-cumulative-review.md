@@ -206,3 +206,22 @@ strict build, then reproduced the known GUI `No API key found` transient before
 running its mutations. That failure is kept separately from subsequent isolated
 same-binary explicit/auto replays. No root cause or filter causality is asserted;
 this remains a release/default-rollout reliability gap.
+
+## GUI startup auth follow-up — 6 December 2026
+
+`glm-gui-auth-r1` and bounded `glm-gui-auth-r2` served `glm-5.4` with no tools.
+The first candidate serialized refreshes; review identified head-of-line blocking
+and remaining sequence invalidators. That candidate was discarded. Final changes
+only replace cached-auth selection in explicit default/resume paths with bounded
+live authentication, in pinned source and bundle. No substantiated high/critical
+remains. The conditional virtual-only model regression was refuted by the actual
+virtual auth provider and four new SDK checks. Auth errors deliberately refuse
+startup; stale positive snapshots no longer authorize selection.
+
+The existing setModel deadline patches predate this scope. The compatibility
+restore helper has no shipped call site and is unchanged. Review source limits,
+obsolete passing build, fixture cleanup error, and final execution evidence are
+recorded in [model startup](model-startup.md). The two RVA rounds are recorded
+once under `sepia GUI model startup authentication after 68e7357`. Command-journal
+R1 remained excluded; the review finding labelled R1 about virtual providers was
+unrelated to that disabled workstream. No new release gate was run.

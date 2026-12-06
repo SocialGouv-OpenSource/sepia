@@ -62,6 +62,14 @@
         {
           "before": "setModel:async model=>this._modelRuntime.hasConfiguredAuth(model.provider)?(await this.setModel(model),!0):!1",
           "after": "setModel:async model=>(__sepiaModelDeadline.hasModelDeadline()||this._modelRuntime.hasConfiguredAuth(model.provider))?(await this.setModel(model),!0):!1"
+        },
+        {
+          "before": "modelRuntime.hasConfiguredAuth(found.provider)",
+          "after": "await modelRuntime.checkAuth(found.provider,{signal:__sepiaModelDeadline.modelSignal()})"
+        },
+        {
+          "before": "modelRuntime.hasConfiguredAuth(restoredModel.provider)",
+          "after": "await modelRuntime.checkAuth(restoredModel.provider,{signal:__sepiaModelDeadline.modelSignal()})"
         }
       ]
     },
@@ -76,6 +84,26 @@
         {
           "before": "            setModel: async (model) => {\n                if (!this._modelRuntime.hasConfiguredAuth(model.provider))\n                    return false;",
           "after": "            setModel: async (model) => {\n                if (!__sepiaModelDeadline.hasModelDeadline() && !this._modelRuntime.hasConfiguredAuth(model.provider))\n                    return false;"
+        }
+      ]
+    },
+    {
+      "file": "dist/core/model-resolver.js",
+      "sha256": "6f5b56316feec0576eb91dd969dda33c2695504e0597861cf997de23d3cf0179",
+      "changes": [
+        {
+          "before": "modelRuntime.hasConfiguredAuth(found.provider)",
+          "after": "await modelRuntime.checkAuth(found.provider, { signal: __sepiaModelDeadline.modelSignal() })"
+        }
+      ]
+    },
+    {
+      "file": "dist/core/sdk.js",
+      "sha256": "c43e4e1d49ac3ec4b9f48465bf2081bc5980b55f23d44040d02e9046dea45725",
+      "changes": [
+        {
+          "before": "modelRuntime.hasConfiguredAuth(restoredModel.provider)",
+          "after": "await modelRuntime.checkAuth(restoredModel.provider, { signal: __sepiaModelDeadline.modelSignal() })"
         }
       ]
     }

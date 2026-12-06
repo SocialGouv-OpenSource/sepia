@@ -1221,3 +1221,18 @@ desktop admission, strict profile/auth/grant lifecycle, automatic command replay
 continuous workspace journaling, default installation, main advance or push. R1
 remains inactive/excluded. The old NoModel/NoAPI transient recurred in the final build’s GUI E2E and remains
 unexplained. Same-binary isolated replays pass, but do not establish its elimination.
+
+## GUI initial model authentication — 6 December 2026
+
+See [model startup](model-startup.md). The old strict carrier selected `unknown`
+in the instrumented GUI regression. A gated real-runtime test reproduces the
+superseded authentication snapshot. The final patch checks the configured/restored
+provider live with a per-check deadline; no serialization queue remains.
+
+Types and 36 Node tests passed; 20 affected mutants were killed (12 new), with
+5,797 unique anchors. The rebuilt strict public CLI/resume/GUI/reconciliation E2E
+passed in 58.955 s. Final carrier SHA256: `57029f092dcc292f743615b37a59bf9c776536ca2f5fdfd65f67d6b61447a24f`.
+Two GLM 5.4 source reviews and their disposition are recorded; nine owned control
+units were collected. Evidence index: `.scratch/hardening/runtime-closure/gui-auth-evidence.json`.
+No new auto-provisioning qualification, paid provider, release gate, installation,
+main advance or push is claimed for this increment.
