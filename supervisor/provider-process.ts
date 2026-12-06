@@ -2,6 +2,8 @@
  * settlement; iterator completion and SDK result() never release a broker slot.
  * Credentials are supplied by the controller, never read from worker requests.
  */
+import { spawnNativeSession } from "./native-session.ts";
+import { isAbsolute, normalize } from "node:path";
 import { BROKER_APIS } from "./worker-config.ts";
 import { spawn } from "node:child_process";
 import type { Duplex } from "node:stream";
@@ -19,7 +21,9 @@ const failure = () => new Error("SEPIA_PROVIDER_REFUSED");
 const apis = new Set(BROKER_APIS);
 const events = new Set(["start", "text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "toolcall_start", "toolcall_delta", "toolcall_end", "done"]);
 
-export function providerAdapter(authority: ProviderAuthority, limits = { requestMs: 120_000, requestBytes: 4 << 20, responseBytes: 64 << 20, frameBytes: 4 << 20 }): ModelAdapter {
+export function providerAdapter(authority: ProviderAuthority, limits = { requestMs: 120_000, requestBytes: 4 << 20, responseBytes: 64 << 20, frameBytes: 4 << 20 }, native?: {program:string;cgroup:string}): ModelAdapter {
+ const owner=native?{...native}:undefined;
+ if(owner&&(!isAbsolute(owner.program)||normalize(owner.program)!==owner.program||!owner.cgroup.startsWith("/sys/fs/cgroup/")||normalize(owner.cgroup)!==owner.cgroup))throw failure();
  // Copy the exact owner authority once; later settings mutations cannot retarget it.
  const encoded = JSON.stringify(authority);
  if (Buffer.byteLength(encoded) > 65536) throw failure();
@@ -40,13 +44,13 @@ export function providerAdapter(authority: ProviderAuthority, limits = { request
   if (signal.aborted || request.model !== name || !Number.isSafeInteger(request.maxTokens) || request.maxTokens < 1 || request.maxTokens > given.model.maxTokens) throw failure();
   const body = JSON.stringify({ authority: given, messages: request.messages, maxTokens: request.maxTokens, requestMs });
   if (Buffer.byteLength(body) > requestBytes + 65536) throw failure();
-  const child = spawn(process.execPath, ["--max-old-space-size=256", fileURLToPath(new URL("./provider-host.mjs", import.meta.url))], { cwd: "/", env: {}, stdio: ["pipe", "pipe", "ignore", "pipe"] });
-  const life = child.stdio[3] as Duplex;
+  const child = owner ? spawnNativeSession(owner.program,Buffer.from(JSON.stringify({Version:1,Operation:"provider",Cgroup:owner.cgroup,LimitMS:requestMs}))) : spawn(process.execPath, ["--max-old-space-size=256", fileURLToPath(new URL("./provider-host.mjs", import.meta.url))], { cwd: "/", env: {}, stdio: ["pipe", "pipe", "ignore", "pipe"] });
+  const life = child.stdio[owner?4:3] as Duplex;
   // The fixed four-slot stdio tuple creates these pipes; Node typings lose that overload.
   const input = child.stdin!, outputPipe = child.stdout!;
   life.on("error", () => {}); life.resume();
   let closed = false;
-  const stop = () => { if (!closed) child.kill("SIGKILL"); };
+  const stop = () => { if (!closed) child.kill(owner?"SIGTERM":"SIGKILL"); };
   const timer = setTimeout(stop, requestMs);
   signal.addEventListener("abort", stop, { once: true });
   // Register before writing the private pipe. Secrets never enter argv/env/logs.

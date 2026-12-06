@@ -76,7 +76,7 @@ public configuration, broker and delegated cgroup; arbitrary CLI or HTTP input
 cannot become such an authority. Tests use synthetic settings and credentials.
 
 Before automatic public activation, finish concurrent project-session and fork workspace policy, permission/profile/grant projection,
-provider native OS budgets and credential refresh, supported interactive/platform
+credential refresh, supported interactive/platform
 qualification and the full release gate. The provider tests use the pinned SDK
 against synthetic local HTTP. No personal account call or independent GLM review
 is credited. GLM 5.4 review is now requested immediately by the operator; completed verdicts
@@ -123,7 +123,21 @@ prepared public model configuration and host broker define their authority. The
 ordinary GUI path remains compatible when no controller is supplied. The packaged
 helper and exported host APIs are available, and the strict carrier bootstraps them automatically for configured projects.
 Ordinary builds and direct server/desktop admission still refuse `required`.
-Interactive CLI, automatic cgroup provisioning, provider OS budgets and the
-full profile/auth lifecycle remain activation gates. Persistent quotas still bound
+Interactive CLI and the full profile/auth lifecycle remain activation gates.
+Automatic cgroup provisioning and strict provider OS budgets have separate
+qualification in the public startup and provider evidence. Persistent quotas still bound
 logical content and entries, not physical filesystem allocation; workspaces are
 checkpointed at shutdown, not continuously journaled.
+
+## Explicit maintenance and charged archives
+
+The public `self sessions` commands in [the strict launcher guide](public-sandbox.md)
+operate on this same vault, serializing with admission and native execution.
+`list`/`inspect` return metadata and a content-bound revision; `release` archives a
+nonempty reservation; `restore` copies only committed state into a new reservation;
+`delete-archive` requires explicit confirmation. Archives remain fully charged at
+peak byte/entry budget, and restoration needs room for both copies. No implicit
+reclaim, historical command replay or automatic dirty-owner takeover is added.
+A native active marker includes the exact owned cgroup path/device/inode receipt.
+Reconciliation only removes that exact empty leaf, or accepts its absence; it
+never signals stored PIDs. Legacy opaque markers conservatively refuse release.

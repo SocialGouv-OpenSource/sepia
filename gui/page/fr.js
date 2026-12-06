@@ -7,6 +7,7 @@ export const FR = Object.freeze({
 	"said.sandbox.capacity": "Cette session a atteint une limite de stockage ou de sessions. Vérifiez son quota avant de réessayer ; aucune donnée n’a été supprimée.",
 	"said.sandbox.busy": "Ce projet possède déjà une session active. Revenez-y ou terminez-la avant d’en démarrer une autre.",
 	"said.sandbox.recovery": "Cette session nécessite une récupération après une écriture interrompue ou incertaine. Conservez ses fichiers et réconciliez-les avant de réessayer.",
+ "said.sandbox.changed": "Cette réservation a changé depuis son inspection. Inspectez-la à nouveau avant de confirmer une action." ,
 	"model.brokerRefused": "Impossible de terminer la requête au modèle.",
 	"model.brokerName": "Relais Sepia",
 	"sandbox.selection": "SEPIA_SANDBOX_SELECTION : retirez SEPIA_SANDBOX pour le runtime historique, ou utilisez required. Aucun runtime n’a été lancé.",

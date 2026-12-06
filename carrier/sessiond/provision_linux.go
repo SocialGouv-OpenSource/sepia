@@ -87,12 +87,12 @@ func (v *Vault) admit(initialize bool) error {
 	if err != nil || e != nil || !private(named, true) || !os.SameFile(named, held) {
 		return ErrUnsafe
 	}
-	names, err := boundedNames(v.root, 3)
+	names, err := boundedNames(v.root, 4)
 	if err != nil {
 		return err
 	}
 	for _, name := range names {
-		if name != "owner.lock" && name != "policy.json" && name != "slots" {
+		if name != "owner.lock" && name != "policy.json" && name != "slots" && name != "archives" {
 			return ErrRecovery
 		}
 	}
@@ -138,7 +138,12 @@ func (v *Vault) inventory(slots *os.Root) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(names))*v.limits.peakBytes() > v.limits.Bytes || len(names)*v.limits.peakEntries() > v.limits.Entries {
+	archives, err := v.archiveNames()
+	if err != nil {
+		return nil, err
+	}
+	charged := len(names) + len(archives)
+	if int64(charged)*v.limits.peakBytes() > v.limits.Bytes || charged*v.limits.peakEntries() > v.limits.Entries {
 		return nil, ErrCapacity
 	}
 	for _, name := range names {
@@ -183,8 +188,13 @@ func (v *Vault) Acquire(id string) (*TranscriptLease, error) {
 		}
 	}
 	if !exists {
+		archives, err := v.archiveNames()
+		if err != nil {
+			return nil, err
+		}
 		count := len(names) + 1
-		if count > v.limits.Slots || int64(count)*v.limits.peakBytes() > v.limits.Bytes || count*v.limits.peakEntries() > v.limits.Entries {
+		charged := count + len(archives)
+		if count > v.limits.Slots || int64(charged)*v.limits.peakBytes() > v.limits.Bytes || charged*v.limits.peakEntries() > v.limits.Entries {
 			return nil, ErrCapacity
 		}
 		slot, err := directory(slots, id)

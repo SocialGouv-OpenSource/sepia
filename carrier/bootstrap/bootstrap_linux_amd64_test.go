@@ -96,12 +96,12 @@ func TestBootstrapAuthoritiesStayOutsideOvermounts(t *testing.T) {
 }
 
 func TestBootstrapKeepsOnlyAuthenticatedAdmissionExitStatuses(t *testing.T) {
-	for _, code := range []int{0, 1, 78, 79, 80, 81, 82, 130} {
+	for _, code := range []int{0, 1, 78, 79, 80, 81, 82, 83, 130} {
 		cmd := exec.Command("/bin/sh", "-c", "exit "+strconv.Itoa(code))
 		cmd.Env = []string{}
 		got := FailureExit(cmd.Run())
 		want := 0
-		if code >= 79 && code <= 81 {
+		if code >= 79 && code <= 82 {
 			want = code
 		}
 		if got != want {

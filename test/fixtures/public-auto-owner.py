@@ -23,7 +23,7 @@ class AutoOwner:
    except socket.timeout:continue
    except OSError:return
    with self.lock:self.count+=1;n=self.count
-   if n>12:conn.close();continue
+   if n>32:conn.close();continue
    t=threading.Thread(target=self.handle,args=(conn,),daemon=True);self.threads.append(t);t.start()
  def packet(self,conn,tag,data):conn.sendall(struct.pack('>BI',tag,len(data))+data)
  def inspect_scope(self,child):
@@ -43,6 +43,20 @@ class AutoOwner:
   limits={n:(path/n).read_text().strip() for n in ['memory.max','memory.swap.max','pids.max','cpu.max']}
   assert limits=={'memory.max':'4294967296','memory.swap.max':'0','pids.max':'1024','cpu.max':'200000 100000'}
   return {'path':str(path),'limits':limits}
+ def provider_limits(self,record):
+  path=Path(record['path'])
+  try:
+   names=list(path.iterdir());assert len(names)<=1100
+   for child in names:
+    if not re.fullmatch(r'provider-[a-f0-9]{32}',child.name):continue
+    try:
+     if 'populated 1' not in (child/'cgroup.events').read_text():continue
+     limits={n:(child/n).read_text().strip() for n in ['memory.max','memory.swap.max','pids.max','cpu.max']}
+    except FileNotFoundError:continue
+    assert limits=={'memory.max':'536870912','memory.swap.max':'0','pids.max':'64','cpu.max':'100000 100000'}
+    seen=record.setdefault('providers',{})
+    seen[child.name]=limits
+  except FileNotFoundError:pass
  def synthetic_json(self,path):
   fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
   try:
@@ -66,7 +80,8 @@ class AutoOwner:
    config=self.synthetic_json(data/'sandbox.json');assert config['cgroup']=='auto'
    assert all(Path(p['path']).is_relative_to(home) and Path(p['path']).resolve()==Path(p['path']) and p['selection']==['seed.txt'] for p in config['projects'])
    provider=config['provider'];assert provider['credential']=='fixture' and provider['model']['baseUrl'].startswith('http://127.0.0.1:')
-   assert self.synthetic_json(data/'agent/auth.json')=={'fixture':{'type':'api_key','key':'SYNTHETIC_PUBLIC_PROVIDER_KEY'}}
+   if (data/'agent/auth.json').exists():assert self.synthetic_json(data/'agent/auth.json')=={'fixture':{'type':'api_key','key':'SYNTHETIC_PUBLIC_PROVIDER_KEY'}}
+   else:assert args[:2]==['self','sessions']
    env={'HOME':str(home),'XDG_DATA_HOME':str(home/'data'),'SEPIA_SANDBOX':'required','SEPIA_LANGUAGE':'en','NODE_OPTIONS':'--require /no/ambient/code.cjs','PATH':'/no/ambient/programs'}
    child=subprocess.Popen(["/usr/bin/setpriv","--pdeathsig","KILL",str(self.binary),*args],cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
    self.children.append(child);conn.settimeout(None);selector=selectors.DefaultSelector();selector.register(conn,selectors.EVENT_READ,0)
@@ -76,6 +91,7 @@ class AutoOwner:
     if time.monotonic()-start>180:raise TimeoutError('public runtime deadline')
     if record is None and child.poll() is None and time.monotonic()>next_probe:
      record=self.inspect_scope(child);next_probe=time.monotonic()+.1
+    if record is not None:self.provider_limits(record)
     for key,_ in selector.select(.1):
      if key.data==0:
       if not conn.recv(1):raise ConnectionError('owner disconnected')

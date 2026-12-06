@@ -1157,3 +1157,67 @@ personal-provider reliability, default installation, main advancement or a push.
 R1 stays inactive/excluded. Explicit reconciliation, provider OS budgets and the
 profile/auth/grant lifecycle remain subsequent work; the previous high-load
 NoModel/NoAPI transient still has no established root cause.
+
+## Explicit reservation maintenance and provider OS budgets — 2026-12-06
+
+All controls used isolated source snapshots, env-i, hidden HOME, private PID/network
+and finite systemd/bwrap limits, one heavy control at a time. The authorized auto
+exception applies only to the pinned strict carrier before its native bootstrap;
+the runner remains confined. Synthetic credentials and local HTTP only.
+
+| Control | Observed result |
+| --- | --- |
+| `maintenance-build-v4` | Go bootstrap/sessiond/providerowner/resource/product, helper compilation, types, 55 targeted Node tests and offline strict build pass. Public GUI E2E then reproduces No API key; not credited as an E2E pass. 93.608 s. |
+| `maintenance-review-green-v3` | Native/resource/unit/type checks after recursive read-only cgroup fix. 24.549 s. |
+| `maintenance-mut-0-v3` | 61/65 valid kills; four surviving assertions were strengthened and replayed below. No product defect inferred from these redundant/test-masking cases. 190.772 s. |
+| `maintenance-mut-1-v3` | 65/65 kills; standalone native deadline oracle also passes. 197.948 s. |
+| `maintenance-mut-2-v1` | 64/65 kills; receipt validation masked invalid-budget admission, so the final replay uses the real cgroup-placement oracle. 142.613 s. |
+| `maintenance-mut-3-v1` | 19/19 kills. 50.018 s. |
+| `maintenance-final-v2` | Same final binary: explicit-cgroup public E2E passes; 5785 unique anchors and 23/23 final kills (five assertion/oracle replays, four new broker/quota guards, eight provider regressions and six namespace guards). 101.676 s. |
+| `public-auto-maintenance-v2` | Real automatic delegation: 15 scopes with finite limits and collection; four actual provider budgets observed; public E2E passes. 46.024 s. |
+
+Across controls, **224 distinct affected mutants** are killed, including **45 new
+mutations**. Sources are restored after mutation; all final code/test hashes match
+the final snapshot, and all changed production files match the built binary's
+source snapshot. The receipt index verifies collection of all eight indexed control
+units as well as the fifteen public scopes.
+
+The auto sequence observes exits 0, 0, 80, 0, 130, 81, 0, 82, 0, 0, 0, 0, 0, 79, 78.
+It covers CLI/resume, GUI/busy/list, preserved interrupted staging, credential-free
+inspection, stale-revision refusal, archive release, committed restore, explicit
+archive deletion, successful resumed execution and exhausted reservations. Four
+synthetic SDK calls run in separate leaves, each read as 536870912 bytes memory,
+zero swap, 64 tasks and CPU 100000/100000. Public scopes retain the existing 4 GiB,
+zero swap, 1024-task, two-CPU limits; every observed scope is absent afterward.
+
+A later native C probe reproduced a fresh writable cgroup alias despite recursive
+read-only mounts and capability removal; no limit was written. An inherited
+seccomp namespace fence now blocks unshare/setns/clone namespace flags, clone3 and
+alternate ABI paths. Per-arm mutations and the final public binary replay qualify
+this correction; previous pre-filter builds do not prove it.
+
+Negative native probes reproduced workspace-less restore, restrictive umask and
+surviving descendants after owner death. A separate writable-budget probe opened
+only its own limit file for writing without changing it. Fixes then passed private
+PID1/capability/read-only-cgroup/deadline/death tests, with the original archive
+preserved. The test broker also observes graceful native cleanup before settlement.
+
+Uncredited attempts remain in the artifact directory: missing generated payload
+and destination directory stopped the first mutation launches; a temporary output
+collector initially had a wrong TAP-parser import. One native deadline baseline
+failed before mutation, then passed alone and in the successful batch; no cause is
+established. The aggregate-entry and unsafe-file tests initially failed for another
+guard, while redundant revision validation masked the first mutant. Final probes
+isolate those contracts. No failed/skip/build-error run is credited as a kill.
+
+`maintenance-provider-evidence.json` under `.scratch/hardening/runtime-closure/`
+indexes receipts, 224 names, code hashes, binary identity, scope/provider records
+and the two GLM-5.4 first-round reviews plus two bounded closures. Three RVA rounds were
+recorded. The review disposition and retrospective are in the cumulative review
+document; source review is distinguished from author-executed proof.
+
+Not claimed: full release/platform gate, personal-provider call, interactive CLI,
+desktop admission, strict profile/auth/grant lifecycle, automatic command replay,
+continuous workspace journaling, default installation, main advance or push. R1
+remains inactive/excluded. The old NoModel/NoAPI transient recurred in the final build’s GUI E2E and remains
+unexplained. Same-binary isolated replays pass, but do not establish its elimination.

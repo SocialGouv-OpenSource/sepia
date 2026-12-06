@@ -18,6 +18,7 @@ export const CODES = Object.freeze({
  "sandbox.capacity": [],
  "sandbox.busy": [],
  "sandbox.recovery": [],
+ "sandbox.changed": [],
  "sandbox.controller": [],
  "sandbox.project": [],
  "sandbox.operation": [],

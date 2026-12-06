@@ -28,6 +28,7 @@ import (
 type ControlRequest struct {
 	Version                            int
 	Operation                          string
+	Action, Revision                   string
 	Vault, ID, Project, Cgroup, Broker string
 	Policy                             sessiond.ProvisionLimits
 	Selection                          []string
@@ -64,7 +65,7 @@ func DecodeControl(reader io.Reader) (ControlRequest, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return request, sessiond.ErrUnsafe
 	}
-	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 {
+	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 {
 		return request, sessiond.ErrUnsafe
 	}
 	return request, nil
@@ -241,6 +242,8 @@ func publicFile(body string) (*os.File, error) {
 
 func ControlCode(err error) string {
 	switch {
+	case errors.Is(err, sessiond.ErrStale):
+		return "SEPIA_CONTROLLER_CHANGED"
 	case errors.Is(err, sessiond.ErrRecovery), errors.Is(err, sessiond.ErrCleanup), errors.Is(err, transcriptstore.ErrRecovery):
 		return "SEPIA_CONTROLLER_RECOVERY"
 	case errors.Is(err, sessiond.ErrCapacity), errors.Is(err, transcriptstore.ErrQuota):

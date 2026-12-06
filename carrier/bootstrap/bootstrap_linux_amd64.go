@@ -135,7 +135,7 @@ func Start(ctx context.Context, image *immutable.Executable, archive *capsule.Ar
 // host code. Unknown failures and cancellation retain the bootstrap refusal.
 func FailureExit(err error) int {
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() >= 79 && exit.ExitCode() <= 81 {
+	if errors.As(err, &exit) && exit.ExitCode() >= 79 && exit.ExitCode() <= 82 {
 		return exit.ExitCode()
 	}
 	return 0
@@ -146,7 +146,7 @@ func FailureExit(err error) int {
 func Init() (code int) {
 	stage := "INPUT"
 	defer func() {
-		if code != 0 && (code < 79 || code > 81) {
+		if code != 0 && (code < 79 || code > 82) {
 			os.Stderr.WriteString("SEPIA_BOOTSTRAP_" + stage + "\n")
 		}
 	}()

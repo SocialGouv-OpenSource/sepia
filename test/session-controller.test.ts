@@ -86,7 +86,7 @@ it("controller preserves UTF-8 catalog bindings across transport chunks",async()
 
 it("native admission diagnostics survive preparation and CLI without trusting stderr",async()=>{
  const sink=new Writable({write(_chunk,_encoding,done){done();}});
- for(const code of ["CAPACITY","BUSY","RECOVERY"]){
+ for(const code of ["CAPACITY","BUSY","RECOVERY","CHANGED"]){
   const failure=`fs.writeFileSync(5,'SEPIA_CONTROLLER_${code}\\n');process.exitCode=78;`;
   await assert.rejects(SessionController.prepare(helper(failure),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]),{message:`SEPIA_CONTROLLER_${code}`});
   const controller=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{${failure}}`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
@@ -106,7 +106,7 @@ it("private native diagnostics are bounded closed frames tied to failure exit",a
  const child=spawnNativeSession(program,Buffer.from("{}"));child.stdin.end();child.stdout.resume();child.stderr.resume();const [code]=await once(child,"close");assert.equal(nativeFailure(child,code).kind,"RECOVERY");
 });
 it("GUI handshake preserves native admission codes without exposing child text",async()=>{
- for(const [kind,status] of [["CAPACITY",507],["BUSY",409],["RECOVERY",409]] as const){
+ for(const [kind,status] of [["CAPACITY",507],["BUSY",409],["RECOVERY",409],["CHANGED",409]] as const){
   const child=new ThreadChild({launch:()=>({program:helper(`process.stderr.write('SYNTHETIC_PRIVATE_DETAIL');fs.writeFileSync(5,'SEPIA_CONTROLLER_${kind}\\n');process.exitCode=78;`),args:[],control:Buffer.from("{}")}),cwd:"/",env:{},emit(){},requestMs:1000});
   try{await assert.rejects(child.trust("/opt/sepia/pkg"),(error:GuiError)=>{assert.equal(error.status,status);assert.deepEqual(error.said,{code:"sandbox."+kind.toLowerCase(),params:{}});assert.doesNotMatch(error.message,/PRIVATE_DETAIL/);return true;});}finally{await child.stop();}
  }
@@ -128,7 +128,7 @@ it("private diagnostic classification waits for EOF",async()=>{
  const child=spawnNativeSession(helper(`fs.writeSync(5,'SEPIA_CONTROLLER_BUSY\\n');setTimeout(()=>{process.exitCode=78;},40)`),Buffer.from("{}"));child.stdin.end();child.stdout.resume();child.stderr.resume();const done=once(child,"close");await once(child.stdio.at(5)!,"data");assert.equal(nativeFailure(child,78).kind,"REFUSED");const [code]=await done;assert.equal(nativeFailure(child,code).kind,"BUSY");
 });
 it("admission presentation has fixed stable public codes",()=>{
- for(const [kind,status,exit] of [["CAPACITY",507,79],["BUSY",409,80],["RECOVERY",409,81]] as const)assert.deepEqual(sessionDiagnostic(new SessionFailure(kind)),{status,exit,code:"sandbox."+kind.toLowerCase()});
+ for(const [kind,status,exit] of [["CAPACITY",507,79],["BUSY",409,80],["RECOVERY",409,81],["CHANGED",409,82]] as const)assert.deepEqual(sessionDiagnostic(new SessionFailure(kind)),{status,exit,code:"sandbox."+kind.toLowerCase()});
  assert.equal(sessionDiagnostic(new Error("SEPIA_CONTROLLER_BUSY")),undefined);assert.equal(sessionDiagnostic(Object.assign(new Error("spoof"),{kind:"BUSY"})),undefined);assert.equal(sessionDiagnostic(new SessionFailure("REFUSED")),undefined);
 });
 

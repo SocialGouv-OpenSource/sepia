@@ -151,7 +151,13 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	w := &Worker{workspace: spec.Workspace, storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
 	err = marker.Chmod(0600)
 	if err == nil {
-		_, err = marker.WriteString("1\n")
+		body := []byte("1\n")
+		if spec.Resources != nil {
+			body, err = spec.Resources.Receipt()
+		}
+		if err == nil {
+			_, err = marker.Write(body)
+		}
 	}
 	if err == nil {
 		err = syncFile(marker)

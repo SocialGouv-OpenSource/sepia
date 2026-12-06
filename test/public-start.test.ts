@@ -23,3 +23,12 @@ it("strict packaging rejects any unmasked compiled-in loader search path",()=>{
  assert.doesNotThrow(()=>strictLoaderPaths(lines));
  for(const body of ["",'path.system_dirs[0x0]="/usr/lib64/"',lines+'\npath.system_dirs[0x5]="/usr/local/lib/"','path.system_dirs[0x0]="/lib/../tmp/"','path.system_dirs[0x0]=broken'])assert.throws(()=>strictLoaderPaths(body),/strict loader search paths refused/);
 });
+
+it("strict maintenance requires exact actions and explicit archive deletion",()=>{
+ const id="a".repeat(64),revision="b".repeat(64);
+ assert.deepEqual(invocation(["self","sessions","list"]),{mode:"manage",action:"list",id:"",revision:""});
+ for(const action of ["release","restore"])assert.deepEqual(invocation(["self","sessions",action,id,revision]),{mode:"manage",action,id,revision});
+ assert.equal((invocation(["self","sessions","inspect",id]) as any).action,"inspect");
+ assert.equal((invocation(["self","sessions","delete-archive",id,revision,"--confirm-delete"]) as any).action,"delete-archive");
+ for(const args of [["list",id],["release",id],["restore",id,revision,"extra"],["delete-archive",id,revision],["delete-archive",id,revision,"yes"],["delete",id,revision]])assert.throws(()=>invocation(["self","sessions",...args]),/REFUSED/);
+});

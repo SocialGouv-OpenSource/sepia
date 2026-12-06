@@ -164,8 +164,8 @@ export const mutations = [
   {
     "name": "S1 diagnostics upper exit",
     "file": "carrier/bootstrap/bootstrap_linux_amd64.go",
-    "find": "exit.ExitCode() <= 81",
-    "replace": "exit.ExitCode() <= 82",
+    "find": "exit.ExitCode() <= 82",
+    "replace": "exit.ExitCode() <= 83",
     "expect": "TestBootstrapKeepsOnlyAuthenticatedAdmissionExitStatuses",
     "runner": "go"
   },
@@ -192,7 +192,7 @@ export const mutations = [
   {
     "name": "S1 diagnostics bootstrap spurious refusal",
     "file": "carrier/bootstrap/bootstrap_linux_amd64.go",
-    "find": "if code != 0 && (code < 79 || code > 81) {",
+    "find": "if code != 0 && (code < 79 || code > 82) {",
     "replace": "if code != 0 {",
     "expect": "authenticated public launcher runs strict CLI, resumes it, and serves its GUI catalog",
     "tests": [

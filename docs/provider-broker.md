@@ -30,10 +30,35 @@ suspended by SIGSTOP. These signals target only processes created by the tests.
 Local settlement does not certify cancellation or refund of remote billed work.
 
 Requests and responses have byte ceilings; frames, wall-clock time and Node heap
-also have limits. Stdio backpressure reaches the subprocess. The product owner
-must still place provider work under native memory/CPU/pid budgets and a watchdog
-that can preempt stuck JavaScript. A heap flag and JavaScript timers are not those
-OS guarantees. Tests run inside their own budgeted, network-confined unit.
+also have limits. Stdio backpressure reaches the subprocess. Strict public startup
+always supplies the authenticated native session-controller authority. It starts
+one fresh `provider-<random>` cgroup per request: 512 MiB memory, zero swap, 64 tasks,
+CPU 100000/100000, plus Node's 256 MiB heap ceiling. A Go timer enforces the request
+deadline independently of JavaScript (10 ms–300 s; public default 120 s).
+
+The native owner enters the child atomically into its group. A native PID1 init
+in fresh user/PID/mount namespaces links its lifetime to the owner's locked OS
+thread, checks the independent lifetime pipe for pre-link owner loss, mounts private
+procfs and marks the cgroup tree recursively read-only. A top-level remount alone
+is insufficient when a delegated leaf is itself a submount. `mount_setattr` is
+required; unsupported setup refuses. Bounding/current capabilities are dropped and
+`no_new_privs` set before exec of the fixed immutable Node/SDK path, with empty env.
+An inherited amd64 seccomp filter, synchronized across native init threads, refuses
+unshare/setns and namespace flags in clone, refuses other syscall ABIs and returns
+ENOSYS for clone3. Positive TSYNC failure IDs are refused too. This fence matters:
+unprivileged user namespaces can otherwise acquire fresh capabilities and mount a
+writable alias despite the earlier read-only view. Ordinary fork/exec and threads
+remain usable. It is not a general syscall or io_uring restriction policy.
+
+Completion, cancellation and timeout kill remaining owned descendants and verify
+group cleanup before settlement. Owner SIGKILL kills PID1 and therefore its PID
+namespace descendants; an empty cgroup directory may remain until the aggregate
+public scope is collected. Native owners are themselves within that finite public
+scope (4 GiB, zero swap, 1024 tasks, two CPUs, one hour). This is provider resource
+and lifetime isolation, not a filesystem/network sandbox for the trusted SDK; the
+SDK retains the host controller's filesystem/network authority. The ordinary-mode
+adapter without native authority retains its earlier behavior. Tests distinguish
+these two paths; strict startup never selects the legacy adapter.
 
 ## Public protocol and configuration
 
@@ -69,10 +94,7 @@ through this adapter, with direct persistent writes still refused by the kernel.
 The mutation/source receipts are in `.scratch/hardening/runtime-closure/` and the
 aggregate result is recorded in `hardening-evidence.md`.
 
-Before enabling strict product admission: provision the durable session catalog
-and aggregate budgets, finish bounded workspace persistence, bind actual CLI/GUI
-startup and all profile/subagent paths to the native owner, enforce provider OS
-budgets, integrate credential refresh, qualify supported interactive terminals and
-platforms, then run the release gate. The GLM 5.4 review/retrospective and live
-account qualification remain pending under the operator's quota decision. No live
-credential was read or paid provider call attempted by these tests.
+Remaining activation work includes profile/subagent authority projection, credential
+refresh, interactive terminals/platforms and the full release gate. The source
+reviews and actual qualification are recorded in the hardening evidence/review
+logs. No live credential was read or paid provider call attempted by these tests.

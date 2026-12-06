@@ -8,6 +8,7 @@ export const EN = Object.freeze({
 	"said.sandbox.capacity": "This session reached a storage or session capacity limit. Review its quota before retrying; no data was removed.",
 	"said.sandbox.busy": "This project already has an active session. Return to it or end it before starting another.",
 	"said.sandbox.recovery": "This session needs recovery after an interrupted or uncertain write. Preserve its files and reconcile them before retrying.",
+ "said.sandbox.changed": "This reservation changed since you inspected it. Inspect it again before confirming an action." ,
 	"model.brokerRefused": "The model request could not be completed.",
 	"model.brokerName": "Sepia broker",
 	"sandbox.selection": "SEPIA_SANDBOX_SELECTION: unset SEPIA_SANDBOX for the historical runtime, or use required. No runtime was started.",

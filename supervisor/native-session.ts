@@ -23,7 +23,7 @@ export function spawnNativeSession(program: string, control: Buffer): ChildProce
 }
 
 const diagnostics=new WeakMap<ChildProcess,{body:Buffer;invalid:boolean;ended:boolean}>();
-const failures={CAPACITY:{exit:79,status:507,code:"sandbox.capacity"},BUSY:{exit:80,status:409,code:"sandbox.busy"},RECOVERY:{exit:81,status:409,code:"sandbox.recovery"}} as const;
+const failures={CHANGED:{exit:82,status:409,code:"sandbox.changed"},CAPACITY:{exit:79,status:507,code:"sandbox.capacity"},BUSY:{exit:80,status:409,code:"sandbox.busy"},RECOVERY:{exit:81,status:409,code:"sandbox.recovery"}} as const;
 export class SessionFailure extends Error {
  readonly kind:keyof typeof failures|"REFUSED";
  constructor(kind:keyof typeof failures|"REFUSED"){super("SEPIA_CONTROLLER_"+kind);this.kind=kind;}
@@ -34,7 +34,7 @@ export function sessionDiagnostic(error:unknown){return error instanceof Session
 export function nativeFailure(child:ChildProcess,exit:unknown):SessionFailure{
  const report=diagnostics.get(child);
  if(exit===78&&report?.ended&&!report.invalid){
-  for(const kind of ["CAPACITY","BUSY","RECOVERY"] as const)if(report.body.equals(Buffer.from("SEPIA_CONTROLLER_"+kind+"\n")))return new SessionFailure(kind);
+  for(const kind of ["CAPACITY","BUSY","RECOVERY","CHANGED"] as const)if(report.body.equals(Buffer.from("SEPIA_CONTROLLER_"+kind+"\n")))return new SessionFailure(kind);
  }
  return new SessionFailure("REFUSED");
 }

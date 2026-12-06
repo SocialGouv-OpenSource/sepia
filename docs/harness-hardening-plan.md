@@ -263,3 +263,32 @@ this increment.
 Before making strict mode the default, reproduce and diagnose the preserved
 high-load no-model/no-key transient on a wider reliability matrix. Six successful
 bounded stress repetitions did not reproduce it and do not establish its cause.
+
+### Explicit reconciliation and provider resource budgets (2026-12-06)
+
+Strict public `self sessions` now exposes metadata inspection, revision-fenced
+release into an evidence-preserving archive, committed-state restoration and
+confirmed archive deletion. Slots and archives share peak byte/entry accounting;
+restoring requires space for both copies. Execution/admission locks serialize
+maintenance. Native resource receipts admit only exact empty/absent-leaf cleanup,
+without signalling stored PIDs or replaying R1. Legacy uncertain markers refuse.
+Maintenance works without provider credentials; the CLI adds CHANGED/82.
+
+The strict broker now uses a fixed native provider owner, with per-request cgroup
+memory/swap/task/CPU limits and a Go deadline. PID1 lifetime, recursive read-only
+cgroup mounts, capability removal and an inherited namespace syscall fence
+prevent descendants escaping those resource
+and lifetime limits. The SDK remains trusted for filesystem/network access.
+
+The rebuilt real public scenario covers recovery and resumed execution. The auto
+scenario observes fifteen collected public scopes and four actual SDK cgroup
+budgets. GLM source review accepted the fixes to three medium and two low findings;
+its bounded closure substantiated no new medium/high/critical. Exact test/mutation
+receipts are in the evidence log. This is completion of these specific increments,
+not completion of every R2 or S1 acceptance criterion.
+
+Next: profile/auth/grant lifecycle in strict sessions, interactive CLI/desktop,
+apply/conflict UX and the full release/reliability matrix. Main, installation and
+default admission remain unchanged. The known NoModel/NoAPI transient recurred in this increment’s GUI E2E; preserve
+that evidence, establish its cause before default rollout, and retain R1’s scoped
+review exclusion.

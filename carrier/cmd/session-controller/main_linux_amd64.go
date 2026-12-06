@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/signal"
 	"sepia/carrier/product"
+	"sepia/carrier/providerowner"
+	"sepia/carrier/sessiond"
 	"syscall"
 	"time"
 )
@@ -40,6 +42,38 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if request.Operation == "manage" {
+		vault, err := sessiond.OpenVault(request.Vault, request.Policy)
+		if err != nil {
+			return err
+		}
+		defer vault.Close()
+		deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+		report, err := vault.Manage(deadline, request.Action, request.ID, request.Revision)
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if request.Operation == "provider" {
+		if request.LimitMS < 10 || request.LimitMS > 300000 {
+			return providerowner.ErrRefused
+		}
+		parent, err := os.Open(request.Cgroup)
+		if err != nil {
+			return providerowner.ErrRefused
+		}
+		defer parent.Close()
+		program, err := os.Executable()
+		if err != nil {
+			return providerowner.ErrRefused
+		}
+		return providerowner.Run(ctx, parent, program, []string{"--provider-init"}, os.Stdin, os.Stdout, time.Duration(request.LimitMS)*time.Millisecond)
+	}
 	binding, err := product.Control(ctx, request, os.Stdin, os.Stdout, os.Stderr)
 	if err == nil && binding != nil {
 		err = json.NewEncoder(os.Stdout).Encode(binding)
@@ -47,6 +81,9 @@ func run() error {
 	return err
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--provider-init" {
+		os.Exit(providerowner.Init())
+	}
 	// This dedicated pipe is never among a worker's ExtraFiles. It carries only a
 	// closed diagnostic code; stderr remains untrusted worker output for the host.
 	diagnostic := os.NewFile(5, "diagnostic")

@@ -154,32 +154,32 @@ export const mutations = [
   {
     "name": "S1 provision rejects exhausted bytes",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "int64(count)*v.limits.peakBytes() > v.limits.Bytes",
-    "replace": "false",
+    "find": "count > v.limits.Slots || int64(charged)*v.limits.peakBytes() > v.limits.Bytes",
+    "replace": "count > v.limits.Slots || false",
     "expect": "TestProvisionReservationsSurviveCloseAndReopen",
     "runner": "go"
   },
   {
     "name": "S1 provision rejects exhausted entries",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "count*v.limits.peakEntries() > v.limits.Entries",
-    "replace": "false",
+    "find": "if count > v.limits.Slots || int64(charged)*v.limits.peakBytes() > v.limits.Bytes || charged*v.limits.peakEntries() > v.limits.Entries {",
+    "replace": "if count > v.limits.Slots || int64(charged)*v.limits.peakBytes() > v.limits.Bytes {",
     "expect": "TestProvisionReservationsSurviveCloseAndReopen",
     "runner": "go"
   },
   {
     "name": "S1 provision reopened bytes",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "int64(len(names))*v.limits.peakBytes() > v.limits.Bytes",
-    "replace": "false",
+    "find": "if int64(charged)*v.limits.peakBytes() > v.limits.Bytes ||",
+    "replace": "if false ||",
     "expect": "TestProvisionRefusesUnsafePolicyAndInventory",
     "runner": "go"
   },
   {
     "name": "S1 provision reopened entries",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "len(names)*v.limits.peakEntries() > v.limits.Entries",
-    "replace": "false",
+    "find": "if int64(charged)*v.limits.peakBytes() > v.limits.Bytes || charged*v.limits.peakEntries() > v.limits.Entries {",
+    "replace": "if int64(charged)*v.limits.peakBytes() > v.limits.Bytes {",
     "expect": "TestProvisionRefusesUnsafePolicyAndInventory",
     "runner": "go"
   },

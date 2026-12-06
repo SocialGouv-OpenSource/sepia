@@ -109,7 +109,7 @@ before releasing the slot. There is no automatic dirty-session takeover or repla
 
 ## Admission diagnostics
 
-The public CLI distinguishes three trusted admission failures. Messages are localized
+The public CLI distinguishes four trusted admission failures. Messages are localized
 in English/French; the stable code and exit status are suitable for callers.
 
 | Condition | Stable code | CLI exit | GUI status/code |
@@ -117,6 +117,7 @@ in English/French; the stable code and exit status are suitable for callers.
 | Finite slot or transcript quota reached | `SEPIA_CONTROLLER_CAPACITY` | 79 | 507 / `sandbox.capacity` |
 | An owner already holds the session or broker | `SEPIA_CONTROLLER_BUSY` | 80 | 409 / `sandbox.busy` |
 | Interrupted staging or uncertain cleanup requires reconciliation | `SEPIA_CONTROLLER_RECOVERY` | 81 | 409 / `sandbox.recovery` |
+| Maintenance revision no longer matches | `SEPIA_CONTROLLER_CHANGED` | 82 | 409 / `sandbox.changed` |
 
 A capacity refusal does not delete or reclaim reservations. Return to the active
 session for BUSY. Preserve the vault and resolve uncertain state explicitly for
@@ -128,28 +129,79 @@ terminates the public launcher before an HTTP server is available.
 
 These codes originate in a dedicated native-controller pipe, not worker stderr or
 worker exit status. The host requires EOF, at most 64 bytes, the exact closed frame
-and native exit 78. Only the authenticated host's resulting 79–81 exit statuses
+and native exit 78. Only the authenticated host's resulting 79–82 exit statuses
 cross the bootstrap and carrier. They do not add a misleading bootstrap-failure
 message. A failed concurrent admission leaves the active broker usable.
 
+## Explicit reservation reconciliation
+
+With the strict deployment selected (`SEPIA_SANDBOX=required`), the same public
+binary accepts the following commands. These operations need the deployment and
+existing vault, but do not load provider credentials or call a model.
+
+```sh
+sepia self sessions list
+sepia self sessions inspect <id-or-archive>
+sepia self sessions release <slot-id> <revision>
+sepia self sessions restore <archive-id> <revision>
+sepia self sessions delete-archive <archive-id> <revision> --confirm-delete
+```
+
+Responses are bounded JSON metadata: slot/archive identity, state, revision,
+content bytes/entries, active reservation count and charged peak budgets. They
+never include transcript or workspace content. Mutation responses describe the
+pre-action inspection and charge; run `list` again for the resulting inventory.
+An individual unreadable/unsafe reservation is `unavailable`, with no revision;
+healthy entries remain listed. A malformed vault inventory still refuses globally.
+
+Inspect first and pass its exact revision. It covers content hashes as well as
+inode identity and metadata; even a same-size, same-mtime change invalidates it.
+CHANGED means inspect again, not retry the old authority. Busy owners cannot be
+released. An interrupted native run can be released only when its private receipt
+proves its exact resource leaf empty or absent. Reconciliation never kills a
+process based on that receipt. Older opaque active markers remain refused.
+
+`release` removes a truly empty reservation, otherwise moves the entire tree into
+an archive, retaining uncertain staging and committed state. Archives still count
+at the full peak byte/entry charge; releasing a slot alone need not free capacity.
+There are at most 1024 archives. `restore` requires an absent original slot and an
+additional reservation budget. It copies committed transcripts/current workspace,
+excludes pending staging and retains the original archive. A marked interrupted
+restore can be released explicitly before retry. The ordinary controller still
+validates the workspace/source binding on next admission. No pending command is
+replayed. Only `delete-archive` permanently deletes retained evidence, with the
+archive revision and explicit confirmation flag; it never deletes the live copy.
+
+Maintenance holds the vault admission lock and the session execution lock. Its
+native owner has a 120-second cooperative deadline and cancellation checks between
+entries and before mutation. This does not bound uninterruptible filesystem I/O.
+There is no GUI maintenance panel in this increment; CLI and GUI share its vault.
+
 ## Limits and evidence
 
-The public integration test uses a real built strict binary and synthetic local HTTP
-through the pinned provider SDK: CLI completion/resume, GUI catalog and RPC, a refused
-second worker, exhausted capacity, interrupted staging without changing saved bytes,
-cleanup, and absence of the synthetic key in public output. The dedicated auto
-fixture also runs the pinned public carrier against the real user systemd manager,
-reads the budgets of only its own seven scopes and verifies their collection. Only
-that verified carrier starts before outer PID/mount confinement; the test runner
-remains confined, with synthetic HOME/data, private network and finite limits. This
-narrow qualification exception was explicitly authorized. A separate
-native fixture checks read-only runtime and loader identity, private procfs, fixed
-environment, usable Node `execPath`, descriptor closure and cancellation. These do
-not constitute a real personal-provider call or broad distribution qualification.
+The public integration test uses a real built strict binary and synthetic local
+HTTP through the pinned SDK: CLI completion/resume, GUI catalog/RPC, concurrent
+refusal, interrupted staging, revision refusal, release/restore/delete and resumed
+execution, exhausted capacity and invalid flags. Maintenance is exercised with
+provider credentials absent. Saved transcript bytes and archived staging are
+checked separately. Dedicated `cgroup:auto` qualification also reads the real
+budgets of fifteen owned scopes and four SDK leaves, then verifies scope collection.
+Only the pinned carrier starts before the test runner's outer PID/mount confinement,
+under the explicitly authorized synthetic-HOME/private-network/finite-budget
+exception. No personal provider call is inferred.
 
-Still separate: system-wide service installation, interactive CLI,
-desktop shortcut admission, dynamic profiles/grants, OAuth refresh, provider native
-OS budgets, continuous workspace journaling, recovery/apply UX and the full release
-gate. Ordinary GUI admission remains closed under `required`; the strict binary
-uses a distinct authenticated entry and never clears a selection to enter legacy
-startup. R1 command replay remains inactive.
+Strict public provider requests now use a native owner with 512 MiB memory, zero
+swap, 64 tasks, one CPU and a native request deadline (120 seconds by default,
+maximum 300). Fresh PID/mount/user namespaces, private procfs and a recursively
+read-only cgroup view prevent the SDK rewriting those budgets; capabilities are
+dropped before the fixed SDK executable starts. An inherited seccomp filter blocks
+namespace creation/switching, including clone flags and alternate syscall ABIs;
+otherwise an unprivileged user namespace could mount a fresh writable cgroup alias.
+`clone3` returns ENOSYS for ordinary libc-thread fallback. Linux `mount_setattr` support is
+required (5.12+); unsupported setup refuses. See [provider lifetime](provider-broker.md).
+
+Still separate: interactive CLI, desktop admission, dynamic profiles/grants,
+OAuth refresh, continuous workspace journaling, apply/conflict UI and full release
+qualification. Ordinary GUI admission remains closed under `required`; the strict
+binary uses a distinct authenticated entry and never clears a selection to enter
+legacy startup. R1 command replay remains inactive.

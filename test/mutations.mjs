@@ -1,3 +1,4 @@
+import { mutations as maintenanceMutations } from "./mutations-maintenance.mjs";
 import { mutations as diagnosticsMutations } from "./mutations-diagnostics.mjs";
 import { mutations as delegationMutations } from "./mutations-delegation.mjs";
 import { mutations as publicStartMutations } from "./mutations-public-start.mjs";
@@ -75,6 +76,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...maintenanceMutations,
  ...diagnosticsMutations,
 ...delegationMutations,
  ...publicStartMutations,

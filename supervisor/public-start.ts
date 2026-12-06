@@ -1,7 +1,7 @@
 /** Fixed entry of the authenticated native bootstrap, never the legacy GUI or pi
  * launcher. The private deployment selects projects and one stored API credential;
  * neither an HTTP request nor a worker can choose a runtime, program or policy. */
-import { SessionFailure, sessionDiagnostic } from "./native-session.ts";
+import { SessionFailure, sessionDiagnostic, spawnNativeSession, nativeFailure } from "./native-session.ts";
 import { tr } from "../extensions/shared/words.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
@@ -20,8 +20,14 @@ import { startGui } from "../gui/server.ts";
 const refused=():never=>{throw new Error("SEPIA_BOOTSTRAP_REFUSED");};
 const absolute=(p:unknown):p is string=>typeof p==="string"&&isAbsolute(p)&&normalize(p)===p&&p!=="/"&&!/[\x00-\x1f\x7f]/.test(p)&&p!=="/mnt"&&!p.startsWith("/mnt/");
 const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys.sort().join(",");
-export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}{
+export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
+ if(args[0]==="self"&&args[1]==="sessions"){
+  const action=args[2];if(action==="list"&&args.length===3)return {mode:"manage",action,id:"",revision:""};
+  if(action==="inspect"&&args.length===4)return {mode:"manage",action,id:args[3],revision:""};
+  if(["release","restore"].includes(action)&&args.length===5||action==="delete-archive"&&args.length===6&&args[5]==="--confirm-delete")return {mode:"manage",action,id:args[3],revision:args[4]};
+  return refused();
+ }
  if(args.length===2&&args[0]==="self"&&args[1]==="gui")return {mode:"gui",port:0};
  if(args.length===4&&args[0]==="self"&&args[1]==="gui"&&args[2]==="--port"&&/^(0|[1-9][0-9]{0,4})$/.test(args[3])&&Number(args[3])<=65535)return {mode:"gui",port:Number(args[3])};
  if(args.length===5&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--"&&Buffer.byteLength(args[4])<=1<<20)return {mode:"cli",prompt:args[4]};
@@ -40,19 +46,29 @@ export function deployment(value:unknown,project:string){
 export async function publicStart(packet:any):Promise<void>{
  if(!absolute(packet.Data)||!absolute(packet.Project)||(packet.Language!=="en"&&packet.Language!=="fr"))return refused();
  const action=invocation(packet.Args);const {c,config}=deployment(packet.Configuration,packet.Project);
+ const policy={Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}};
+ const vault=join(packet.Data,"sandbox-v1");
+ if(action.mode==="manage"){
+  const child=spawnNativeSession("/mnt/opt/sepia/libexec/session-controller",Buffer.from(JSON.stringify({Version:1,Operation:"manage",Vault:vault,Policy:policy,Action:action.action,ID:action.id,Revision:action.revision})));
+  child.stdin.end();child.stderr.resume();let size=0;const chunks:Buffer[]=[];
+  child.stdout.on("data",b=>{size+=b.length;if(size>1<<20){child.kill("SIGTERM");return;}chunks.push(b);});
+  const stop=()=>child.kill("SIGTERM");process.once("SIGTERM",stop);process.once("SIGINT",stop);const timer=setTimeout(stop,120000);
+  try{const [code]=await once(child,"close");if(code!==0)throw nativeFailure(child,code);if(size>1<<20)return refused();process.stdout.write(Buffer.concat(chunks));}finally{clearTimeout(timer);process.off("SIGTERM",stop);process.off("SIGINT",stop);}
+  return;
+ }
  // No SDK credential resolver: stored API keys only, no shell/env expansion or
  // OAuth refresh until those provider lifecycles have their own qualification.
  const bytes=readRegularBytes(join(packet.Data,"agent/auth.json"),1<<20);if(!("bytes" in bytes))return refused();
  let auth:any;try{auth=JSON.parse(bytes.bytes.toString("utf8"));}catch{return refused();}
  const entry=auth[c.provider.credential];if(!entry||entry.type!=="api_key"||typeof entry.key!=="string")return refused();
- const adapter=providerAdapter({model:c.provider.model,apiKey:entry.key} as ProviderAuthority);
- const vault=join(packet.Data,"sandbox-v1");try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
+ const adapter=providerAdapter({model:c.provider.model,apiKey:entry.key} as ProviderAuthority,undefined,{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup});
+ try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
  const resources:Array<{close:()=>Promise<void>}> = [];
  const authorities:SessionAuthority[]=[];
  const abort=new AbortController();const stop=()=>abort.abort();process.once("SIGTERM",stop);process.once("SIGINT",stop);
  try{
  for(const project of c.projects){
-  const request:NativeRequest={Version:1,Vault:vault,ID:createHash("sha256").update(project.path).digest("hex"),Project:project.path,Cgroup:c.cgroup,Policy:{Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}},Runtime:{Path:"/mnt/runtime.tar",SHA256:Buffer.from(packet.Runtime.Digest).toString("hex"),Size:packet.Runtime.Size},RuntimeLimits:packet.Runtime.Limits,Init:{Path:"/mnt/opt/sepia/libexec/session-init",SHA256:packet.InitSHA256,Size:packet.InitSize},Selection:project.selection,Settings:config.settings,Models:config.broker,LimitMS:3_600_000};
+  const request:NativeRequest={Version:1,Vault:vault,ID:createHash("sha256").update(project.path).digest("hex"),Project:project.path,Cgroup:c.cgroup,Policy:policy,Runtime:{Path:"/mnt/runtime.tar",SHA256:Buffer.from(packet.Runtime.Digest).toString("hex"),Size:packet.Runtime.Size},RuntimeLimits:packet.Runtime.Limits,Init:{Path:"/mnt/opt/sepia/libexec/session-init",SHA256:packet.InitSHA256,Size:packet.InitSize},Selection:project.selection,Settings:config.settings,Models:config.broker,LimitMS:3_600_000};
   // One listener per project, with a fresh finite lease for each worker. Native
   // slot ownership still serializes cross-process starts of that project.
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;

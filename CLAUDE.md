@@ -3477,31 +3477,49 @@ Known limits retained:
 - The authorized real-provider write probe could not validate a model response: OpenCode Go rejected it with quota exhaustion (429). No real-provider session passed, and local synthetic-provider checks do not replace that evidence.
 
 
-## Current hardening checkpoint — 2026-12-05
+## Current hardening checkpoint — 2026-12-06
 
-The opt-in strict carrier supports `cgroup: "auto"` in private `sandbox.json`.
-The native provisioner uses the fixed user bus, confirms peer/unit/membership,
-creates a fresh transient scope for its own PID, checks finite kernel budgets and
-enables controllers only inside that scope. No persistent service/root change or
-unsandboxed fallback. Explicit already-delegated paths remain supported.
-Public runtime overmounts are excluded from canonical data/project paths; worker
-model metadata uses the same one-million output-token ceiling as broker admission.
+The opt-in strict carrier supports authenticated public CLI/GUI startup and
+`cgroup: "auto"` in private sandbox.json. Automatic provisioning creates only an
+owned transient user scope and verifies its finite budgets; no persistent service,
+root modification or legacy fallback. Explicit delegation remains supported.
 
-Cumulative GLM-5.4 source review of six surfaces plus bounded closure is complete,
-with no substantiated high/critical finding; see `docs/hardening-cumulative-review.md`
-for accepted/refuted claims, open limits and the local retrospective. The six-run
-load sample passed but does not diagnose the earlier NoModel/NoAPI transient.
-R1 stays inactive; never retry/reroute its filtered review. Tests still use isolated
-copies, env-i, hidden HOME, private PID/network and one bounded heavy control.
-A dedicated, explicitly authorized fixture now qualifies the real public
-`cgroup:auto` path (CLI/resume/GUI/busy/recovery/capacity): seven owned scopes,
-actual kernel budgets and collection. Only the pinned strict carrier starts before
-outer PID/mount isolation; its own authenticated bootstrap still confines the host
-runtime and workers. Test HOME/data are synthetic and the network remains private.
-Native fd5 diagnostics preserve capacity/busy/recovery through CLI exits 79/80/81
-and GUI 507/409/409; worker stderr is never diagnostic authority and interrupted
-staging is preserved. No installed/default activation, interactive/desktop parity,
-automatic reconciliation or full release gate is claimed.
+Explicit `self sessions list/inspect/release/restore/delete-archive` operates on the
+same persistent vault, before provider credentials are loaded. Mutations require
+an inspected content/inode revision and the native slot lock. Release retains the
+whole archive; restore copies only committed state and preserves uncertain staging
+in the archive; archive deletion needs an explicit confirmation flag. Archives
+remain charged at peak reservation budgets. Private native resource receipts prove
+only exact empty/absent leaf cleanup; no process is killed from a stored receipt.
+Legacy opaque markers refuse. CLI exits 79/80/81/82 distinguish capacity, busy,
+recovery and changed revision through the private fd5 diagnostic protocol.
+
+Strict public provider requests use the fixed native owner: 512 MiB memory, no swap,
+64 tasks, one CPU, and a Go request timer independent of JavaScript. Fresh namespaces
+and a PID1 init bind descendant lifetime to native owner death; private procfs,
+recursive read-only cgroup mounts, capability removal and an inherited seccomp
+namespace fence prevent fresh writable cgroup aliases. Clone namespace flags,
+unshare/setns and alternate ABIs are refused; clone3 returns ENOSYS for ordinary
+thread fallback.
+Unsupported mount_setattr refuses. The trusted SDK still retains controller
+filesystem/network authority; this is resource/lifetime isolation. An empty leaf
+may remain after native owner SIGKILL until aggregate public scope collection.
+
+The rebuilt strict binary passes the extended public CLI/resume/GUI/reconciliation
+E2E. Real `cgroup:auto` qualification observes and collects fifteen owned scopes and
+reads four actual provider budgets. Only the pinned verified carrier starts before
+outer PID/mount isolation under Jo's explicit exception; its native bootstrap still
+confines the runtime. HOME/data are synthetic, network private, quotas finite.
+Two GLM-5.4 source reviews and bounded closure found no substantiated high/critical;
+three medium and two low findings were addressed. See hardening evidence/review docs
+for exact controls, negative probes, mutations and limits. Source review is not
+runtime proof. Tests remain isolated, one heavy control at a time.
+
+No full release gate, default installation, interactive/desktop parity, dynamic
+profile/auth/grant projection, continuous workspace journal or apply/conflict UI
+is claimed. R1 remains inactive/excluded: never retry/reroute its filtered review.
+The known NoModel/NoAPI transient recurred in this increment’s GUI E2E and still
+has no established root cause; do not infer elimination from successful replays.
 The following dated entries describe historical component checkpoints.
 
 ## Harness hardening — 2026-12-04

@@ -161,7 +161,7 @@ func TestControllerReturnsOnlyFixedFailureCodes(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		code string
-	}{{errors.Join(transcriptstore.ErrQuota, sessiond.ErrCleanup), "RECOVERY"}, {transcriptstore.ErrQuota, "CAPACITY"}, {transcriptstore.ErrRecovery, "RECOVERY"}, {sessiond.ErrCapacity, "CAPACITY"}, {sessiond.ErrBusy, "BUSY"}, {sessiond.ErrRecovery, "RECOVERY"}, {sessiond.ErrCleanup, "RECOVERY"}, {errors.New("private synthetic detail"), "REFUSED"}, {&controlFailure{"RUNTIME", errors.New("private")}, "RUNTIME"}} {
+	}{{sessiond.ErrStale, "CHANGED"}, {errors.Join(transcriptstore.ErrQuota, sessiond.ErrCleanup), "RECOVERY"}, {transcriptstore.ErrQuota, "CAPACITY"}, {transcriptstore.ErrRecovery, "RECOVERY"}, {sessiond.ErrCapacity, "CAPACITY"}, {sessiond.ErrBusy, "BUSY"}, {sessiond.ErrRecovery, "RECOVERY"}, {sessiond.ErrCleanup, "RECOVERY"}, {errors.New("private synthetic detail"), "REFUSED"}, {&controlFailure{"RUNTIME", errors.New("private")}, "RUNTIME"}} {
 		if ControlCode(tc.err) != "SEPIA_CONTROLLER_"+tc.code {
 			t.Fatal("failure code")
 		}

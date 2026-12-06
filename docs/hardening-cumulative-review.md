@@ -121,3 +121,88 @@ between chunks. A mutation batch omitted the session capsule and skipped its nat
 E2E prerequisites; that attempt is not credited. Keep these failed attempts alongside
 successful replays. Static reviewer statements never substitute for the author's
 runtime evidence. R1 remains excluded and inactive.
+
+## Explicit maintenance and provider OS budgets — 2026-12-06
+
+Two GLM-5.4 first-round source reviews completed through Claude Code/Z.ai in
+111.329 and 229.225 seconds, with low effort, no tools/hooks/MCP or personal HOME.
+Neither substantiated a high/critical finding. The bounded closure completed in
+78.836 seconds with no substantiated high/critical or new medium. Served model
+metadata was checked; these are static reviews, not reviewer-executed tests.
+R1 command-journal review remains excluded and inactive.
+
+| Finding | Disposition and executed proof |
+| --- | --- |
+| Medium: workspace-less archives could never restore | Confirmed red, then conditional binding validation; acquisition-only reservations now release/restore/reacquire. |
+| Low: restrictive umask changed restored permissions | Confirmed under umask 0777; created entries are explicitly chmodded to archived modes. |
+| Low: one unsafe reservation hid the whole list | Individual inspection failures now return `unavailable`, with no revision, while other entries remain visible; cancellation still aborts the operation. Invalid global inventory still refuses. |
+| Medium: SDK could rewrite its own cgroup limits | Confirmed by opening only its own `memory.max` for writing, without modifying limits. Recursive read-only mount attributes and capability removal now deny that open. |
+| Medium: native owner death left SDK descendants alive | Confirmed with owned fixture descendants; native PID1 in a fresh PID namespace now links to owner death and the kernel reaps descendants. An empty leaf may remain until aggregate scope collection. |
+| Incidental claim: `g.started` was never read | Refuted by the existing `Group.Start` admission check; no change. |
+
+The closure followed three contracts end to end: the parent-death/pipe race,
+recursive mount/capability protections versus owner cleanup, and restoration/list
+quota behavior. Content revisions are tested with identical file size and restored
+mtime; stale revision 82 also crosses the real public launcher. Current native
+fixtures observe PID1, zero capability sets, no-new-privileges, immutable resource
+limits, independent deadline and descendant death. A broker-side fixture verifies
+copied native authority and SIGTERM cleanup before settlement.
+
+Retrospective: the first read-only remount missed a delegated leaf submount; the
+kernel oracle remained red until recursive `mount_setattr`. Mapping the namespace
+user to a nonzero inner UID dropped setup capabilities across exec; mapping to
+inner root, then explicitly dropping all capabilities before the fixed SDK exec,
+resolved setup without weakening the final boundary. Initial mutation preparation
+omitted generated strict payload files, then its destination directory; neither
+attempt reached mutations and neither is credited. The temporary detailed-output
+runner then missed its relative TAP-parser import; that attempt is also uncredited.
+One native deadline oracle failed before mutation and passed when replayed alone;
+its cause is unestablished, so it is retained rather than attributed to load.
+Some initial negative tests
+were satisfied by another guard (stale revision or a per-directory bound); the
+assertions now isolate unsafe inspection and aggregate tree entry counts.
+
+Limits retained: provider filesystem/network authority remains trusted-controller
+scope, ordinary-mode adapter behavior is unchanged, and cancellation cannot bound
+uninterruptible kernel I/O. There is no personal-provider call, interactive/desktop
+release gate, GUI maintenance panel, continuous workspace journal or command replay
+claim in this increment.
+
+### Additional author-found namespace-alias correction
+
+After the first closure, an author probe disproved a stronger interpretation of
+read-only cgroup mounts plus capability removal: a single-thread native child
+successfully created a user/mount/cgroup namespace, mounted a new cgroup2 view and
+opened its own `memory.max` for writing. It did not write any limit. Both bounded
+provider cases failed the assertion (`provider-nested-probe-v2`, 7.788 s). An earlier
+Go UID-mapping attempt failed before reaching that operation and is inconclusive.
+This confirmed medium was missed by the preceding static review and is retained
+in the retrospective rather than hidden by its earlier no-new-medium verdict.
+
+The fix adds an inherited amd64 seccomp namespace fence before fixed Node exec:
+arch and x32 checks, unshare/setns refusal, clone namespace-flag refusal and clone3
+ENOSYS fallback for normal threads. TSYNC must return exactly zero. The native C
+regression probe covers these API paths; the final build/auto and mutation receipts
+must supersede the pre-filter binaries. This is a namespace-creation restriction,
+not general filesystem/network or io_uring confinement of the trusted SDK.
+
+One additional bounded GLM-5.4 closure (84.942 s, seven source files) substantiated
+no high/critical and judged the mechanism to close the observed alias path,
+conditional on final-code replay. Its test-validity caveat is addressed by the
+positive pre-filter alias probe and final negative mutations on the same host;
+EPERM alone on an arbitrary host would not prove this filter caused the refusal.
+The summed diagnostic in the C fixture is intentionally coarse, but the per-arm
+mutants isolate failures. No further speculative review loop was opened.
+
+Two incidental kernel statements in that review were inaccurate: namespace flags
+fit the low 32 bits, not 25; `CLONE_INTO_CGROUP` does not require `CLONE_NEWCGROUP`
+(the existing native owner exercises that combination without NEWCGROUP). The
+conclusion does not depend on either statement: clone3, which accepts the target
+cgroup descriptor, is refused outright in the SDK; ordinary clone cannot select
+that descriptor. Keep executed oracles separate from reviewer explanations.
+
+The final-code `maintenance-build-v4` completed native/type/55 Node checks and the
+strict build, then reproduced the known GUI `No API key found` transient before
+running its mutations. That failure is kept separately from subsequent isolated
+same-binary explicit/auto replays. No root cause or filter causality is asserted;
+this remains a release/default-rollout reliability gap.

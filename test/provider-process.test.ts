@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { providerEvent } from "../supervisor/provider-events.mjs";
@@ -141,4 +144,28 @@ it("provider subprocess deadline remains live while its owner is suspended", { t
  let timer: ReturnType<typeof setTimeout>;
  try { await Promise.race([closed.promise, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("provider deadline depended on its paused owner")), 3000); })]); }
  finally { clearTimeout(timer!); }
+});
+
+it("native provider authority is copied and cancellation waits for owner cleanup", {timeout:10000}, async()=>{
+ const root=mkdtempSync(join(tmpdir(),"sepia-native-provider-")),program=join(root,"owner.mjs"),marker=join(root,"settled");
+ writeFileSync(program,`#!${process.execPath}
+import {createReadStream,writeFileSync} from "node:fs";
+let control="";for await(const chunk of createReadStream("",{fd:3}))control+=chunk;
+const packet=JSON.parse(control);
+let input="";for await(const chunk of process.stdin)input+=chunk;
+if(JSON.parse(input).authority.apiKey!=="${synthetic}")process.exit(2);
+process.on("SIGTERM",()=>setTimeout(()=>{writeFileSync(${JSON.stringify(marker)},"clean");process.exit(1)},150));
+process.stdout.write(JSON.stringify({type:"start",packet,argc:process.argv.length,ambient:Object.keys(process.env)})+"\\n");
+setTimeout(()=>process.exit(3),8000);
+`,{mode:0o700});
+ const native={program,cgroup:"/sys/fs/cgroup/owned"};
+ const authority={model:model("http://127.0.0.1:1"),apiKey:synthetic};
+ for(const invalid of [{program:"relative",cgroup:native.cgroup},{program:"/a/../b",cgroup:native.cgroup},{program,cgroup:"/tmp/not-cgroup"},{program,cgroup:"/sys/fs/cgroup/a/../b"}])assert.throws(()=>providerAdapter(authority,undefined,invalid));
+ const adapter=providerAdapter(authority,undefined,native);native.program="/does/not/exist";native.cgroup="/changed";
+ const abort=new AbortController(),operation=adapter(request,abort.signal),stream=operation.events[Symbol.asyncIterator]();
+ try{
+  const first=await stream.next();const value=first.value as any;
+  assert.deepEqual(value.packet,{Version:1,Operation:"provider",Cgroup:"/sys/fs/cgroup/owned",LimitMS:120000});assert.equal(value.argc,2);assert.deepEqual(value.ambient,[]);
+  abort.abort();await assert.rejects(operation.settled);assert.equal(existsSync(marker),true,"native owner killed before cleanup");
+ }finally{abort.abort();await operation.settled.catch(()=>{});await stream.return?.();}
 });

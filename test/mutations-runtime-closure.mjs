@@ -237,7 +237,7 @@ export const mutations = [
     "file": "carrier/sessiond/lifecycle_linux_amd64.go",
     "find": "startErr = w.resources.Start(command, starter)",
     "replace": "startErr = starter(command)",
-    "expect": "TestWorkerInvalidBudgetNeverStartsAndRollsBackReservation",
+    "expect": "TestWorkerEntersBudgetBeforeInitAndRetainsItUntilReap",
     "runner": "go"
   },
   {

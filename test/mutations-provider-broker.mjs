@@ -164,7 +164,7 @@ export const mutations = [
   {
     "name": "S1 provider producer not killed",
     "file": "supervisor/provider-process.ts",
-    "find": "child.kill(\"SIGKILL\")",
+    "find": "child.kill(owner?\"SIGTERM\":\"SIGKILL\")",
     "replace": "void 0",
     "expect": "provider subprocess cancellation and deadline stop the actual HTTP producer",
     "tests": [
