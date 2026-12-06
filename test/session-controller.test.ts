@@ -137,3 +137,17 @@ it("GUI native admission survives stdout retained past the output grace",async()
  const child=new ThreadChild({launch:()=>({program,args:[],control:Buffer.from("{}")}),cwd:"/",env:{},emit(){},requestMs:4000});
  try{await assert.rejects(child.trust("/opt/sepia/pkg"),(error:GuiError)=>{assert.equal(error.status,409);assert.equal(error.said.code,"sandbox.busy");return true;});}finally{await child.stop();}
 });
+
+it("async controller binds the captured session before issuing immutable public configuration",async()=>{
+ let release!:()=>void,entered!:()=>void;const waiting=new Promise<void>(yes=>{release=yes;}),began=new Promise<void>(yes=>{entered=yes;});
+ let captured:any,broker:any,grantsFile:string|undefined;
+ const controller=await SessionController.prepare(helper(`process.stdout.write(${binding})`),[{request:input(),prepare:async context=>{captured=context;entered();await waiting;},broker:context=>{broker=context;return {directory:"/broker",models:model(),configuration:{settings:"selected",broker:"catalog",profiles:"profile"}};},grants:async file=>{grantsFile=file;return {revision:0,grants:[]};}}]);
+ const paths=controller.paths(input().Project),tuple=["--session-dir",paths.sessions,"--session",join(paths.sessions,"one.jsonl")],selection={profile:null,overrides:{model:"fixture/primary"}};
+ assert.throws(()=>controller.launch(paths.project,["--mode","rpc","--no-mcp"],tuple));
+ await assert.rejects(controller.open(paths.project,["--mode","rpc","--bad"],tuple));assert.equal(captured,undefined);
+ const opened=controller.open(paths.project,["--mode","rpc","--no-mcp"],tuple,"en",selection);await began;assert.equal(broker,undefined);tuple[3]="/forged";selection.overrides.model="fixture/forged";release();
+ const invocation=await opened,packet=JSON.parse(invocation.control!.toString());
+ assert.equal((captured as any).session,join(paths.sessions,"one.jsonl"));assert.equal((broker as any).selection.overrides.model,"fixture/primary");assert.equal(packet.Settings,"selected");assert.equal(packet.Models,"catalog");assert.equal(packet.Profiles,"profile");
+ await assert.rejects(controller.grants(paths.project,"/forged"));assert.equal(grantsFile,undefined);
+ await controller.grants(paths.project,join(paths.sessions,"one.jsonl"));assert.equal(grantsFile,join(paths.sessions,"one.jsonl"));
+});

@@ -86,3 +86,14 @@ What a server's command line names (its program, a script, a folder, the directo
 ## Source of the defaults
 
 The defaults come from the sepia repository (`config/` there) and are merged into the agent directory by its `apply` task. That task adds what is missing and never overwrites a value the user changed. A list that loosens (`allow`, `defaultTools`, `mcpServers`) is left as the user's file has it once it is there; `--force` adds what it lacks.
+
+## Opt-in strict sessions
+
+The strict public launcher resolves saved profiles, stored API/built-in OAuth
+accounts and existing grants on the host before starting a session. Credentials
+and private grant records must never be projected into the worker. GUI provider
+setup/login and grant list/revocation operate on the host. A resumed transcript
+keeps its stored host selection; live profile switching and complete subagent
+approval/delegation are not implemented in strict mode. Do not treat a worker
+status or transcript entry as authorization. See `docs/strict-session-models.md`
+for the supported protocols, bounds and qualification limits.

@@ -3215,9 +3215,22 @@ Ces écritures supposent un seul processus écrivain et un système de fichiers 
 
 ## État du sandbox système
 
-Le sandbox système est encore en cours de qualification. Dans les builds qui
-contiennent ce contrôle, `SEPIA_SANDBOX=required` refuse actuellement le démarrage CLI, GUI et desktop avec
-`SEPIA_SANDBOX_UNAVAILABLE`, avant toute création d’état ou réutilisation de
-l’interface. Une valeur vide ou inconnue est également refusée. Retirez la
-variable pour utiliser le runtime historique ; celui-ci ne fournit pas
-d’isolation système. Voir [l’état de l’implémentation](docs/product-sandbox.md).
+Le build strict Linux amd64, activé explicitement, peut lancer la CLI publique en
+mode texte et la GUI avec un contrôleur authentifié et un confinement système.
+Les builds ordinaires refusent `SEPIA_SANDBOX=required`, sans repli silencieux.
+Voir [le déploiement et ses limites](docs/public-sandbox.md).
+
+Dans la GUI stricte, configurez les fournisseurs et leur connexion depuis les
+réglages, puis choisissez un profil enregistré à la création d'une session. Une
+nouvelle session CLI utilise le profil par défaut. La reprise d'une session garde
+son choix initial. Le changement de profil d'une session stricte en cours n'est
+pas encore disponible.
+
+Les credentials restent hors du worker. Le retrait ou remplacement d'un compte,
+ou la révocation d'un grant, annule les appels fournisseur concernés. Les contrôles
+de grants utilisent les décisions de l'hôte ; réactiver un grant nécessite une
+nouvelle admission de session pour émettre un nouveau bail. Le parcours complet
+d'approbation et de délégation aux sous-agents stricts reste à raccorder. Le refresh
+OAuth pris en charge est testé avec des comptes synthétiques ; les abonnements
+personnels et tous les protocoles ne sont pas encore qualifiés. Voir
+[les autorisations des sessions](docs/strict-session-models.md).

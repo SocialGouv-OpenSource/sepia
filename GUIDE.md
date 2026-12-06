@@ -3363,8 +3363,19 @@ These writes assume one logical writer on a local Linux filesystem that honors f
 
 ## System sandbox status
 
-The system sandbox is still being qualified. In builds containing the admission
-guard, `SEPIA_SANDBOX=required` currently refuses CLI, GUI and desktop startup with `SEPIA_SANDBOX_UNAVAILABLE`, before any
-state creation or interface reuse. An empty or unknown value is also refused.
-Unset the variable to use the historical runtime; that runtime does not provide
-system isolation. See [the implementation status](docs/product-sandbox.md).
+The opt-in strict Linux amd64 build can run the public print CLI and GUI with an
+authenticated controller and OS isolation. Ordinary builds refuse
+`SEPIA_SANDBOX=required`; they never fall back silently. See
+[deployment and limits](docs/public-sandbox.md).
+
+In the strict GUI, configure providers and login through Settings, then choose a
+saved profile when creating a session. New CLI sessions use the default profile.
+Reopening an existing session retains its original choice. Changing the profile
+of a running strict session is not available yet.
+
+Credentials stay outside the worker. Removing/replacing an account or revoking a
+grant cancels affected provider calls. Grant controls use host decisions; enabling
+a grant again requires a fresh session admission to issue a new lease. Complete
+subagent approval/delegation in strict mode is still pending. Supported OAuth
+refresh has synthetic coverage; personal subscriptions and all provider protocols
+are not yet qualified. See [session authority](docs/strict-session-models.md).

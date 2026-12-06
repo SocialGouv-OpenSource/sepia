@@ -35,8 +35,8 @@ func TestControllerPacketIsBoundedAndClosed(t *testing.T) {
 			t.Fatal("unbounded field")
 		}
 	}
-	for _, field := range []string{"Settings", "Models"} {
-		r := map[string]any{"Version": 1, "Operation": "run", field: strings.Repeat("x", map[string]int{"Settings": 1<<20 + 1, "Models": 256<<10 + 1}[field])}
+	for _, field := range []string{"Settings", "Models", "Profiles"} {
+		r := map[string]any{"Version": 1, "Operation": "run", field: strings.Repeat("x", map[string]int{"Settings": 1<<20 + 1, "Models": 256<<10 + 1, "Profiles": 512<<10 + 1}[field])}
 		body, _ := json.Marshal(r)
 		if _, err := DecodeControl(bytes.NewReader(body)); err == nil {
 			t.Fatal("unbounded config")

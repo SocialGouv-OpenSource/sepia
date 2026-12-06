@@ -1236,3 +1236,43 @@ Two GLM 5.4 source reviews and their disposition are recorded; nine owned contro
 units were collected. Evidence index: `.scratch/hardening/runtime-closure/gui-auth-evidence.json`.
 No new auto-provisioning qualification, paid provider, release gate, installation,
 main advance or push is claimed for this increment.
+
+## Strict session profiles, authentication and grants — 6 December 2026
+
+The public launcher now prepares a host-owned policy before admitting CLI/GUI
+sessions. Saved profile/classifier snapshots and a private identity survive resume;
+read-only public profile/catalog mounts contain no credentials or private grants.
+Host grant endpoints and generation checks reject worker authority/status claims.
+Account, model-definition and grant revocation cancel active provider work.
+See [the exact support and limits](strict-session-models.md).
+
+Final `session-models-build-v5` passed types, Go product tests, 112 Node tests, the immutable
+strict build and the public CLI/resume/GUI/recovery E2E (40.964 s).
+The GUI starts without a key for setup, chooses a saved alternate profile, sends
+its private case-overridden header only to the local synthetic provider, exposes
+none of those header values through worker model metadata, and the original CLI
+transcript resumes its own model. Eight simultaneous OAuth requests share one
+SDK-locked refresh. No real subscription or paid provider was used.
+
+407 distinct mutations were killed: 354 existing mutations of changed production
+files and 53 new ones; 5,850 anchors are unique. One 60-mutant GUI control reached
+its 600 s bound after 56 successful kills. Only its test copy was left mutated;
+that copy was archived then restored to its manifest hash. The four remaining
+mutants passed in a separate control. This is partial evidence plus a completed
+remainder, not a successful claim for the interrupted control. All 22 owned
+control units are collected.
+
+A true SDK comparison initially failed (`session-models-sdk-parity-red-v1`):
+GUI literal-key escaping and resolved custom-header fingerprints did not match
+legacy grants. The corrected resolver passes that comparison and five targeted
+mutants. Earlier failures in typing, the route census and three redundant/invalid
+mutation oracles are retained in the evidence; none is silently credited as green.
+Prepared build-v3/v4 copies were superseded before execution, not qualified builds.
+
+Final strict binary SHA256: `dce877c6644838fe789d8a778c650698a8c768c86e0fe9543eae1f475d205260`.
+Index: `.scratch/hardening/runtime-closure/session-model-evidence.json`.
+The GLM attempt returned quota 429 before any verdict. Independent review of this
+new policy remains pending; the earlier GUI startup fix has separate completed
+reviews. No fresh auto-scope qualification, full release gate, install, main advance
+or push was performed. Live profile changes and complete strict delegation remain
+outside this increment; R1 stays inactive/excluded.

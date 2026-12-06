@@ -17,6 +17,7 @@ import (
 	"sepia/carrier/sessiond"
 	"sepia/carrier/transcriptstore"
 	"sepia/carrier/workerpolicy"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,16 +28,16 @@ import (
 // and Broker is an owned private endpoint directory. The caller retains these
 // descriptors and the sealed runtime for the complete synchronous Run lifetime.
 type Spec struct {
-	Vault                                          *sessiond.Vault
-	ID                                             string
-	Runtime                                        *capsule.Archive
-	InitImage                                      *immutable.Executable
-	Parent, Source, Settings, Broker, BrokerConfig *os.File
-	Selection                                      []string
-	Args                                           []string
-	Language                                       string
-	Stdin, Stdout, Stderr                          *os.File
-	Limit                                          time.Duration
+	Vault                                                    *sessiond.Vault
+	ID                                                       string
+	Runtime                                                  *capsule.Archive
+	InitImage                                                *immutable.Executable
+	Parent, Source, Settings, Broker, BrokerConfig, Profiles *os.File
+	Selection                                                []string
+	Args                                                     []string
+	Language                                                 string
+	Stdin, Stdout, Stderr                                    *os.File
+	Limit                                                    time.Duration
 }
 
 // Run holds the global reservation, per-session lease and persistence authority
@@ -115,6 +116,7 @@ func Run(ctx context.Context, spec Spec) (result error) {
 		mounted = append(mounted, "--ro-bind-data", "8", "/agent/sepia/broker.json")
 		args = append(mounted, trailer...)
 	}
+	args, files = profileMount(args, files, spec.Profiles)
 	args = append(args, spec.Args...)
 	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Workspace: working, WorkspaceIndex: 3, Storage: persistence, Runtime: spec.Runtime, RuntimeBytes: 512 << 20, InitImage: spec.InitImage, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: spec.Stdin, Stdout: spec.Stdout, Stderr: spec.Stderr, Limit: spec.Limit})
 	if err != nil {
@@ -147,7 +149,7 @@ func validSpec(s Spec) bool {
 			return false
 		}
 	}
-	for _, f := range []*os.File{s.Settings, s.BrokerConfig} {
+	for _, f := range []*os.File{s.Settings, s.BrokerConfig, s.Profiles} {
 		if f == nil {
 			continue
 		}
@@ -165,4 +167,18 @@ func validSpec(s Spec) bool {
 		return false
 	}
 	return true
+}
+
+// Add the host snapshot before the fixed chdir/exec trailer. The descriptor follows
+// optional broker metadata; the worker receives public profile fields only.
+func profileMount(args []string, files []*os.File, profiles *os.File) ([]string, []*os.File) {
+	if profiles == nil {
+		return args, files
+	}
+	descriptor := strconv.Itoa(3 + len(files))
+	files = append(files, profiles)
+	trailer := args[len(args)-5:]
+	mounted := append([]string{}, args[:len(args)-5]...)
+	mounted = append(mounted, "--ro-bind-data", descriptor, "/agent/sepia/profiles.json")
+	return append(mounted, trailer...), files
 }

@@ -56,11 +56,12 @@ root is `${XDG_DATA_HOME:-$HOME/.local/share}/sepia`. The configuration schema i
 }
 ```
 
-Use the real model's capabilities and costs. The identifier selects an existing
-`api_key` entry in Sepia's `agent/auth.json`; no key belongs in this public deployment
-file. The bootstrap does not expand environment variables, run credential commands,
-import another application's configuration, or refresh OAuth tokens. Its provider
-subprocess receives only the selected credential over a private pipe.
+Use the real model's capabilities and costs. The identifier selects a stored entry
+in Sepia's `agent/auth.json`; no key belongs in this deployment file. New sessions
+can select saved host profiles. API keys stay literal; qualified built-in OAuth
+accounts resolve and refresh on the host. The bootstrap never expands environment
+variables or runs credential commands. Explicit GUI imports and login remain host
+operations. See [strict session authority](strict-session-models.md).
 
 With `cgroup: "auto"`, the native carrier connects to the current user's systemd
 manager over the fixed local user bus before starting a worker or PID namespace.
@@ -200,8 +201,8 @@ otherwise an unprivileged user namespace could mount a fresh writable cgroup ali
 `clone3` returns ENOSYS for ordinary libc-thread fallback. Linux `mount_setattr` support is
 required (5.12+); unsupported setup refuses. See [provider lifetime](provider-broker.md).
 
-Still separate: interactive CLI, desktop admission, dynamic profiles/grants,
-OAuth refresh, continuous workspace journaling, apply/conflict UI and full release
-qualification. Ordinary GUI admission remains closed under `required`; the strict
+Still separate: interactive CLI, desktop admission, live profile changes, complete
+strict subagent delegation, paid OAuth qualification, continuous workspace
+journaling, apply/conflict UI and full release qualification. Ordinary GUI admission remains closed under `required`; the strict
 binary uses a distinct authenticated entry and never clears a selection to enter
 legacy startup. R1 command replay remains inactive.

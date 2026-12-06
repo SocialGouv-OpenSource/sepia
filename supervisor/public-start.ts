@@ -9,11 +9,10 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { join, dirname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readRegularBytes } from "../extensions/shared/regular-file.ts";
+import { ProductModels } from "./product-models.ts";
 import { SessionController, type NativeRequest, type SessionAuthority } from "./session-controller.ts";
 import { startControllerCLI } from "./cli-start.ts";
 import { workerConfiguration } from "./worker-config.ts";
-import { providerAdapter, type ProviderAuthority } from "./provider-process.ts";
 import { modelLease } from "./model-channel.ts";
 import { startGui } from "../gui/server.ts";
 
@@ -56,12 +55,7 @@ export async function publicStart(packet:any):Promise<void>{
   try{const [code]=await once(child,"close");if(code!==0)throw nativeFailure(child,code);if(size>1<<20)return refused();process.stdout.write(Buffer.concat(chunks));}finally{clearTimeout(timer);process.off("SIGTERM",stop);process.off("SIGINT",stop);}
   return;
  }
- // No SDK credential resolver: stored API keys only, no shell/env expansion or
- // OAuth refresh until those provider lifecycles have their own qualification.
- const bytes=readRegularBytes(join(packet.Data,"agent/auth.json"),1<<20);if(!("bytes" in bytes))return refused();
- let auth:any;try{auth=JSON.parse(bytes.bytes.toString("utf8"));}catch{return refused();}
- const entry=auth[c.provider.credential];if(!entry||entry.type!=="api_key"||typeof entry.key!=="string")return refused();
- const adapter=providerAdapter({model:c.provider.model,apiKey:entry.key} as ProviderAuthority,undefined,{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup});
+ const sessions=new ProductModels({agent:join(packet.Data,"agent"),fallback:c.provider.model,credential:c.provider.credential,native:{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}});
  try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
  const resources:Array<{close:()=>Promise<void>}> = [];
  const authorities:SessionAuthority[]=[];
@@ -72,9 +66,29 @@ export async function publicStart(packet:any):Promise<void>{
   // One listener per project, with a fresh finite lease for each worker. Native
   // slot ownership still serializes cross-process starts of that project.
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;
+  let opening=false; let ready:{file:string;policy:Awaited<ReturnType<ProductModels["prepare"]>>}|undefined;
   const server=createServer(socket=>current?current.attach(socket):socket.destroy());server.listen(join(directory,"model.sock"));await once(server,"listening");
-  resources.push({close:async()=>{current?.revoke();await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
-  authorities.push({request,broker:()=>{if(current)throw new SessionFailure("BUSY");const models=modelLease({models:new Map([[c.provider.model.provider+"/"+c.provider.model.id,adapter]]),maxConnections:1024,maxActive:2,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:c.provider.model.maxTokens,requestMs:120_000,leaseMs:3_600_000});const owned={attach:models.attach,revoke:()=>{models.revoke();if(current===owned)current=undefined;}};current=owned;return {directory,models:owned};}});
+  resources.push({close:async()=>{current?.revoke();ready?.policy.revoke();await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
+  authorities.push({request,
+   prepare:async context=>{
+    if(current||opening||ready)throw new SessionFailure("BUSY");
+    opening=true;
+    try{ready={file:context.session,policy:await sessions.prepare(project.path,context.session,context.selection)};}
+    finally{opening=false;}
+   },
+   grants:(file,change)=>sessions.grants(project.path,file,change),
+   broker:context=>{
+    if(current)throw new SessionFailure("BUSY");
+    const prepared=ready; ready=undefined;
+    if(!prepared||prepared.file!==context.session){prepared?.policy.revoke();return refused();}
+    const policy=prepared.policy;
+    try{
+     const models=modelLease({models:policy.models,maxConnections:1024,maxActive:2,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:policy.maxTokens,requestMs:120_000,leaseMs:3_600_000});
+     const owned={attach:models.attach,revoke:()=>{policy.revoke();models.revoke();if(current===owned)current=undefined;}};
+     current=owned;return {directory,models:owned,configuration:policy.configuration};
+    }catch(error){policy.revoke();throw error;}
+   }});
+
  }
   const controller=await SessionController.prepare("/mnt/opt/sepia/libexec/session-controller",authorities);
   if(abort.signal.aborted)return refused();

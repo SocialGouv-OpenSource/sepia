@@ -1,3 +1,5 @@
+import { GRANTS_STATUS, GrantError } from "../extensions/shared/agent-grants.ts";
+import { sessionDiagnostic } from "../supervisor/native-session.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
 import { Profiles } from "./profiles.ts";
@@ -607,6 +609,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const refreshThreads = async (): Promise<{ refreshed: number; unrefreshed: { id: string; name: Said; why: Said }[] }> => {
 		const live = [...threads.values()].filter((thread) => !thread.child.closing);
+  if(options.controller)return {refreshed:0,unrefreshed:live.map(thread=>({id:thread.id,name:nameOf(thread),why:said("sandbox.operation")}))};
 		const answers = await Promise.all(live.map(async (thread) => ({ thread, why: await thread.child.refreshModels(options.refreshMs) })));
 		for (const { thread, why } of answers) if (why === undefined) refresh(thread, () => noticed(thread));
 		const unrefreshed = answers.flatMap(({ thread, why }) => (why === undefined ? [] : [{ id: thread.id, name: nameOf(thread), why: said(why) }]));
@@ -700,7 +703,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			acting.add(answering);
 			answered = () => { acting.delete(answering); settle(); };
 			if (!object(data)) throw new GuiError(400, "request.object");
-   if (options.controller && (route === "/api/profile" || route === "/api/grants/list" || route === "/api/grants/change" || route === "/api/profiles/save" || route === "/api/profiles/remove" || route === "/api/profiles/default" || route === "/api/providers/login/start" || route === "/api/providers/login/state" || route === "/api/providers/login/answer" || route === "/api/providers/login/cancel" || route === "/api/providers/import/preview" || route === "/api/providers/import/save" || route === "/api/providers/credential" || route === "/api/providers/discover" || route === "/api/providers/save" || route === "/api/providers/remove" || route === "/api/sessions/measure" || route === "/api/sessions/delete")) throw new GuiError(409,"sandbox.operation");
+   if (options.controller && (route === "/api/profile" || route === "/api/sessions/measure" || route === "/api/sessions/delete")) throw new GuiError(409,"sandbox.operation");
 			// Only a command that carries images takes their room: body() gave it to /api/command alone.
 			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "request.tooLarge");
 			if (route === "/api/key") {
@@ -874,9 +877,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// The thread counts while its folder is chosen too, which may wait on a look at the disk.
 				const profileId = data.profileId;
 				if (profileId !== undefined && (route === "/api/open" || typeof profileId !== "string")) throw new GuiError(400, "profiles.invalid");
-				if (options.controller && profileId !== undefined) throw new GuiError(409, "sandbox.operation");
- const selectedProfile = route === "/api/new" && !options.controller ? profiles.selection(profileId ?? null) : undefined;
-				const initialProfile = selectedProfile?.profile ? selectedProfile : undefined;
+ const selectedProfile = route === "/api/new" ? profiles.selection(profileId ?? null) : undefined;
+				const initialProfile = !options.controller && selectedProfile?.profile ? selectedProfile : undefined;
 				delete data.profileId;
 				choosing++;
 				// The folder a thread works in, and the folder of its sessions: an added folder's, a
@@ -942,7 +944,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				const childEnv: NodeJS.ProcessEnv = { ...env, [ENV_GUI_PROJECT]: folder.path, PI_CODING_AGENT_DIR: agent };
 				if (language !== undefined) childEnv.SEPIA_LANGUAGE = language;
 				// A child's error output is the server's own: its console, under the name of the thread.
-				try { thread.child = new ThreadChild({ launch: options.controller ? options.controller.gui(folder.path, language ?? processLanguage(env)) : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+    let preparedLaunch:ReturnType<Launch>|undefined;
+    try {
+     if(options.controller)preparedLaunch=await options.controller.open(folder.path,["--mode","rpc","--no-mcp"],folder.sessions.argsFor(file),language??processLanguage(env),selectedProfile);
+     if(ending)throw new GuiError(503,STOPPING);
+     let used=false;
+     thread.child = new ThreadChild({ launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+     if(options.controller&&record.type==="extension_ui_request"&&record.method==="setStatus"&&record.statusKey===GRANTS_STATUS)return;
 					thread.state.take(record);
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {
@@ -989,7 +997,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= thread.events.shift()!.bytes; thread.truncated = true; }
 					}
 					for (const client of thread.clients) stream(client, record);
-				} }); } catch (error) { pending.delete(thread); thread.lock.release(); refused(); throw error; }
+				} }); } catch (error) { preparedLaunch?.models?.revoke();pending.delete(thread); thread.lock.release(); refused();const detail=sessionDiagnostic(error);if(detail)throw new GuiError(detail.status,detail.code);throw error; }
 				try {
 					await thread.child.trust(options.controller ? "/opt/sepia/pkg" : options.packageRoot ?? PACKAGE_ROOT);
 					if (initialProfile !== undefined) {
@@ -1040,6 +1048,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					exactly(data, "thread", "id", "active", "revision");
 					if (typeof data.id !== "string" || !/^[a-f0-9-]{36}$/.test(data.id) || typeof data.active !== "boolean" || !Number.isSafeInteger(data.revision) || Number(data.revision) < 0) throw new GuiError(400, "grants.invalid");
 				}
+    if(options.controller){
+     try{const view=await options.controller.grants(thread.folder.path,thread.file,route === "/api/grants/change" ? {id:data.id as string,active:data.active as boolean,revision:Number(data.revision)}:undefined);
+      thread.state.take({type:"extension_ui_request",method:"setStatus",statusKey:GRANTS_STATUS,statusText:JSON.stringify(view)});
+      noticed(thread);json(response,200,view);return;
+     }catch(error){if(error instanceof GrantError)throw new GuiError(409,error.code==="conflict"?"grants.conflict":error.code==="invalid"?"grants.invalid":"grants.unavailable");throw error;}
+    }
 				await thread.child.manageGrants(route === "/api/grants/change" ? { id: data.id as string, active: data.active as boolean, revision: Number(data.revision) } : undefined);
 				const view = thread.state.grants(); if (!view) throw new GuiError(409, "grants.unavailable");
 				json(response, 200, view); return;

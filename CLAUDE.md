@@ -3515,9 +3515,20 @@ three medium and two low findings were addressed. See hardening evidence/review 
 for exact controls, negative probes, mutations and limits. Source review is not
 runtime proof. Tests remain isolated, one heavy control at a time.
 
-No full release gate, default installation, interactive/desktop parity, dynamic
-profile/auth/grant projection, continuous workspace journal or apply/conflict UI
-is claimed. R1 remains inactive/excluded: never retry/reroute its filtered review.
+Strict startup now binds a saved host profile, classifier and exact admitted grant
+models to a private persisted session identity. Public catalogs/profiles are mounted
+read-only; API/OAuth credentials and grant fingerprints remain outside the worker.
+The host checks account/definition/grant revocation while requests run and drains
+OAuth writes on cancellation. GUI provider setup/login and grant controls operate
+on the host; worker grant-status records cannot authorize or overwrite that view.
+See docs/strict-session-models.md for the supported subset and private metadata bounds.
+
+No full release gate, default installation, interactive/desktop parity, live profile
+switching, complete strict subagent approval/delegation, paid OAuth qualification,
+continuous workspace journal or apply/conflict UI is claimed. Binding reclamation
+and explicit fork inheritance remain open. GLM review of these new binding modules
+returned quota 429 before any verdict; it is pending and is not credited as green.
+R1 remains inactive/excluded: never retry/reroute its filtered review.
 The strict GUI NoModel/NoAPI transient is reproduced as an awaited availability
 refresh superseded before publication. Explicit default/restore selection now
 uses bounded live provider auth in the pinned source and bundle, instead of that

@@ -32,7 +32,7 @@ type ControlRequest struct {
 	Vault, ID, Project, Cgroup, Broker string
 	Policy                             sessiond.ProvisionLimits
 	Selection                          []string
-	Settings, Models                   string
+	Settings, Models, Profiles         string
 	Runtime                            Artifact
 	Init                               Artifact
 	RuntimeLimits                      capsule.Limits
@@ -65,7 +65,7 @@ func DecodeControl(reader io.Reader) (ControlRequest, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return request, sessiond.ErrUnsafe
 	}
-	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 {
+	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 || len(request.Profiles) > 512<<10 {
 		return request, sessiond.ErrUnsafe
 	}
 	return request, nil
@@ -201,11 +201,19 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		return nil, err
 	}
 	defer models.Close()
+	var profiles *os.File
+	if r.Profiles != "" {
+		profiles, err = publicFile(r.Profiles)
+		if err != nil {
+			return nil, err
+		}
+		defer profiles.Close()
+	}
 	if r.LimitMS < 1 || r.LimitMS > 86_400_000 {
 		return nil, sessiond.ErrUnsafe
 	}
 	phase = "SESSION"
-	err = Run(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond})
+	err = Run(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Profiles: profiles, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond})
 	if err == nil {
 		err = ctx.Err()
 	}

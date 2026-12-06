@@ -77,12 +77,13 @@ connects only to `/run/model.sock`. The native fixture also uses `/session` read
 with the supervised transcript writer. `SessionPaths` and `SessionFolder` preserve
 host ownership across real CLI resume and GUI fork/resume.
 
-The v1 model protocol carries no dynamic thinking/profile/grant updates. Reasoning
-is the trusted adapter's static preset. Product profile changes must regenerate
-and revoke scopes through the controller; they are not supported sandbox UI
-behavior yet. OAuth refresh/persistence, imports, dedicated classifiers and child
-profile grants still require their explicit production binding. Existing legacy
-profile and login behavior is unchanged.
+The public strict controller now binds saved profiles, dedicated classifiers,
+stored API/OAuth authentication and existing grants at admission. Reasoning remains
+the host adapter's preset. Account/definition/grant revocation is checked during
+active work; the worker cannot add authority through the model protocol. Live
+profile changes and the legacy subagent grant-approval transport remain separate
+work. See [strict session authority](strict-session-models.md) for precise support
+and qualification limits. Ordinary profile/login behavior is unchanged.
 
 ## Qualification and remaining activation work
 

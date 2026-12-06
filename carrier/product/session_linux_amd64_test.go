@@ -5,8 +5,10 @@ package product
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
 	"sepia/carrier/sessiond"
@@ -34,7 +36,7 @@ func TestProductControllerRejectsInvalidAuthorities(t *testing.T) {
 	if !validSpec(spec) {
 		t.Fatal("valid host authorities refused")
 	}
-	for _, change := range []func(*Spec){func(s *Spec) { s.Vault = nil }, func(s *Spec) { s.Runtime = nil }, func(s *Spec) { s.InitImage = nil }, func(s *Spec) { s.Parent = nil }, func(s *Spec) { s.Source = nil }, func(s *Spec) { s.Settings = nil }, func(s *Spec) { s.Broker = nil }, func(s *Spec) { s.Language = "" }, func(s *Spec) { s.Limit = 0 }, func(s *Spec) { s.Limit = 25 * time.Hour }, func(s *Spec) { s.Args = make([]string, 129) }, func(s *Spec) { s.Args = []string{"bad\x00argument"} }, func(s *Spec) { s.Args = []string{strings.Repeat("x", 1<<20+1)} }, func(s *Spec) { s.Source = file }, func(s *Spec) { s.Settings = dir }, func(s *Spec) { s.Broker = file }, func(s *Spec) { s.BrokerConfig = dir }} {
+	for _, change := range []func(*Spec){func(s *Spec) { s.Vault = nil }, func(s *Spec) { s.Runtime = nil }, func(s *Spec) { s.InitImage = nil }, func(s *Spec) { s.Parent = nil }, func(s *Spec) { s.Source = nil }, func(s *Spec) { s.Settings = nil }, func(s *Spec) { s.Broker = nil }, func(s *Spec) { s.Language = "" }, func(s *Spec) { s.Limit = 0 }, func(s *Spec) { s.Limit = 25 * time.Hour }, func(s *Spec) { s.Args = make([]string, 129) }, func(s *Spec) { s.Args = []string{"bad\x00argument"} }, func(s *Spec) { s.Args = []string{strings.Repeat("x", 1<<20+1)} }, func(s *Spec) { s.Source = file }, func(s *Spec) { s.Settings = dir }, func(s *Spec) { s.Broker = file }, func(s *Spec) { s.BrokerConfig = dir }, func(s *Spec) { s.Profiles = dir }} {
 		bad := spec
 		change(&bad)
 		if validSpec(bad) {
@@ -65,5 +67,27 @@ func TestProductControllerRejectsInvalidAuthorities(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "session.sock")); !os.IsNotExist(err) {
 		t.Fatal("refusal created endpoint")
+	}
+}
+
+func TestProfileMountIsReadonlyAndUsesItsOwnDescriptor(t *testing.T) {
+	profile, err := os.CreateTemp(t.TempDir(), "profile-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer profile.Close()
+	trailer := []string{"--chdir", "/project", "--", "/node", "/pi"}
+	for _, count := range []int{5, 6} {
+		files := make([]*os.File, count)
+		args := append([]string{"--clearenv"}, trailer...)
+		mounted, passed := profileMount(args, files, profile)
+		expected := append([]string{"--clearenv", "--ro-bind-data", fmt.Sprint(3 + count), "/agent/sepia/profiles.json"}, trailer...)
+		if !reflect.DeepEqual(mounted, expected) || len(passed) != count+1 || passed[count] != profile {
+			t.Fatal("profile descriptor or readonly mount changed")
+		}
+		empty, unchanged := profileMount(args, files, nil)
+		if !reflect.DeepEqual(empty, args) || len(unchanged) != count {
+			t.Fatal("absent profile changed descriptors")
+		}
 	}
 }

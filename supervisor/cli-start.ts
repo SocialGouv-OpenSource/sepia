@@ -11,7 +11,7 @@ export async function startControllerCLI(options:{controller:SessionController;p
  if(typeof options.prompt!=="string"||Buffer.byteLength(options.prompt)>1<<20||options.signal?.aborted)throw new Error("SEPIA_CONTROLLER_REFUSED");
  const paths=options.controller.paths(options.project);
  const session=options.session??join(paths.sessions,randomUUID()+".jsonl");
- const invocation=options.controller.launch(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language);
+ const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language);
  // The prompt is appended only after the fixed owner-generated path arguments.
  const packet=JSON.parse(invocation.control!.toString("utf8"));packet.Args.push("--",options.prompt);
  let child;try{child=spawnNativeSession(invocation.program,Buffer.from(JSON.stringify(packet)));}catch(error){invocation.models?.revoke();throw error;}

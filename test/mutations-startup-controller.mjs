@@ -464,7 +464,7 @@ export const mutations = [
   {
     "name": "S1 startup 51 options.controller ? options.controller.gui(folder.path, language ??",
     "file": "gui/server.ts",
-    "find": "options.controller ? options.controller.gui(folder.path, language ?? processLanguage(env)) : options.launch ?? checkoutLaunch",
+    "find": "preparedLaunch ? ()=>{if(used)throw new GuiError(409,\"sandbox.operation\");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch",
     "replace": "options.launch ?? checkoutLaunch",
     "expect": "real GUI startup and CLI share the provisioned catalog and refuse historical fallback",
     "tests": [

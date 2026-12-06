@@ -1,3 +1,4 @@
+import { mutations as sessionModelsMutations } from "./mutations-session-models.mjs";
 import { mutations as modelRefreshMutations } from "./mutations-model-refresh.mjs";
 import { mutations as maintenanceMutations } from "./mutations-maintenance.mjs";
 import { mutations as diagnosticsMutations } from "./mutations-diagnostics.mjs";
@@ -3537,3 +3538,5 @@ export const mutations = [
 ];
 
 mutations.push(...modelRefreshMutations);
+
+mutations.push(...sessionModelsMutations);

@@ -225,3 +225,27 @@ recorded in [model startup](model-startup.md). The two RVA rounds are recorded
 once under `sepia GUI model startup authentication after 68e7357`. Command-journal
 R1 remained excluded; the review finding labelled R1 about virtual providers was
 unrelated to that disabled workstream. No new release gate was run.
+
+## Strict session authority follow-up — 6 December 2026
+
+The approved Claude Code/Z.ai source-only review attempt requested GLM 5.4 for
+12 initial binding source/test files. It returned HTTP 429 (five-hour quota), with
+only the synthetic error model and no reviewer verdict. This is not a clean
+review. The final product integration still requires independent GLM review;
+no GLM co-authorship or zero-finding conclusion is attributed to this attempt.
+One journal entry records this under `sepia strict session model authority after
+fe081d7`. R1 command-journal review was neither retried nor rerouted.
+
+Author inspection found an interoperability defect before delivery: the strict
+resolver initially disagreed with the pinned SDK on GUI literal-key escaping and
+custom header placement/case overrides in grant fingerprints. The actual SDK
+counterexample failed on that implementation, passes after correction, and its
+mutants detect regressions. Execution, mutation counts and the interrupted-control
+qualification are recorded in the evidence document. The successful earlier
+startup-auth review must not be used to imply this new policy was reviewed.
+
+Review backlog: live-profile admission transactions, strict subagent approval and
+lease transport, binding quota reclamation/fork inheritance, shared account
+rotation across controllers, paid-provider/OAuth and interactive/desktop release
+qualification. Current account/grant checks fail closed; source review and execution
+claims remain explicitly separate.
