@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { join, dirname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LiveModels } from "./live-models.ts";
 import { ProductModels } from "./product-models.ts";
 import { SessionController, type NativeRequest, type SessionAuthority } from "./session-controller.ts";
 import { startControllerCLI } from "./cli-start.ts";
@@ -66,6 +67,7 @@ export async function publicStart(packet:any):Promise<void>{
   // One listener per project, with a fresh finite lease for each worker. Native
   // slot ownership still serializes cross-process starts of that project.
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;
+  let live:LiveModels|undefined,liveFile:string|undefined;
   let opening=false; let ready:{file:string;policy:Awaited<ReturnType<ProductModels["prepare"]>>}|undefined;
   const server=createServer(socket=>current?current.attach(socket):socket.destroy());server.listen(join(directory,"model.sock"));await once(server,"listening");
   resources.push({close:async()=>{current?.revoke();ready?.policy.revoke();await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
@@ -77,16 +79,18 @@ export async function publicStart(packet:any):Promise<void>{
     finally{opening=false;}
    },
    grants:(file,change)=>sessions.grants(project.path,file,change),
+   live:file=>{if(!live||liveFile!==file)return refused();return live;},
    broker:context=>{
     if(current)throw new SessionFailure("BUSY");
     const prepared=ready; ready=undefined;
     if(!prepared||prepared.file!==context.session){prepared?.policy.revoke();return refused();}
-    const policy=prepared.policy;
+    const policy=prepared.policy;const session=new LiveModels(sessions,policy);
     try{
-     const models=modelLease({models:policy.models,maxConnections:1024,maxActive:2,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:policy.maxTokens,requestMs:120_000,leaseMs:3_600_000});
-     const owned={attach:models.attach,revoke:()=>{policy.revoke();models.revoke();if(current===owned)current=undefined;}};
+     const models=modelLease({models:policy.models,resolveModel:session.resolve,maxConnections:10000,maxActive:16,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:1_000_000,requestMs:120_000,leaseMs:3_600_000});
+     const owned={attach:models.attach,revoke:()=>{session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};
+     live=session;liveFile=context.session;
      current=owned;return {directory,models:owned,configuration:policy.configuration};
-    }catch(error){policy.revoke();throw error;}
+    }catch(error){session.revoke();throw error;}
    }});
 
  }

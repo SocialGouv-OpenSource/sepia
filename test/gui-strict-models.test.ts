@@ -18,7 +18,7 @@ if(r.Operation==='provision'){const sessions=r.Vault+'/slots/'+r.ID+'/data';fs.m
 else{const send=v=>process.stdout.write(JSON.stringify(v)+'\\n');require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);send({type:'extension_ui_request',method:'setStatus',statusKey:'sepia-grants',statusText:JSON.stringify({revision:999,grants:[]})});send({type:'response',id:q.id,success:true,data:q.type==='get_commands'?{commands:[{name:'permissions',sourceInfo:{path:'/opt/sepia/pkg/extensions/permissions/index.ts'}}]}:{}});});}
 `);chmodSync(program,0o700);
  let selected:any,hostCalls=0,revision=1;
- const controller=await SessionController.prepare(program,[{request,prepare:async c=>{selected=c.selection;},broker:()=>({directory:"/synthetic/broker",models:{attach(){},revoke(){}}}),grants:async(_file,change)=>{hostCalls++;if(change){if(change.revision!==revision)throw new GrantError("conflict");revision++;}return {revision,grants:[]};}}]);
+ const controller=await SessionController.prepare(program,[{request,prepare:async c=>{selected=c.selection;},live:()=>({consent(){}} as any),broker:()=>({directory:"/synthetic/broker",models:{attach(){},revoke(){}}}),grants:async(_file,change)=>{hostCalls++;if(change){if(change.revision!==revision)throw new GrantError("conflict");revision++;}return {revision,grants:[]};}}]);
  const gui=await startGui({controller,cwd:project,env:{...env,PATH:process.env.PATH,SEPIA_LANGUAGE:"en"}});
  const api=async(route:string,body:unknown)=>{const response=await fetch(gui.origin+"/api/"+route,{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
  try{

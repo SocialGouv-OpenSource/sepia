@@ -31,3 +31,11 @@ it("host binding store refuses malformed paths, schemas, duplicates and linked o
  writeFileSync(file,JSON.stringify({version:1,records:full}));await assert.rejects(store.bind("/project","overflow.jsonl",initial));
  writeFileSync(file+".target",valid);unlinkSync(file);symlinkSync(file+".target",file);assert.throws(()=>store.get("/project","one.jsonl"));
 });
+it("host profile replacement compares the complete durable selection under the lock",async()=>{
+ const store=new SessionModelStore(mkdtempSync(join(tmpdir(),'sepia-binding-swap-'))),old=await store.bind('/project','one.jsonl',initial);
+ const next=await store.replace(old,'fixture/second',{profile:null,overrides:{model:'fixture/second'}});assert.equal(next.id,old.id);
+ await assert.rejects(store.replace(old,'fixture/stale',{profile:null,overrides:{}}));
+ assert.equal(store.get('/project','one.jsonl')!.model,'fixture/second');
+ await assert.rejects(store.replace({...next,project:'/foreign'},'fixture/foreign',{profile:null,overrides:{}}));
+ await assert.rejects(store.replace(next,'invalid',{profile:null,overrides:{}}));
+});

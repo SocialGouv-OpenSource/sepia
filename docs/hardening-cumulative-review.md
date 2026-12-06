@@ -249,3 +249,25 @@ lease transport, binding quota reclamation/fork inheritance, shared account
 rotation across controllers, paid-provider/OAuth and interactive/desktop release
 qualification. Current account/grant checks fail closed; source review and execution
 claims remain explicitly separate.
+
+## Live authority and delegation qualification — 6 December 2026
+
+Author inspection and executed counterexamples fixed descendant reservation leaks,
+lease bootstrap duplication across ESM/extension instances, and missing system/tool
+context at the provider boundary. The final strict carrier exercises nested and
+background agents, messaging, stopping, ultracode/codemode and active revocation.
+The evidence document separates failed controls, named mutation kills and final
+replays. This is execution evidence, not an independent review verdict.
+
+The second prior-binding GLM attempt also returned quota 429; both attempts are
+recorded in the RVA journal. Three bounded source-only packets split the current
+live increment into authority, transport and GUI surfaces, awaiting quota. No
+GLM co-authorship is attributed. Delivery follows the user's explicit permission
+to continue signing while quota is unavailable. R1 is neither retried nor rerouted.
+
+Retrospective: keep full end-to-end delegation under native memory observation;
+unit mocks did not reveal the original OOM or duplicate loader cache. Releasing
+a hierarchy must reclaim reservations as well as invalidate capabilities. Keep
+a separate ancestry-revocation oracle when recursive deletion makes the former
+oracle redundant. Run mutation controls sequentially, including small probes.
+The remaining release gate and isolated LSP index are the next wave work.

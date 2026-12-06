@@ -87,6 +87,8 @@ export class DialogQueue {
 		this.remove(value.id, response);
 	}
 
+	/** Cancel one host-owned question without affecting worker dialogs. */
+	cancel(id:string):void {this.remove(id,{type:"extension_ui_response",id,cancelled:true});}
 	private remove(id: string, response: RecordData): void {
 		const entry = this.pending.get(id);
 		if (!entry) return;

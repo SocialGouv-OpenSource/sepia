@@ -10,6 +10,7 @@ export interface ModelRequest {
 	readonly model: string;
 	readonly messages: readonly unknown[];
 	readonly maxTokens: number;
+	readonly context?: {systemPrompt?:string;tools?:readonly unknown[]};
 }
 
 /** A trusted adapter normalizes messages and supplies credentials outside the worker. */
@@ -22,6 +23,8 @@ export type ModelAdapter = (request: ModelRequest, signal: AbortSignal) => Model
 
 export interface ModelScope {
 	readonly models: ReadonlyMap<string, ModelAdapter>;
+	/** Host-owned dispatcher for bounded live authority; never supplied by a worker. */
+	readonly resolveModel?: (name: string) => ModelAdapter | undefined;
 	readonly maxConnections: number;
 	readonly maxActive: number;
 	readonly requestBytes: number;
@@ -50,7 +53,7 @@ const terminalBytes = Buffer.byteLength(`${JSON.stringify(terminal)}\n`);
 
 export function modelLease(scope: ModelScope): ModelLease {
 	// Snapshot once, then validate the exact authority that will be used.
-	const { models: givenModels, maxConnections, maxActive, requestBytes, responseBytes, frameBytes, maxTokens, requestMs, leaseMs } = scope;
+	const { models: givenModels, resolveModel, maxConnections, maxActive, requestBytes, responseBytes, frameBytes, maxTokens, requestMs, leaseMs } = scope;
 	if (!integer(maxConnections, 10_000) || !integer(maxActive, 32) || maxActive > maxConnections ||
 		!integer(requestBytes, 4 << 20) || !integer(responseBytes, 64 << 20) || !integer(frameBytes, 4 << 20) || frameBytes > responseBytes || frameBytes < terminalBytes ||
 		!integer(maxTokens, 1_000_000) || !integer(requestMs, 300_000) || !integer(leaseMs, 3_600_000)) {
@@ -143,14 +146,22 @@ export function modelLease(scope: ModelScope): ModelLease {
 				const input: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(pending.subarray(0, received - 1)));
 				if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error();
 				const data = input as Record<string, unknown>;
-				if (Object.keys(data).sort().join(",") !== "maxTokens,messages,model,version" || data.version !== 1 ||
+				if (Object.keys(data).filter(k=>k!=="context").sort().join(",") !== "maxTokens,messages,model,version" || data.version !== 1 ||
 					typeof data.model !== "string" || !modelName(data.model) || !Array.isArray(data.messages) || data.messages.length === 0 || data.messages.length > 1024 ||
 					typeof data.maxTokens !== "number" || !integer(data.maxTokens, maxTokens)) throw new Error();
-				// Messages are data for the trusted adapter, never spread into transport options.
-				request = { model: data.model, messages: data.messages, maxTokens: data.maxTokens };
+				let context:ModelRequest["context"];
+    if(data.context!==undefined){
+     const c=data.context as Record<string,unknown>;
+     if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).some(k=>k!=="systemPrompt"&&k!=="tools")||c.systemPrompt!==undefined&&(typeof c.systemPrompt!=="string"||c.systemPrompt.length>1<<20)||c.tools!==undefined&&(!Array.isArray(c.tools)||c.tools.length>256))throw new Error();
+     if(Array.isArray(c.tools)&&c.tools.some((t:any)=>!t||typeof t!=="object"||Array.isArray(t)||Object.keys(t).some(k=>!['name','description','parameters'].includes(k))||typeof t.name!=="string"||t.name.length>256||!t.name||typeof t.description!=="string"||t.description.length>65536||!t.parameters||typeof t.parameters!=="object"||Array.isArray(t.parameters)))throw new Error();
+     context={...(c.systemPrompt!==undefined?{systemPrompt:c.systemPrompt as string}:{}),...(c.tools!==undefined?{tools:c.tools as unknown[]}: {})};
+    }
+    // Messages and tool schemas are data, never provider transport options.
+				request = { model: data.model, messages: data.messages, maxTokens: data.maxTokens, ...(context?{context}:{}) };
 			} catch { fail("request"); return; }
 			pending = Buffer.alloc(0);
-			const adapter = models.get(request.model);
+			let adapter: ModelAdapter | undefined;
+			try { adapter = resolveModel ? resolveModel(request.model) : models.get(request.model); } catch { fail("model"); return; }
 			if (!adapter) { fail("model"); return; }
 			started = true;
 			finished = false;

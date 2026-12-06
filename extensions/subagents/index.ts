@@ -1,3 +1,4 @@
+import { STRICT_LEASE } from "../shared/strict-control.ts";
 import { QUESTION_KEY, questionIn, matchesQuestion, type QuestionPresentation } from "../shared/question-presentation.ts";
 import { presentationOf } from "../shared/presentation.ts";
 import { text as p, joined, textBlock, render, type Value } from "../shared/presentation.ts";
@@ -541,7 +542,7 @@ export default function (pi: ExtensionAPI) {
 		if (agent.idleTimer) clearTimeout(agent.idleTimer);
 		agent.stopping = true;
 		await agent.process.stop();
-		if (grants) removeLease(grants.agentDir, agent.grantLease.id);
+		if (grants) grants.removeLease(agent.grantLease.id);
 		const published = updateMember(agent, status);
 		if (live.get(agent.run.name) === agent) { live.delete(agent.run.name); relayedPresentations.delete(agent.run.name); }
 		return published;
@@ -688,6 +689,7 @@ export default function (pi: ExtensionAPI) {
 					[ENV_PROJECT_ROOT]: projectRoot,
 					[ENV_SESSION_ALLOW]: JSON.stringify(state.sessionAllow),
 					[ENV_AGENT_GRANT]: JSON.stringify(prepared.lease),
+                    ...(grants.strict ? {[STRICT_LEASE]:prepared.lease.id} : {}),
 					...(childMode ? { [ENV_PERMISSION_MODE]: childMode } : {}),
 				},
 				onTurnStart: () => {
@@ -750,7 +752,7 @@ export default function (pi: ExtensionAPI) {
 					}
 				},
 				onExit: (exit) => {
-					if (grants) removeLease(grants.agentDir, agent.grantLease.id);
+					if (grants) grants.removeLease(agent.grantLease.id);
 					if (agent.idleTimer) clearTimeout(agent.idleTimer);
 					try {
 						// The prompt file and its directory were created above for this agent alone.
@@ -782,10 +784,10 @@ export default function (pi: ExtensionAPI) {
 		};
 
 		try {
-			publishLease(grants.agentDir, agent.grantLease);
+			grants.publishLease(agent.grantLease);
 			recordMember(agent, "running");
 		} catch (error) {
-			removeLease(grants.agentDir, agent.grantLease.id);
+			grants.removeLease(agent.grantLease.id);
 			fs.unlinkSync(promptFile);
 			fs.rmdirSync(promptDir);
 			return fail(`Could not register agent "${run.name}": ${error instanceof Error ? error.message : String(error)}`);
@@ -1073,10 +1075,11 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.on("session_start", (event, ctx) => {
+	pi.on("session_start", async (event, ctx) => {
 		latestCtx = ctx;
 		state = enterSession(event, ctx.sessionManager);
 		grants = new AgentGrants(pi, ctx, state);
+  if(grants.strict)await grants.valid(ctx);
 		if (grants.own) state.profileSelection = { profile: grants.own.target.profile, overrides: { model: grants.own.target.model } };
 		if (grantPoll) clearInterval(grantPoll);
 		grantPoll = setInterval(refreshGrants, 500); grantPoll.unref();

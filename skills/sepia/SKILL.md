@@ -93,7 +93,11 @@ The strict public launcher resolves saved profiles, stored API/built-in OAuth
 accounts and existing grants on the host before starting a session. Credentials
 and private grant records must never be projected into the worker. GUI provider
 setup/login and grant list/revocation operate on the host. A resumed transcript
-keeps its stored host selection; live profile switching and complete subagent
-approval/delegation are not implemented in strict mode. Do not treat a worker
+keeps its last committed host selection. The GUI can change profiles between idle
+turns, with host consent for new delegated profile/account access. Nested and
+background agents, messages and codemode batches use opaque host-issued leases.
+Print CLI delegation requires existing authority or a previous project grant.
+Four concurrent delegated leases share the session OS sandbox and 2 GiB budget;
+siblings are not isolated from each other at the OS level. Do not treat a worker
 status or transcript entry as authorization. See `docs/strict-session-models.md`
 for the supported protocols, bounds and qualification limits.

@@ -3523,11 +3523,23 @@ OAuth writes on cancellation. GUI provider setup/login and grant controls operat
 on the host; worker grant-status records cannot authorize or overwrite that view.
 See docs/strict-session-models.md for the supported subset and private metadata bounds.
 
-No full release gate, default installation, interactive/desktop parity, live profile
-switching, complete strict subagent approval/delegation, paid OAuth qualification,
-continuous workspace journal or apply/conflict UI is claimed. Binding reclamation
-and explicit fork inheritance remain open. GLM review of these new binding modules
-returned quota 429 before any verdict; it is pending and is not credited as green.
+Strict live GUI selection now freezes provider admission, applies the host-selected
+profile to the idle worker and commits the stored binding atomically. Ambiguous
+failure closes the authority. Host consent and opaque delegate leases connect
+nested agents, background/mailbox turns and codemode to the same broker. The root
+and agents share the session OS boundary; sibling processes are not separate
+security principals. Final live-models-build-v7 passes types, 268 Node tests, Go product,
+the rebuilt strict public and delegation E2Es; 599 affected mutations are killed,
+5,872 anchors unique. Independent GLM review and the full wave gate remain due.
+Four concurrent delegate leases share a 2 GiB/no-swap native
+session, 256 tasks and two CPUs; Node workers receive a 256 MiB old-space limit.
+The 768 MiB predecessor was observed to OOM during actual nested startup.
+
+Qualification of this increment is recorded in docs/hardening-evidence.md. The
+full wave gate remains due. No default installation, interactive/desktop parity,
+paid OAuth qualification, continuous workspace journal or apply/conflict UI is
+claimed. Binding reclamation and explicit fork inheritance remain open. GLM source
+review is pending after quota 429; absence of a verdict is not a green review.
 R1 remains inactive/excluded: never retry/reroute its filtered review.
 The strict GUI NoModel/NoAPI transient is reproduced as an awaited availability
 refresh superseded before publication. Explicit default/restore selection now

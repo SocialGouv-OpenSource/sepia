@@ -3370,12 +3370,17 @@ authenticated controller and OS isolation. Ordinary builds refuse
 
 In the strict GUI, configure providers and login through Settings, then choose a
 saved profile when creating a session. New CLI sessions use the default profile.
-Reopening an existing session retains its original choice. Changing the profile
-of a running strict session is not available yet.
+The GUI can change profiles between idle turns; reopening keeps the last committed
+choice. Active provider work or a pending access question refuses the change.
 
-Credentials stay outside the worker. Removing/replacing an account or revoking a
-grant cancels affected provider calls. Grant controls use host decisions; enabling
-a grant again requires a fresh session admission to issue a new lease. Complete
-subagent approval/delegation in strict mode is still pending. Supported OAuth
-refresh has synthetic coverage; personal subscriptions and all provider protocols
-are not yet qualified. See [session authority](docs/strict-session-models.md).
+Credentials stay outside the worker. Subagents, nested delegation, background
+messages and codemode batches use host-issued access leases. New profile/account
+access is approved in the GUI; print CLI requires existing authority or a previous
+project approval. Revoking a grant cancels affected provider calls. Re-enabling it
+permits new leases, and never revives an old one.
+
+The strict session admits four concurrent delegated leases. Its agents share its
+OS sandbox and resource budget; they do not have separate OS isolation from one
+another. Supported OAuth refresh has synthetic coverage; personal subscriptions
+and all provider protocols are not yet qualified. See
+[session authority and limits](docs/strict-session-models.md).

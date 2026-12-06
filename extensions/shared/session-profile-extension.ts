@@ -1,3 +1,4 @@
+import { strictWorker, strictBootstrap } from "./strict-control.ts";
 import { text as p } from "./presentation.ts";
 /** Runtime bridge: one controller per session manager, custom entries for resume/fork, no process-wide classifier. */
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -40,7 +41,8 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		const manager = ctx.sessionManager;
 		disposers.get(manager)?.();
 		const shared = enterSession(event, manager);
-		const restored = event.reason === "fork" ? shared.profileState ?? stored(ctx) : stored(ctx);
+		const host = strictWorker() ? await strictBootstrap() : undefined;
+		const restored = host ? undefined : event.reason === "fork" ? shared.profileState ?? stored(ctx) : stored(ctx);
 		const profile = defaultProfile(readProfiles(getAgentDir()));
 		const controller = new ProfileSession({
 			current: () => current(ctx),
@@ -65,7 +67,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 				shared.profileState = structuredClone(state);
 				if (ctx.mode === "rpc") ctx.ui.setStatus(PROFILE_STATUS, JSON.stringify(state));
 			},
-		}, { profile: profile ?? null, overrides: {} }, restored);
+		}, host?.selection ?? { profile: profile ?? null, overrides: {} }, restored);
 		controllers.set(manager, controller);
 		shared.settleProfile = () => controller.settle();
 		disposers.set(manager, onQuestionsClosed(manager, () => { void controller.settle(); }));
@@ -110,6 +112,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 			try { selection = selectionOf(JSON.parse(args)); } catch { /* Fixed refusal, no echoed input. */ }
 			const controller = controllers.get(ctx.sessionManager);
 			if (!selection || !controller) throw new Error(tr("profiles.invalidCommand"));
+			if(strictWorker()) { const host=await strictBootstrap();if(JSON.stringify(host.selection)!==JSON.stringify(selection))throw new Error(tr("profiles.invalidCommand")); }
 			await controller.choose(selection);
 			pending(ctx.sessionManager);
 		},

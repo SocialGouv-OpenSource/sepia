@@ -30,6 +30,24 @@ export class SessionModelStore {
   });
  }
  get(project:string,file:string):SessionModelRecord|undefined{location(project,file);return this.read().find(r=>r.project===project&&r.file===file);}
+ async replace(expected:SessionModelRecord, model:string, selection:Selection):Promise<SessionModelRecord>{
+  const next=selectionOf(structuredClone(selection));if(!next||!isModelReference(model))return refused();
+  return withPiLock(this.#file,()=>{
+   const records=this.read(),index=records.findIndex(r=>r.id===expected.id);
+   if(index<0||JSON.stringify(records[index])!==JSON.stringify(expected))return refused();
+   const updated={...records[index]!,model,selection:next};records[index]=updated;
+   this.write(records);return structuredClone(updated);
+  });
+ }
+ private write(records:SessionModelRecord[]):void {
+  const encoded=JSON.stringify({version:1,records});if(Buffer.byteLength(encoded)>bytesLimit)return refused();
+  const temporary=this.#file+"."+randomUUID()+".tmp";
+  try {
+   writeFileSync(temporary,encoded,{flag:"wx",mode:0o600,flush:true});renameSync(temporary,this.#file);
+   const directory=openSync(dirname(this.#file),constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+   try{fsyncSync(directory);}finally{closeSync(directory);}
+  }finally{try{unlinkSync(temporary);}catch{}}
+ }
  async bind(project:string,file:string,initial:()=>{model:string;selection:Selection}):Promise<SessionModelRecord>{
   location(project,file);mkdirSync(dirname(this.#file),{recursive:true,mode:0o700});
   return withPiLock(this.#file,()=>{
@@ -37,13 +55,7 @@ export class SessionModelStore {
    if(records.length>=recordsLimit)return refused();
    const value=initial(),selection=selectionOf(value.selection);if(!selection||!isModelReference(value.model))return refused();
    const record={id:randomUUID(),project,file,model:value.model,selection};records.push(record);
-   const encoded=JSON.stringify({version:1,records});if(Buffer.byteLength(encoded)>bytesLimit)return refused();
-   const temporary=this.#file+"."+randomUUID()+".tmp";
-   try{
-    writeFileSync(temporary,encoded,{flag:"wx",mode:0o600,flush:true});renameSync(temporary,this.#file);
-    const directory=openSync(dirname(this.#file),constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
-    try{fsyncSync(directory);}finally{closeSync(directory);}
-   }finally{try{unlinkSync(temporary);}catch{}}
+   this.write(records);
    return structuredClone(record);
   });
  }

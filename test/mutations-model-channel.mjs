@@ -73,7 +73,7 @@ export const mutations = [
   {
     "name": "S1 model channel transport overrides",
     "file": "supervisor/model-channel.ts",
-    "find": "Object.keys(data).sort().join(\",\") !== \"maxTokens,messages,model,version\"",
+    "find": "Object.keys(data).filter(k=>k!==\"context\").sort().join(\",\") !== \"maxTokens,messages,model,version\"",
     "replace": "false",
     "expect": "model channel refuses transport overrides, unknown models and malformed envelopes before calling a provider",
     "tests": [
@@ -113,8 +113,8 @@ export const mutations = [
   {
     "name": "S1 model channel model selection",
     "file": "supervisor/model-channel.ts",
-    "find": "const adapter = models.get(request.model);",
-    "replace": "const adapter = models.values().next().value;",
+    "find": "adapter = resolveModel ? resolveModel(request.model) : models.get(request.model);",
+    "replace": "adapter = models.values().next().value;",
     "expect": "model channel refuses transport overrides, unknown models and malformed envelopes before calling a provider",
     "tests": [
       "test/model-channel.test.ts"

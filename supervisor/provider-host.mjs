@@ -20,13 +20,13 @@ async function run() {
  for await (const bytes of process.stdin) {
   size += bytes.length; if (size > (4 << 20) + 65536) throw new Error(); chunks.push(bytes);
  }
- const { authority, messages, maxTokens, requestMs } = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+ const { authority, messages, context, maxTokens, requestMs } = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
  if (!Number.isSafeInteger(requestMs) || requestMs < 10 || requestMs > 300_000) throw new Error();
  // Independent fallback gives the owner one second to enforce its own deadline.
  setTimeout(() => process.exit(1), requestMs + 1000);
  const load = implementations[authority.model.api]; if (!load || !Array.isArray(messages)) throw new Error();
  const { streamSimple } = await load();
- const stream = streamSimple(authority.model, normalizeContext({ messages }), { apiKey: authority.apiKey, headers: authority.model.headers, reasoning: authority.reasoning, maxTokens, maxRetries: 0, env: {} });
+ const stream = streamSimple(authority.model, normalizeContext({ messages, systemPrompt:context?.systemPrompt, tools:context?.tools }), { apiKey: authority.apiKey, headers: authority.model.headers, reasoning: authority.reasoning, maxTokens, maxRetries: 0, env: {} });
  let total = 0, terminal = false;
  for await (const event of stream) {
   // Provider failures can quote request headers. They never cross this pipe.

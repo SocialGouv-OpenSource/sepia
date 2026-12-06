@@ -1276,3 +1276,40 @@ new policy remains pending; the earlier GUI startup fix has separate completed
 reviews. No fresh auto-scope qualification, full release gate, install, main advance
 or push was performed. Live profile changes and complete strict delegation remain
 outside this increment; R1 stays inactive/excluded.
+
+## Live profiles and strict delegation — 6 December 2026
+
+Final `live-models-build-v7` passed types, 268 Node tests, Go product tests,
+the immutable strict build and both real-runtime E2Es: public CLI/resume/GUI
+39.533 s and strict live/delegation 20.647 s, without skips. The latter covers
+idle profile replacement and durable resume, nested agents, host consent,
+background messaging/list/stop, ultracode instructions, codemode batches,
+active provider cancellation on grant revocation and no revival after reapproval.
+Only a synthetic local HTTP provider and synthetic credentials were used.
+
+599 distinct affected mutations were killed; all 5,872 anchors are unique.
+The recursive-release regression first failed after repeated parent/child cycles:
+invalid descendants retained reservations. Recursive revocation/removal fixes it.
+The final solitary `live-models-release-green-v3` passes ten tests and all thirteen
+current live-authority mutations, including independently invalidated ancestry.
+Two preliminary lightweight probes overlapped the heavy campaign; this final
+solitary replay supplies the qualification under the one-at-a-time rule.
+
+Earlier failed attempts remain recorded: real 768 MiB OOMs led to the documented
+2 GiB/no-swap session budget (Node old space 256 MiB); native ESM and extension
+module copies previously consumed different lease-bootstrap caches. Other failures
+were stale payload/controller/read inventories, redundant mutation oracles, and
+fixture races corrected to use the supported follow-up queue. A 29/30 mutation
+control and a later control that killed its remainder before an unrelated E2E
+failure provide named kills, not whole-control green claims. Build-v5 was prepared
+but never run; build-v6 stopped on the read/parser inventories, fixed before v7.
+All 41 exact owned scope paths are now absent; no process inventory was used.
+
+Final strict binary SHA256: `a1dde02f5d1b3e70ead34127a94aa453dcb064625e722d66da262a3debc74f71`.
+Index: `.scratch/hardening/runtime-closure/live-models-evidence.json`.
+Root and delegated agents share one OS session sandbox; they are not mutually
+hostile security principals. GUI supplies new host consent; print CLI requires
+existing authority/project grants. The full wave gate, interactive/desktop and
+paid-provider qualification remain due. The earlier GLM binding-review retry
+returned quota 429, and current live-review packets are prepared, not reviewed.
+No main advance, installation or push; R1 remains inactive/excluded.

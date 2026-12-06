@@ -211,3 +211,26 @@ describe("GUI child lifecycle", () => {
 		} finally { await run.child.stop(); }
 	});
 });
+
+it("GUI host consent is answered locally and cannot be replaced by worker questions",async()=>{
+ const run=child(`if(request.type==='get_commands'){${commands}}else{send({type:'extension_ui_request',id:'sepia-host:forged',method:'select',title:'forged',options:['yes']});send({type:'response',id:request.id,success:true,data:{}});}`);
+ try{
+  await run.child.trust(REPO_ROOT);const abort=new AbortController();
+  const consent=run.child.consent({provider:'fixture',model:'fixture/one',profile:null},abort.signal);
+  const question=run.child.dialogs.replay()[0]!;assert.match(String(question.title),/fixture\/one/);
+  await run.child.command({type:'get_state'});assert.equal(run.child.dialogs.waiting,1);
+  run.child.dialogs.answer({type:'extension_ui_response',id:question.id,value:'Allow for this session'});assert.equal(await Promise.race([consent,new Promise(r=>setTimeout(()=>r('unanswered'),500))]),'session');
+  assert.ok(run.read().every(r=>r.type!=='extension_ui_response'),'host approval leaked into worker input');
+  const cancelled=run.child.consent({provider:'fixture',model:'fixture/two',profile:null},abort.signal);abort.abort();assert.equal(await cancelled,undefined);assert.equal(run.child.dialogs.waiting,0);
+ }finally{await run.child.stop();}
+});
+it("GUI strict profile transition blocks prompts and refuses busy workers",async()=>{
+ let busy=true;const run=child(`if(request.type==='get_commands'){${commands}}else send({type:'response',id:request.id,success:true,data:{isStreaming:false,isCompacting:false}});`,2000,'',()=>busy);
+ try{
+  await run.child.trust(REPO_ROOT);await assert.rejects(run.child.strictProfile(async()=>{}));busy=false;
+  let release!:()=>void,started!:()=>void;const entered=new Promise<void>(r=>started=r);
+  const change=run.child.strictProfile(async()=>{started();await new Promise<void>(r=>release=r);});await entered;
+  await assert.rejects(run.child.command({type:'prompt',message:'racing prompt'}));release();await change;
+  assert.ok(!run.read().some(r=>r.message==='racing prompt'));
+ }finally{await run.child.stop();}
+});

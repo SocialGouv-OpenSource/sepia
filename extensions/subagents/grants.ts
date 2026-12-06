@@ -1,3 +1,4 @@
+import { strictWorker, strictCall, strictParent, strictPrepare, strictBootstrap } from "../shared/strict-control.ts";
 import { text as p, joined, render } from "../shared/presentation.ts";
 /** One authorization boundary for every subagent start and each later use of its mailbox. */
 import { randomUUID } from "node:crypto";
@@ -8,7 +9,7 @@ import { isSubagent } from "../shared/env.ts";
 import type { SessionState } from "../shared/state.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { readProfiles, sameProfile, type Profile, type ThinkingLevel } from "../shared/profiles.ts";
-import { approveGrant, authorityFingerprint, ENV_AGENT_GRANT, findGrant, GrantError, GRANT_ENTRY, GRANTS_STATUS, leaseAllowed, leaseOf, listGrants, privateGrant, readLease, setGrantActive, type GrantLease, type GrantTarget, type GrantView } from "../shared/agent-grants.ts";
+import { approveGrant, authorityFingerprint, ENV_AGENT_GRANT, findGrant, GrantError, GRANT_ENTRY, GRANTS_STATUS, leaseAllowed, leaseOf, listGrants, privateGrant, readLease, setGrantActive, type GrantLease, type GrantTarget, type GrantView, publishLease, removeLease } from "../shared/agent-grants.ts";
 
 /** pi's exported resolver reads exactly these two methods (pi 1.5.2 model-resolver.js:315).
  * Adapt its registry facade instead of maintaining another fuzzy/provider resolution algorithm. */
@@ -41,6 +42,10 @@ function inheritedLease(): GrantLease | undefined {
 export interface PreparedAgent { model: string; thinking?: string; profile: Profile | null; lease: GrantLease; }
 export class AgentGrants {
  readonly agentDir = getAgentDir();
+ readonly strict = strictWorker();
+ private strictValidity = new Map<string,boolean>();
+ private checking = new Set<string>();
+ private checkedAt = new Map<string,number>();
  readonly project: string;
  readonly session: string;
  readonly own: GrantLease | undefined;
@@ -61,19 +66,24 @@ export class AgentGrants {
   if (isSubagent() && !this.own) this.revoked = true;
  }
  update(ctx: ExtensionContext): void { this.ctx = ctx; }
- view(): GrantView { return listGrants(this.agentDir, this.project, this.session); }
+ view(): GrantView { if(this.strict)return {revision:0,grants:[]};return listGrants(this.agentDir, this.project, this.session); }
  publish(): void {
-  if (isSubagent()) return;
+  if (isSubagent()||this.strict) return;
   const value = JSON.stringify(this.view());
   if (value !== this.lastView) { this.ctx.ui.setStatus(GRANTS_STATUS, value); this.lastView = value; }
  }
  /** Disk-only polling does not execute configured credential commands or refresh OAuth in the background. */
  stillGranted(lease = this.own): boolean {
   if (!lease) return !isSubagent();
+  if(this.strict){
+   if(!this.checking.has(lease.id)&&Date.now()-(this.checkedAt.get(lease.id)??0)>=5000){this.checking.add(lease.id);this.checkedAt.set(lease.id,Date.now());void strictCall("valid",{id:lease.id}).then(v=>this.strictValidity.set(lease.id,v.valid===true),()=>this.strictValidity.set(lease.id,false)).finally(()=>this.checking.delete(lease.id));}
+   return this.strictValidity.get(lease.id)===true;
+  }
   try { return leaseAllowed(this.agentDir, lease, lease.target, readProfiles(this.agentDir).profiles); } catch { return false; }
  }
  async valid(ctx = this.ctx): Promise<boolean> {
   if (this.revoked) return false;
+  if(this.strict){try{const id=strictParent();const v=await strictCall("valid",{id});if(id)this.strictValidity.set(id,v.valid===true);return v.valid===true;}catch{return false;}}
   if (!this.own) return !isSubagent();
   try {
    if (!readLease(this.agentDir, this.own.id)) return false;
@@ -93,6 +103,11 @@ export class AgentGrants {
  async prepare(options: { model?: string; profile?: string }, definition: { model?: string; profile?: string; thinking?: string }, ctx: ExtensionContext): Promise<PreparedAgent> {
   this.update(ctx);
   if (!await this.valid(ctx)) throw new GrantError("unavailable");
+  if(this.strict){
+   const request={model:options.model??definition.model,profile:options.profile??definition.profile,thinking:definition.thinking};
+   const answer=await strictPrepare(Object.fromEntries(Object.entries(request).filter(([,v])=>v!==undefined)));
+   this.strictValidity.set(answer.lease.id,true);return answer;
+  }
   const profileName = options.profile ?? definition.profile;
   const profiles = readProfiles(this.agentDir);
   const profile = profileName === undefined ? null : profiles.profiles.find((p) => p.name === profileName);
@@ -141,7 +156,10 @@ export class AgentGrants {
   }
   lease.grant = { id: grant.id, generation: grant.generation }; return lease;
  }
+ publishLease(lease:GrantLease):void {if(this.strict){if(!this.strictValidity.get(lease.id))throw new GrantError("unavailable");return;}publishLease(this.agentDir,lease);}
+ removeLease(id:string):void {if(this.strict){this.strictValidity.set(id,false);void strictCall("release",{id}).catch(()=>{});return;}removeLease(this.agentDir,id);}
  async destination(id: string): Promise<boolean> {
+  if(this.strict){try{return (await strictCall("valid",{id})).valid===true;}catch{return false;}}
   try {
    const lease = readLease(this.agentDir, id);
    if (!lease || lease.project !== this.project || lease.session !== this.session) return false;
@@ -151,6 +169,7 @@ export class AgentGrants {
   } catch { return false; }
  }
  async change(data: unknown): Promise<void> {
+  if(this.strict)throw new GrantError("unavailable");
   if (isSubagent() || typeof data !== "object" || data === null || Array.isArray(data)) throw new GrantError("invalid");
   const request = data as Record<string, unknown>;
   if (Object.keys(request).some((key) => !["id", "active", "revision"].includes(key)) || typeof request.id !== "string" || typeof request.active !== "boolean" || !Number.isSafeInteger(request.revision)) throw new GrantError("invalid");

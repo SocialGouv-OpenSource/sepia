@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import {it} from "node:test";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {createServer} from "node:http";
+import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+const sleep=(n:number)=>new Promise(resolve=>setTimeout(resolve,n));
+it('strict public GUI switches profile and delegates nested agents through host consent', {timeout:180000}, async t=>{
+ const binary=process.env.SEPIA_TEST_PUBLIC_CARRIER;
+ if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip('requires strict binary and owned cgroup');return;}
+ const root=mkdtempSync(join(tmpdir(),'sepia-strict-delegation-')),data=join(root,'data/sepia'),project=join(root,'project');
+ for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
+ writeFileSync(join(project,'seed.txt'),'strict selected workspace');
+ let phase='nested',teamStep=0,heldProvider=false,heldClosed=false;
+ let sampledBudget=false,oomKills=0;
+ const counts:Record<string,number>={},requests:any[]=[],errors:string[]=[],events:any[]=[],memory:any[]=[];
+ const group=join(process.env.SEPIA_TEST_CGROUP!,'product-'+createHash('sha256').update(project).digest('hex'));
+ const sampler=setInterval(()=>{try{sampledBudget=readFileSync(join(group,'memory.max'),'utf8').trim()==='2147483648';oomKills=Math.max(oomKills,Number(readFileSync(join(group,'memory.events'),'utf8').match(/^oom_kill (\d+)$/m)?.[1]??0));memory.push({events:readFileSync(join(group,'memory.events'),'utf8'),current:readFileSync(join(group,'memory.current'),'utf8').trim(),peak:readFileSync(join(group,'memory.peak'),'utf8').trim()});if(memory.length>12)memory.shift();}catch{}},25);t.after(()=>clearInterval(sampler));
+ const http=createServer((req,res)=>{let raw='';req.on('data',b=>raw+=b);req.on('end',()=>{try{
+  assert.equal(req.headers.authorization,'Bearer SYNTHETIC_STRICT_KEY');
+  const body=JSON.parse(raw);requests.push(body);const turn=counts[body.model]=(counts[body.model]??0)+1;
+  assert.ok(body.messages.some((m:any)=>m.role==='system'),'system context lost');
+  assert.ok(body.tools.some((x:any)=>x.function.name===(body.model==='grand'?'read':'agent')),'tool schemas lost');
+  let tool:any,text='';
+  if(phase==='revoke'&&body.model==='worker'){
+   heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
+   res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
+  }
+  if(phase==='revoke'&&body.model==='alternate'){
+   if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'revocable',task:'strict held provider',profile:'Peer',background:true}};
+   else text='strict revocation ready';
+  }else if(phase==='revoked'&&body.model==='alternate'){
+   if(++teamStep===1)tool={name:'send_message',arguments:{to:'revocable',message:'must not revive'}};
+   else text='strict revoked mailbox checked';
+  }else if(phase==='revoked'&&body.model==='worker')throw new Error('revoked delegate was revived');
+  else if(phase==='team'&&body.model==='alternate'){
+   const step=++teamStep;
+   if(step===1)tool={name:'agent',arguments:{agent:'general',name:'messenger',task:'strict mailbox wait',profile:'Peer',background:true}};
+   else if(step===2)tool={name:'send_message',arguments:{to:'messenger',message:'strict mailbox token'}};
+   else if(step===3)tool={name:'list_agents',arguments:{}};
+   else {assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/messenger/);text='strict team root ready';}
+  }else if(phase==='team'&&body.model==='worker'){
+   text=JSON.stringify(body.messages).includes('strict mailbox token')?'strict mailbox echoed':'strict mailbox waiting';
+  }else if(phase==='stop'&&body.model==='alternate'){
+   if(++teamStep===1)tool={name:'stop_agent',arguments:{name:'messenger'}};
+   else {assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/messenger.*stopped/);text='strict team stopped';}
+  }else if(phase==='batch'&&body.model==='alternate'){
+   assert.ok(JSON.stringify(body.messages).includes('Ultracode is on'),'ultracode playbook not injected');
+   if(++teamStep===1)tool={name:'codemode',arguments:{code:'return await tools.agent({tasks:[{agent:"general",name:"batchOne",task:"strict batch one",profile:"Peer"},{agent:"general",name:"batchTwo",task:"strict batch two",profile:"Peer"}]})'}};
+   else {assert.ok(JSON.stringify(body.messages).includes('strict batch one result'));assert.ok(JSON.stringify(body.messages).includes('strict batch two result'));text='strict codemode batch result';}
+  }else if(phase==='batch'&&body.model==='worker'){
+   text=JSON.stringify(body.messages).includes('strict batch one')?'strict batch one result':'strict batch two result';
+  }else if(phase==='resumed'&&body.model==='alternate')text='strict resumed profile';
+  else if(body.model==='main'){
+   const lastUser=[...body.messages].reverse().find((m:any)=>m.role==='user');const textOf=JSON.stringify(lastUser?.content);
+   if(textOf.includes('CLI child'))text='CLI child result';
+   else if(textOf.includes('CLI delegate')){
+    if(body.messages.some((m:any)=>m.role==='tool'&&JSON.stringify(m).includes('CLI child result')))text='CLI root result';
+    else tool={name:'agent',arguments:{agent:'general',name:'cliPeer',task:'CLI child',model:'fixture/main'}};
+   }else text='main before switch';
+  }
+  else if(body.model==='alternate'&&turn===1)tool={name:'agent',arguments:{agent:'general',name:'peer',task:'strict peer task',profile:'Peer'}};
+  else if(body.model==='worker'&&turn===1)tool={name:'agent',arguments:{agent:'general',name:'nested',task:'strict nested task',profile:'Grand'}};
+  else if(body.model==='grand'&&turn===1)tool={name:'read',arguments:{path:'/project/seed.txt'}};
+  else if(body.model==='grand'){assert.ok(JSON.stringify(body.messages).includes('strict selected workspace'),'nested read did not return selected file');text='strict nested result';}
+  else if(body.model==='worker'){assert.ok(JSON.stringify(body.messages).includes('strict nested result'),'peer did not receive nested result');text='strict peer result';}
+  else {assert.ok(JSON.stringify(body.messages).includes('strict peer result'),'parent did not receive child result');text='strict root result';}
+  const delta=tool?{role:'assistant',tool_calls:[{index:0,id:'call_'+body.model+'_'+turn,type:'function',function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:'assistant',content:text};
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  for(const [d,finish] of [[delta,null],[{},tool?'tool_calls':'stop']])res.write('data: '+JSON.stringify({id:'local',object:'chat.completion.chunk',created:1,model:body.model,choices:[{index:0,delta:d,finish_reason:finish}]})+'\n\n');
+  res.end('data: [DONE]\n\n');
+ }catch(error){errors.push(String(error));res.writeHead(500);res.end();}});});
+ http.listen(0,'127.0.0.1');await once(http,'listening');t.after(async()=>{http.closeAllConnections();await new Promise<void>(r=>http.close(()=>r()));});
+ const model={provider:'fixture',id:'main',name:'Fixture',api:'openai-completions',baseUrl:`http://127.0.0.1:${(http.address() as any).port}/v1`,reasoning:false,input:['text'],contextWindow:32000,maxTokens:256,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+ writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt']}],provider:{model,credential:'fixture'}}),{mode:0o600});
+ writeFileSync(join(data,'agent/auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_STRICT_KEY'}}),{mode:0o600});
+ writeFileSync(join(data,'agent/models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['main','alternate','worker','grand'].map(id=>({...model,id}))}}}));
+ const gui=spawn(binary,['self','gui'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});
+ let out='',err='';gui.stdout.on('data',b=>out+=b);gui.stderr.on('data',b=>err+=b);const closed=once(gui,'close');t.after(()=>gui.kill('SIGKILL'));
+ let address='';for(let i=0;i<1200;i++){address=out.match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??'';if(address)break;if(gui.exitCode!==null)break;await sleep(25);}assert.ok(address,err);
+ const url=new URL(address);let key='';
+ const post=async(route:string,body:any)=>{const response=await fetch(url.origin+'/api/'+route,{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json',...(key?{'X-Sepia-Key':key}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
+ key=(await post('key',{code:url.hash.slice(1)})).body.key;
+ const ids:Record<string,string>={};
+ for(const [name,id] of [['Main','main'],['Alternate','alternate'],['Peer','worker'],['Grand','grand']]){const saved=await post('profiles/save',{fields:{name,provider:'fixture',model:id,thinking:'off'}});assert.equal(saved.status,200,JSON.stringify(saved.body));ids[name!]=saved.body.id;}
+ const made=await post('new',{path:project,profileId:ids.Main});assert.equal(made.status,201,JSON.stringify(made.body)+' '+err);let thread=made.body.id;
+ const send=async(message:string)=>{const answer=await post('command',{thread,command:{type:'prompt',message,streamingBehavior:'followUp'}});assert.equal(answer.status,200,JSON.stringify(answer.body));};
+ const idle=async(expected:string)=>{for(let i=0;i<1200;i++){const state=await post('command',{thread,command:{type:'get_state'}});if(state.body.data?.isStreaming===false){const history=await post('command',{thread,command:{type:'get_messages'}});if(JSON.stringify(history.body).includes(expected))return;}if(errors.length)break;await sleep(50);}assert.fail('result missing: '+expected+' '+JSON.stringify({errors,counts,stderr:err.slice(-6000),events:events.slice(-15),memory}));};
+ await send('before switch');await idle('main before switch');
+ const changed=await post('profile',{thread,profileId:ids.Alternate});assert.equal(changed.status,200,JSON.stringify(changed.body)+' '+err);
+ const current=await post('command',{thread,command:{type:'get_state'}});assert.equal(current.body.data.model.id,'alternate');
+ const stream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});assert.equal(stream.status,200);
+ const reader=stream.body!.getReader(),decoder=new TextDecoder(),asked=new Set<string>();let questions=0;
+ const watch=(async()=>{let buffer='';for(;;){const chunk=await reader.read();if(chunk.done)return;buffer+=decoder.decode(chunk.value,{stream:true});let at;
+  while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const record=JSON.parse(line);events.push(record.type==='snapshot'?{type:record.type}:record);if(events.length>100)events.shift();if(record.type==='child_exit')errors.push('native child ended '+record.code);
+   for(const question of record.dialogs??[]){if(asked.has(question.id))continue;asked.add(question.id);assert.ok(question.id.startsWith('sepia-host:'),JSON.stringify(question));assert.match(question.title,/Agent provider access/);questions++;
+    const answer=await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value:question.options.find((x:string)=>x==='Allow for this session')}});assert.equal(answer.status,200,JSON.stringify(answer.body));
+   }
+  }
+ }})();void watch.catch(error=>errors.push(String(error)));
+ await send('delegate with strict profiles');await idle('strict root result');
+ assert.deepEqual(errors,[]);assert.equal(questions,2);assert.equal(counts.worker,2);assert.equal(counts.grand,2);
+ const grants=await post('grants/list',{thread});assert.equal(grants.body.grants.length,2);assert.ok(grants.body.grants.every((g:any)=>g.scope==='session'));
+ const sessionState=await post('command',{thread,command:{type:'get_state'}});const file=sessionState.body.data.sessionFile;
+ await reader.cancel();await watch;assert.equal((await post('end',{thread})).status,200);
+ // Reopen the actual transcript through its authenticated catalog handle.
+ const catalog=await post('sessions',{});const entries=catalog.body.groups.flatMap((g:any)=>g.sessions);
+ assert.equal(entries.length,1,JSON.stringify(catalog.body));assert.equal(typeof entries[0].handle,'string');
+ const binding=JSON.parse(readFileSync(join(data,'agent/sepia/session-model-bindings.json'),'utf8')).records[0];assert.equal(binding.model,'fixture/alternate');
+ const reopened=await post('open',{handle:entries[0].handle});assert.equal(reopened.status,201,JSON.stringify(reopened.body));thread=reopened.body.id;
+ const resumed=await post('command',{thread,command:{type:'get_state'}});assert.equal(resumed.body.data.model.id,'alternate');
+ assert.equal((await post('grants/list',{thread})).body.grants.length,2,'session grant identity changed');
+ phase='resumed';await send('resume profile');await idle('strict resumed profile');
+ phase='team';teamStep=0;await send('strict background and mailbox');await idle('strict mailbox echoed');
+ assert.ok(requests.some(r=>r.model==='worker'&&JSON.stringify(r.messages).includes('strict mailbox token')),'mailbox was not delivered to child');
+ phase='stop';teamStep=0;await send('stop strict messenger');await idle('strict team stopped');
+ // The resumed session has no old child leases. A codemode batch uses the same host grants.
+ phase='batch';teamStep=0;await send('ultracode strict batch');await idle('strict codemode batch result');
+ phase='revoke';teamStep=0;await send('start revocable delegate');await idle('strict revocation ready');
+ for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true,'background provider never started');
+ assert.equal((await post('profile',{thread,profileId:ids.Main})).status,409,'profile changed while child provider was active');
+ let view=(await post('grants/list',{thread})).body;const revoked=view.grants.find((g:any)=>g.name==='Peer');assert.ok(revoked,JSON.stringify(view));
+ const disabled=await post('grants/change',{thread,id:revoked.id,active:false,revision:view.revision});assert.equal(disabled.status,200,JSON.stringify(disabled.body));
+ for(let i=0;i<400&&!heldClosed;i++)await sleep(25);assert.equal(heldClosed,true,'revocation did not cancel active provider');
+ const workerCalls=counts.worker;view=(await post('grants/list',{thread})).body;
+ const enabled=await post('grants/change',{thread,id:revoked.id,active:true,revision:view.revision});assert.equal(enabled.status,200,JSON.stringify(enabled.body));
+ phase='revoked';teamStep=0;await send('try revoked mailbox');await idle('strict revoked mailbox checked');assert.equal(counts.worker,workerCalls);
+ assert.equal((await post('end',{thread})).status,200);
+ const slot=join(data,'sandbox-v1/slots',createHash('sha256').update(project).digest('hex'),'data');assert.ok(readdirSync(slot).length>=1);
+ assert.doesNotMatch(out+err,/SYNTHETIC_STRICT_KEY/);
+ gui.kill('SIGTERM');await closed;
+ const cli=spawn(binary,['--mode','json','-p','--','CLI delegate'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});
+ let cliOut='',cliErr='';cli.stdout.on('data',b=>cliOut+=b);cli.stderr.on('data',b=>cliErr+=b);const kill=setTimeout(()=>cli.kill('SIGKILL'),30000);t.after(()=>cli.kill('SIGKILL'));
+ try{assert.equal((await once(cli,'close'))[0],0,cliErr);assert.ok(cliOut.includes('CLI root result'),'CLI delegation failed: '+cliOut.slice(-2000));assert.doesNotMatch(cliOut+cliErr,/SYNTHETIC_STRICT_KEY/);}finally{clearTimeout(kill);}
+ assert.deepEqual(errors,[]);assert.equal(sampledBudget,true,'strict session budget not observed');assert.equal(oomKills,0,'strict delegation exhausted the session memory budget');
+});

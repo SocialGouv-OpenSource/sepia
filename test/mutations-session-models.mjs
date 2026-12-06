@@ -432,8 +432,8 @@ export const mutations = [
   {
     "name": "S1 session models grants session path",
     "file": "supervisor/session-controller.ts",
-    "find": "owned.paths.arguments([\"--session-dir\",owned.paths.sessions,\"--session\",file]);",
-    "replace": "",
+    "find": "owned.paths.arguments([\"--session-dir\",owned.paths.sessions,\"--session\",file]);\n  return owned.grants",
+    "replace": "return owned.grants",
     "expect": "async controller binds the captured session",
     "tests": [
       "test/session-controller.test.ts"

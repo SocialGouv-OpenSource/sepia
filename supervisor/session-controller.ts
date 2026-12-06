@@ -1,3 +1,4 @@
+import type { LiveModels, Consent } from "./live-models.ts";
 import { GuiError } from "../gui/protocol.ts";
 /** Explicit host authority for provisioned projects. Neither environment values
  * nor HTTP fields construct this catalog or choose a native executable. */
@@ -17,22 +18,22 @@ export type NativeRequest = {
  Selection: string[]; Settings: string; Models:string; Profiles?:string; LimitMS:number;
 };
 export type SessionContext = { session:string; selection?:Selection };
-export type SessionAuthority = { request: NativeRequest; prepare?: (context:SessionContext)=>Promise<void>; grants?: (file:string,change?:{id:string;active:boolean;revision:number})=>Promise<GrantView>; broker: (context: SessionContext) => { directory:string; models:ModelLease; configuration?:{settings:string;broker:string;profiles?:string} } };
+export type SessionAuthority = { request: NativeRequest; prepare?: (context:SessionContext)=>Promise<void>; live?: (file:string)=>LiveModels; grants?: (file:string,change?:{id:string;active:boolean;revision:number})=>Promise<GrantView>; broker: (context: SessionContext) => { directory:string; models:ModelLease; configuration?:{settings:string;broker:string;profiles?:string} } };
 const refused = ():never => { throw new Error("SEPIA_CONTROLLER_REFUSED"); };
 const pathOK = (name:string):boolean => typeof name==="string" && isAbsolute(name) && normalize(name)===name && name!=="/" && !/[\x00-\x1f\x7f]/.test(name);
 const prepared = new WeakSet<SessionController>();
 
 export class SessionController {
  readonly #program:string;
- readonly #projects:ReadonlyMap<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"]}>;
- private constructor(program:string,projects:Map<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"]}>){this.#program=program;this.#projects=projects;prepared.add(this);Object.freeze(this);}
+ readonly #projects:ReadonlyMap<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"];live?:SessionAuthority["live"]}>;
+ private constructor(program:string,projects:Map<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"];live?:SessionAuthority["live"]}>){this.#program=program;this.#projects=projects;prepared.add(this);Object.freeze(this);}
  static async prepare(program:string,authorities:readonly SessionAuthority[]):Promise<SessionController>{
   if(!pathOK(program)||!Array.isArray(authorities)||authorities.length<1||authorities.length>64)return refused();
-  const projects=new Map<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"]}>();
+  const projects=new Map<string,{request:NativeRequest;paths:SessionPaths;broker:SessionAuthority["broker"];prepare?:SessionAuthority["prepare"];grants?:SessionAuthority["grants"];live?:SessionAuthority["live"]}>();
   const slots=new Set<string>();
   // Copy every authority before the first await. Subsequent caller mutation must
   // not change a prepared project's namespace, policy, selected files or models.
-  const inputs=authorities.map(a=>({request:JSON.parse(JSON.stringify(a.request)) as NativeRequest,broker:a.broker,prepare:a.prepare,grants:a.grants}));
+  const inputs=authorities.map(a=>({request:JSON.parse(JSON.stringify(a.request)) as NativeRequest,broker:a.broker,prepare:a.prepare,grants:a.grants,live:a.live}));
   for(const a of inputs){const r=a.request;
    if(r.Version!==1||!pathOK(r.Project)||!pathOK(r.Vault)||!/^[-_A-Za-z0-9]{16,64}$/.test(r.ID)||typeof a.broker!=="function"||projects.has(r.Project)||slots.has(r.Vault+"/"+r.ID))return refused();
    const paths=new SessionPaths(join(r.Vault,"slots",r.ID,"data"),r.Project);
@@ -61,6 +62,10 @@ export class SessionController {
   return owned.grants(file,change===undefined?undefined:{...change});
  }
 
+ live(project:string,file:string):LiveModels {
+  const owned=this.#projects.get(project);if(!owned?.live)return refused();
+  owned.paths.arguments(["--session-dir",owned.paths.sessions,"--session",file]);return owned.live(file);
+ }
  async open(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr"="en",selection?:Selection):Promise<ReturnType<Launch>> {
   const owned=this.#projects.get(project);if(!owned)return refused();
   const capturedWords=[...words],capturedSession=[...session],capturedSelection=selection===undefined?undefined:structuredClone(selection);

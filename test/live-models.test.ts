@@ -1,0 +1,123 @@
+import "./fixtures/own-agent-directory.ts";
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { mkdtempSync,mkdirSync,writeFileSync } from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import { ProductModels } from "../supervisor/product-models.ts";
+import { LiveModels, CONTROL_MODEL } from "../supervisor/live-models.ts";
+import {setGrantActive,listGrants} from "../extensions/shared/agent-grants.ts";
+const model={provider:"fixture",id:"one",name:"One",api:"openai-completions" as const,baseUrl:"https://synthetic.invalid/v1",reasoning:false,input:["text" as const],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+async function fixture(){
+ const agent=mkdtempSync(join(tmpdir(),'sepia-live-')),project=join(agent,'project'),file=join(agent,'one.jsonl');mkdirSync(join(agent,'sepia'));
+ writeFileSync(join(agent,'auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC'}}));
+ writeFileSync(join(agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['one','two','three'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
+ const profile={id:'pr_'+'A'.repeat(22),name:'Other',provider:'fixture',model:'two',thinking:'low' as const,classifier:null};
+ writeFileSync(join(agent,'sepia/profiles.json'),JSON.stringify({version:1,default:null,profiles:[]}));
+ const calls:string[]=[];const product=new ProductModels({agent,fallback:model,credential:'fixture',native:{program:'/fixed',cgroup:'/sys/fs/cgroup/own'},adapter:()=>request=>{calls.push(request.model);return {settled:Promise.resolve(),events:(async function*(){yield {answer:true};})()};}});
+ const policy=await product.prepare(project,file),live=new LiveModels(product,policy);
+ const invoke=async(name:string)=>{const a=live.resolve(name);assert.ok(a);const op=a({model:name,maxTokens:10,messages:[]},AbortSignal.timeout(1000));for await(const _ of op.events){}await op.settled;};
+ const control=async(action:string,data:Record<string,unknown>={},parent:string|null=null)=>{
+  const op=live.resolve(CONTROL_MODEL)!({model:CONTROL_MODEL,maxTokens:1,messages:[{action,parent,...data}]},AbortSignal.timeout(1000));let answer:any;for await(const e of op.events)answer=e;await op.settled;return answer;
+ };
+ return {agent,project,file,profile,calls,product,policy,live,invoke,control};
+}
+it('strict live profile commits only after worker application and resumes the host choice',async()=>{
+ const f=await fixture();try{
+  assert.equal(f.live.resolve('fixture/two'),undefined);
+  await f.live.change({profile:null,overrides:{model:'fixture/two'}},async selection=>{
+   assert.equal(selection.overrides.model,'fixture/two');assert.equal(f.live.resolve('fixture/one'),undefined);
+   assert.equal((await f.control('bootstrap')).selection.overrides.model,'fixture/two');
+  });
+  assert.equal(f.live.resolve('fixture/one'),undefined);await f.invoke('fixture/two');
+  assert.throws(()=>f.policy.models.get('fixture/one')!({model:'fixture/one',messages:[],maxTokens:1},AbortSignal.timeout(1000)));
+  const reopened=await f.product.prepare(f.project,f.file);assert.equal(reopened.primary,'fixture/two');reopened.revoke();
+ }finally{f.live.revoke();}
+});
+it('strict live profile failure revokes admission without changing its durable selection',async()=>{
+ const f=await fixture();await assert.rejects(f.live.change({profile:null,overrides:{model:'fixture/two'}},async()=>{throw new Error('lost worker');}));
+ assert.equal(f.live.resolve('fixture/one'),undefined);const reopened=await f.product.prepare(f.project,f.file);assert.equal(reopened.primary,'fixture/one');reopened.revoke();
+});
+it('strict delegation binds opaque leases, nesting and release without exposing account fingerprints',async()=>{
+ const f=await fixture();try{
+  const answer=await f.control('prepare',{request:{model:'fixture/two'}});
+  assert.equal(answer.lease.target.authority,'0'.repeat(64));assert.equal(answer.lease.baseline,'0'.repeat(64));
+  assert.equal(f.live.resolve('fixture/two'),undefined);await f.invoke('lease:'+answer.lease.id+':fixture/two');
+  const nested=await f.control('prepare',{request:{model:'fixture/three'}},answer.lease.id);await f.invoke('lease:'+nested.lease.id+':fixture/three');
+  assert.equal((await f.control('valid',{id:'forged'})).valid,false);
+  await assert.rejects(f.control('release',{id:answer.lease.id},'forged'));await f.invoke('lease:'+answer.lease.id+':fixture/two');
+  await f.control('release',{id:answer.lease.id});assert.equal(f.live.resolve('lease:'+answer.lease.id+':fixture/two'),undefined);assert.equal(f.live.resolve('lease:'+nested.lease.id+':fixture/three'),undefined);
+ }finally{f.live.revoke();}
+});
+it('strict named profile requires host consent and old leases never revive after grant changes',async()=>{
+ const f=await fixture();writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[f.profile]}));
+ try{
+  await assert.rejects(f.control('prepare',{request:{profile:'Other'}}));let asks=0;
+  f.live.consent(async target=>{asks++;assert.equal(target.model,'fixture/two');assert.equal('authority' in target,false);return 'session';});
+  const answer=await f.control('prepare',{request:{profile:'Other'}});assert.equal(asks,1);await f.invoke('lease:'+answer.lease.id+':fixture/two');
+  let view=listGrants(f.agent,f.project,f.policy.identity);const id=view.grants[0]!.id;
+  await setGrantActive(f.agent,f.project,f.policy.identity,id,false,view.revision);assert.equal(f.live.resolve('lease:'+answer.lease.id+':fixture/two'),undefined);
+  view=listGrants(f.agent,f.project,f.policy.identity);await setGrantActive(f.agent,f.project,f.policy.identity,id,true,view.revision);assert.equal(f.live.resolve('lease:'+answer.lease.id+':fixture/two'),undefined);
+ }finally{f.live.revoke();}
+});
+it('strict live control refuses forged approvals and invalid parents before granting anything',async()=>{
+ const f=await fixture();try{
+  for(const [action,data] of [['approve',{scope:'project'}],['profile',{request:{model:'fixture/two'}}],['prepare',{request:{model:'fixture/two',authority:'forged'}}]] as const)await assert.rejects(f.control(action,data));
+  await assert.rejects(f.control('prepare',{request:{model:'fixture/two'}},'forged'));
+  assert.deepEqual(listGrants(f.agent,f.project,f.policy.identity).grants,[]);
+  writeFileSync(join(f.agent,'auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_CHANGED'}}));
+  await assert.rejects(f.control('prepare',{request:{model:'fixture/two'}}));
+ }finally{f.live.revoke();}
+});
+it('strict live pending consent is bounded and rechecked after cancellation or profile edits',async()=>{
+ const f=await fixture();writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[f.profile]}));
+ let answer!:(v:'session')=>void,entered!:()=>void;const ready=new Promise<void>(r=>entered=r);
+ f.live.consent(async()=>{entered();return new Promise(r=>answer=r);});
+ const pending=f.control('prepare',{request:{profile:'Other'}});void pending.catch(()=>{});await ready;
+ await assert.rejects(f.live.change({profile:null,overrides:{model:'fixture/three'}},async()=>{}));
+ writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[{...f.profile,model:'three'}]}));answer('session');await assert.rejects(pending);
+ assert.deepEqual(listGrants(f.agent,f.project,f.policy.identity).grants,[]);f.live.revoke();
+});
+it('strict live provider-wide and thinking-only choices retain the effective model',async()=>{
+ const f=await fixture();try{
+  await f.live.change({profile:null,overrides:{model:'fixture/three'}},async()=>{});
+  await f.live.change({profile:null,overrides:{thinking:'high'}},async selection=>assert.equal(selection.overrides.model,'fixture/three'));
+  assert.ok(f.live.resolve('fixture/three'));assert.equal(f.live.resolve('fixture/one'),undefined);
+ }finally{f.live.revoke();}
+});
+it('strict delegation coalesces consent and caps concurrent leases',async()=>{
+ const f=await fixture();writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[f.profile]}));
+ let asks=0;
+ f.live.consent(async()=>{asks++;await new Promise(r=>setTimeout(r,20));return 'session';});
+ const first=f.control('prepare',{request:{profile:'Other'}}),second=f.control('prepare',{request:{profile:'Other'}});
+ try{
+  const results=await Promise.all([first,second]);assert.equal(asks,1);assert.notEqual(results[0].lease.id,results[1].lease.id);
+  await f.control('prepare',{request:{model:'fixture/one'}});await f.control('prepare',{request:{model:'fixture/one'}});
+  await assert.rejects(f.control('prepare',{request:{model:'fixture/one'}}));
+  await f.control('release',{id:results[0].lease.id});assert.ok((await f.control('prepare',{request:{model:'fixture/one'}})).lease.id);
+ }finally{f.live.revoke();}
+});
+it('strict parent release reclaims descendant leases before the next delegation',async()=>{
+ const f=await fixture();try{
+  for(let i=0;i<6;i++){
+   const parent=await f.control('prepare',{request:{model:'fixture/one'}});
+   const child=await f.control('prepare',{request:{model:'fixture/one'}},parent.lease.id);
+   await f.control('release',{id:parent.lease.id});
+   assert.equal((await f.control('valid',{id:child.lease.id})).valid,false);
+   assert.equal(f.live.resolve('lease:'+child.lease.id+':fixture/one'),undefined);
+  }
+ }finally{f.live.revoke();}
+});
+it('strict child authority follows a revoked parent with an independently valid target',async()=>{
+ const f=await fixture();writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[f.profile]}));
+ try{
+  f.live.consent(async()=> 'session');
+  const parent=await f.control('prepare',{request:{profile:'Other'}});
+  const child=await f.control('prepare',{request:{model:'fixture/one'}},parent.lease.id);
+  await f.invoke('lease:'+child.lease.id+':fixture/one');
+  const view=listGrants(f.agent,f.project,f.policy.identity);
+  await setGrantActive(f.agent,f.project,f.policy.identity,view.grants[0]!.id,false,view.revision);
+  assert.equal((await f.control('valid',{id:child.lease.id})).valid,false);
+  assert.equal(f.live.resolve('lease:'+child.lease.id+':fixture/one'),undefined);
+ }finally{f.live.revoke();}
+});

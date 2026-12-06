@@ -372,3 +372,18 @@ it("model channel frame budget counts the complete encoded wire envelope",{timeo
  assert.equal(Buffer.byteLength(out.split("\n")[0]+"\n"),cap);assert.match(out,/"type":"end"/);
  const large=await fixture(t,async function*(){yield value+"x";},{frameBytes:cap});assert.match(await large.exchange(request()),/"code":"response"/);
 });
+
+it("model channel preserves tool context but refuses provider options in that context",async t=>{
+ const seen:unknown[]=[];const f=await fixture(t,async function*(input){seen.push(input.context);yield 'ok';});
+ const context={systemPrompt:'system text',tools:[{name:'agent',description:'delegate',parameters:{type:'object',properties:{}}}]};
+ assert.match(await f.exchange(request({context})),/"type":"end"/);assert.deepEqual(seen,[context]);
+ for(const c of [{url:'https://elsewhere.invalid'},{headers:{authorization:'SYNTHETIC'}},{tools:[{...context.tools[0],handler:'code'}]},{tools:[{name:'agent',description:'x',parameters:[]}]},{systemPrompt:5}])assert.match(await f.exchange(request({context:c})),/"type":"error"/);
+ assert.equal(seen.length,1);
+});
+it("model channel uses the current host dispatcher instead of stale catalog authority",async t=>{
+ let enabled=true,calls=0;
+ const adapter:ModelAdapter=()=>{calls++;return {events:(async function*(){yield 'ok';})(),settled:Promise.resolve()};};
+ const f=await fixture(t,immediate,{resolveModel:name=>enabled&&name==='fixture/main'?adapter:undefined});
+ assert.match(await f.exchange(request()),/"type":"end"/);enabled=false;
+ assert.match(await f.exchange(request()),/"code":"model"/);assert.equal(calls,1);
+});

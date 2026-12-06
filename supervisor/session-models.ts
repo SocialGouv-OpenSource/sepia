@@ -99,6 +99,7 @@ export function sessionModels(options: {
   });
  }
  return {
+  valid:()=>!revoked&&choices.slice(0,privileged).every(c=>c.auth.live()&&(!c.live||c.live())),
   configuration, models: adapters as ReadonlyMap<string, ModelAdapter>, maxTokens: Math.max(...choices.map(c => c.model.maxTokens)),
   revoke: () => { if (revoked) return; revoked = true; for (const controller of active) controller.abort(); },
  };

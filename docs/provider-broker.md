@@ -2,14 +2,14 @@
 
 The broker now has an adapter to the pinned provider SDK, a public worker catalog
 and a worker extension using the scoped model socket. These components are
-packaged explicitly. The production dispatcher is still closed; the native CLI/
-GUI capsule fixture is the qualified integration surface. R1 is unchanged.
+packaged explicitly. The public strict CLI/GUI dispatcher selects host authority and routes root and
+delegated requests through the same bounded model socket. R1 is unchanged.
 
 ## Authority and process ownership
 
 `providerAdapter` snapshots one trusted model/endpoint, a resolved API key and an
 optional host reasoning preset. Requests contain only an admitted model reference,
-messages and a bounded token count. They cannot choose credentials, headers,
+messages, a bounded system prompt/tool-schema context and a bounded token count. They cannot choose credentials, headers,
 endpoints, executable code, transport environment or SDK options. The owner must
 obtain this authority from its approved configuration; this factory reads no
 credential store and performs no OAuth refresh or shell expansion.

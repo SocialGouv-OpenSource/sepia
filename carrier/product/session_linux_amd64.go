@@ -52,7 +52,7 @@ func Run(ctx context.Context, spec Spec) (result error) {
 	}
 	spec.Args = append([]string{}, spec.Args...)
 	spec.Selection = append([]string{}, spec.Selection...)
-	budget, err := resource.New(spec.Parent, "product-"+spec.ID, resource.Limits{MemoryBytes: 768 << 20, Pids: 256, CPUQuotaMicros: 200000})
+	budget, err := resource.New(spec.Parent, "product-"+spec.ID, resource.Limits{MemoryBytes: 2 << 30, Pids: 256, CPUQuotaMicros: 200000})
 	if err != nil {
 		if budget != nil {
 			err = errors.Join(err, budget.Close())
@@ -107,7 +107,7 @@ func Run(ctx context.Context, spec Spec) (result error) {
 		return err
 	}
 	defer workspace.Close()
-	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--ro-bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", spec.Language, "--setenv", "SEPIA_SESSION_STORAGE", "broker", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
+	args := []string{"--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup", "--disable-userns", "--assert-userns-disabled", "--cap-drop", "ALL", "--new-session", "--die-with-parent", "--clearenv", "--ro-bind", "/mnt", "/", "--proc", "/proc", "--dev", "/dev", "--size", "33554432", "--tmpfs", "/tmp", "--size", "16777216", "--tmpfs", "/agent", "--ro-bind-fd", "3", "/session", "--seccomp", "4", "--ro-bind-data", "5", "/agent/settings.json", "--bind-fd", "6", "/project", "--ro-bind-fd", "7", "/run", "--setenv", "HOME", "/home/worker", "--setenv", "TMPDIR", "/tmp", "--setenv", "PATH", "/opt/sepia/bin:/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8", "--setenv", "PI_OFFLINE", "1", "--setenv", "NODE_OPTIONS", "--max-old-space-size=256", "--setenv", "PI_CODING_AGENT_DIR", "/agent", "--setenv", "SEPIA_LANGUAGE", spec.Language, "--setenv", "SEPIA_SESSION_STORAGE", "broker", "--chdir", "/project", "--", "/opt/sepia/node", "/opt/sepia/pkg/bin/pi"}
 	files := []*os.File{data, filter, spec.Settings, workspace, spec.Broker}
 	if config := spec.BrokerConfig; config != nil {
 		files = append(files, config)

@@ -703,7 +703,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			acting.add(answering);
 			answered = () => { acting.delete(answering); settle(); };
 			if (!object(data)) throw new GuiError(400, "request.object");
-   if (options.controller && (route === "/api/profile" || route === "/api/sessions/measure" || route === "/api/sessions/delete")) throw new GuiError(409,"sandbox.operation");
+   if (options.controller && (route === "/api/sessions/measure" || route === "/api/sessions/delete")) throw new GuiError(409,"sandbox.operation");
 			// Only a command that carries images takes their room: body() gave it to /api/command alone.
 			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "request.tooLarge");
 			if (route === "/api/key") {
@@ -1000,6 +1000,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				} }); } catch (error) { preparedLaunch?.models?.revoke();pending.delete(thread); thread.lock.release(); refused();const detail=sessionDiagnostic(error);if(detail)throw new GuiError(detail.status,detail.code);throw error; }
 				try {
 					await thread.child.trust(options.controller ? "/opt/sepia/pkg" : options.packageRoot ?? PACKAGE_ROOT);
+     if(options.controller)options.controller.live(thread.folder.path,thread.file).consent(thread.child.consent);
 					if (initialProfile !== undefined) {
 						await thread.child.applyProfile(() => initialProfile);
 						if (thread.state.profile()?.ready !== true || thread.state.profile()?.problem !== null) throw new GuiError(409, "profiles.unavailable");
@@ -1061,12 +1062,17 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/profile") {
 				if (Object.keys(data).some((key) => !["thread", "profileId", "override"].includes(key)) || (Object.hasOwn(data, "profileId") === Object.hasOwn(data, "override"))) throw new GuiError(400, "profiles.invalid");
 				const selection = Object.hasOwn(data, "profileId") ? profiles.selection(data.profileId) : undefined;
-				await thread.child.applyProfile(() => {
+				const chosen = () => {
 					if (selection) return selection;
 					const state = thread.state.profile();
 					if (!state) throw new GuiError(409, "profiles.unavailable");
 					return profiles.override(data.override, state.pending ?? state.selection);
-				});
+				};
+    if(options.controller){
+     const live=options.controller.live(thread.folder.path,thread.file);
+     try{await thread.child.strictProfile(apply=>live.change(chosen(),apply));}
+     catch(error){if(live.closed)await thread.child.stop();if(!(error instanceof GuiError))throw new GuiError(409,"profiles.unavailable");throw error;}
+    }else await thread.child.applyProfile(chosen);
 				refresh(thread, () => noticed(thread));
 				json(response, 200, { profile: thread.state.profile() ?? null }); return;
 			}

@@ -391,7 +391,11 @@ describe("a start in a project that holds what cannot be read", () => {
 		assert.ok(sources.includes("scripts/apply.ts"));
 		assert.ok(sources.includes("gui/server.ts"));
 		assert.ok(sources.includes("supervisor/model-channel.ts"));
-		assert.deepEqual(readers, ["extensions/shared/regular-file.ts"]);
+		// These host-only exceptions do not open pi configuration: public-start consumes
+		// authenticated bootstrap fd3; the binding store opens only its directory for fsync.
+		assert.deepEqual(readers, ["extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts"]);
+		assert.match(readFileSync(path.join(root, "supervisor/public-start.ts"), "utf8"), /createReadStream\("",\{fd:3,autoClose:true\}\)/);
+		assert.match(readFileSync(path.join(root, "supervisor/session-model-store.ts"), "utf8"), /openSync\(dirname\(this\.#file\),constants\.O_RDONLY\|constants\.O_DIRECTORY\|constants\.O_NOFOLLOW\)/);
 	});
 
 	it("is read by a launcher of bin/ through a descriptor of its own, no further than a bound it says: a launcher runs before any module of this package is there to read for it", () => {
@@ -435,6 +439,7 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/question-presentation.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/shared/session-profile-extension.ts": 1,
+			"extensions/shared/strict-control.ts": 1, // bounded broker frames, never file input
 			"extensions/subagents/grants.ts": 1,
 			"extensions/subagents/index.ts": 1,
 			"extensions/subagents/runner.ts": 1,

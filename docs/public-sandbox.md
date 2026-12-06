@@ -76,8 +76,8 @@ exits. No persistent service is installed and no root authentication is needed.
 An unavailable manager, incompatible namespace, missing controller or failed budget
 check refuses startup. There is no fallback to unsandboxed operation. An explicit
 absolute path to an already delegated cgroup v2 parent remains supported for managed
-or nested environments. Native per-worker admission still enforces 768 MiB, 256
-tasks and two CPUs; the automatic scope additionally bounds their aggregate work.
+or nested environments. Native per-worker admission enforces 2 GiB, no swap, 256
+tasks and two CPUs, with a 256 MiB Node old-space limit; the automatic scope additionally bounds their aggregate work.
 
 The version-1 object has exactly the four top-level keys shown above; extra keys
 are refused. `SEPIA_SANDBOX` is reserved: only `required` is accepted when present,

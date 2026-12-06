@@ -42,7 +42,7 @@ export function providerAdapter(authority: ProviderAuthority, limits = { request
  const name = given.model.provider + "/" + given.model.id;
  return (request, signal) => {
   if (signal.aborted || request.model !== name || !Number.isSafeInteger(request.maxTokens) || request.maxTokens < 1 || request.maxTokens > given.model.maxTokens) throw failure();
-  const body = JSON.stringify({ authority: given, messages: request.messages, maxTokens: request.maxTokens, requestMs });
+  const body = JSON.stringify({ authority: given, messages: request.messages, context:request.context, maxTokens: request.maxTokens, requestMs });
   if (Buffer.byteLength(body) > requestBytes + 65536) throw failure();
   const child = owner ? spawnNativeSession(owner.program,Buffer.from(JSON.stringify({Version:1,Operation:"provider",Cgroup:owner.cgroup,LimitMS:requestMs}))) : spawn(process.execPath, ["--max-old-space-size=256", fileURLToPath(new URL("./provider-host.mjs", import.meta.url))], { cwd: "/", env: {}, stdio: ["pipe", "pipe", "ignore", "pipe"] });
   const life = child.stdio[owner?4:3] as Duplex;

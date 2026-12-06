@@ -3,11 +3,11 @@ import { basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { Profiles } from "../gui/profiles.ts";
-import { GrantError, authorityFingerprint, listGrants, privateGrant, setGrantActive, type GrantLease } from "../extensions/shared/agent-grants.ts";
+import { GrantError, authorityFingerprint, listGrants, privateGrant, setGrantActive, type GrantLease, type GrantTarget, approveGrant, findGrant, leaseAllowed } from "../extensions/shared/agent-grants.ts";
 import { namedClassifier, selectionOf, type Selection } from "../extensions/shared/session-profile.ts";
 import { readProfiles, sameProfile } from "../extensions/shared/profiles.ts";
 import { SessionCatalog } from "./session-catalog.ts";
-import { SessionModelStore } from "./session-model-store.ts";
+import { SessionModelStore, type SessionModelRecord } from "./session-model-store.ts";
 import { sessionModels, resolvedModelAuth, type SessionModelChoice } from "./session-models.ts";
 import type { ProviderAuthority } from "./provider-process.ts";
 import type { ModelAdapter } from "./model-channel.ts";
@@ -36,6 +36,10 @@ export class ProductModels {
    catalog.resolve(model);
    return {model,selection};
   });
+  return this.policy(record,catalog);
+ }
+ private policy(record:SessionModelRecord,catalog:SessionCatalog) {
+  const project=record.project;
   const primary:SessionModelChoice={...catalog.resolve(record.model),profile:record.selection.profile,thinking:record.selection.overrides.thinking??record.selection.profile?.thinking??undefined};
   const classifierRef=namedClassifier(record.selection);
   const classifier=classifierRef&&classifierRef!==record.model?{...catalog.resolve(classifierRef),profile:null}:undefined;
@@ -53,7 +57,57 @@ export class ProductModels {
   // Public immutable metadata only. Account fingerprints, grants and leases stay on the host.
   const profiles=record.selection.profile?[record.selection.profile]:[];
   const configuration={...policy.configuration,profiles:JSON.stringify({version:1,default:record.selection.profile?.id??null,profiles})};
-  return {...policy,configuration,selection:structuredClone(record.selection),identity:record.id};
+  return {...policy,configuration,selection:structuredClone(record.selection),identity:record.id,record,primary:record.model,classifier:classifierRef};
+ }
+ async candidate(record:SessionModelRecord,selection:Selection) {
+  const captured=selectionOf(structuredClone(selection));if(!captured)return refused();
+  if(captured.profile&&!sameProfile(readProfiles(this.#agent).profiles.find(p=>p.id===captured.profile!.id),captured.profile))return refused();
+  const catalog=this.catalog(),provider=captured.profile?.provider??record.model.slice(0,record.model.indexOf("/"));
+  const model=captured.overrides.model??(captured.profile?.model?provider+"/"+captured.profile.model:record.model.startsWith(provider+"/")?record.model:provider+"/"+catalog.first(provider));
+  if(!captured.profile?.model)captured.overrides.model=model;
+  const next={...record,selection:captured,model};
+  return this.policy(next,catalog);
+ }
+ commit(expected:SessionModelRecord,next:SessionModelRecord){return this.#store.replace(expected,next.model,next.selection);}
+ publicProfiles(){return readProfiles(this.#agent).profiles;}
+ async target(reference:string,profile:GrantTarget["profile"]):Promise<GrantTarget> {
+  const resolved=this.catalog().resolve(reference);
+  if(profile&&(profile.provider!==resolved.model.provider||profile.model!==null&&profile.model!==resolved.model.id||!sameProfile(this.publicProfiles().find(p=>p.id===profile.id),profile)))return refused();
+  try {
+   const auth=resolvedModelAuth(resolved.model,await resolved.auth.resolve(AbortSignal.timeout(10000)),resolved.configuredHeaders);
+   if(!resolved.live())return refused();
+   return {model:reference,provider:resolved.model.provider,profile:structuredClone(profile),authority:authorityFingerprint(resolved.model.provider,resolved.model.baseUrl,{ok:true,...auth},resolved.model.headers)};
+  }finally{await resolved.auth.settled();}
+ }
+ async delegate(record:SessionModelRecord,parent:GrantLease|undefined,request:{model?:string;profile?:string;thinking?:string},approve:(target:GrantTarget)=>Promise<"session"|"project"|undefined>) {
+  const profiles=this.publicProfiles();
+  const profile=request.profile===undefined?null:profiles.find(p=>p.name===request.profile);
+  if(profile===undefined)return refused();
+  const catalog=this.catalog();
+  const reference=request.model??(profile?profile.provider+"/"+(profile.model??catalog.first(profile.provider)):parent?.target.model??record.model);
+  const selected=catalog.resolve(reference),target=await this.target(reference,profile);
+  const baseline=parent?.baseline??(await this.target(record.model,null)).authority;
+  if(parent&&!leaseAllowed(this.#agent,parent,await this.target(parent.target.model,parent.target.profile),profiles))return refused();
+  let grant=findGrant(this.#agent,record.project,record.id,target);
+  if((target.profile!==null||target.authority!==baseline)&&!grant){
+   const scope=await approve(target);if(!scope)return refused();
+   const actual=await this.target(reference,profile);
+   if(JSON.stringify(actual)!==JSON.stringify(target)||parent&&!leaseAllowed(this.#agent,parent,await this.target(parent.target.model,parent.target.profile),this.publicProfiles()))return refused();
+   grant=await approveGrant(this.#agent,record.project,record.id,target,scope);
+  }
+  const lease:GrantLease={id:randomUUID(),version:1,project:record.project,session:record.id,baseline,target,grant:grant?{id:grant.id,generation:grant.generation}:null};
+  if(!leaseAllowed(this.#agent,lease,target,this.publicProfiles()))return refused();
+  const root={...catalog.resolve(record.model),profile:record.selection.profile};
+  // The target may equal the primary: use a distinct policy with a placeholder
+  // primary and read only its delegated adapter, preserving the grant checks.
+  const sentinel={...root,model:{...root.model,id:"__strict_control_root__"}};
+  const thinking=profile?.thinking??request.thinking;
+  if(thinking!==undefined&&!['off','minimal','low','medium','high','xhigh'].includes(thinking))return refused();
+  const classifierRef=namedClassifier({profile,overrides:{}});
+  const classifier=classifierRef&&classifierRef!==reference?{...catalog.resolve(classifierRef),profile:null}:undefined;
+  const policy=sessionModels({agent:this.#agent,project:record.project,session:record.id,primary:sentinel,classifier,classifierRef:classifierRef??undefined,delegates:[{...selected,profile,grant:lease,thinking:thinking as any}],native:this.#native,adapter:this.#adapter});
+  return {lease,policy,classifier:classifierRef,models:JSON.parse(policy.configuration.broker).models.filter((m:any)=>m.id!=="__strict_control_root__"),model:JSON.parse(policy.configuration.broker).models.find((m:any)=>m.provider+"/"+m.id===reference),thinking,
+   valid:()=>leaseAllowed(this.#agent,lease,lease.target,this.publicProfiles())&&selected.auth.live()&&selected.live()};
  }
  async grants(project:string,file:string,change?:{id:string;active:boolean;revision:number}) {
   const record=this.#store.get(project,basename(file)); if(!record)throw new GrantError("unavailable");

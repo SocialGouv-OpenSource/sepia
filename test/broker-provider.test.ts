@@ -15,7 +15,7 @@ function fixture(t: TestContext, options = {}, messages: unknown[] = [{ role: "u
 }
 it("worker broker waits for settled end and never forwards worker transport credentials", async t => {
  const f = fixture(t, { apiKey: "SYNTHETIC_WORKER_KEY", headers: { authorization: "SYNTHETIC_WORKER_KEY" }, maxTokens: 32 });
- const sent = JSON.parse(f.request()); assert.deepEqual(Object.keys(sent).sort(), ["maxTokens", "messages", "model", "version"]); assert.equal(sent.model, "local/main"); assert.equal(sent.maxTokens, 32);
+ const sent = JSON.parse(f.request()); assert.deepEqual(Object.keys(sent).sort(), ["context", "maxTokens", "messages", "model", "version"]); assert.equal(sent.model, "local/main"); assert.equal(sent.maxTokens, 32);
  assert.doesNotMatch(f.request(), /SYNTHETIC_WORKER_KEY|UNUSED_WORKER_ENDPOINT/);
  let resolved = false; const result = f.stream.result().then((value: unknown) => { resolved = true; return value; });
  f.send({ type: "event", event: { type: "start", partial: message } });

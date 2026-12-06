@@ -3222,15 +3222,19 @@ Voir [le déploiement et ses limites](docs/public-sandbox.md).
 
 Dans la GUI stricte, configurez les fournisseurs et leur connexion depuis les
 réglages, puis choisissez un profil enregistré à la création d'une session. Une
-nouvelle session CLI utilise le profil par défaut. La reprise d'une session garde
-son choix initial. Le changement de profil d'une session stricte en cours n'est
-pas encore disponible.
+nouvelle session CLI utilise le profil par défaut. La GUI peut changer de profil
+entre deux tours au repos ; la reprise conserve le dernier choix enregistré.
+Un appel fournisseur actif ou une question d'accès en attente refuse le changement.
 
-Les credentials restent hors du worker. Le retrait ou remplacement d'un compte,
-ou la révocation d'un grant, annule les appels fournisseur concernés. Les contrôles
-de grants utilisent les décisions de l'hôte ; réactiver un grant nécessite une
-nouvelle admission de session pour émettre un nouveau bail. Le parcours complet
-d'approbation et de délégation aux sous-agents stricts reste à raccorder. Le refresh
-OAuth pris en charge est testé avec des comptes synthétiques ; les abonnements
-personnels et tous les protocoles ne sont pas encore qualifiés. Voir
-[les autorisations des sessions](docs/strict-session-models.md).
+Les credentials restent hors du worker. Les sous-agents, délégations imbriquées,
+messages en arrière-plan et lots codemode utilisent des baux délivrés par l'hôte.
+Un nouvel accès à un profil ou compte s'approuve dans la GUI ; la CLI en mode texte
+nécessite une autorité existante ou une approbation antérieure pour le projet.
+Révoquer un grant annule les appels concernés. Le réactiver permet de nouveaux
+baux, sans jamais réactiver les anciens.
+
+Une session stricte admet quatre baux de délégation simultanés. Ses agents partagent
+son sandbox système et ses quotas ; ils ne sont pas isolés entre eux au niveau OS.
+Le refresh OAuth pris en charge est testé avec des comptes synthétiques ; les
+abonnements personnels et tous les protocoles ne sont pas encore qualifiés. Voir
+[les autorisations et limites des sessions](docs/strict-session-models.md).

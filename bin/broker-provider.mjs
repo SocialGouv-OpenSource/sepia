@@ -1,3 +1,4 @@
+import { strictCall, strictParent, strictBridge } from "../extensions/shared/strict-control.ts";
 import { tr } from "../extensions/shared/words.ts";
 /** Explicitly loaded only by generated isolated-worker settings. No host auth. */
 import { createConnection } from "node:net";
@@ -20,7 +21,7 @@ export function brokerStream(model, context, options, connect = createConnection
  try {
   const maxTokens = options?.maxTokens ?? model.maxTokens;
   if (options?.signal?.aborted || !Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > model.maxTokens) throw new Error();
-  const request = JSON.stringify({ version: 1, model: model.provider + "/" + model.id, messages: context.messages, maxTokens }) + "\n";
+  const request = JSON.stringify({ version: 1, model: (strictParent() ? "lease:"+strictParent()+":" : "")+model.provider + "/" + model.id, messages: context.messages, context:{systemPrompt:context.systemPrompt,tools:context.tools?.map(({name,description,parameters})=>({name,description,parameters}))}, maxTokens }) + "\n";
   if (Buffer.byteLength(request) > 4 << 20) throw new Error();
   options?.signal?.addEventListener("abort", cancel, { once: true });
   timer = setTimeout(fail, 120_000);
@@ -49,17 +50,26 @@ export function brokerStream(model, context, options, connect = createConnection
  return stream;
 }
 
-export default function register(pi) {
+export default async function register(pi) {
  const read = readRegularBytes("/agent/sepia/broker.json", 256 << 10, { follow: false });
  if (!("bytes" in read)) throw new Error("SEPIA_WORKER_CONFIG_REFUSED");
  const catalog = JSON.parse(read.bytes.toString("utf8"));
  if (catalog.version !== 1 || !Array.isArray(catalog.models) || !catalog.models.length) throw new Error("SEPIA_WORKER_CONFIG_REFUSED");
  // Reuse public validation and discard any unexpected fields even in this RO file.
  const checked = JSON.parse(workerConfiguration(catalog.models, catalog.models[0].provider + "/" + catalog.models[0].id).broker).models;
- const providers = new Map();
- for (const model of checked) { const list = providers.get(model.provider) ?? []; list.push(model); providers.set(model.provider, list); }
- for (const [id, models] of providers) pi.registerProvider(createProvider({ id, name: id, models,
-  auth: { apiKey: { name: tr("model.brokerName"), login: async () => { throw new Error(tr("model.brokerRefused")); }, resolve: async () => ({ auth: { apiKey: "broker" } }) } },
-  api: { stream: brokerStream, streamSimple: brokerStream },
- }));
+ const all=new Map();
+ const refresh=entries=>{
+  if(!Array.isArray(entries)||!entries.length)throw new Error("SEPIA_WORKER_CONFIG_REFUSED");
+  const safe=JSON.parse(workerConfiguration(entries,entries[0].provider+"/"+entries[0].id).broker).models;
+  for(const m of safe)all.set(m.provider+"/"+m.id,m);
+  if(all.size>64)throw new Error("SEPIA_WORKER_CONFIG_REFUSED");
+  const providers = new Map();
+  for (const model of all.values()) { const list = providers.get(model.provider) ?? []; list.push(model); providers.set(model.provider, list); }
+  for (const [id, models] of providers) pi.registerProvider(createProvider({ id, name: id, models,
+   auth: { apiKey: { name: tr("model.brokerName"), login: async () => { throw new Error(tr("model.brokerRefused")); }, resolve: async () => ({ auth: { apiKey: "broker" } }) } },
+   api: { stream: brokerStream, streamSimple: brokerStream },
+  }));
+ };
+ refresh(checked);strictBridge({refresh});
+ const current=await strictCall('bootstrap');refresh(current.models);
 }

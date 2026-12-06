@@ -482,10 +482,10 @@ export const mutations = [
     ]
   },
   {
-    "name": "S1 startup 53 if (options.controller && (route === \"/api/profile\"",
+    "name": "S1 startup 53 if (options.controller && (route === \"/api/sessions/measure\"",
     "file": "gui/server.ts",
-    "find": "if (options.controller && (route === \"/api/profile\"",
-    "replace": "if (false && (route === \"/api/profile\"",
+    "find": "if (options.controller && (route === \"/api/sessions/measure\"",
+    "replace": "if (false && (route === \"/api/sessions/measure\"",
     "expect": "real GUI startup and CLI share the provisioned catalog and refuse historical fallback",
     "tests": [
       "test/e2e/runtime-session.e2e.ts"

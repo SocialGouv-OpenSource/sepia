@@ -202,7 +202,7 @@ it("real GUI startup and CLI share the provisioned catalog and refuse historical
  if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built capsule and owned cgroup"); return; }
  const first=await fixture(t);const scopes=[first,await fixture(t,false,first.box),await fixture(t,false,first.box)];let used=0;
  const {request,program}=authorityOf(first);
- const controller=await SessionController.prepare(program,[{request,broker:()=>{const f=scopes[used++]!;return {directory:f.broker,models:f.lease};}}]);
+ const controller=await SessionController.prepare(program,[{request,live:()=>({consent(){},change(){throw new Error("fixture has no live selection");}} as any),broker:()=>{const f=scopes[used++]!;return {directory:f.broker,models:f.lease};}}]);
  assert.equal(used,0,"provision acquired model authority");
  // Prepared values cannot be changed through the original mutable input.
  request.Project="/wrong";request.ID="wrong";
@@ -212,6 +212,9 @@ it("real GUI startup and CLI share the provisioned catalog and refuse historical
  let gui=await makeGUI();t.after(async()=>gui.close());
  const api=async(route:string,data:unknown={})=>{const response=await fetch(gui.origin+"/api/"+route,{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify(data)});return {status:response.status,body:await response.json() as any};};
  const initial=await api("sessions");assert.equal(initial.body.groups.flatMap((g:any)=>g.sessions).length,1,"CLI catalog missing at GUI startup");
+ const retained=initial.body.groups.flatMap((g:any)=>g.sessions)[0].handle;
+ assert.equal((await api("sessions/measure",{handle:retained})).status,409);
+ assert.equal((await api("sessions/delete",{handle:retained,kept:true})).status,409);
  assert.equal((await api("new",{private:true})).status,409);
  assert.equal(existsSync(path.join(dataRootOf(homeBeside(first.box.project)),"gui-private")),false,"refused private project left a directory");
  const foreign=mkdtempSync(path.join(os.tmpdir(),"unprepared-"));assert.equal((await api("new",{path:foreign})).status,409);assert.equal(used,1);

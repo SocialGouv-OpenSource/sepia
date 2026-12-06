@@ -2,7 +2,10 @@ import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "../supervi
 import type { SessionPaths } from "./session-paths.ts";
 import type { ModelLease } from "../supervisor/model-channel.ts";
 import { modelsUntilExit } from "../supervisor/owned-model-channel.ts";
-import { tr } from "../extensions/shared/words.ts";
+import { randomUUID } from "node:crypto";
+import { text as presentation, joined, render } from "../extensions/shared/presentation.ts";
+import type { Consent } from "../supervisor/live-models.ts";
+import { processLanguage, tr } from "../extensions/shared/words.ts";
 import { GRANTS_COMMAND } from "../extensions/shared/agent-grants.ts";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
@@ -85,6 +88,9 @@ export class ThreadChild {
 	private ready = false;
 	private stopping?: Promise<void>;
  private native=false;
+ private hostAnswers=new Map<string,(response:RecordData)=>void>();
+ private strictChanging=false;
+ private language: "en"|"fr"="en";
  private admissionError?: GuiError;
 	private closed: Promise<void>;
 	private emit: (record: RecordData) => void;
@@ -127,7 +133,7 @@ export class ThreadChild {
 	 * `file` holds until pi says its own.
 	 */
 	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
-		this.emit = options.emit;
+		this.emit = options.emit;this.language=processLanguage(options.env);
 		this.log = options.log;
 		this.requestMs = options.requestMs ?? 60_000;
 		this.commandMs = options.commandMs ?? this.requestMs;
@@ -144,7 +150,7 @@ export class ThreadChild {
 		} catch (error) { invocation.models?.revoke(); throw error; }
 		this.revokeModels = modelsUntilExit(invocation.models, this.child);
 		this.sessionPaths = invocation.sessions;
-		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
+		this.dialogs = new DialogQueue((response) => {const owned=this.hostAnswers.get(String(response.id));if(owned){this.hostAnswers.delete(String(response.id));owned(response);}else this.write(response);}, () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
 			const length = JSON.stringify(request).length;
 			this.log?.(tr("console.questionLarge", { length, max: MAX_PENDING_BYTES }));
 			this.emit({ type: "record_skipped", recordType: "extension_ui_request", length, refused: true });
@@ -226,7 +232,9 @@ export class ThreadChild {
 			this.profileFailed = true;
 		} else if (record.type === "extension_error" && this.grantCommand !== undefined && record.extensionPath === `command:${this.grantCommand}`) {
 			this.grantFailure = typeof record.error === "string" && /\bgrants\.conflict\b/.test(record.error) ? "grants.conflict" : typeof record.error === "string" && /\bgrants\.invalid\b/.test(record.error) ? "grants.invalid" : "grants.unavailable";
-		} else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
+		} else if (typeof record.id === "string" && record.id.startsWith("sepia-host:")) {
+   return;
+  } else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
 	}
@@ -314,6 +322,7 @@ export class ThreadChild {
 	 */
 	async command(value: unknown, delivery?: Delivery): Promise<unknown> {
 		const command = forwardedCommand(value, this.permissionCommand);
+  if(this.strictChanging&&command.type!=="abort")throw new GuiError(409,"profiles.unavailable");
 		if (!this.ready) throw new GuiError(409, "thread.unchecked");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
 		if (command.type === "compact" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);
@@ -361,6 +370,34 @@ export class ThreadChild {
 		return run;
 	}
 
+ readonly consent:Consent=async(target,signal)=>{
+  if(this.closing||!this.ready||signal.aborted||this.hostAnswers.size>=8)return undefined;
+  const id="sepia-host:"+randomUUID();
+  const words=["dialog.grantsSession","dialog.grantsProject","dialog.grantsDeny"] as const;
+  const options=words.map(key=>render(this.language,presentation(key)));
+  const title=render(this.language,joined([presentation("dialog.grantsAskTitle"),presentation("dialog.grantsAskBody",{name:target.profile?.name??target.provider,provider:target.provider,model:target.model})],"\n\n"));
+  return new Promise(resolve=>{
+   const cancel=()=>{try{this.dialogs.cancel(id);}catch{}};
+   this.hostAnswers.set(id,response=>{signal.removeEventListener("abort",cancel);resolve(response.value===options[0]?"session":response.value===options[1]?"project":undefined);});
+   signal.addEventListener("abort",cancel,{once:true});
+   this.dialogs.add({type:"extension_ui_request",id,method:"select",title,options,timeout:90000});
+   if(signal.aborted)cancel();
+  });
+ };
+ async strictProfile(run:(apply:(selection:Selection)=>Promise<void>)=>Promise<void>):Promise<void>{
+  if(this.strictChanging||this.closing||!this.ready||this.running()||this.compacting()||this.dialogs.waiting)throw new GuiError(409,"profiles.unavailable");
+  this.strictChanging=true;
+  try{
+   const state=await this.request({type:"get_state"});
+   if(!object(state)||state.isStreaming===true||state.isCompacting===true)throw new GuiError(409,"profiles.unavailable");
+   await run(async selection=>{
+    await this.applyProfile(()=>selection);
+    const effective=await this.request({type:"get_state"});
+    const expected=selection.overrides.model??(selection.profile?.model?selection.profile.provider+"/"+selection.profile.model:undefined);
+    if(!object(effective)||effective.isStreaming===true||effective.isCompacting===true||expected&&(!object(effective.model)||effective.model.provider+"/"+effective.model.id!==expected))throw new GuiError(409,"profiles.unavailable");
+   });
+  }catch(error){throw error;}finally{this.strictChanging=false;}
+ }
 	/** Serialize profile choices and resolve quick overrides only after the previous choice answered. */
 	applyProfile(selection: () => Selection): Promise<void> {
 		const run = this.profiling.then(async () => {
