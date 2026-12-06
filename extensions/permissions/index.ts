@@ -1,3 +1,4 @@
+import { publishReadPolicy } from "../shared/read-policy.ts";
 /**
  * Permission modes for pi, in the style of Claude Code.
  *
@@ -418,6 +419,11 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	const rules = (): RuleSet => ({ ...configuredRules, allow: [...configuredRules.allow, ...sessionAllow] });
+ publishReadPolicy(ctx=>{
+  if(notStarted!==undefined)throw new Error("SEPIA_LSP_REFUSED");
+  reloadConfig(ctx);
+  return file=>notStarted===undefined && decidePresented("plan",{toolName:"read",input:{path:file}},{readOnly:true,openWorld:false},rules(),engineEnv(ctx)).decision.action==="allow";
+ });
 
 	/** The project this session works in: its own directory, or for a subagent the caller's project. */
 	function projectRoot(ctx: ExtensionContext): string {

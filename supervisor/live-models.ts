@@ -15,7 +15,8 @@ export class LiveModels {
  #product:ProductModels; #policy:Policy; #candidate?:Policy; #revoked=false; #changing=false;
  #delegates=new Map<string,Delegate>(); #parents=new Map<string,string|null>(); #issued=0; #pending=0; #active=0;
  #abort=new AbortController(); #consent?:Consent; #consents=new Map<string,Promise<"session"|"project"|undefined>>();
- constructor(product:ProductModels,policy:Policy){this.#product=product;this.#policy=policy;}
+ #language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>;
+ constructor(product:ProductModels,policy:Policy,language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>){this.#product=product;this.#policy=policy;this.#language=language;}
  get closed(){return this.#revoked;}
  get configuration(){return this.#policy.configuration;}
  consent(fn:Consent){if(this.#revoked)return refused();this.#consent=fn;}
@@ -33,6 +34,12 @@ export class LiveModels {
  }
  async #control(input:unknown,signal:AbortSignal):Promise<unknown>{
   if(!object(input)||Object.keys(input).some(k=>!['action','parent','request','id'].includes(k))||!this.#valid(input.parent))return refused();
+  if(input.action==='language'){
+   if(!this.#language||this.#changing||this.#active>=4||signal.aborted)return refused();
+   this.#active++;const cancel=new AbortController();const timer=setInterval(()=>{if(!this.#valid(input.parent))cancel.abort();},100);timer.unref();
+   try{return await this.#language(input.request,AbortSignal.any([signal,cancel.signal]));}
+   finally{clearInterval(timer);this.#active--;}
+  }
   if(input.action==='bootstrap')return this.#bootstrap(input.parent);
   if(input.action==='valid')return {valid:this.#valid(input.id)};
   if(input.action==='release'){
@@ -90,6 +97,9 @@ export class LiveModels {
    if(this.#revoked)return refused();
    await this.#product.commit(previous.record,candidate.record);
    if(this.#revoked)return refused();
+   // Implicit delegation belongs to the previous root choice. An explicit grant
+   // survives only while its independently checked parent chain remains valid.
+   for(const [id,d] of this.#delegates)if(d.lease.grant===null)this.#release(id);
    this.#policy=candidate;this.#candidate=undefined;previous.revoke();
   }catch(error){this.revoke();throw error;}finally{this.#changing=false;}
  }

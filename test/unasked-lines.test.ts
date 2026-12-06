@@ -568,7 +568,7 @@ describe("another agent", () => {
 
 describe("a launcher of this package started from the shell", () => {
 	// The launchers a store carries beside the package (`bin/…`), and the GUI's server, which starts a pi for each thread a page opens.
-	const [checkoutLauncher, storeLauncher] = CARRIED.filter((name) => name.startsWith("bin/")).sort();
+	const checkoutLauncher = "bin/pi", storeLauncher = "bin/pi-store";
 	const server = "gui/server.ts";
 	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-launchers-")));
 	/** A folder laid out as a checkout of a package of that name: its manifest and its launchers. */
@@ -929,6 +929,7 @@ describe("a launcher of this package started from the shell", () => {
 	it("is what the engine holds: the name of this checkout, and its launchers, each a file of it that a store carries", () => {
 		assert.equal((JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { name: string }).name, THIS_PACKAGE);
 		assert.deepEqual([...LAUNCHERS_OF_THIS_PACKAGE].sort(), [checkoutLauncher, storeLauncher, server].sort());
+		for (const launcher of [checkoutLauncher, storeLauncher]) assert.ok(CARRIED.includes(launcher), launcher);
 		for (const launcher of LAUNCHERS_OF_THIS_PACKAGE) assert.ok(statSync(path.join(REPO_ROOT, launcher)).isFile(), launcher);
 		assert.ok(CARRIED.includes(path.dirname(server)), "a store carries the GUI");
 	});

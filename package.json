@@ -15,6 +15,7 @@
     "extensions": [
       "./extensions/offline.ts",
       "./extensions/permissions/index.ts",
+      "./extensions/lsp/index.ts",
       "./extensions/subagents/index.ts",
       "./extensions/ultracode.ts",
       "./extensions/todo.ts",

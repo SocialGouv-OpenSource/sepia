@@ -14,22 +14,44 @@ it('strict public GUI switches profile and delegates nested agents through host 
  const root=mkdtempSync(join(tmpdir(),'sepia-strict-delegation-')),data=join(root,'data/sepia'),project=join(root,'project');
  for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
  writeFileSync(join(project,'seed.txt'),'strict selected workspace');
+ for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\n','use.ts':'import { answer } from "./value";\nconsole.log(answer);\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
+ mkdirSync(join(project,'.pi/sepia'),{recursive:true});writeFileSync(join(project,'.pi/sepia/permissions.json'),JSON.stringify({deny:['Read(**/secret.ts)']}));
+ let languageWorker=0,languageBudget=false;
+
  let phase='nested',teamStep=0,heldProvider=false,heldClosed=false;
  let sampledBudget=false,oomKills=0;
  const counts:Record<string,number>={},requests:any[]=[],errors:string[]=[],events:any[]=[],memory:any[]=[];
  const group=join(process.env.SEPIA_TEST_CGROUP!,'product-'+createHash('sha256').update(project).digest('hex'));
- const sampler=setInterval(()=>{try{sampledBudget=readFileSync(join(group,'memory.max'),'utf8').trim()==='2147483648';oomKills=Math.max(oomKills,Number(readFileSync(join(group,'memory.events'),'utf8').match(/^oom_kill (\d+)$/m)?.[1]??0));memory.push({events:readFileSync(join(group,'memory.events'),'utf8'),current:readFileSync(join(group,'memory.current'),'utf8').trim(),peak:readFileSync(join(group,'memory.peak'),'utf8').trim()});if(memory.length>12)memory.shift();}catch{}},25);t.after(()=>clearInterval(sampler));
+ const sampler=setInterval(()=>{for(const name of readdirSync(process.env.SEPIA_TEST_CGROUP!))if(name.startsWith('language-')){try{languageBudget ||= readFileSync(join(process.env.SEPIA_TEST_CGROUP!,name,'memory.max'),'utf8').trim()==='536870912';}catch{}}try{sampledBudget=readFileSync(join(group,'memory.max'),'utf8').trim()==='2147483648';oomKills=Math.max(oomKills,Number(readFileSync(join(group,'memory.events'),'utf8').match(/^oom_kill (\d+)$/m)?.[1]??0));memory.push({events:readFileSync(join(group,'memory.events'),'utf8'),current:readFileSync(join(group,'memory.current'),'utf8').trim(),peak:readFileSync(join(group,'memory.peak'),'utf8').trim()});if(memory.length>12)memory.shift();}catch{}},25);t.after(()=>clearInterval(sampler));
  const http=createServer((req,res)=>{let raw='';req.on('data',b=>raw+=b);req.on('end',()=>{try{
   assert.equal(req.headers.authorization,'Bearer SYNTHETIC_STRICT_KEY');
   const body=JSON.parse(raw);requests.push(body);const turn=counts[body.model]=(counts[body.model]??0)+1;
   assert.ok(body.messages.some((m:any)=>m.role==='system'),'system context lost');
-  assert.ok(body.tools.some((x:any)=>x.function.name===(body.model==='grand'?'read':'agent')),'tool schemas lost');
+  assert.ok(body.tools.some((x:any)=>x.function.name===(body.model==='grand'||phase==='language'&&body.model==='worker'?'read':'agent')),'tool schemas lost');
   let tool:any,text='';
+  if(phase==='language'){
+   assert.ok(body.tools.some((x:any)=>x.function.name==='lsp'),'LSP tool missing');
+   assert.doesNotMatch(JSON.stringify(body.messages),/SYNTHETIC_LSP_DENIED/);
+   for(const name of readdirSync(process.env.SEPIA_TEST_CGROUP!))if(name.startsWith('language-')){try{languageBudget ||= readFileSync(join(process.env.SEPIA_TEST_CGROUP!,name,'memory.max'),'utf8').trim()==='536870912';}catch{}}
+  }
   if(phase==='revoke'&&body.model==='worker'){
    heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
    res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
   }
-  if(phase==='revoke'&&body.model==='alternate'){
+  if(phase==='language'&&body.model==='alternate'){
+   const step=++teamStep,last=JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content);
+   if(step===1)tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"definition",path:"use.ts",line:1,character:14})'}};
+   else if(step===2){assert.match(last,/value.ts/);tool={name:'lsp',arguments:{action:'references',path:'use.ts',line:1,character:14}};}
+   else if(step===3){assert.match(last,/use.ts/);tool={name:'lsp',arguments:{action:'hover',path:'use.ts',line:1,character:14}};}
+   else if(step===4){assert.match(last,/answer.*42/);tool={name:'lsp',arguments:{action:'symbols',path:'value.ts'}};}
+   else if(step===5){assert.match(last,/answer/);tool={name:'lsp',arguments:{action:'diagnostics',path:'broken.ts'}};}
+   else if(step===6){assert.match(last,/2322/);tool={name:'lsp',arguments:{action:'symbols',path:'secret.ts'}};}
+   else if(step===7){assert.match(last,/could not complete/);tool={name:'agent',arguments:{agent:'explore',name:'navigator',task:'strict LSP child',profile:'Peer'}};}
+   else{assert.match(last,/strict LSP child result/);text='strict LSP root result';}
+  }else if(phase==='language'&&body.model==='worker'){
+   if(++languageWorker===1)tool={name:'lsp',arguments:{action:'hover',path:'use.ts',line:1,character:14}};
+   else{assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/answer.*42/);text='strict LSP child result';}
+  }else if(phase==='revoke'&&body.model==='alternate'){
    if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'revocable',task:'strict held provider',profile:'Peer',background:true}};
    else text='strict revocation ready';
   }else if(phase==='revoked'&&body.model==='alternate'){
@@ -75,7 +97,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  }catch(error){errors.push(String(error));res.writeHead(500);res.end();}});});
  http.listen(0,'127.0.0.1');await once(http,'listening');t.after(async()=>{http.closeAllConnections();await new Promise<void>(r=>http.close(()=>r()));});
  const model={provider:'fixture',id:'main',name:'Fixture',api:'openai-completions',baseUrl:`http://127.0.0.1:${(http.address() as any).port}/v1`,reasoning:false,input:['text'],contextWindow:32000,maxTokens:256,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
- writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt']}],provider:{model,credential:'fixture'}}),{mode:0o600});
+ writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt','value.ts','use.ts','broken.ts','secret.ts','.pi/sepia/permissions.json']}],provider:{model,credential:'fixture'}}),{mode:0o600});
  writeFileSync(join(data,'agent/auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_STRICT_KEY'}}),{mode:0o600});
  writeFileSync(join(data,'agent/models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['main','alternate','worker','grand'].map(id=>({...model,id}))}}}));
  const gui=spawn(binary,['self','gui'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});
@@ -88,7 +110,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  for(const [name,id] of [['Main','main'],['Alternate','alternate'],['Peer','worker'],['Grand','grand']]){const saved=await post('profiles/save',{fields:{name,provider:'fixture',model:id,thinking:'off'}});assert.equal(saved.status,200,JSON.stringify(saved.body));ids[name!]=saved.body.id;}
  const made=await post('new',{path:project,profileId:ids.Main});assert.equal(made.status,201,JSON.stringify(made.body)+' '+err);let thread=made.body.id;
  const send=async(message:string)=>{const answer=await post('command',{thread,command:{type:'prompt',message,streamingBehavior:'followUp'}});assert.equal(answer.status,200,JSON.stringify(answer.body));};
- const idle=async(expected:string)=>{for(let i=0;i<1200;i++){const state=await post('command',{thread,command:{type:'get_state'}});if(state.body.data?.isStreaming===false){const history=await post('command',{thread,command:{type:'get_messages'}});if(JSON.stringify(history.body).includes(expected))return;}if(errors.length)break;await sleep(50);}assert.fail('result missing: '+expected+' '+JSON.stringify({errors,counts,stderr:err.slice(-6000),events:events.slice(-15),memory}));};
+ const idle=async(expected:string)=>{for(let i=0;i<1200;i++){const state=await post('command',{thread,command:{type:'get_state'}});if(state.body.data?.isStreaming===false){const history=await post('command',{thread,command:{type:'get_messages'}});if(JSON.stringify(history.body).includes(expected))return;}if(errors.length)break;await sleep(50);}const latest=await post('command',{thread,command:{type:'get_messages'}});assert.fail('result missing: '+expected+' '+JSON.stringify({lastMessages:JSON.stringify(latest.body).slice(-10000),errors,counts,stderr:err.slice(-6000),events:events.slice(-15),memory}));};
  await send('before switch');await idle('main before switch');
  const changed=await post('profile',{thread,profileId:ids.Alternate});assert.equal(changed.status,200,JSON.stringify(changed.body)+' '+err);
  const current=await post('command',{thread,command:{type:'get_state'}});assert.equal(current.body.data.model.id,'alternate');
@@ -119,6 +141,8 @@ it('strict public GUI switches profile and delegates nested agents through host 
  phase='stop';teamStep=0;await send('stop strict messenger');await idle('strict team stopped');
  // The resumed session has no old child leases. A codemode batch uses the same host grants.
  phase='batch';teamStep=0;await send('ultracode strict batch');await idle('strict codemode batch result');
+ phase='language';teamStep=0;await send('strict LSP navigation');await idle('strict LSP root result');
+ assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
  phase='revoke';teamStep=0;await send('start revocable delegate');await idle('strict revocation ready');
  for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true,'background provider never started');
  assert.equal((await post('profile',{thread,profileId:ids.Main})).status,409,'profile changed while child provider was active');

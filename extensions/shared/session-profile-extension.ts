@@ -39,7 +39,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 	}
 	pi.on("session_start", async (event, ctx) => {
 		const manager = ctx.sessionManager;
-		disposers.get(manager)?.();
+		disposers.get(manager)?.(); controllers.delete(manager);
 		const shared = enterSession(event, manager);
 		const host = strictWorker() ? await strictBootstrap() : undefined;
 		const restored = host ? undefined : event.reason === "fork" ? shared.profileState ?? stored(ctx) : stored(ctx);
@@ -80,7 +80,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		disposers.get(manager)?.(); clearTimeout(timers.get(manager)); timers.delete(manager); prompts.delete(manager); controllers.delete(manager);
 	});
 	pi.on("before_agent_start", (_event, ctx) => {
-		if (controllers.get(ctx.sessionManager)?.state.ready === false) ctx.abort();
+		if (controllers.get(ctx.sessionManager)?.state.ready !== true) ctx.abort();
 	});
 	pi.on("ui_prompt_start", (_event, ctx) => { prompts.set(ctx.sessionManager, (prompts.get(ctx.sessionManager) ?? 0) + 1); });
 	pi.on("ui_prompt_end", async (_event, ctx) => {
@@ -97,7 +97,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 	});
 	pi.on("input", async (_event, ctx) => {
 		const controller = controllers.get(ctx.sessionManager);
-		if (!controller) return;
+		if (!controller) { notify(ctx, p("dialog.profilesApplyBeforeSending"), "error"); return { action: "handled" }; }
 		await controller.settle();
 		if (!controller.state.ready) {
 			notify(ctx, p("dialog.profilesApplyBeforeSending"), "error");

@@ -107,3 +107,22 @@ review of live selection/delegation is also pending; its source packets are prep
 startup race fix has its own completed GLM reviews. R1 command replay stays
 inactive and excluded. No default activation, installation, main advance or push
 is part of this increment.
+
+## Review hardening of live transitions
+
+A successful live profile commit retires all implicit delegates of the previous
+root choice, recursively. Independently granted leases remain subject to their
+own grant and parent-chain checks. The host consent text distinguishes a single
+model from a provider-wide profile. Unavailable optional grant targets are omitted
+from admission; they cannot prevent a valid primary from reopening, and this never
+reactivates or changes the grant. A page prompt awaiting acceptance blocks a profile
+transaction. Missing or failed worker profile initialization blocks input, including
+a reload after an earlier valid controller.
+
+Same-target requests coalesce consent. Cancelling its first requester may deny
+other waiters; they can retry. A worker question or failed application during a
+profile transaction can cause bounded fail-closed revocation, never a false commit.
+Native producer slots are retained until verified settlement; forcibly forgetting
+a stuck producer would violate the resource-ownership contract. Non-controller
+local mode remains a trusted-local route outside this strict transaction contract.
+The LSP capability uses the same host lease lifecycle; see `confined-lsp.md`.

@@ -12,8 +12,8 @@ import { startControllerCLI } from "../supervisor/cli-start.ts";
 import { Writable } from "node:stream";
 import { holdSession } from "../gui/sessions.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
-function helper(tail:string){const root=mkdtempSync(join(tmpdir(),"controller-unit-"));const file=join(root,"controller");writeFileSync(file,`#!${process.execPath}
-const fs=require('node:fs');const r=JSON.parse(fs.readFileSync(3,'utf8'));${tail}
+function helper(tail:string){const root=mkdtempSync(join(tmpdir(),"controller-unit-"));const file=join(root,"controller.mjs");writeFileSync(file,`#!${process.execPath}
+import * as fs from 'node:fs';import {spawn} from 'node:child_process';const r=JSON.parse(fs.readFileSync(3,'utf8'));${tail}
 `);chmodSync(file,0o700);return file;}
 const binding=`JSON.stringify({version:1,id:r.ID,project:r.Project,sessions:r.Vault+'/slots/'+r.ID+'/data'})`;
 function input():NativeRequest{return {Version:1,Vault:"/prepared/vault",ID:"controller_slot_01",Project:"/prepared/project",Cgroup:"/prepared/cgroup",Policy:{Slots:1,Bytes:100000,Entries:100,Transcript:{Bytes:1000,FileBytes:100,Files:2},Workspace:{Bytes:1000,Entries:20,Depth:3}},Runtime:{Path:"/prepared/runtime",SHA256:"0".repeat(64),Size:1},Init:{Path:"/prepared/init",SHA256:"1".repeat(64),Size:1},RuntimeLimits:{Bytes:1,Entries:1,Depth:1},Selection:[],Settings:"{}",Models:"{}",LimitMS:1000};}
@@ -133,7 +133,7 @@ it("admission presentation has fixed stable public codes",()=>{
 });
 
 it("GUI native admission survives stdout retained past the output grace",async()=>{
- const program=helper(`require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},1800)'],{stdio:['ignore',1,2]}).unref();fs.writeFileSync(5,'SEPIA_CONTROLLER_BUSY\\n');process.exit(78);`);
+ const program=helper(`spawn(process.execPath,['-e','setTimeout(()=>{},1800)'],{stdio:['ignore',1,2]}).unref();fs.writeFileSync(5,'SEPIA_CONTROLLER_BUSY\\n');process.exit(78);`);
  const child=new ThreadChild({launch:()=>({program,args:[],control:Buffer.from("{}")}),cwd:"/",env:{},emit(){},requestMs:4000});
  try{await assert.rejects(child.trust("/opt/sepia/pkg"),(error:GuiError)=>{assert.equal(error.status,409);assert.equal(error.said.code,"sandbox.busy");return true;});}finally{await child.stop();}
 });

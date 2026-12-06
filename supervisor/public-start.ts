@@ -1,3 +1,4 @@
+import { languageService } from "./language-service.ts";
 /** Fixed entry of the authenticated native bootstrap, never the legacy GUI or pi
  * launcher. The private deployment selects projects and one stored API credential;
  * neither an HTTP request nor a worker can choose a runtime, program or policy. */
@@ -84,7 +85,7 @@ export async function publicStart(packet:any):Promise<void>{
     if(current)throw new SessionFailure("BUSY");
     const prepared=ready; ready=undefined;
     if(!prepared||prepared.file!==context.session){prepared?.policy.revoke();return refused();}
-    const policy=prepared.policy;const session=new LiveModels(sessions,policy);
+    const policy=prepared.policy;const session=new LiveModels(sessions,policy,languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}));
     try{
      const models=modelLease({models:policy.models,resolveModel:session.resolve,maxConnections:10000,maxActive:16,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:1_000_000,requestMs:120_000,leaseMs:3_600_000});
      const owned={attach:models.attach,revoke:()=>{session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};

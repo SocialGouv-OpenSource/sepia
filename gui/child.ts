@@ -375,7 +375,7 @@ export class ThreadChild {
   const id="sepia-host:"+randomUUID();
   const words=["dialog.grantsSession","dialog.grantsProject","dialog.grantsDeny"] as const;
   const options=words.map(key=>render(this.language,presentation(key)));
-  const title=render(this.language,joined([presentation("dialog.grantsAskTitle"),presentation("dialog.grantsAskBody",{name:target.profile?.name??target.provider,provider:target.provider,model:target.model})],"\n\n"));
+  const title=render(this.language,joined([presentation("dialog.grantsAskTitle"),presentation(target.profile?.model===null?"dialog.grantsAskProviderBody":"dialog.grantsAskBody",{name:target.profile?.name??target.provider,provider:target.provider,model:target.model})],"\n\n"));
   return new Promise(resolve=>{
    const cancel=()=>{try{this.dialogs.cancel(id);}catch{}};
    this.hostAnswers.set(id,response=>{signal.removeEventListener("abort",cancel);resolve(response.value===options[0]?"session":response.value===options[1]?"project":undefined);});
@@ -385,7 +385,7 @@ export class ThreadChild {
   });
  };
  async strictProfile(run:(apply:(selection:Selection)=>Promise<void>)=>Promise<void>):Promise<void>{
-  if(this.strictChanging||this.closing||!this.ready||this.running()||this.compacting()||this.dialogs.waiting)throw new GuiError(409,"profiles.unavailable");
+  if(this.strictChanging||this.closing||!this.ready||this.promptUnanswered||this.running()||this.compacting()||this.dialogs.waiting)throw new GuiError(409,"profiles.unavailable");
   this.strictChanging=true;
   try{
    const state=await this.request({type:"get_state"});

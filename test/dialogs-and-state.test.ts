@@ -1284,7 +1284,7 @@ describe("a rule that is accepted", () => {
 	it("is refused when it names a site on a tool whose call has no address: the rule would match no call", () => {
 		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-on-a-tool-"));
 		const projectFile = path.join(root, "permissions.json");
-		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
+		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "lsp", "LSP", "Lsp", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
 		for (const tool of withoutAddress) {
 			for (const field of ["deny", "ask"] as const) {
 				writeFileSync(projectFile, JSON.stringify({ [field]: [`${tool}(domain:evil.example)`, "bash(rm -rf:*)"] }));

@@ -101,3 +101,16 @@ Four concurrent delegated leases share the session OS sandbox and 2 GiB budget;
 siblings are not isolated from each other at the OS level. Do not treat a worker
 status or transcript entry as authorization. See `docs/strict-session-models.md`
 for the supported protocols, bounds and qualification limits.
+
+## Confined LSP
+
+Strict Linux amd64 sessions expose `lsp` for definition, references, hover,
+document symbols and diagnostics, including through codemode and read-only agents.
+Use project-relative TS/JS paths and zero-based UTF-16 positions. Its authorized
+source-only index is capped at 256 files and 1 MiB; project configuration, plugins
+and dependencies are excluded. Never describe these diagnostics as the normal
+project build. Do not loosen permissions to make indexing succeed. See
+`docs/confined-lsp.md` for OS bounds and unsupported navigation/edit operations.
+A profile switch retires implicit delegates; explicit grants survive only with
+valid parents. Pending input blocks switching and failed initialization blocks
+new input. Provider-wide consent covers the configured account and endpoint.

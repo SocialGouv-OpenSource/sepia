@@ -66,3 +66,9 @@ it("strict session authority matches the pinned SDK for stored literal keys and 
   const view=await host.grants(f.project,f.file);await host.grants(f.project,f.file,{id:g.id,active:true,revision:view.revision});
  }finally{policy.revoke();}
 });
+
+it("stale optional grants do not prevent resuming a valid primary model",async()=>{
+ const f=fixture();await approveGrant(f.agent,f.project,randomUUID(),{profile:null,provider:'fixture',model:'fixture/delegate',authority:authorityFingerprint('fixture',model.baseUrl,{ok:true,apiKey:key})},'project');
+ writeFileSync(join(f.agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['primary','selected','judge'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
+ const p=await f.factory().prepare(f.project,f.file);try{assert.equal(p.primary,'fixture/selected');assert.equal(p.models.has('fixture/delegate'),false);}finally{p.revoke();}
+});

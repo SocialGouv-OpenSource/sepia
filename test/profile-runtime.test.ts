@@ -28,7 +28,7 @@ function provider(id: string, check: () => Promise<AuthCheck | undefined> = heal
 	const fixture = fauxProvider({ provider: id, models: [{ id: "main" }] });
 	return { ...fixture.provider, auth: { apiKey: { name: "Fixture", check, resolve: async () => ({ auth: {} }) } } };
 }
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, failStart = false) {
 	const directory = mkdtempSync(join(tmpdir(), "sepia-profile-runtime-"));
 	const agentDir = join(directory, "agent"); mkdirSync(agentDir);
 	let listBarrier: Promise<void> | undefined;
@@ -61,14 +61,16 @@ async function fixture(t: TestContext) {
 	await loader.reload();
 	const { session } = await createAgentSession({ cwd: directory, agentDir, modelRuntime: runtime, model: runtime.getModel("profile-a", "main")!, settingsManager: settings, sessionManager: manager, resourceLoader: loader, tools: [] });
 	t.after(async () => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); session.dispose(); });
-	await session.bindExtensions({});
+	const branch = manager.getBranch.bind(manager);
+ if(failStart)manager.getBranch=()=>{throw new Error("synthetic startup read failure");};
+ await session.bindExtensions({});manager.getBranch=branch;
 	function state() {
 		const entry = manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === PROFILE_ENTRY).at(-1);
 		assert.ok(entry && entry.type === "custom", "profile extension must publish its real state");
 		const result = profileStateOf(entry.data); assert.ok(result); return result;
 	}
 	async function choose(model: string) { await session.prompt(`/sepia-profile ${JSON.stringify({ profile: null, overrides: { model } })}`); }
-	return { runtime, session, state, choose, drainRefreshes, extensionAPI, holdLists: (barrier: Promise<void>) => { listBarrier = barrier; return entered.promise; } };
+	return { runtime, session, manager, state, choose, drainRefreshes, extensionAPI, holdLists: (barrier: Promise<void>) => { listBarrier = barrier; return entered.promise; } };
 }
 
 it("profile runtime publishes targeted authentication before pi's real extension setter", { timeout: 15_000 }, async (t) => {
@@ -219,4 +221,15 @@ it("profile runtime bounds a native model choice without a profile context", { t
 	} finally { clearTimeout(timer); release.resolve(); await operation; }
 	assert.ok(checks > 0, "native model selection must reach the held live auth check");
 	assert.deepEqual({ result, model: f.session.model?.provider }, { result: "refused", model: "profile-a" });
+});
+
+it("profile runtime refuses input after initial or repeated startup fails",async t=>{
+ for(const initial of [true,false]){
+  const f=await fixture(t,initial);
+  if(!initial){const branch=f.manager.getBranch.bind(f.manager);let failed=false;f.manager.getBranch=()=>{failed=true;throw new Error('synthetic startup read failure');};
+   try{await f.session.extensionRunner.emit({type:'session_start',reason:'reload'});}finally{f.manager.getBranch=branch;}
+   assert.equal(failed,true);
+  }
+  assert.deepEqual(await f.session.extensionRunner.emitInput('must not send',undefined,'interactive'),{action:'handled'});
+ }
 });

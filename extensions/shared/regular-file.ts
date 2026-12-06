@@ -12,7 +12,7 @@
  * (`/proc/sys/fs/lease-break-time`), and what is read then is the file.
  */
 import { createHash } from "node:crypto";
-import { closeSync, constants, type Dirent, fstatSync, lstatSync, openSync, opendirSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
+import { closeSync, constants, type Dirent, fstatSync, lstatSync, openSync, opendirSync, realpathSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
 export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
 /** `from`: where in the file the bytes start, for a read of its tail. */
@@ -91,7 +91,7 @@ const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", deta
  * leads to, or refused. `tail`: the file is looked at and opened the same way, and its last
  * `limit` bytes are read, as far as its size reaches when it is opened (`lastBytes`).
  */
-export function readRegularBytes(file: string, limit: number, { follow = true, cut = false, tail = false }: { follow?: boolean; cut?: boolean; tail?: boolean } = {}): FileBytes {
+export function readRegularBytes(file: string, limit: number, { follow = true, cut = false, tail = false, authorize }: { follow?: boolean; cut?: boolean; tail?: boolean; authorize?: (physical: string) => boolean } = {}): FileBytes {
 	let named: number | undefined;
 	let opened: number | undefined;
 	try {
@@ -109,8 +109,12 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		}
 		if (looked === undefined) return { missing: true };
 		if (!looked.isFile()) return NOT_REGULAR;
+		// Index readers authorize the pinned descriptor before any content read.
+		// There is no pathname-only fallback for this security-sensitive mode.
+		if (authorize && (named === undefined || !authorize(realpathSync(`/proc/self/fd/${named}`)))) return { problem: "unreadable", detail: "read policy refused" };
 		const throughDescriptor = named === undefined ? undefined : reopened(named);
 		if (throughDescriptor === "held") return HELD;
+		if (authorize && throughDescriptor === undefined) return { problem: "unreadable", detail: "descriptor unavailable" };
 		opened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));
 		// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.
 		const stats = fstatSync(opened);

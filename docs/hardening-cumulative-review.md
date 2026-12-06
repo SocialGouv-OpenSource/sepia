@@ -271,3 +271,51 @@ a hierarchy must reclaim reservations as well as invalidate capabilities. Keep
 a separate ancestry-revocation oracle when recursive deletion makes the former
 oracle redundant. Run mutation controls sequentially, including small probes.
 The remaining release gate and isolated LSP index are the next wave work.
+
+
+## Live profiles, delegation and confined LSP — 6 December 2026
+
+Seven additional GLM source reviews completed through the same restricted route:
+three live surfaces (authority, transport, GUI), native LSP and protocol, then two
+bounded closures. Actual served model was `glm-5.4`; reviews had no tools and did
+not execute probes. Author execution is recorded separately. R1 remained excluded.
+
+| Finding | Disposition and evidence |
+|---|---|
+| Provider-wide consent showed only one model. | Reproduced before correction. Host wording now explicitly covers the account's models; wildcard grant semantics remain unchanged. |
+| Implicit delegates survived a live profile change. | Reproduced. Commit retires their whole subtrees; independently granted valid chains remain usable. |
+| Removed optional grant model prevented valid primary admission. | Reproduced. Omit an unavailable optional target without mutating its grant. |
+| Failed profile startup left the input gate absent. | Reproduced through real SDK handlers, which catch startup exceptions. Initial/repeated failures now clear the old controller and refuse input; before-agent-start aborts as backup. |
+| Caller data could overwrite control action/parent. | Captured on the synthetic socket, then fixed by construction order. |
+| A pending GUI prompt could race a strict profile change. | Reproduced; pending acceptance now refuses the transaction synchronously. |
+| Malformed LSP URIs exposed native error classes. | Red `Invalid URL` witness; normalize to the generic refusal. |
+| Alleged host-root bind in native LSP (high). | Refuted by the actual mount-boundary test: host paths are invisible. No host-root bind exists in the launch vector. |
+| Alleged snapshot leak on any nonzero server exit (high). | Refuted by lifecycle source and twenty exit-7 runs with zero leftover snapshots. Application `Code` and cleanup `Err` are distinct. Removing a snapshot after uncertain cleanup would be unsafe. |
+
+Both bounded closures explicitly reported no substantiated high/critical finding.
+The native review was supplied the lifecycle source missing from its first packet.
+Existing native tests also prove timeout, readonly sources, denied network/user
+namespaces and actual TypeScript definition/shutdown. A missing controller fails
+and settles twice rather than wedging the service. Resource Close is idempotent.
+
+Accepted bounds: same-target consent cancellation can deny other waiters, which
+can retry. Worker application failure can revoke a profile transaction within its
+bound. No producer slot is freed before verified settlement. Non-controller local
+mode is outside the strict transaction contract. Catalog visibility of a stale
+account grant is not authority: the request-time check still refuses it. Read
+permissions classify paths rather than provenance of authorized hard links/copies.
+Host-crash orphan reclamation and a future enlarged seccomp-filter pipe remain
+unqualified. None of these reviews qualifies paid providers, all language servers,
+all distributions or the full wave gate by itself.
+
+### Full-gate integration closure
+
+An eighth source-only GLM 5.4 review (`glm-lsp-gate-closure`, 16.358 s) examined
+LSP no-address rule classification and strict-package import, usage and symlink
+entry behavior. It reported no substantiated high/critical finding; no probes were
+executed by the reviewer. Author red/green execution is recorded in the evidence.
+The supported capitalized `LSP`/`Lsp` spellings are canonicalized and now tested.
+The official strict task requires a fresh ordinary payload and refuses an enriched
+old tree; direct manual reuse across different server versions is not qualified.
+The two fixture corrections found by the full unit suite preserve its assertions
+and add no permission bypass. R1 remains excluded.

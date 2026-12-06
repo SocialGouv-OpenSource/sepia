@@ -3238,3 +3238,22 @@ son sandbox système et ses quotas ; ils ne sont pas isolés entre eux au niveau
 Le refresh OAuth pris en charge est testé avec des comptes synthétiques ; les
 abonnements personnels et tous les protocoles ne sont pas encore qualifiés. Voir
 [les autorisations et limites des sessions](docs/strict-session-models.md).
+
+## Navigation confinée dans le code
+
+Dans une session stricte Linux amd64, `lsp` fournit définitions, références, survol,
+symboles d'un document et diagnostics TypeScript/JavaScript. Codemode et les agents
+d'exploration peuvent aussi l'appeler. Le chemin est relatif au projet ; ligne et
+caractère commencent à zéro, avec des positions UTF-16. Les refus de lecture
+s'appliquent même en mode bypass.
+
+L'index comprend au maximum 256 fichiers autorisés et 1 Mio. Il exclut réglages,
+plugins et dépendances du projet : ses diagnostics portent sur cet index partiel,
+pas nécessairement sur votre build habituel. Les langages non pris en charge et
+les projets trop volumineux sont refusés. Voir [les limites](docs/confined-lsp.md).
+
+Changer de profil strict retire les délégations implicites liées à l'ancien choix.
+Les délégations autorisées séparément restent valides tant que leurs parents le
+restent. Un prompt en attente empêche le changement ; une initialisation de profil
+en échec bloque les nouvelles saisies. Le consentement pour un profil fournisseur
+annonce explicitement l'accès aux modèles de ce compte.

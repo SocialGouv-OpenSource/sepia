@@ -234,3 +234,21 @@ it("GUI strict profile transition blocks prompts and refuses busy workers",async
   assert.ok(!run.read().some(r=>r.message==='racing prompt'));
  }finally{await run.child.stop();}
 });
+
+it("GUI provider-wide host consent describes all models on the account",async()=>{
+ const run=child(`if(request.type==='get_commands'){${commands}}`);
+ try{
+  await run.child.trust(REPO_ROOT);const abort=new AbortController();
+  const pending=run.child.consent({provider:'fixture',model:'fixture/one',profile:{id:'pr_'+'A'.repeat(22),name:'Account',provider:'fixture',model:null,thinking:null,classifier:null}},abort.signal);
+  try{const question=run.child.dialogs.replay()[0]!;assert.match(String(question.title),/models of fixture, on its currently configured account and endpoint/i);}finally{abort.abort();await pending;}
+ }finally{await run.child.stop();}
+});
+
+it("GUI strict profile refuses a prompt awaiting worker acceptance",async()=>{
+ const run=child(`if(request.type==='get_commands'){${commands}}else if(request.type==='get_state')send({type:'response',id:request.id,success:true,data:{isStreaming:false,isCompacting:false}});`);
+ try{
+  await run.child.trust(REPO_ROOT);const prompt=run.child.command({type:'prompt',message:'pending user input'});void prompt.catch(()=>{});
+  assert.equal(run.child.promptUnanswered,true);let applied=false;
+  await assert.rejects(run.child.strictProfile(async()=>{applied=true;}));assert.equal(applied,false);
+ }finally{await run.child.stop();}
+});

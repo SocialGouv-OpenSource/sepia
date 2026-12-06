@@ -1,3 +1,4 @@
+import { mutations as lspMutations } from "./mutations-lsp.mjs";
 import { mutations as liveModelsMutations } from "./mutations-live-models.mjs";
 import { mutations as sessionModelsMutations } from "./mutations-session-models.mjs";
 import { mutations as modelRefreshMutations } from "./mutations-model-refresh.mjs";
@@ -79,6 +80,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...lspMutations,
  ...maintenanceMutations,
  ...diagnosticsMutations,
 ...delegationMutations,
@@ -3162,7 +3164,7 @@ export const mutations = [
 	{
 		name: "the reader opens by its name what it looked at through a descriptor",
 		file: "extensions/shared/regular-file.ts",
-		find: "\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(",
+		find: "\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\tif (authorize && throughDescriptor === undefined) return { problem: \"unreadable\", detail: \"descriptor unavailable\" };\n\t\topened = throughDescriptor ?? openSync(",
 		replace: "\t\topened = openSync(",
 		expect: "reads the file it looked at, and opens nothing put in its place between its look and its read",
 		tests: ["test/named-code.test.ts"],

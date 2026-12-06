@@ -3842,3 +3842,24 @@ GLM review is credited; it and the retrospective remain deferred by Jo's decisio
   standalone`, `task desktop`) and the mutations of those files (`test/mutations-l9b-package.mjs`, the
   L8 ones of `test/mutations-gui-l8.mjs`); a tool of the machine the package is read with is named
   by its path with `PATH=/usr/bin:/bin` (devbox's `ldd` and `readelf` read nix's libraries).
+
+
+## Confined LSP integration — 6 December 2026
+
+The strict runtime carries a pinned native TS 7.0.2 language server and its standard
+library, including `lib.d.ts`. The source-only LSP service is a host-owned native
+worker with fixed quotas and no network, credentials, project writes or executable
+project configuration. The permission bridge authorizes pinned source reads and
+rechecks before publication; bounds/refusals and partial-index scope are explicit.
+Real protocol results are required, not dispatch placeholders. See
+`docs/confined-lsp.md` and the current evidence entry for qualification status.
+The ordinary runtime has no unconstrained LSP fallback. New language servers and
+project/dependency graphs remain separate work. The native owner distinguishes
+application exit status from reap/cleanup errors; never delete snapshots on an
+uncertain native cleanup. R1 remains inactive and excluded from review.
+
+Qualification now includes the immutable build, real LSP/strict delegation E2Es,
+531 affected mutation kills, eight GLM source reviews and all full wave stages.
+The parallel E2E failures and successful isolated replay are retained in
+`docs/hardening-evidence.md`; the load-dependent No API key response has no proven
+root cause. Do not equate this evidence with full language/navigation parity.

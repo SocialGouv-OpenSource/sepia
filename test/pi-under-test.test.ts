@@ -553,7 +553,7 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// The launcher of a package as a payload carries it: files of the fixture trees, made
 			// and read, never started.
 			"test/payload.test.ts": 2,
-			"test/unasked-lines.test.ts": 5,
+			"test/unasked-lines.test.ts": 6,
 			// The facts of a process handed to `piInvocation` and `runsAsPi`, and what they answer.
 			"test/dialogs-and-state.test.ts": 4,
 			"test/embedding.test.ts": 9,

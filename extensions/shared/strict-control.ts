@@ -13,12 +13,13 @@ export function strictParent():string|null {
  if(!g[bootstrap]){const id=process.env[STRICT_LEASE]??null;delete process.env[STRICT_LEASE];g[bootstrap]=Object.freeze({id});}
  return g[bootstrap]!.id;
 }
-export async function strictCall(action:string,data:Record<string,unknown>={},path='/run/model.sock'):Promise<any>{
- const request=JSON.stringify({version:1,model:'sepia/control',maxTokens:1,messages:[{action,parent:strictParent(),...data}]})+'\n';
- if(Buffer.byteLength(request)>16384)throw new Error('SEPIA_STRICT_CONTROL_REFUSED');
+export async function strictCall(action:string,data:Record<string,unknown>={},path='/run/model.sock',options:{signal?:AbortSignal;requestBytes?:number}={}):Promise<any>{
+ const request=JSON.stringify({version:1,model:'sepia/control',maxTokens:1,messages:[{...data,action,parent:strictParent()}]})+'\n';
+ if(options.signal?.aborted||!Number.isSafeInteger(options.requestBytes??16384)||(options.requestBytes??16384)<1||(options.requestBytes??16384)>2<<20||Buffer.byteLength(request)>(options.requestBytes??16384))throw new Error('SEPIA_STRICT_CONTROL_REFUSED');
  return new Promise((resolve,reject)=>{
   const socket=createConnection({path});let pending=Buffer.alloc(0),received=0,result:unknown,seen=false,done=false;
-  const end=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);socket.destroy();error?reject(error):resolve(result);};
+  const end=(error?:Error)=>{if(done)return;done=true;clearTimeout(timer);options.signal?.removeEventListener('abort',abort);socket.destroy();error?reject(error):resolve(result);};
+  const abort=()=>end(new Error('SEPIA_STRICT_CONTROL_REFUSED'));options.signal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(()=>end(new Error('SEPIA_STRICT_CONTROL_REFUSED')),110000);
   socket.once('connect',()=>socket.write(request));socket.on('error',()=>end(new Error('SEPIA_STRICT_CONTROL_REFUSED')));socket.once('close',()=>{if(!done)end(new Error('SEPIA_STRICT_CONTROL_REFUSED'));});
   socket.on('data',(chunk:Buffer)=>{try{

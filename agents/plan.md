@@ -1,7 +1,7 @@
 ---
 name: plan
 description: Software architect. Reads the code, weighs the options and returns a step-by-step implementation plan with the files to touch and how to verify each step. Changes nothing.
-tools: read, grep, find, ls, bash, web_fetch, web_search
+tools: read, grep, find, ls, bash, lsp, web_fetch, web_search
 permissionMode: plan
 ---
 

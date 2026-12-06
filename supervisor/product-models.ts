@@ -47,9 +47,11 @@ export class ProductModels {
   for(const item of listGrants(this.#agent,project,record.id).grants) {
    const grant=privateGrant(this.#agent,project,record.id,item.id);
    if(!grant?.active||names.has(grant.model))continue;
-   // A model-wide profile grant admits its explicitly approved model, never a wildcard catalog.
+   // A provider-wide grant still contributes only its recorded model to the root catalog.
+   // An unavailable optional target cannot deny admission to a valid primary.
    if(grant.profile&&!sameProfile(readProfiles(this.#agent).profiles.find(p=>p.id===grant.profile!.id),grant.profile))continue;
-   const resolved=catalog.resolve(grant.model);
+   let resolved:ReturnType<SessionCatalog["resolve"]>;
+   try{resolved=catalog.resolve(grant.model);}catch{continue;}
    const lease:GrantLease={id:randomUUID(),version:1,project,session:record.id,baseline:grant.authority,target:{profile:grant.profile,provider:grant.provider,model:grant.model,authority:grant.authority},grant:{id:grant.id,generation:grant.generation}};
    delegates.push({...resolved,profile:grant.profile,thinking:grant.profile?.thinking??undefined,grant:lease}); names.add(grant.model);
   }

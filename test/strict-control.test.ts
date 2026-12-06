@@ -22,3 +22,13 @@ it('strict control accepts only a complete bounded event and terminal response',
  assert.deepEqual(await strictCall('valid',{id:null},path),{valid:true});
  for(mode of ['extra','large','partial'])await assert.rejects(strictCall('valid',{id:null},path));
 });
+it('strict language transport cancels a held response and bounds expanded requests',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'sepia-control-cancel-')),path=join(root,'socket');const server=createServer();server.listen(path);await once(server,'listening');
+ const abort=new AbortController();const accepted=once(server,'connection');const result=strictCall('language',{request:{text:'x'.repeat(20000)}},path,{signal:abort.signal,requestBytes:2<<20});const rejected=assert.rejects(result,/SEPIA_STRICT_CONTROL_REFUSED/);const [socket]=await accepted;socket.resume();const closed=once(socket,'close');abort.abort();await rejected;await closed;await new Promise<void>(r=>server.close(()=>r()));
+ await assert.rejects(strictCall('language',{},path,{requestBytes:(2<<20)+1}));
+});
+
+it('strict control data cannot replace its action or parent',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'sepia-control-action-')),path=join(root,'socket');const server=createServer(socket=>{socket.on('error',()=>{});socket.once('data',bytes=>{const message=JSON.parse(bytes.toString()).messages[0];socket.end(JSON.stringify({type:'event',event:message})+'\n'+JSON.stringify({type:'end'})+'\n');});});server.listen(path);await once(server,'listening');
+ try{assert.deepEqual(await strictCall('valid',{action:'release',parent:'foreign',id:'owned'},path),{action:'valid',parent:null,id:'owned'});}finally{await new Promise<void>(r=>server.close(()=>r()));}
+});

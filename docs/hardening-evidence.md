@@ -1313,3 +1313,116 @@ existing authority/project grants. The full wave gate, interactive/desktop and
 paid-provider qualification remain due. The earlier GLM binding-review retry
 returned quota 429, and current live-review packets are prepared, not reviewed.
 No main advance, installation or push; R1 remains inactive/excluded.
+
+
+## Confined LSP and live-review corrections — 6 December 2026
+
+The LSP candidate adds five actual TS/JS operations, permission-filtered source
+snapshots and a native readonly/no-network server owner. See `confined-lsp.md`.
+Early public startup failed because the package regex omitted `lib.d.ts`; the
+native stderr diagnostic on synthetic data established the cause. The package now
+includes the base declaration and its whitelist has a regression mutation.
+
+`lsp-build-v2` passed types, 303 Node tests, native tests, immutable packaging and
+public CLI/GUI. Its strict LSP scenario reached all five operations but its deny
+fixture was at the wrong project path. Correcting `.pi/sepia/permissions.json`
+produced `glm-live-green-v1`: types, 46 targeted tests and strict E2E (24.370 s).
+The deny test checks the actual configuration route, not a bypassed helper.
+
+`lsp-mutations-new-v5` passed in 46.908 s: 42/42 new mutants, 5,914 unique anchors,
+no source changes during the control. Three initial survivors exposed weak tests:
+a response with neither result nor error, valid notifications exceeding total
+bytes, and a 257-file packet including the actual queried target now fail on their
+own guards. An earlier unbounded framing mutation was cancelled through its owned
+control marker; its isolated source copy was restored against the saved manifest.
+No cancelled or failed control is counted as a complete green run.
+
+`lsp-final-v1` passed types, 309 Node tests, native product/language tests with the
+real pinned TS server, the immutable build, public CLI/GUI and strict delegation
+E2E (25.012 s). Its final direct-host fixture failed because a recursive readonly
+root mount also made `/dev/null` readonly. The real public launcher already creates
+private devices. `lsp-host-real-v3`, using the same production controller/runtime
+with a private `/dev`, passed twenty sequential real definitions and missing-owner
+settlement (2.529 s total). Diagnostic copies are not product builds. The native
+boundary test also passed twenty application exit-7 cleanup cycles with no snapshot
+left behind. Whole-control statuses and source manifests remain in
+`.scratch/hardening/runtime-closure`; full affected-mutation and wave-gate results
+follow below.
+
+The full wave control first failed before tests on an already prepared Node cache,
+then at ordinary packaging because an enriched strict tree is not an ordinary
+payload tree. The cache matches the pinned Node hash; a separate ordinary payload
+tree preserves the strict evidence. Neither preparation failure is a green gate.
+The first complete unit pass (`lsp-wave-gate-v3`) ran 3,098 tests: 3,089 passed,
+seven failed and two were skipped. It exposed missing LSP no-address classification,
+strict-package entry-point coverage, a synthetic controller's unnamed process
+import, and four launcher-fixture failures caused by treating the first two carried
+bin files as launchers. These were corrected without relaxing the permission engine
+or the test runner's launch census. The fixture now names the two actual launchers
+and asserts they are carried. The strict packaging entry works through symlinks and
+returns usage status 2; `lsp`, `LSP` and `Lsp` domain deny/ask rules are rejected.
+
+`lsp-gate-red-v1` first reproduced eight enhanced counterexamples on pre-fix code
+(355 tests, 346 pass, eight fail, one skip). Corrected `lsp-final-v2` passed in
+176.774 s: types, 664 Node tests (663 pass, one devbox-checkout integration skip),
+native product/language tests, immutable build, public CLI/resume/GUI E2E (43.652 s),
+strict profile/delegation/LSP E2E (25.724 s) and the real host LSP/missing-owner tests.
+All real-runtime E2Es and host LSP checks ran without skips. This build preceded
+the complete wave qualification recorded below.
+
+`lsp-wave-gate-v4` passed the complete unit suite (3,098 tests, 3,096 pass,
+two skips, no failures), all 48 sampled guarantee tests and the full options family
+(421,744 candidates, 182,391 executed, no violations, 150 timeouts). It then ended
+with status 137 during option pairs; its outer status was 201 after 6,262.039 s.
+The cause of that signal was not established. The guarantee harness retains traces
+in its private in-memory `/tmp` across families, which accumulates memory; a new
+bounded continuation runs each remaining full family in its own process with two
+workers, then the end-to-end suite. It retains all cases, identical source hashes
+and both binary hashes, and the standalone launch decoys. The original empty decoy
+journal is preserved. Neither the interrupted run nor the continuation, which later failed during
+parallel E2E, is reported as a complete green control. Only the continuation's own cgroup counters are
+sampled; no host process inventory is used.
+
+All 531 distinct affected mutants are killed across 31 successful controls; all
+5,917 anchors are unique. This includes 45 new guards and the configuration and
+harness surfaces added after the full-unit findings. Every corresponding exact
+owned scope path is absent. The deliberate no-test repartition stop (43) and failed
+or cancelled earlier controls are retained separately, not counted as green.
+Final strict binary SHA256: `df9385de4eeceab7c1dcc82995e50e9304161188b6cbf175f76a89d27df26a30`.
+
+
+The full wave qualification is complete across the original stages, the supervised
+continuation and one isolated replay of every failed/cancelled E2E file. All 14
+full guarantee families cover 1,045,904 candidates and 511,806 executed lines,
+with zero findings. They retain 196 timeouts, including the 12 known tail/rev cases
+that remain unjudged under the unchanged allowance. No family or generated count
+was reduced. The continuation ran each family in its own namespace with two workers,
+releasing its trace tmpfs between families.
+
+The continuation returned 201 after 9,410.424 s because its parallel E2E stage ran
+353 tests with 335 passes, five failures, four cancellations and nine skips. The
+owned parent cgroup recorded memory allocation pressure (`oom=3`, `oom_kill=0`);
+its hierarchical kill counters also include deliberately constrained native children.
+Failures included interactive startup readiness, GUI suite deadlines, public
+bootstrap waiting, native cleanup/deadline observations and a GUI catalog response
+of `No API key found`. They were not silently counted as successes.
+
+`lsp-e2e-serial-v1` replayed exactly the five affected files, one at a time, retaining
+the original timeouts, sources, binaries, quotas and launch decoys. It passed in
+828.037 s: 58 tests, 57 passes, one launcher-inapplicable skip, no failures or
+cancellations. The GUI browser suite completed in 100.998 s; its design suite in
+272.953 s; carried GUI in 80.941 s; public CLI/resume/GUI in 85.304 s. Native cleanup,
+owner-loss/deadline and catalog scenarios all passed. The No API key response did
+not recur; this replay does not establish its root cause or prove its elimination
+under load. Across the original complete E2E run and this replay, all 344 applicable
+cases passed; the nine documented skips remain. No successful unaffected E2E file
+was repeated. No product or test source was changed to obtain this replay.
+
+Eight GLM source reviews and their dispositions are recorded in
+`hardening-cumulative-review.md`. All 71 exact owned LSP/review cgroup paths are
+absent; every launch-decoy journal is empty. The frozen manifest covers 724 files;
+only evidence/review documentation was updated afterwards. Proof index:
+`.scratch/hardening/runtime-closure/lsp-evidence.json`, with the 531 named mutation
+kills in `lsp-kills.json` and source/binary hashes. No paid-provider call, native
+desktop smoke, other distribution or host-crash reclamation was qualified.
+No main advance, installation or push; R1 remains inactive/excluded.

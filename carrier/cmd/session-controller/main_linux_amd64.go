@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"sepia/carrier/languageowner"
 	"sepia/carrier/product"
 	"sepia/carrier/providerowner"
 	"sepia/carrier/sessiond"
@@ -58,6 +59,14 @@ func run() error {
 			return ctx.Err()
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	if request.Operation == "language" {
+		parent, err := os.Open(request.Cgroup)
+		if err != nil {
+			return languageowner.ErrRefused
+		}
+		defer parent.Close()
+		return languageowner.Run(ctx, parent, request.Sources, os.Stdin, os.Stdout, time.Duration(request.LimitMS)*time.Millisecond)
 	}
 	if request.Operation == "provider" {
 		if request.LimitMS < 10 || request.LimitMS > 300000 {

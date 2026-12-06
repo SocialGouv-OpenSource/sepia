@@ -5,6 +5,10 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"lsp.label": "Code navigation",
+	"lsp.description": "Read TypeScript/JavaScript definitions, references, hover types, document symbols or diagnostics in a strict sandbox. Path is relative to the project; line and character are zero-based UTF-16. The bounded source-only snapshot excludes hidden files, dependencies and project configuration; results are explicitly partial. No edits or commands.",
+	"lsp.refused": "Code navigation could not complete within its read permissions, source scope or sandbox limits. Use read/grep to inspect a smaller scope; no language-server command was run outside confinement.",
+
 	"said.sandbox.capacity": "This session reached a storage or session capacity limit. Review its quota before retrying; no data was removed.",
 	"said.sandbox.busy": "This project already has an active session. Return to it or end it before starting another.",
 	"said.sandbox.recovery": "This session needs recovery after an interrupted or uncertain write. Preserve its files and reconcile them before retrying.",

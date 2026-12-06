@@ -3384,3 +3384,20 @@ OS sandbox and resource budget; they do not have separate OS isolation from one
 another. Supported OAuth refresh has synthetic coverage; personal subscriptions
 and all provider protocols are not yet qualified. See
 [session authority and limits](docs/strict-session-models.md).
+
+## Confined code navigation
+
+In a strict Linux amd64 session, `lsp` provides definitions, references, hover,
+document symbols and diagnostics for TypeScript/JavaScript. Codemode and explorer
+agents can call it too. Supply a project-relative path; line and character offsets
+start at zero and use UTF-16. Read refusals still apply in bypass mode.
+
+The index contains at most 256 permitted source files and 1 MiB. Project settings,
+plugins and dependencies are excluded, so diagnostics describe that partial index,
+not necessarily your normal build. Unsupported languages or oversized projects
+are refused. See [the boundary and remaining work](docs/confined-lsp.md).
+
+Changing a strict profile retires implicit delegates tied to the previous choice.
+Independently granted delegates survive only while their parent chain stays valid.
+A pending prompt prevents a profile change; a failed profile initialization blocks
+new input. Provider-wide consent explicitly covers that account's models.

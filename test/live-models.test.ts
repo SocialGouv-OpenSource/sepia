@@ -8,14 +8,14 @@ import { ProductModels } from "../supervisor/product-models.ts";
 import { LiveModels, CONTROL_MODEL } from "../supervisor/live-models.ts";
 import {setGrantActive,listGrants} from "../extensions/shared/agent-grants.ts";
 const model={provider:"fixture",id:"one",name:"One",api:"openai-completions" as const,baseUrl:"https://synthetic.invalid/v1",reasoning:false,input:["text" as const],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
-async function fixture(){
+async function fixture(language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>){
  const agent=mkdtempSync(join(tmpdir(),'sepia-live-')),project=join(agent,'project'),file=join(agent,'one.jsonl');mkdirSync(join(agent,'sepia'));
  writeFileSync(join(agent,'auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC'}}));
  writeFileSync(join(agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['one','two','three'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
  const profile={id:'pr_'+'A'.repeat(22),name:'Other',provider:'fixture',model:'two',thinking:'low' as const,classifier:null};
  writeFileSync(join(agent,'sepia/profiles.json'),JSON.stringify({version:1,default:null,profiles:[]}));
  const calls:string[]=[];const product=new ProductModels({agent,fallback:model,credential:'fixture',native:{program:'/fixed',cgroup:'/sys/fs/cgroup/own'},adapter:()=>request=>{calls.push(request.model);return {settled:Promise.resolve(),events:(async function*(){yield {answer:true};})()};}});
- const policy=await product.prepare(project,file),live=new LiveModels(product,policy);
+ const policy=await product.prepare(project,file),live=new LiveModels(product,policy,language);
  const invoke=async(name:string)=>{const a=live.resolve(name);assert.ok(a);const op=a({model:name,maxTokens:10,messages:[]},AbortSignal.timeout(1000));for await(const _ of op.events){}await op.settled;};
  const control=async(action:string,data:Record<string,unknown>={},parent:string|null=null)=>{
   const op=live.resolve(CONTROL_MODEL)!({model:CONTROL_MODEL,maxTokens:1,messages:[{action,parent,...data}]},AbortSignal.timeout(1000));let answer:any;for await(const e of op.events)answer=e;await op.settled;return answer;
@@ -119,5 +119,29 @@ it('strict child authority follows a revoked parent with an independently valid 
   await setGrantActive(f.agent,f.project,f.policy.identity,view.grants[0]!.id,false,view.revision);
   assert.equal((await f.control('valid',{id:child.lease.id})).valid,false);
   assert.equal(f.live.resolve('lease:'+child.lease.id+':fixture/one'),undefined);
+ }finally{f.live.revoke();}
+});
+
+it('strict language work holds profile admission and follows owner cancellation',async()=>{
+ let entered=0,stopped=0;
+ const f=await fixture(async(_request,signal)=>{entered++;return new Promise((_yes,no)=>signal.addEventListener('abort',()=>{stopped++;no(new Error('cancelled'));},{once:true}));});
+ const pending=f.control('language',{request:{}});const rejected=assert.rejects(pending,/cancelled/);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(entered,1);
+ await assert.rejects(f.live.change({profile:null,overrides:{model:'fixture/two'}},async()=>{throw new Error('must not apply');}),/SEPIA_LIVE_MODEL_REFUSED/);
+ f.live.revoke();await rejected;assert.equal(stopped,1);
+});
+it('strict language work refuses missing ownership and unavailable services',async()=>{
+ const f=await fixture();try{await assert.rejects(f.control('language',{request:{}}));await assert.rejects(f.control('language',{request:{}},'forged'));}finally{f.live.revoke();}
+});
+
+it('strict profile commit retires implicit delegates and retains independently granted ones',async()=>{
+ const f=await fixture();writeFileSync(join(f.agent,'sepia/profiles.json'),JSON.stringify({version:1,default:f.profile.id,profiles:[f.profile]}));
+ try{
+  f.live.consent(async()=> 'session');
+  const implicit=await f.control('prepare',{request:{model:'fixture/one'}});
+  const explicit=await f.control('prepare',{request:{profile:'Other'}});
+  await f.live.change({profile:null,overrides:{model:'fixture/three'}},async()=>{});
+  assert.equal(f.live.resolve('lease:'+implicit.lease.id+':fixture/one'),undefined);
+  await f.invoke('lease:'+explicit.lease.id+':fixture/two');
  }finally{f.live.revoke();}
 });
