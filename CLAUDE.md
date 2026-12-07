@@ -3709,6 +3709,28 @@ real CLI/GUI catalog dispatch, apply/conflicts, permission/profile/grant project
 provider OS budgets/auth refresh and release qualification remain open. No new
 GLM review is credited; it and the retrospective remain deferred by Jo's decision.
 
+## Incremental semantic catalog and confined edits — 7 December 2026
+
+The strict LSP tool offers a session-memory incremental catalog (`index`,
+`indexed_symbols`, `indexed_references`) and bounded `rename`, `formatting` and
+ready `code_actions` proposals. `lsp_apply` delegates every file to ordinary SDK
+edit permissions/GUI consent, including in codemode. Local literal dependencies,
+metadata freshness, projection budgets and explicit partial/uncertain results
+limit the contract; no persisted full build graph or atomic multi-file/CAS claim.
+See `docs/confined-lsp.md` for limits and both guides for the tool workflow.
+
+The immutable runtime (`lsp3-final-v7`) passed build, nine real native language
+checks and public/strict GUI scenarios, including session-wide edit consent.
+Seven GLM source reviews completed; one larger packet timed out without a final
+review. All 351 affected mutations passed, with 6,029 unique anchors. The complete
+replacement wave passed in two bounded stages: 3155/3163 unit
+passes (8 documented skips), 48/48 samples,
+all 14 full families (1,045,904 candidates, 511,806 executed, zero violations),
+and 344/353 E2E passes (9 skips, zero failures/cancellations).
+`docs/hardening-evidence.md` records timeouts, memory pressure, intermediate failures,
+the repaired harness-only stage handoff and source/binary integrity evidence.
+No paid-provider test, installation, main advance or push is credited for this increment.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

@@ -63,6 +63,7 @@ it("LSP Python and Go projections follow local imports and pin module permission
   assert.deepEqual(f.index.snapshot('app.py',()=>true).sources.map(s=>s.path),['app.py','pkg/value.py']);
   f.write('backend/go.mod','module example.test/app\n\ngo 1.26\n');f.write('backend/main.go','package main; import v "example.test/app/value"; var Answer=v.Answer');f.write('backend/sibling.go','package main');f.write('backend/value/value.go','package value; const Answer=42');
   const result=f.index.snapshot('backend/main.go',()=>true);assert.equal(result.module,'example.test/app');assert.equal(result.base,'backend');assert.deepEqual(result.sources.map(s=>s.path).sort(),['main.go','sibling.go','value/value.go']);assert.throws(()=>result.verify(p=>!p.endsWith('go.mod')));
+  f.write('backend/go.mod','module changed.test/app\n');assert.throws(()=>result.verify(()=>true));
   assert.deepEqual(projectLocations([{uri:'value/value.go'},{targetUri:'go:src/fmt/print.go'}],result.base,new Set(result.sources.map(s=>s.path))),[{uri:'backend/value/value.go'},{targetUri:'go:src/fmt/print.go'}]);
   assert.deepEqual(projectLocations({scope:{files:['main.go','value/value.go']}},'backend',new Set(['main.go','value/value.go'])),{scope:{files:['backend/main.go','backend/value/value.go']}});
  }finally{f.close();}

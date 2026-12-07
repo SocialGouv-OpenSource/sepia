@@ -172,8 +172,8 @@ export const mutations = [
   {
     "name": "LSP snapshot recheck",
     "file": "extensions/lsp/source-index.ts",
-    "find": "checked.some(file=>!this.#permitted(file,policy))",
-    "replace": "false",
+    "find": "verify:(policy:Policy)=>{",
+    "replace": "verify:(policy:Policy)=>{policy=()=>true;",
     "expect": "LSP snapshot excludes denied content, links and executable configuration",
     "tests": [
       "test/lsp.test.ts"
@@ -202,7 +202,7 @@ export const mutations = [
   {
     "name": "LSP permission deny before index",
     "file": "extensions/permissions/index.ts",
-    "find": "notStarted===undefined && decidePresented(\"plan\",{toolName:\"read\",input:{path:file}},{readOnly:true,openWorld:false},rules(),engineEnv(ctx)).decision.action===\"allow\"",
+    "find": "notStarted===undefined && !lockdown && decidePresented(\"plan\",{toolName:\"read\",input:{path:file}},{readOnly:true,openWorld:false},rules(),engineEnv(ctx)).decision.action===\"allow\"",
     "replace": "true",
     "expect": "LSP read authority follows real deny",
     "tests": [

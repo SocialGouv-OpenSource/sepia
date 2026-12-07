@@ -14,8 +14,8 @@ it('strict public GUI switches profile and delegates nested agents through host 
  const root=mkdtempSync(join(tmpdir(),'sepia-strict-delegation-')),data=join(root,'data/sepia'),project=join(root,'project');
  for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
  writeFileSync(join(project,'seed.txt'),'strict selected workspace');
- for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\n','use.ts':'import { answer } from "./value";\nconsole.log(answer);\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
- for(const [name,text] of Object.entries({'value.py':'answer: int = 42\n','use.py':'from value import answer\nresult = answer\n','backend/go.mod':'module example.test/app\n\ngo 1.26\n','backend/main.go':'package main\nimport "example.test/app/value"\nvar Result = value.Answer\n','backend/value/value.go':'package value\nconst Answer = 42\n'})){mkdirSync(join(project,name,'..'),{recursive:true});writeFileSync(join(project,name),text);}
+ for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\n','other.ts':'import {answer} from "./value";\nexport const sibling=answer;\n','use.ts':'import { answer } from "./value";\nconsole.log(answer);\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
+ for(const [name,text] of Object.entries({'value.py':'answer: int = 42\n','use.py':'from value import answer\nresult = answer\n','backend/go.mod':'module example.test/app\n\ngo 1.26\n','backend/fix.go':'package main\nimport "fmt"\nvar Fix = 1\n','backend/main.go':'package main\nimport "example.test/app/value"\nvar Result = value.Answer\n','backend/value/value.go':'package value\nconst Answer = 42\n'})){mkdirSync(join(project,name,'..'),{recursive:true});writeFileSync(join(project,name),text);}
  mkdirSync(join(project,'.pi/sepia'),{recursive:true});writeFileSync(join(project,'.pi/sepia/permissions.json'),JSON.stringify({deny:['Read(**/secret.ts)']}));
  let languageWorker=0,languageBudget=false;
 
@@ -39,7 +39,26 @@ it('strict public GUI switches profile and delegates nested agents through host 
    heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
    res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
   }
-  if(phase==='language'&&body.model==='alternate'){
+  if(phase==='semantic'&&body.model==='alternate'){
+   const step=++teamStep,content=[...body.messages].reverse().find((m:any)=>m.role==='tool')?.content;
+   const rawText=typeof content==='string'?content:Array.isArray(content)?content.map((c:any)=>c.text??'').join(''):'';
+   const value=step>1&&![6,7,8,11,15].includes(step)?JSON.parse(rawText):undefined;
+   if(step===1)tool={name:'lsp',arguments:{action:'index'}};
+   else if(step===2){if(!value.complete){teamStep--;tool={name:'lsp',arguments:{action:'index',cursor:value.cursor}};}else{assert.equal(value.files,9);tool={name:'lsp',arguments:{action:'indexed_symbols',query:'answer'}};}}
+   else if(step===3){assert.ok(value.total>=2);tool={name:'lsp',arguments:{action:'indexed_references',path:'use.ts',line:1,character:14}};}
+   else if(step===4){assert.match(rawText,/other.ts/);tool={name:'lsp',arguments:{action:'rename',path:'value.ts',line:0,character:14,newName:'renamed'}};}
+   else if(step===5){assert.equal(value.complete,true);assert.equal(value.files.length,3);tool={name:'codemode',arguments:{code:'return await tools.lsp_apply('+JSON.stringify({proposal:value.proposal})+')'}};}
+   else if(step===6){assert.match(rawText,/'completed'|"completed"/);assert.doesNotMatch(rawText,/complete.*false/);tool={name:'read',arguments:{path:'other.ts'}};}
+   else if(step===7){assert.match(rawText,/sibling=renamed/);tool={name:'lsp',arguments:{action:'indexed_symbols',query:'answer'}};}
+   else if(step===8){assert.match(rawText,/could not complete/);tool={name:'lsp',arguments:{action:'formatting',path:'backend/main.go'}};}
+   else if(step===9){assert.equal(value.files.length,1);tool={name:'lsp_apply',arguments:{proposal:value.proposal}};}
+   else if(step===10){assert.equal(value.complete,true);tool={name:'read',arguments:{path:'backend/main.go'}};}
+   else if(step===11){assert.match(rawText,/value.Answer/);tool={name:'lsp',arguments:{action:'code_actions',path:'backend/main.go',line:2,character:0}};}
+   else if(step===12){assert.deepEqual(value.actions,[]);tool={name:'lsp',arguments:{action:'code_actions',path:'backend/fix.go',line:1,character:0}};}
+   else if(step===13){assert.ok(value.actions.length>0);tool={name:'lsp_apply',arguments:{proposal:value.actions[0].proposal}};}
+   else if(step===14){assert.equal(value.complete,true);tool={name:'read',arguments:{path:'backend/fix.go'}};}
+   else{assert.doesNotMatch(rawText,/fmt/);assert.match(rawText,/var Fix = 1/);text='strict semantic edits result';}
+  }else if(phase==='language'&&body.model==='alternate'){
    const step=++teamStep,last=JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content);
    if(step===1)tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"definition",path:"use.ts",line:1,character:14})'}};
    else if(step===2){assert.match(last,/value.ts/);tool={name:'lsp',arguments:{action:'references',path:'use.ts',line:1,character:14}};}
@@ -101,7 +120,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  }catch(error){errors.push(String(error));res.writeHead(500);res.end();}});});
  http.listen(0,'127.0.0.1');await once(http,'listening');t.after(async()=>{http.closeAllConnections();await new Promise<void>(r=>http.close(()=>r()));});
  const model={provider:'fixture',id:'main',name:'Fixture',api:'openai-completions',baseUrl:`http://127.0.0.1:${(http.address() as any).port}/v1`,reasoning:false,input:['text'],contextWindow:32000,maxTokens:256,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
- writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt','value.ts','use.ts','broken.ts','secret.ts','value.py','use.py','backend/go.mod','backend/main.go','backend/value/value.go','.pi/sepia/permissions.json']}],provider:{model,credential:'fixture'}}),{mode:0o600});
+ writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt','value.ts','use.ts','other.ts','broken.ts','secret.ts','value.py','use.py','backend/go.mod','backend/main.go','backend/fix.go','backend/value/value.go','.pi/sepia/permissions.json']}],provider:{model,credential:'fixture'}}),{mode:0o600});
  writeFileSync(join(data,'agent/auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_STRICT_KEY'}}),{mode:0o600});
  writeFileSync(join(data,'agent/models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['main','alternate','worker','grand'].map(id=>({...model,id}))}}}));
  const gui=spawn(binary,['self','gui'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});
@@ -147,6 +166,21 @@ it('strict public GUI switches profile and delegates nested agents through host 
  phase='batch';teamStep=0;await send('ultracode strict batch');await idle('strict codemode batch result');
  phase='language';teamStep=0;await send('strict LSP navigation');await idle('strict LSP root result');
  assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
+ // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
+ const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
+ const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0;
+ const editWatch=(async()=>{let buffer='';for(;;){const chunk=await editReader.read();if(chunk.done)return;buffer+=editDecoder.decode(chunk.value,{stream:true});let at;
+  while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const record=JSON.parse(line);
+   for(const question of record.dialogs??[]){if(editAsked.has(question.id))continue;editAsked.add(question.id);assert.ok(question.options.includes('Allow once'),JSON.stringify(question));assert.match(question.title,/value.ts|use.ts|other.ts|main.go|fix.go/);editQuestions++;
+    const value=editQuestions===1?question.options.find((option:string)=>option.startsWith('Always allow ')&&option.endsWith(' — this session')):'Allow once';assert.equal(typeof value,'string');
+    assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);
+   }
+  }
+ }})();void editWatch.catch(error=>(errors as string[]).push(String(error)));
+ phase='semantic';teamStep=0;await send('strict incremental semantic index and edits');await idle('strict semantic edits result');
+ await editReader.cancel();await editWatch;assert.equal(editQuestions,1,'ordinary session edit consent must cover the remaining writes');
+ // The selected host workspace remains unchanged; edits belong to the strict slot.
+ assert.match(readFileSync(join(project,'other.ts'),'utf8'),/sibling=answer/);
  phase='revoke';teamStep=0;await send('start revocable delegate');await idle('strict revocation ready');
  for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true,'background provider never started');
  assert.equal((await post('profile',{thread,profileId:ids.Main})).status,409,'profile changed while child provider was active');

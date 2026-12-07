@@ -3,16 +3,32 @@
  * Content is always reread through an authorized pinned descriptor. Only parsed
  * literal imports are cached, keyed by their source hash, with an LRU byte budget. */
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, readlinkSync } from "node:fs";
+import { type BigIntStats, closeSync, fstatSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { resolve, relative, dirname, join, extname } from "node:path";
 import { folderReader, holdFolder, readRegularBytes, withNoLeaseWait } from "../shared/regular-file.ts";
 import { languageOf, languages, validModule, type Language } from "./languages.ts";
 import { literalImports } from "./imports.ts";
 const refused=()=>new Error("SEPIA_LSP_REFUSED");
-type Policy=(file:string)=>boolean;
+export type Policy=(file:string)=>boolean;
+/** Metadata identity is a cache invalidator, never authority to read content. */
+export function sourceRevision(file:string,allowed:Policy):string {
+ if(!allowed(file)||realpathSync(file)!==file)throw refused();
+ const s=lstatSync(file,{bigint:true});if(!s.isFile())throw refused();
+ return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+}
+/** Track candidate presence separately: directory clocks can have coarse ticks,
+ * and creating a higher-priority or previously missing source changes resolution. */
+export function candidateRevision(file:string,allowed:Policy):string {
+ if(!allowed(file))throw refused();const s=lstatSync(file,{throwIfNoEntry:false});
+ return !s?'missing':s.isFile()?'file':'other';
+}
 type Directory={path:string;fd:number;stamp:string;reader:ReturnType<typeof folderReader>};
 type Scan={stack:Directory[];scope:string;query:string;visited:number;omitted:number;timer:ReturnType<typeof setTimeout>;busy:boolean};
-const stamp=(s:ReturnType<typeof fstatSync>)=>`${s.dev}:${s.ino}:${s.mtimeMs}:${s.ctimeMs}`;
+const stamp=(s:BigIntStats)=>`${s.dev}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}`;
+export function directoryRevision(file:string,allowed:Policy):string {
+ if(!allowed(file)||realpathSync(file)!==file)throw refused();const s=lstatSync(file,{bigint:true});
+ if(!s.isDirectory())throw refused();return stamp(s);
+}
 export type ProjectionOptions={include?:readonly string[];signal?:AbortSignal};
 export class SourceIndex {
  readonly root:string;
@@ -28,18 +44,19 @@ export class SourceIndex {
   try{
    if(readlinkSync(`/proc/self/fd/${fd}`)!==file)throw refused();
    const reader=folderReader(`/proc/self/fd/${fd}`);
-   return {path:file,fd,reader,stamp:stamp(fstatSync(fd))};
+   return {path:file,fd,reader,stamp:stamp(fstatSync(fd,{bigint:true}))};
   }catch(error){closeSync(fd);throw error;}
  }
  #current(d:Directory,allowed:Policy){
-  if(!this.#permitted(d.path,allowed)||readlinkSync(`/proc/self/fd/${d.fd}`)!==d.path||stamp(lstatSync(d.path))!==d.stamp||stamp(fstatSync(d.fd))!==d.stamp)throw refused();
+  if(!this.#permitted(d.path,allowed)||readlinkSync(`/proc/self/fd/${d.fd}`)!==d.path||stamp(lstatSync(d.path,{bigint:true}))!==d.stamp||stamp(fstatSync(d.fd,{bigint:true}))!==d.stamp)throw refused();
  }
  #closeDirectory(d:Directory){try{d.reader.close();}finally{closeSync(d.fd);}}
  #drop(id:string){const scan=this.#scans.get(id);if(!scan)return;this.#scans.delete(id);clearTimeout(scan.timer);for(const d of scan.stack)this.#closeDirectory(d);scan.stack=[];}
  /** A cursor is session-local and expires. A changed directory or permission
   * invalidates its generation; no stale cursor is silently resumed. */
- async files(options:{path?:string;query?:string;cursor?:string},allowed:Policy,signal?:AbortSignal){
+ async files(options:{path?:string;query?:string;cursor?:string;limit?:number},allowed:Policy,signal?:AbortSignal,observe?:(path:string,stamp:string)=>void){
   if(signal?.aborted){if(options.cursor)this.#drop(options.cursor);throw refused();}
+  const limit=options.limit??200;if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw refused();
   let id=options.cursor;let scan:Scan|undefined;
   if(id){scan=this.#scans.get(id);if(!scan||options.path!==undefined||options.query!==undefined)throw refused();}
   else{
@@ -52,8 +69,8 @@ export class SourceIndex {
   }
   if(scan.busy)throw refused();scan.busy=true;const matches:string[]=[];let examined=0;
   try{
-   for(const d of scan.stack)this.#current(d,allowed);
-   while(scan.stack.length&&matches.length<200&&examined<8192){
+   for(const d of scan.stack){this.#current(d,allowed);observe?.(d.path,d.stamp);}
+   while(scan.stack.length&&matches.length<limit&&examined<8192){
     if(signal?.aborted||this.#scans.get(id)!==scan)throw refused();
     const d=scan.stack.at(-1)!;this.#current(d,allowed);const entry=d.reader.next();
     if(!entry){this.#closeDirectory(d);scan.stack.pop();continue;}
@@ -62,18 +79,20 @@ export class SourceIndex {
     const file=join(d.path,name);
     if(!this.#permitted(file,allowed)){scan.omitted++;continue;}
     if(entry.isDirectory()){
-     if(scan.stack.length>=64)throw refused();scan.stack.push(this.#directory(file,allowed));
+     if(scan.stack.length>=64)throw refused();const next=this.#directory(file,allowed);scan.stack.push(next);observe?.(next.path,next.stamp);
     }else if(entry.isFile()&&languageOf(name)){
      const path=relative(this.root,file);if(path.includes(scan.query))matches.push(path);
     }else scan.omitted++;
     if(examined%128===0)await new Promise<void>(yes=>setImmediate(yes));
    }
-   for(const d of scan.stack)this.#current(d,allowed);
+   for(const d of scan.stack){this.#current(d,allowed);observe?.(d.path,d.stamp);}
    if(signal?.aborted||this.#scans.get(id)!==scan||matches.some(p=>!this.#permitted(join(this.root,p),allowed)))throw refused();
    const complete=scan.stack.length===0;const result={files:matches.sort(),cursor:complete?null:id,complete,visited:scan.visited,omitted:scan.omitted};
    if(complete)this.#drop(id);return result;
   }catch(error){this.#drop(id);throw error;}finally{scan.busy=false;}
  }
+ /** Keep an actively consumed index scan alive; an expired scan is never revived. */
+ retainCursor(id:string){const scan=this.#scans.get(id);if(!scan)throw refused();scan.timer.refresh();}
  #parsed(text:string,language:Language){
   const key=language+createHash("sha256").update(text).digest("hex");const old=this.#imports.get(key);
   if(old){this.#imports.delete(key);this.#imports.set(key,old);return old.values;}
@@ -85,10 +104,21 @@ export class SourceIndex {
  snapshot(target:string,allowed:Policy,options:ProjectionOptions={}){
   const targetFile=resolve(this.root,target);const language=languageOf(targetFile);
   if(!language||targetFile===this.root||!this.#permitted(targetFile,allowed)||options.include&&options.include.length>64)throw refused();
-  let base=this.root,module:string|undefined,omitted=0,bytes=0;const checked:string[]=[];
+  let base=this.root,module:string|undefined,omitted=0,bytes=0;const checked:string[]=[],versions=new Map<string,string>(),directoryVersions=new Map<string,string>(),resolutions=new Map<string,string>();
+  const observe=(file:string)=>{
+   for(let dir=dirname(file);this.#inside(dir);dir=dirname(dir)){
+    if(this.#permitted(dir,allowed)&&lstatSync(dir,{throwIfNoEntry:false})?.isDirectory()){
+     const next=directoryRevision(dir,allowed),old=directoryVersions.get(dir);if(old!==undefined&&old!==next)throw refused();directoryVersions.set(dir,next);
+    }
+    if(dir===this.root)break;
+   }
+  };
   const read=(file:string,limit:number)=>{
    if(options.signal?.aborted||!this.#permitted(file,allowed))throw refused();
-   return withNoLeaseWait(()=>readRegularBytes(file,limit,{follow:false,authorize:p=>p===file&&this.#permitted(p,allowed)}));
+   observe(file);let before:string|undefined;try{before=sourceRevision(file,allowed);}catch{if(lstatSync(file,{throwIfNoEntry:false})!==undefined)throw refused();}
+   const value=withNoLeaseWait(()=>readRegularBytes(file,limit,{follow:false,authorize:p=>p===file&&this.#permitted(p,allowed)}));
+   if('bytes' in value){const after=sourceRevision(file,allowed);if(after!==before)throw refused();versions.set(file,after);}
+   return value;
   };
   if(language==="go"){
    module="sepia.local/workspace";
@@ -107,7 +137,7 @@ export class SourceIndex {
   const enqueue=(candidates:string[],name:string)=>{
    for(const candidate of candidates){
     if(!representable(candidate)||!this.#permitted(candidate,allowed))continue;
-    let stat;try{stat=lstatSync(candidate);}catch{continue;}
+    observe(candidate);resolutions.set(candidate,candidateRevision(candidate,allowed));let stat;try{stat=lstatSync(candidate);}catch{continue;}
     if(stat.isFile()){pending.push(candidate);return;}
    }
    unresolved.add(name);omitted++;
@@ -145,6 +175,6 @@ export class SourceIndex {
    }
   }
   const prefix=relative(this.root,base);
-  return {path:relative(base,targetFile),sources,module,language,omitted,base:prefix,unresolved:[...unresolved],coverage:'dependency-focused source projection; references and symbols cover the included files only',verify:(policy:Policy)=>{if(options.signal?.aborted||checked.some(file=>!this.#permitted(file,policy)))throw refused();}};
+  return {path:relative(base,targetFile),sources,module,language,omitted,base:prefix,versions,directoryVersions,resolutions,unresolved:[...unresolved],coverage:'dependency-focused source projection; references and symbols cover the included files only',verify:(policy:Policy)=>{if(options.signal?.aborted||[...resolutions].some(([file,version])=>candidateRevision(file,policy)!==version)||checked.some(file=>!this.#permitted(file,policy))||[...versions].some(([file,version])=>sourceRevision(file,policy)!==version)||[...directoryVersions].some(([file,version])=>directoryRevision(file,policy)!==version))throw refused();}};
  }
 }

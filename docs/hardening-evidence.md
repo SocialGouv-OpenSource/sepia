@@ -1538,3 +1538,95 @@ documentation updates are separate from the frozen executable sources. Failed
 preparations and interrupted controls remain retained and never count as passes.
 No paid-provider test, installation or push is credited. R1 remains inactive and
 excluded.
+
+
+## LSP3 incremental semantics and confined edits — 7 December 2026
+
+The immutable candidate `lsp3-final-v7` passed its entire control in
+202.398 seconds with all 742 original source hashes unchanged. Types,
+85 targeted tests (one download-fixture skip) and nine real native LSP tests passed;
+the native tests have no skips and cover TS/Python/Go rename, Go formatting,
+a null code-action result and a ready organize-imports edit. Public CLI/resume/GUI
+passed in 51.943 seconds and strict profiles/delegation/semantic/edits in 53.206 seconds.
+The strict scenario exercises the multilingual catalog, reverse references selected
+at an imported usage, global declaration rename, formatting, a real code action,
+codemode and one ordinary session-wide GUI grant covering five edits. It verifies
+cache invalidation after edits and an unchanged selected host workspace.
+
+All 351 affected mutations were killed across 25 successful bounded controls, with
+6,029 unique anchors. The 17 edit-application mutations were replayed after the
+session-consent correction; the 28 configuration mutations ran after the no-address
+inventory correction. Witness-file selection uses literal source substring matching,
+with the original all-unit fallback when no match exists, not AST analysis; each
+selected witness must pass before mutation and fail afterward. No assertion was
+weakened. The selector hash and exact mutation-to-control mapping are retained.
+
+The complete replacement wave ran serially in two four-hour-bounded stages,
+`lsp3-wave-gate-v3` (7,427.705 seconds) and `lsp3-wave-gate-v4`
+(4,446.886 seconds), under env-i/devbox, private PID/network namespaces,
+read-only host/hidden HOME and 4 GiB/no-swap/512-task/two-CPU outer limits.
+Types and all carrier/desktop Go tests passed. Units: 3163 tests,
+3155 passes, 8 skips, zero failures/cancellations
+(278.350 seconds). Seven native LSP skips in this ordinary
+gate are covered without skips by the dedicated immutable control; the eighth is
+a devbox-only launcher case. All 48 samples passed without skips
+(2,592.053 seconds). The 14 full families cover
+1,045,904 candidates and 511,806 executed lines with zero violations.
+They record 194 initial timeouts, including 12 known tail/rev cases that
+never ended and remain unjudged under the unchanged allowance. Complete serial
+E2E: 353 tests, 344 passes, 9 skips, zero failures/cancellations
+(1,241.637 seconds).
+
+All 20 pinned-program decoy journals are empty. All 742 candidate source hashes
+were unchanged through each gate; only the final three evidence/status documents
+were updated afterward. Ordinary and strict binary hashes captured after stage 3
+and before stage 4 matched after stage 4. Every successful owned control scope was
+collected. Outer local OOM/kill counters remained zero; memory pressure was observed
+(local `max` events: 1869 and 20776), so this is not a pressure-free
+claim. Hierarchical counters can include intentionally constrained native children.
+Systemd's summary alone does not account for all delegated-child memory.
+
+The original two-stage driver exited with a NameError after stage 3 had already
+succeeded: renamed stage identifiers left an obsolete branch condition, so its
+handoff variable was unset. That driver failure is retained, not labelled a success.
+After verifying the successful stage receipt, all source hashes and collected scope,
+the harness captured both binary hashes and resumed only stage 4. The resume driver
+verified successful completion, unchanged binaries and collected scope.
+
+Earlier failed controls remain separate evidence. `lsp3-sdk-red-v1` exposed newline
+postimage mismatch and reads under invalid permission configuration;
+`lsp3-rename-red-v1` exposed unrelated failed formatting cancelling a rename cursor.
+`lsp3-create-red-v1` measured 206 source-read chunks for one new source among 102;
+candidate-presence metadata avoids rereading unrelated siblings. Real gopls returned
+null actions in `lsp3-actions-red-v1`; empty and ready actions passed after correction.
+An initial packaging failure moved the data-only edit module into `extensions/lsp/`.
+Strict fixtures were corrected for their actual file count and TypeScript's local
+import-alias behavior when renaming an imported usage.
+
+`lsp3-consent-red-v1` reproduced a session-wide write grant interrupting a rename.
+The initial proposal policy must match; subsequent per-file steps reload live read
+authority while ordinary SDK writes retain their own checks. Revocation, lockdown,
+shutdown and cancellation have executed witnesses. Candidate v6 then completed all
+five edits after one session grant, but its stale five-dialog expectation failed;
+the corrected strict replay passed on the same binary before the fresh v7 control.
+The first complete-gate attempt (`lsp3-wave-gate-v1`, 370.161 seconds) failed the
+registered no-address tool inventory: 3,163 tests, 3,154 passes, one failure and eight
+skips. Adding `lsp_apply` to that configuration set fixed ineffective domain deny/ask
+rules; the replacement full gate above passed. None of these failed receipts is
+credited as an overall success.
+
+Seven completed GLM source-only reviews and one uncredited timeout are documented
+in the cumulative review. Confirmed findings have red/green witnesses; no substantiated
+high/critical remains. The high BOM allegation was refuted by actual SDK LF/CRLF/BOM
+probes. Review verdicts do not replace execution evidence.
+
+The synthetic 20,000-source test exercises cold/no-op/change indexing; it is not a
+production monorepo or 20,000-real-server performance benchmark. Full catalog query
+validation is O(catalog) metadata work with metadata-only freshness limits. The
+session-memory catalog follows local literal dependencies, not a complete compiler/
+build graph. Cross-restart persistence, atomic multi-file editing and a new
+cross-process CAS are not claimed. Null rename/formatting responses fail closed.
+No new paid-provider call, installation, main advance or push is credited; R1 remains
+inactive and excluded. Detailed receipts, source/binary/log hashes, mutation mapping,
+review receipts and the stage-handoff recovery are collected in
+`.scratch/hardening/runtime-closure/lsp3-evidence.json`.

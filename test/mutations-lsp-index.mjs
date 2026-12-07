@@ -2,7 +2,7 @@ export const mutations = [
   {
     "name": "LSP2 directory identity",
     "file": "extensions/lsp/source-index.ts",
-    "find": "stamp(lstatSync(d.path))!==d.stamp",
+    "find": "stamp(lstatSync(d.path,{bigint:true}))!==d.stamp",
     "replace": "false",
     "expect": "LSP discovery refuses a replacement mount",
     "tests": [
@@ -32,8 +32,8 @@ export const mutations = [
   {
     "name": "LSP2 page matches",
     "file": "extensions/lsp/source-index.ts",
-    "find": "matches.length<200",
-    "replace": "matches.length<400",
+    "find": "matches.length<limit",
+    "replace": "matches.length<limit*2",
     "expect": "LSP discovery pages a bounded cursor",
     "tests": [
       "test/lsp-index.test.ts"
@@ -72,8 +72,8 @@ export const mutations = [
   {
     "name": "LSP2 module publication",
     "file": "extensions/lsp/source-index.ts",
-    "find": "checked.push(name);",
-    "replace": "",
+    "find": "versions.set(file,after);",
+    "replace": "if(!file.endsWith(\"/go.mod\"))versions.set(file,after);",
     "expect": "LSP Python and Go projections follow local imports",
     "tests": [
       "test/lsp-index.test.ts"

@@ -4,8 +4,8 @@ Strict Linux amd64 sessions expose `lsp` to CLI/GUI agents, delegated explorers
 and codemode. The closed registry routes TS/TSX/JS/JSX/MTS/CTS/MJS/CJS to
 TypeScript 7.0.2, PY/PYI to Pyright 1.1.407, and GO to gopls 0.21.1.
 Operations are definition, references, hover, document symbols, diagnostics and
-`workspace_symbols`. Positions are zero-based UTF-16. No edits, commands,
-formatting, rename or code actions are accepted.
+`workspace_symbols`, a session-wide semantic catalog and edit proposals. Positions
+are zero-based UTF-16. Server commands and resource operations are never executed.
 
 ## Large repositories and honest scope
 
@@ -42,6 +42,64 @@ Every source is authorized before reading, even in bypass mode, and authorizatio
 is checked again before publishing. Links are not followed. Hidden/dependency
 directories are excluded from discovery. Path permissions do not classify byte
 provenance: authorized copies/hard links are still authorized paths, as with read.
+
+## Incremental semantic catalog and reverse references
+
+`index` scans the authorized source tree in steps of 32 roots and at most two
+native server batches per step. Continue its opaque `cursor` until `complete`.
+The session retains semantic symbols and conservative dependency candidates,
+not source contents. Unchanged TS/Python projections reuse symbols without rereading bytes;
+changed source or resolution-candidate identities re-resolve imports and recompute affected
+projections. Publication validates unique source/directory revisions and the
+permission configuration before swapping generations. Failed refreshes preserve
+an earlier still-valid catalog. A source change or policy revocation refuses stale
+queries until refresh. Invalid permission configuration refuses indexing.
+
+The catalog admits at most 100,000 files/directories and 64 MiB of serialized
+entry metadata; actual heap usage is larger and remains under the strict worker
+OS budget. Old and in-progress generations can coexist. Query pages validate the
+whole catalog metadata, so their cost is O(catalog size), not just page size. Directory-only discovery invalidation, including Go package siblings, still
+relies on filesystem metadata. Changes sharing the same metadata stamps are a
+remaining freshness limitation; refresh explicitly after external changes. This
+is an incremental cache, not an atomic filesystem snapshot. It is session memory,
+not an index persisted across restarts. A synthetic 20,000-source test exercises
+cold indexing, zero-query no-op refresh and one-file recomputation; it does not
+benchmark 20,000 real server requests or a production repository's permission cost.
+
+`indexed_symbols` searches cached symbols with `query`, returning 200 per page.
+Pass `next` as `offset` with the returned `generation` for later pages.
+`indexed_references` first resolves the selected definition, then uses reverse
+local dependencies to select up to 16 caller roots per page. A real language server
+confirms locations in each bounded projection; selecting an imported use includes
+sibling callers. Continue with `offset`/`generation`; deduplicate locations across
+pages. Oversized dependency closures refuse; aliases, dynamic imports, external
+packages and cross-module workspace configuration remain outside coverage.
+
+## Confined edit proposals
+
+`rename` requires an indexed generation, path, position and `newName`. Continue
+with its `cursor` until the complete proposal appears. `formatting` and
+`code_actions` need a path (and a position for actions); only ready edit-bearing
+actions are offered, at most two. Availability depends on server capabilities.
+Commands, unresolved actions, resource operations, annotations, foreign URIs and
+versions other than the opened document version are refused or omitted.
+
+Preparation never writes. `lsp_apply` consumes an opaque proposal within two
+minutes and delegates each file to the ordinary `edit` tool through the real SDK
+pipeline. Plan mode, deny rules, GUI consent and diffs still apply, including
+through codemode. The proposal store allows four handles/4 MiB total, at most
+256 files/2 MiB per proposal. Source preimages, revisions and policy are checked
+before dispatch. A session-wide write consent may change the rule fingerprint
+during application; live read authority is reloaded after every nested edit and
+before each remaining file. Read revocation, invalid configuration, cancellation
+or session shutdown stops further application. UTF-16 ranges, surrogate boundaries and overlap are validated;
+ordinary SDK edits preserve BOMs and uniform LF/CRLF conventions. Mixed endings,
+new leading BOMs and nonempty replacements of empty files are refused.
+
+Application is ordered per file, not atomic across files, and adds no cross-process
+compare-and-swap guarantee. Interruption reports completed, uncertain and remaining
+paths; there is no rollback over another writer. After an attempt, refresh the
+semantic catalog. Closing the session drops proposals and pending work.
 
 ## Native boundary and packaging
 
@@ -107,7 +165,8 @@ Claw's registry and operation vocabulary in Iterion informed this design
 Its inspected dispatch path can return a placeholder after transport failure;
 Sepia requires the actual protocol answer. Iterion was read only.
 
-Still open: a full incremental semantic graph across a monorepo, dependency
-projections, additional language servers, call hierarchies, and transactional
-rename/format/code actions. Existing subagents, messages, codemode and ultracode
-can use this read-only capability through the strict broker route.
+Still open: persistent indexing, complete build graphs and package dependency
+resolution, additional language servers, call hierarchies, atomic multi-file
+editing and additional server code actions. Existing subagents, messages, codemode
+and ultracode can use the strict broker route; write operations retain their
+ordinary mode and permission checks.

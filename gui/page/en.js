@@ -5,8 +5,10 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"lsp.applyLabel": "Apply prepared code edits",
+	"lsp.applyDescription": "Apply a live LSP proposal through the ordinary edit tool and its permissions, one file at a time. Stale or expired proposals refuse. Interrupted multi-file edits report completed and uncertain files; no automatic rollback.",
 	"lsp.label": "Code navigation",
-	"lsp.description": "Navigate TypeScript/JavaScript, Python and Go in a strict sandbox. Use files with optional path/query for paged discovery, then cursor alone to continue. Navigation needs a project-relative path; line and character are zero-based UTF-16. Local literal imports and optional include paths form a bounded projection (256 files, 1 MiB); references and workspace_symbols cover only that projection. Project configuration, plugins and external dependencies are excluded. No edits or commands.",
+	"lsp.description": "Navigate TypeScript/JavaScript, Python and Go in strict confinement. files pages source paths; index builds or incrementally refreshes the session semantic catalog (continue with cursor until complete). indexed_symbols uses query/offset/generation; indexed_references uses path/line/character/offset/generation and confirms reverse callers. Positions are zero-based UTF-16. Local literal imports only: no external packages, compiler aliases or executable configuration. Each server projection is capped at 256 files/1 MiB. rename (newName), formatting and code_actions prepare expiring proposals; they do not write. Apply the returned handle with lsp_apply, using normal edit consent per file. Rename may require cursor continuation. No server commands or resource operations.",
 	"lsp.refused": "Code navigation could not complete within its read permissions, source scope or sandbox limits. Use read/grep to inspect a smaller scope; no language-server command was run outside confinement.",
 
 	"said.sandbox.capacity": "This session reached a storage or session capacity limit. Review its quota before retrying; no data was removed.",

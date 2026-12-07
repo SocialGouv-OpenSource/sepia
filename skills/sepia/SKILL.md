@@ -113,6 +113,21 @@ within 256 files/1 MiB. References and workspace symbols cover only that project
 Project configuration, plugins and external dependencies are excluded. Never call
 these diagnostics the normal project build or claim complete monorepo references.
 Do not loosen permissions to make indexing succeed. See `docs/confined-lsp.md`.
+Build the session semantic catalog with `action: "index"`; repeat with its `cursor`
+until complete. Refresh after source changes; unchanged projections reuse cached
+symbols. `indexed_symbols` searches the catalog; `indexed_references` confirms
+reverse callers using real servers. Later pages require `offset` and `generation`.
+Coverage follows local literal imports, not arbitrary package/alias configuration.
+The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
+
+`rename` (path, position, `newName`), `formatting` and `code_actions` prepare
+proposals without writing. Finish any rename cursor, then pass the returned
+`proposal` to `lsp_apply` within two minutes. Each file uses ordinary edit
+permissions and GUI consent, including in codemode. Applications can be partial;
+inspect completed/uncertain/remaining paths and refresh the index. This is not an
+atomic multi-file transaction. Mixed line endings are refused; uniform LF/CRLF
+and existing BOMs are preserved. No server command or resource operation runs.
+
 A profile switch retires implicit delegates; explicit grants survive only with
 valid parents. Pending input blocks switching and failed initialization blocks
 new input. Provider-wide consent covers the configured account and endpoint.

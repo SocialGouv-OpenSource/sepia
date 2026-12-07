@@ -36,3 +36,19 @@ it('LSP cancellation settles a stuck owner and blocks uncertain reuse',{timeout:
   const next=performance.now();await assert.rejects(run(request,new AbortController().signal),/SEPIA_LSP_REFUSED/);assert.ok(performance.now()-next<300,'uncertain owner was admitted again');
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+for(const language of ['typescript','python','go'] as const)it(`LSP real ${language} batches semantic symbols and prepares rename edits`,{timeout:120000},async t=>{
+ const program=process.env.SEPIA_TEST_LSP_CONTROLLER,cgroup=process.env.SEPIA_TEST_CGROUP;if(!program||!cgroup){t.skip('requires immutable native LSP fixture and delegated cgroup');return;}
+ const run=languageService({program,cgroup});const extension=language==='typescript'?'ts':language==='python'?'py':'go';
+ const sources=language==='typescript'?[{path:'value.ts',text:'export const answer = 42;\n'},{path:'use.ts',text:'import {answer} from "./value";\nexport const result=answer;\n'}]:language==='python'?[{path:'value.py',text:'answer = 42\n'},{path:'use.py',text:'from value import answer\nresult = answer\n'}]:[{path:'value.go',text:'package sample\nconst Answer = 42\n'},{path:'use.go',text:'package sample\nvar Result = Answer\n'}];
+ const path='value.'+extension;
+ const batch=await run({query:{action:'symbols_batch',path,targets:sources.map(s=>s.path)},sources},AbortSignal.timeout(30000)) as any;
+ assert.equal(batch.result.length,2);assert.ok(batch.result.every((x:any)=>x.symbols.length>=1));
+ const rename=await run({query:{action:'rename',path,line:language==='go'?1:0,character:language==='typescript'?14:language==='python'?3:8,newName:language==='go'?'Renamed':'renamed'},sources},AbortSignal.timeout(30000)) as any;
+ assert.ok(rename.result.changes.some((x:any)=>x.path==='use.'+extension));assert.ok(rename.result.changes.every((x:any)=>x.edits.length>0));
+ if(language==='go'){
+  const formatted=await run({query:{action:'formatting',path:'a.go'},sources:[{path:'a.go',text:'package sample\nvar X=1\n'}]},AbortSignal.timeout(30000)) as any;assert.ok(formatted.result.changes[0].edits.length>0);
+  const actions=await run({query:{action:'code_actions',path:'a.go',line:1,character:0},sources:[{path:'a.go',text:'package sample\nvar X = 1\n'}]},AbortSignal.timeout(30000)) as any;assert.deepEqual(actions.result.actions,[]);
+  const fix=await run({query:{action:'code_actions',path:'a.go',line:1,character:0},sources:[{path:'a.go',text:'package sample\nimport "fmt"\nvar X = 1\n'}]},AbortSignal.timeout(30000)) as any;assert.ok(fix.result.actions.some((a:any)=>a.changes.length>0),'real organize imports edit missing');
+ }
+});

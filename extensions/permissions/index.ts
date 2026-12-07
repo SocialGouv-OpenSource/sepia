@@ -20,7 +20,7 @@ import { publishReadPolicy } from "../shared/read-policy.ts";
 
 import { tr, processLanguage } from "../shared/words.ts";
 import { text as p, render, joined, visibleText, textBlock, type Value } from "../shared/presentation.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,7 @@ const INTERNAL_TOOLS = new Set([
 	"stop_agent",
 	"tool_search",
 	"codemode",
+ "lsp_apply", // Orchestration only: each nested edit has its own ordinary permission check.
 	"list_mcp_resources",
 	"list_mcp_resource_templates",
 	"read_mcp_resource",
@@ -422,7 +423,11 @@ export default function (pi: ExtensionAPI) {
  publishReadPolicy(ctx=>{
   if(notStarted!==undefined)throw new Error("SEPIA_LSP_REFUSED");
   reloadConfig(ctx);
-  return file=>notStarted===undefined && decidePresented("plan",{toolName:"read",input:{path:file}},{readOnly:true,openWorld:false},rules(),engineEnv(ctx)).decision.action==="allow";
+  return file=>notStarted===undefined && !lockdown && decidePresented("plan",{toolName:"read",input:{path:file}},{readOnly:true,openWorld:false},rules(),engineEnv(ctx)).decision.action==="allow";
+ },ctx=>{
+  if(notStarted!==undefined)throw new Error("SEPIA_LSP_REFUSED");reloadConfig(ctx);
+  if(lockdown)throw new Error("SEPIA_LSP_REFUSED");
+  return createHash('sha256').update(JSON.stringify({rules:rules(),cwd:ctx.cwd,roots:config.additionalDirectories})).digest('hex');
  });
 
 	/** The project this session works in: its own directory, or for a subagent the caller's project. */

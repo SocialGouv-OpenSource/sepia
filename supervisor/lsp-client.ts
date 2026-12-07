@@ -1,6 +1,7 @@
 /** Bounded JSON-RPC/LSP over a native-owned stdio pair. Server messages are data;
  * neither commands, workspace edits nor dynamic registrations are executed. */
 import type { Readable, Writable } from 'node:stream';
+import {validTextEdits} from '../extensions/lsp/edit-data.ts';
 import { languageOf } from '../extensions/lsp/languages.ts';
 export const lspFailure=()=>new Error('SEPIA_LSP_REFUSED');
 export class LspClient {
@@ -70,9 +71,9 @@ export function languageSettings(section:unknown):unknown {
  if(section==='pyright')return {disableOrganizeImports:true};
  return {};
 }
-export const actions={definition:['textDocument/definition','definitionProvider'],references:['textDocument/references','referencesProvider'],hover:['textDocument/hover','hoverProvider'],symbols:['textDocument/documentSymbol','documentSymbolProvider'],diagnostics:['textDocument/diagnostic','diagnosticProvider'],workspace_symbols:['workspace/symbol','workspaceSymbolProvider']} as const;
+export const actions={rename:['textDocument/rename','renameProvider'],formatting:['textDocument/formatting','documentFormattingProvider'],code_actions:['textDocument/codeAction','codeActionProvider'],symbols_batch:['textDocument/documentSymbol','documentSymbolProvider'],definition:['textDocument/definition','definitionProvider'],references:['textDocument/references','referencesProvider'],hover:['textDocument/hover','hoverProvider'],symbols:['textDocument/documentSymbol','documentSymbolProvider'],diagnostics:['textDocument/diagnostic','diagnosticProvider'],workspace_symbols:['workspace/symbol','workspaceSymbolProvider']} as const;
 export type LspAction=keyof typeof actions;
-export type LspQuery={action:LspAction;path:string;line?:number;character?:number;query?:string};
+export type LspQuery={action:LspAction;path:string;line?:number;character?:number;query?:string;targets?:string[];newName?:string};
 /** Require the operation's real result shape; a transport acknowledgement is
  * never a definition, symbol list or diagnostic report. */
 export function validLspResult(action:LspAction,value:any):boolean {
@@ -82,9 +83,13 @@ export function validLspResult(action:LspAction,value:any):boolean {
  const definition=(v:any)=>location(v)||v&&typeof v.targetUri==='string'&&range(v.targetRange)&&range(v.targetSelectionRange);
  const text=(v:any)=>typeof v==='string'||v&&typeof v.value==='string'&&(v.kind==='plaintext'||v.kind==='markdown'||typeof v.language==='string');
  const symbol=(v:any,depth=0):boolean=>depth<=32&&v&&typeof v.name==='string'&&Number.isInteger(v.kind)&&v.kind>=1&&v.kind<=26&&(location(v.location)||range(v.range)&&range(v.selectionRange))&&(v.children===undefined||Array.isArray(v.children)&&v.children.every((s:any)=>symbol(s,depth+1)));
+ if(action==='rename')return value!==null&&typeof value==='object'&&!Array.isArray(value);
+ if(action==='formatting')return validTextEdits(value);
+ if(action==='code_actions')return value===null||Array.isArray(value);
  if(action==='definition')return value===null||definition(value)||Array.isArray(value)&&value.every(definition);
  if(action==='references')return value===null||Array.isArray(value)&&value.every(location);
  if(action==='hover')return value===null||value&&(text(value.contents)||Array.isArray(value.contents)&&value.contents.every(text))&&(value.range===undefined||range(value.range));
+ if(action==='symbols_batch')return Array.isArray(value)&&value.every(v=>typeof v?.uri==='string'&&validLspResult('symbols',v.symbols));
  if(action==='symbols'||action==='workspace_symbols')return Array.isArray(value)&&value.every(v=>symbol(v));
  return action==='diagnostics'&&value?.kind==='full'&&Array.isArray(value.items)&&value.items.every((v:any)=>v&&typeof v.message==='string'&&range(v.range));
 }
@@ -95,7 +100,7 @@ export function completedDiagnostic(language:string,value:any):unknown {
  if(language==='go'&&value&&Object.keys(value).sort().join(',')==='items,kind'&&value.kind===''&&Array.isArray(value.items))return {...value,kind:'full'};
  return value;
 }
-export async function queryLsp(client:LspClient,query:LspQuery,text:string):Promise<unknown>{
+export async function queryLsp(client:LspClient,query:LspQuery,text:string,sources:readonly {path:string;text:string}[]=[{path:query.path,text}]):Promise<unknown>{
  const language=languageOf(query.path);if(!language)throw lspFailure();
  const initialized=await client.request('initialize',{processId:null,rootUri:'file:///project',workspaceFolders:[{uri:'file:///project',name:'source snapshot'}],...(language==='go'?{initializationOptions:{pullDiagnostics:true}}:{}),capabilities:{general:{positionEncodings:['utf-16']},textDocument:{hover:{contentFormat:['plaintext']},diagnostic:{dynamicRegistration:language==='python'}}}});
  const capability=actions[query.action];const caps=initialized?.capabilities;
@@ -106,11 +111,21 @@ export async function queryLsp(client:LspClient,query:LspQuery,text:string):Prom
  client.notify('initialized',{});
  if(dynamicDiagnostics)await client.registeredDiagnostics();
  const uri='file:///project/'+query.path.split('/').map(encodeURIComponent).join('/');
- const languageId=language==='typescript'?(/\.tsx$/.test(query.path)?'typescriptreact':/\.jsx$/.test(query.path)?'javascriptreact':/\.[cm]?ts$/.test(query.path)?'typescript':'javascript'):language;
- client.notify('textDocument/didOpen',{textDocument:{uri,languageId,version:1,text}});
+ const languageId=(path:string)=>language==='typescript'?(/\.tsx$/.test(path)?'typescriptreact':/\.jsx$/.test(path)?'javascriptreact':/\.[cm]?ts$/.test(path)?'typescript':'javascript'):language;
+ // Open every projected source at the same explicit version. Reverse callers
+ // must be known to servers that discover only open documents (notably Pyright).
+ for(const source of sources){const at='file:///project/'+source.path.split('/').map(encodeURIComponent).join('/');client.notify('textDocument/didOpen',{textDocument:{uri:at,languageId:languageId(source.path),version:1,text:source.text}});}
  const params:any=query.action==='workspace_symbols'?{query:query.query??''}:{textDocument:{uri}};
- if(!['symbols','diagnostics','workspace_symbols'].includes(query.action))params.position={line:query.line,character:query.character};
+ if(!['symbols','symbols_batch','diagnostics','workspace_symbols','formatting','code_actions'].includes(query.action))params.position={line:query.line,character:query.character};
+ if(query.action==='rename')params.newName=query.newName;
+ if(query.action==='formatting')params.options={tabSize:2,insertSpaces:true};
+ if(query.action==='code_actions'){params.range={start:{line:query.line,character:query.character},end:{line:query.line,character:query.character}};params.context={diagnostics:[],only:['quickfix','refactor.rewrite','source.organizeImports']};}
  if(query.action==='references')params.context={includeDeclaration:true};
- const response=await client.request(capability[0],params);const result=query.action==='diagnostics'?completedDiagnostic(language,response):response;if(!validLspResult(query.action,result))throw lspFailure();
+ let response:any;
+ if(query.action==='symbols_batch'){
+  response=[];for(const source of sources.filter(s=>(query.targets??[query.path]).includes(s.path))){const at='file:///project/'+source.path.split('/').map(encodeURIComponent).join('/');
+   response.push({uri:at,symbols:await client.request('textDocument/documentSymbol',{textDocument:{uri:at}})});
+  }
+ }else response=await client.request(capability[0],params);const result=query.action==='diagnostics'?completedDiagnostic(language,response):response;if(!validLspResult(query.action,result))throw lspFailure();
  if(await client.request('shutdown')!==null)throw lspFailure();client.notify('exit');return result;
 }

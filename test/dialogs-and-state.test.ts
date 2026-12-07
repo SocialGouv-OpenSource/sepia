@@ -1284,7 +1284,7 @@ describe("a rule that is accepted", () => {
 	it("is refused when it names a site on a tool whose call has no address: the rule would match no call", () => {
 		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-on-a-tool-"));
 		const projectFile = path.join(root, "permissions.json");
-		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "lsp", "LSP", "Lsp", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
+		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "lsp", "LSP", "Lsp", "lsp_apply", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
 		for (const tool of withoutAddress) {
 			for (const field of ["deny", "ask"] as const) {
 				writeFileSync(projectFile, JSON.stringify({ [field]: [`${tool}(domain:evil.example)`, "bash(rm -rf:*)"] }));
@@ -1310,11 +1310,12 @@ describe("a rule that is accepted", () => {
 	it("is not refused for a site named on such a tool where it allows: it may miss a call, which is then asked about", () => {
 		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-allowed-"));
 		const userFile = path.join(root, "user.json");
-		writeFileSync(userFile, JSON.stringify({ allow: ["bash(domain:evil.example)", "web_search(domain:reddit.com)"] }));
+		writeFileSync(userFile, JSON.stringify({ allow: ["bash(domain:evil.example)", "web_search(domain:reddit.com)", "lsp_apply(domain:evil.example)"] }));
 		assert.deepEqual([loadConfig(userFile, undefined).problems, loadConfig(userFile, undefined).lockdown], [[], false]);
+		assert.equal(findMatchingRule(parseRules(["lsp_apply(domain:evil.example)"]), { toolName: "lsp_apply", input: { proposal: "evil.example" } }, context, "allow"), undefined);
 		// Nor is the rule "always allow" saves for a call that takes an address.
 		saveAllowRule(userFile, "web_fetch(domain:docs.example)");
-		assert.deepEqual(loadConfig(userFile, undefined).config.allow, ["bash(domain:evil.example)", "web_search(domain:reddit.com)", "web_fetch(domain:docs.example)"]);
+		assert.deepEqual(loadConfig(userFile, undefined).config.allow, ["bash(domain:evil.example)", "web_search(domain:reddit.com)", "lsp_apply(domain:evil.example)", "web_fetch(domain:docs.example)"]);
 	});
 
 	it("knows which tools of this package have no address in their call: each one it registers takes a url, or is one of them", async () => {

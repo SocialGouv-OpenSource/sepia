@@ -368,3 +368,64 @@ and the complete serial E2E suite. The final source and binary hashes match the
 recorded candidates; exact results and explicit skips are in the evidence document.
 These executions strengthen the tested contract without broadening the intentional
 limits above.
+
+
+## Incremental semantic index and confined edits — 7 December 2026
+
+The session catalog batches actual document symbols across authorized source
+projections, reuses unchanged entries, and confirms reverse-dependency references
+with real LSP requests. Imported-use selection resolves the definition before
+choosing sibling callers. Pagination pins a generation; file/policy changes refuse
+stale results. Candidate-presence metadata detects newly resolved imports even
+when directory timestamps share a filesystem tick. TS/Python sibling creation no
+longer causes unrelated source bytes to be reread. Query validation still scans
+catalog metadata; directory-only discovery and Go package sibling freshness remain metadata based.
+
+Rename, formatting and ready edit-bearing code actions produce bounded, expiring
+session proposals. Application uses the ordinary SDK edit pipeline per file, with
+plan/deny checks and GUI consent, including through codemode. It checks source
+preimages, UTF-16 boundaries and overlaps, preserves BOM/uniform newline conventions,
+and reports partial or uncertain writes without rollback. Resource operations,
+server commands and unresolved actions do not execute. There is no new cross-process
+CAS or atomic multi-file transaction guarantee.
+
+Seven completed GLM source reviews cover the catalog, proposal lifecycle, corrected
+candidate-resolution cache, nullable code actions and the actual permission bridge. A larger proposal packet
+previously timed out without a final review and is not credited. Confirmed findings
+were reproduced before correction: failed refresh discarding a valid catalog,
+repeated metadata checks/source reads, serial reverse queries, missing yielding,
+unrelated failed formatting cancelling a rename, and source creation rereading
+siblings. An alleged high BOM failure was refuted by the actual SDK BOM/LF/CRLF
+regression test; Node's default TextDecoder strips the leading BOM in both readers.
+No substantiated high/critical remains from these reviews. Nullable formatting or
+rename responses still fail closed; this low protocol-consistency limit was retained.
+
+Qualification is complete: the immutable native/public/strict GUI controls, all 351
+affected mutations and both full wave-gate stages passed. The dated hardening
+evidence records exact counts, skips, timeouts and resource observations. No
+paid-provider call or complete arbitrary build graph is claimed.
+
+The last permission integration review found no substantiated high/critical issue.
+Its conditional stale-policy claim in final rename verification was refuted by an
+executed test: `MonorepoIndex.dependents` awaits its own revision-checked validation
+and refuses a policy change during that await. Conservative uncertain-file reporting
+after cancellation/shutdown is retained. An independently reproduced consent defect
+was fixed: a session-wide write grant no longer invalidates an in-progress application;
+live read authorization is still reloaded after every nested edit. The actual strict
+GUI passed with one session grant covering all five edits. The earlier five-dialog
+expectation failed after the operation succeeded; the corrected replay uses the same
+immutable binary. No new product change was made for the conditional review claim.
+
+The full unit gate then exposed one missed integration entry: `lsp_apply` was absent
+from the no-address tool set used to reject ineffective domain deny/ask rules.
+The real registered-schema census failed before correction; the tool is now listed,
+with deny/ask, harmless allow and entry-removal mutation coverage. The bounded seventh
+GLM review found no product defect in that correction; its allow-case test gap was
+filled. The failed full-gate receipt remains separate from the replacement run.
+
+The two-stage harness needed a handoff repair after its first stage succeeded: an
+obsolete stage-name condition left a variable unset. Source hashes, the successful
+receipt and collected scope were reverified before resuming only the second stage;
+both binary hashes were checked across it. This was a driver failure, not a product
+fix or a reason to credit the original driver as successful. The replacement gate
+finished with zero test failures/cancellations and zero full-family violations.

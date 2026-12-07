@@ -3256,6 +3256,23 @@ Références et symboles de la projection couvrent ces seuls fichiers. Réglages
 plugins et dépendances externes sont exclus : les diagnostics ne décrivent pas
 nécessairement votre build habituel. Voir [le périmètre et les limites](docs/confined-lsp.md).
 
+Construisez le catalogue sémantique de la session avec `action: "index"`, puis
+répétez avec son `cursor` jusqu’à complete. Actualisez après modification ; les
+projections inchangées réutilisent leurs symboles. `indexed_symbols` recherche
+dans le catalogue ; `indexed_references` confirme les appelants inverses avec les
+vrais serveurs. Les pages suivantes demandent `offset` et `generation`. Le périmètre
+suit les imports locaux littéraux, pas les réglages arbitraires de paquets/alias.
+L’index reste en mémoire de session, borné à 100 000 fichiers/64 Mio de métadonnées sérialisées.
+
+`rename` (chemin, position, `newName`), `formatting` et `code_actions` préparent
+sans écrire. Terminez tout cursor de renommage, puis passez le `proposal` à
+`lsp_apply` sous deux minutes. Chaque fichier passe par les permissions edit et le
+consentement GUI habituels, y compris via codemode. Une application peut être
+partielle : consultez les chemins terminés/incertains/restants puis actualisez
+l’index. Ce n’est pas une transaction atomique multifichier. Les fins de ligne
+mixtes sont refusées ; LF/CRLF uniformes et BOM existants sont conservés. Aucune
+commande serveur ni opération de création/suppression de fichier n’est exécutée.
+
 Changer de profil strict retire les délégations implicites liées à l'ancien choix.
 Les délégations autorisées séparément restent valides tant que leurs parents le
 restent. Un prompt en attente empêche le changement ; une initialisation de profil

@@ -1,0 +1,150 @@
+/** Session-local semantic catalog. Servers see bounded shards; the catalog holds
+ * symbols and dependency candidates, never repository source contents. A refresh
+ * rescans metadata and recomputes only changed projections. References are always
+ * confirmed by a real LSP query, not inferred from an import spelling. */
+import {randomUUID} from 'node:crypto';
+import {SourceIndex,sourceRevision,directoryRevision,candidateRevision,type Policy} from './source-index.ts';
+import type {LanguageInput} from '../../supervisor/language-service.ts';
+const fail=()=>new Error('SEPIA_LSP_REFUSED');
+const LIMIT_FILES=100000,LIMIT_BYTES=64<<20;
+type SymbolRecord={name:string;kind:number;uri:string;range:unknown;container?:string};
+type Entry={resolutions:Map<string,string>;versions:Map<string,string>;directories:Map<string,string>;dependencies:string[];symbols:SymbolRecord[];bytes:number};
+type Refresh={id:string;cursor?:string;records:Map<string,Entry>;directories:Map<string,string>;bytes:number;reused:number;indexed:number;queue:string[];scanComplete:boolean;policy:string};
+export type LanguageQuery=(input:LanguageInput,signal?:AbortSignal)=>Promise<any>;
+function symbols(value:any,uri:string,parent?:string,depth=0):SymbolRecord[]{
+ if(depth>32||!Array.isArray(value))throw fail();const result:SymbolRecord[]=[];
+ for(const v of value){
+  if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))throw fail();
+  const location=v.location??{uri,range:v.selectionRange??v.range};
+  if(location.uri!==uri)throw fail();result.push({name:v.name,kind:v.kind,uri,range:location.range,...(parent?{container:parent}:{})});
+  if(v.children)result.push(...symbols(v.children,uri,v.name,depth+1));
+  if(result.length>2048)throw fail();
+ }
+ return result;
+}
+export class MonorepoIndex {
+ #source:SourceIndex;#records=new Map<string,Entry>();#directories=new Map<string,string>();#reverse=new Map<string,Set<string>>();#versions=new Map<string,string>();#resolutions=new Map<string,string>();
+ #refresh?:Refresh;#ready=false;#busy=false;#generation=0;#closed=false;#policy="";#policyVersion:()=>string;
+ constructor(source:SourceIndex,policyVersion:()=>string=()=>""){this.#source=source;this.#policyVersion=policyVersion;}
+ get generation(){return this.#generation;}
+ close(){this.#closed=true;this.invalidate();}
+ invalidate(){this.#refresh=undefined;this.#records.clear();this.#directories.clear();this.#reverse.clear();this.#versions.clear();this.#resolutions.clear();this.#ready=false;this.#generation++;}
+ #alive(signal?:AbortSignal){if(this.#closed||signal?.aborted)throw fail();}
+ #current(entry:Entry,allowed:Policy){try{return [...entry.resolutions].every(([file,version])=>candidateRevision(file,allowed)===version)&&[...entry.versions].every(([file,version])=>sourceRevision(file,allowed)===version)&&[...entry.directories].every(([path,version])=>directoryRevision(path,allowed)===version);}catch{return false;}}
+ async #validate(versions:Map<string,string>,directories:Map<string,string>,allowed:Policy,signal?:AbortSignal,resolutions:Map<string,string>=this.#resolutions){
+  let count=0;
+  for(const [path,stamp] of directories){this.#alive(signal);if(directoryRevision(path,allowed)!==stamp)throw fail();if(++count%128===0)await new Promise<void>(r=>setImmediate(r));}
+  for(const [path,stamp] of versions){this.#alive(signal);if(sourceRevision(path,allowed)!==stamp)throw fail();if(++count%128===0)await new Promise<void>(r=>setImmediate(r));}
+  for(const [path,stamp] of resolutions){this.#alive(signal);if(candidateRevision(path,allowed)!==stamp)throw fail();if(++count%128===0)await new Promise<void>(r=>setImmediate(r));}
+  this.#alive(signal);
+ }
+ async #verify(allowed:Policy,signal?:AbortSignal){
+  this.#alive(signal);if(!this.#ready||this.#refresh||this.#policy!==this.#policyVersion())throw fail();const generation=this.#generation;
+  await this.#validate(this.#versions,this.#directories,allowed,signal);
+  if(this.#refresh||!this.#ready||generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();
+ }
+ /** One resumable page does at most 32 source roots. An interrupted or inconsistent
+  * generation is never published. Each step runs at most two bounded server shards;
+  * active scans renew their lease, while idle expired scans cannot be revived. */
+ async refresh(cursor:string|undefined,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
+  this.#alive(signal);if(this.#busy)throw fail();this.#busy=true;
+  try{
+   if(cursor){if(this.#refresh?.id!==cursor)throw fail();}
+   else this.#refresh={id:randomUUID(),records:new Map(),directories:new Map(),bytes:0,reused:0,indexed:0,queue:[],scanComplete:false,policy:this.#policyVersion()};
+   const state=this.#refresh!;if(state.policy!==this.#policyVersion())throw fail();
+   if(state.cursor)this.#source.retainCursor(state.cursor);
+   const page=state.queue.length?{files:state.queue,cursor:state.cursor,complete:state.scanComplete}:await this.#source.files(state.cursor?{cursor:state.cursor,limit:32}:{limit:32},allowed,signal,(path,stamp)=>{
+    const old=state.directories.get(path);if(old!==undefined&&old!==stamp||state.directories.size>=LIMIT_FILES&&!state.directories.has(path))throw fail();state.directories.set(path,stamp);
+   });
+   if(state.policy!==this.#policyVersion())throw fail();
+   state.queue=[];state.cursor=page.cursor??undefined;state.scanComplete=page.complete;
+   const pending:Array<{file:string;snapshot:ReturnType<SourceIndex['snapshot']>}>=[];
+   const save=(file:string,entry:Entry)=>{const bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],resolutions:[...entry.resolutions],dependencies:entry.dependencies,symbols:entry.symbols}))+256;if(state.records.has(file)||state.records.size>=LIMIT_FILES||state.bytes+bytes>LIMIT_BYTES)throw fail();state.records.set(file,{...entry,bytes});state.bytes+=bytes;};
+   let visited=0;
+   for(const file of page.files){
+    if(++visited%8===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion())throw fail();}if(this.#refresh!==state)throw fail();
+    const old=this.#records.get(file);
+    if(old&&state.policy===this.#policy&&this.#current(old,allowed)){save(file,old);state.reused++;continue;}
+    const snapshot=this.#source.snapshot(file,allowed,{signal});
+    // Re-resolve imports even when the root is unchanged: a new file or a newly
+    // permitted module can change an earlier unresolved dependency.
+    if(old&&old.versions.size===snapshot.versions.size&&[...snapshot.versions].every(([p,v])=>old.versions.get(p)===v)){save(file,{...old,directories:new Map(snapshot.language==='go'?snapshot.directoryVersions:[]),resolutions:new Map(snapshot.resolutions)});state.reused++;}
+    else pending.push({file,snapshot});
+   }
+   let batches=0;
+   while(pending.length&&batches++<2){
+    this.#alive(signal);const first=pending.shift()!;const group=[first],sources=new Map(first.snapshot.sources.map(s=>[s.path,s]));
+    let bytes=first.snapshot.sources.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
+    for(let i=0;i<pending.length;){
+     const next=pending[i]!;if(next.snapshot.base!==first.snapshot.base||next.snapshot.language!==first.snapshot.language||next.snapshot.module!==first.snapshot.module){i++;continue;}
+     const extra=next.snapshot.sources.filter(s=>!sources.has(s.path)),more=extra.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
+     if(sources.size+extra.length>256||bytes+more>1<<20){i++;continue;}
+     for(const source of next.snapshot.sources){const old=sources.get(source.path);if(old&&old.text!==source.text)throw fail();sources.set(source.path,source);}bytes+=more;group.push(next);pending.splice(i,1);
+    }
+    const snapshot=first.snapshot;
+    const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()],...(snapshot.module?{module:snapshot.module}:{})},signal);
+    this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion()||!Array.isArray(answer?.result))throw fail();
+    for(const item of group){
+     item.snapshot.verify(allowed);const found=answer.result.find((v:any)=>v.uri===item.snapshot.path);if(!found)throw fail();
+     const records=symbols(found.symbols,item.snapshot.path).map(v=>({...v,uri:item.file}));
+     const dependencies=item.snapshot.sources.map(s=>(item.snapshot.base?item.snapshot.base+'/':'')+s.path).filter(p=>p!==item.file);
+     const entry={versions:new Map(item.snapshot.versions),directories:new Map(item.snapshot.language==='go'?item.snapshot.directoryVersions:[]),resolutions:new Map(item.snapshot.resolutions),dependencies,symbols:records,bytes:0};
+     entry.bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],dependencies,symbols:records}))+256;save(item.file,entry);state.indexed++;
+    }
+   }
+   state.queue=pending.map(v=>v.file);if(state.cursor)this.#source.retainCursor(state.cursor);
+   const complete=state.scanComplete&&state.queue.length===0;
+   if(state.policy!==this.#policyVersion())throw fail();
+   if(complete){
+    const versions=new Map<string,string>(),directories=new Map(state.directories),resolutions=new Map<string,string>();let examined=0;
+    const merge=(target:Map<string,string>,entries:Map<string,string>)=>{for(const [path,revision] of entries){const old=target.get(path);if(old!==undefined&&old!==revision)throw fail();target.set(path,revision);}};
+    for(const entry of state.records.values()){merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
+    await this.#validate(versions,directories,allowed,signal,resolutions);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
+    this.#records=state.records;this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();
+    for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}
+    this.#policy=state.policy;this.#refresh=undefined;this.#ready=true;this.#generation++;
+   }
+   return {cursor:complete?null:state.id,complete,files:state.records.size,indexed:state.indexed,reused:state.reused,bytes:state.bytes,generation:this.#generation,coverage:'authorized source files; local literal dependencies; executable configuration and external packages excluded'};
+  }catch(error){this.#refresh=undefined;throw error;}finally{this.#busy=false;}
+ }
+ async search(query:string,offset:number,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
+  if(query.length>200||!Number.isSafeInteger(offset)||offset<0||offset>0&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;await this.#verify(allowed,signal);
+  const matches:SymbolRecord[]=[];let total=0;
+  for(const entry of this.#records.values())for(const symbol of entry.symbols)if(symbol.name.includes(query)){if(total>=offset&&matches.length<200)matches.push(symbol);total++;}
+  if(generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();return {symbols:matches,next:offset+matches.length<total?offset+matches.length:null,total,generation};
+ }
+ async dependents(file:string,allowed:Policy,signal?:AbortSignal){
+  await this.#verify(allowed,signal);if(!this.#records.has(file))throw fail();const found=new Set<string>(),pending=[file];
+  while(pending.length){const next=pending.pop()!;for(const user of this.#reverse.get(next)??[])if(!found.has(user)&&user!==file){found.add(user);pending.push(user);}}
+  return [...found].sort();
+ }
+ /** Resolve the selected symbol before choosing reverse callers: selecting an
+  * imported use must include sibling users of its defining file as well. */
+ async candidateFiles(path:string,line:number,character:number,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
+  await this.#verify(allowed,signal);if(!this.#records.has(path))throw fail();const generation=this.#generation;
+  const snapshot=this.#source.snapshot(path,allowed,{signal});
+  const answer=await query({query:{action:'definition',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{})},signal);
+  if(this.#policy!==this.#policyVersion())throw fail();snapshot.verify(allowed);const roots=new Set([path]);
+  for(const item of Array.isArray(answer?.result)?answer.result:answer?.result?[answer.result]:[]){const local=item.uri??item.targetUri;if(typeof local!=='string')throw fail();const file=(snapshot.base?snapshot.base+'/':'')+local;if(this.#records.has(file))roots.add(file);}
+  const found=new Set<string>(),pending=[...roots];let visited=0;
+  while(pending.length){const file=pending.pop()!;if(found.has(file))continue;found.add(file);for(const user of this.#reverse.get(file)??[])pending.push(user);if(++visited%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
+  await this.#verify(allowed,signal);if(generation!==this.#generation)throw fail();found.delete(path);return [...found].sort();
+ }
+ async references(path:string,line:number,character:number,offset:number,allowed:Policy,query:LanguageQuery,signal?:AbortSignal,expectedGeneration?:number){
+  if(!Number.isSafeInteger(offset)||offset<0||offset>0&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;const candidates=await this.candidateFiles(path,line,character,allowed,query,signal);
+  const page=candidates.slice(offset,offset+16);const results=new Map<string,unknown>();
+  if(offset>candidates.length)throw fail();
+  if(offset===0||page.length){
+   const snapshot=this.#source.snapshot(path,allowed,{include:page,signal});
+   const answer=await query({query:{action:'references',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{})},signal);
+   snapshot.verify(allowed);if(!Array.isArray(answer?.result)&&answer?.result!==null)throw fail();
+   const paths=new Set(snapshot.sources.map(s=>s.path));
+   for(const location of answer.result??[]){
+    const uri=paths.has(location.uri)?(snapshot.base?snapshot.base+'/':'')+location.uri:location.uri;
+    const result={...location,uri};results.set(JSON.stringify(result),result);if(results.size>4096)throw fail();
+   }
+  }
+  await this.#verify(allowed,signal);if(generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();
+  return {result:[...results.values()],next:offset+page.length<candidates.length?offset+page.length:null,candidates:candidates.length,generation,coverage:'semantic references confirmed in reverse-dependency shards; repeated locations may occur across pages'};
+ }
+}

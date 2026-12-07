@@ -1,4 +1,5 @@
 /** Host-only service: fixed executable/limits, source bytes instead of host paths. */
+import {editResult} from '../extensions/lsp/edit-data.ts';
 import { spawnNativeSession } from './native-session.ts';
 import { actions, LspClient, queryLsp, lspFailure, type LspQuery } from './lsp-client.ts';
 import {languageOf,validModule} from '../extensions/lsp/languages.ts';
@@ -7,16 +8,18 @@ export type LanguageInput={query:LspQuery;sources:Source[];module?:string};
 const object=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v);
 export function languageInput(value:unknown):LanguageInput {
  const v=value as any;
- if(!object(v)||!['query,sources','module,query,sources'].includes(Object.keys(v).sort().join(','))||!object(v.query)||Object.keys(v.query).some(k=>!['action','path','line','character','query'].includes(k))||!Object.hasOwn(actions,v.query.action)||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>256)throw lspFailure();
+ if(!object(v)||!['query,sources','module,query,sources'].includes(Object.keys(v).sort().join(','))||!object(v.query)||Object.keys(v.query).some(k=>!['action','path','line','character','query','targets','newName'].includes(k))||!Object.hasOwn(actions,v.query.action)||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>256)throw lspFailure();
  if(typeof v.query.path!=='string')throw lspFailure();
  const language=languageOf(v.query.path);if(!language||v.module!==undefined&&(language!=='go'||!validModule(v.module))||v.query.query!==undefined&&(typeof v.query.query!=='string'||v.query.query.length>200))throw lspFailure();
+ if(v.query.action==='rename'){if(typeof v.query.newName!=='string'||v.query.newName.length>128||!/^[$_\p{ID_Start}][$_\u200c\u200d\p{ID_Continue}]*$/u.test(v.query.newName))throw lspFailure();}else if(v.query.newName!==undefined)throw lspFailure();
  const paths=new Set<string>();let bytes=0;
  for(const source of v.sources){
   if(!object(source)||Object.keys(source).sort().join(',')!=='path,text'||typeof source.path!=='string'||source.path.length>512||!source.path||/[\\\x00-\x1f\x7f]/.test(source.path)||source.path.split('/').length>24||source.path.split('/').some((p:string)=>!p||p.startsWith('.')||p==='node_modules')||languageOf(source.path)!==language||paths.has(source.path)||typeof source.text!=='string'||Buffer.byteLength(source.text)>256<<10)throw lspFailure();
   paths.add(source.path);bytes+=Buffer.byteLength(source.text)+Buffer.byteLength(source.path);if(bytes>1<<20)throw lspFailure();
  }
+ if(v.query.action==='symbols_batch'){if(!Array.isArray(v.query.targets)||v.query.targets.length<1||v.query.targets.length>32||new Set(v.query.targets).size!==v.query.targets.length||v.query.targets.some((p:unknown)=>typeof p!=='string'||!paths.has(p)))throw lspFailure();}else if(v.query.targets!==undefined)throw lspFailure();
  const target=v.sources.find((s:Source)=>s.path===v.query.path);if(!target)throw lspFailure();
- if(!['symbols','diagnostics','workspace_symbols'].includes(v.query.action)){
+ if(!['symbols','symbols_batch','diagnostics','workspace_symbols','formatting'].includes(v.query.action)){
   const {line,character}=v.query;if(!Number.isSafeInteger(line)||line<0||!Number.isSafeInteger(character)||character<0)throw lspFailure();
   const lines=target.text.split(/\r?\n/);if(line>=lines.length||character>lines[line]!.length)throw lspFailure();
  }
@@ -51,9 +54,10 @@ export function languageService(owner:{program:string;cgroup:string}){
    const cancel=()=>{refuse();channel.close();stop();};signal.addEventListener('abort',cancel,{once:true});const timer=setTimeout(cancel,30000);
    try{
     if(signal.aborted)cancel();
-    const result=await queryLsp(channel,input.query,input.sources.find(s=>s.path===input.query.path)!.text);
+    const result=await queryLsp(channel,input.query,input.sources.find(s=>s.path===input.query.path)!.text,input.sources);
     await Promise.race([settled,cancelled]);if(signal.aborted)throw lspFailure();
-    const mapped=languageResult(result,new Set(input.sources.map(s=>s.path)));if(Buffer.byteLength(JSON.stringify(mapped))>256<<10)throw lspFailure();
+    const paths=new Set(input.sources.map(s=>s.path));
+    const mapped=['rename','formatting','code_actions'].includes(input.query.action)?editResult(input.query.action,result,input.query.path,paths):languageResult(result,paths);if(Buffer.byteLength(JSON.stringify(mapped))>256<<10)throw lspFailure();
     return {result:mapped,scope:{files:input.sources.map(s=>s.path),language:languageOf(input.query.path),configuration:'synthetic source-only project; executable project configuration and external dependencies excluded',positions:'zero-based UTF-16'}};
    }finally{
     clearTimeout(timer);signal.removeEventListener('abort',cancel);channel.close();stop();

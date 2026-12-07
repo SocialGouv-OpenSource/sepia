@@ -1,0 +1,502 @@
+export const mutations = [
+  {
+    "name": "LSP3 UTF16 boundaries",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(offset>end||offset>0&&",
+    "replace": "if(offset>end||false&&",
+    "expect": "LSP text edits preserve UTF-16",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 overlap",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "ranges[i]!.start<ranges[i-1]!.end",
+    "replace": "false",
+    "expect": "LSP text edits preserve UTF-16",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 output size",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "Buffer.byteLength(result)>256<<10",
+    "replace": "false",
+    "expect": "LSP text edits preserve UTF-16",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 surrogate output",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "Buffer.from(e.newText).toString('utf8')!==e.newText",
+    "replace": "false",
+    "expect": "LSP text edits preserve UTF-16",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 mixed endings",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "lf.includes('\\r')||text.includes('\\r\\n')&&lf.includes('\\n')",
+    "replace": "false",
+    "expect": "LSP proposals preserve ordinary SDK",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 BOM addition",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "result.startsWith('\\uFEFF')",
+    "replace": "false",
+    "expect": "LSP proposals preserve ordinary SDK",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 newline convention",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "text.includes('\\r\\n')?'\\r\\n':'\\n'",
+    "replace": "'\\n'",
+    "expect": "LSP proposals preserve ordinary SDK",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 one shot apply",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#proposals.delete(id);clearTimeout(proposal.timer);",
+    "replace": "clearTimeout(proposal.timer);",
+    "expect": "LSP proposal preparation writes nothing",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 proposal expiry",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "120000);timer.unref();this.#proposals.set",
+    "replace": "240000);timer.unref();this.#proposals.set",
+    "expect": "LSP proposal refuses stale files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 uncertain write",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(attempted&&!uncertain.includes(attempted))uncertain.push(attempted);",
+    "replace": "",
+    "expect": "LSP application records uncertain writes",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 rename continuation isolation",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(action==='rename'){if(this.#rename)clearTimeout(this.#rename.timer);this.#rename=undefined;}",
+    "replace": "if(this.#rename)clearTimeout(this.#rename.timer);this.#rename=undefined;",
+    "expect": "LSP unrelated refused formatting",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 foreign URI",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "!path.startsWith('/project/')||!paths.has(path.slice(9))",
+    "replace": "false",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 URI host",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "u.host||u.search||u.hash",
+    "replace": "false",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit version",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "![null,1].includes(edit.textDocument.version)",
+    "replace": "false",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit annotations",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "Object.keys(v).sort().join(',')==='newText,range'",
+    "replace": "true",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 workspace annotations",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "Object.keys(v).length!==1",
+    "replace": "false",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 codeaction commands",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "item.command!==undefined||",
+    "replace": "false||",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 cache source change",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "sourceRevision(file,allowed)===version",
+    "replace": "true",
+    "expect": "semantic index batches roots",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 query source change",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "sourceRevision(path,allowed)!==stamp",
+    "replace": "false",
+    "expect": "semantic generation refuses partial",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 refresh preserves old generation",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "}catch(error){this.#refresh=undefined;throw error;}",
+    "replace": "}catch(error){this.invalidate();throw error;}",
+    "expect": "semantic refresh failure preserves",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 cache metadata reuse",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "old&&state.policy===this.#policy&&this.#current(old,allowed)",
+    "replace": "false",
+    "expect": "semantic no-op refresh does not reread",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 refresh yields cancellation",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "if(++visited%8===0)",
+    "replace": "if(false)",
+    "expect": "semantic no-op refresh yields",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 reverse definition roots",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "if(this.#records.has(file))roots.add(file);",
+    "replace": "",
+    "expect": "semantic references selected at an imported use",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 reverse links",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "users.add(file);",
+    "replace": "",
+    "expect": "reverse dependency candidates are confirmed",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 catalog page size",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "matches.length<200",
+    "replace": "matches.length<201",
+    "expect": "semantic index scales to twenty thousand",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 batch target membership",
+    "file": "supervisor/language-service.ts",
+    "find": "typeof p!=='string'||!paths.has(p)",
+    "replace": "false",
+    "expect": "batch symbol requests reject",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 batch target duplicates",
+    "file": "supervisor/language-service.ts",
+    "find": "new Set(v.query.targets).size!==v.query.targets.length",
+    "replace": "false",
+    "expect": "batch symbol requests reject",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 batch target empty",
+    "file": "supervisor/language-service.ts",
+    "find": "v.query.targets.length<1",
+    "replace": "false",
+    "expect": "batch symbol requests reject",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 invalid permission reads",
+    "file": "extensions/permissions/index.ts",
+    "find": " && !lockdown && decidePresented",
+    "replace": " && decidePresented",
+    "expect": "LSP read authority refuses invalid",
+    "tests": [
+      "test/lsp-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 invalid permission revision",
+    "file": "extensions/permissions/index.ts",
+    "find": "if(lockdown)throw new Error(\"SEPIA_LSP_REFUSED\");",
+    "replace": "",
+    "expect": "LSP read authority refuses invalid",
+    "tests": [
+      "test/lsp-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 missing import candidate",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "candidateRevision(file,allowed)===version",
+    "replace": "true",
+    "expect": "semantic new source reads",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 new source reuse",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "directories:new Map(item.snapshot.language==='go'?item.snapshot.directoryVersions:[])",
+    "replace": "directories:new Map(item.snapshot.directoryVersions)",
+    "expect": "semantic new source reads",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 rename identifier bound",
+    "file": "supervisor/language-service.ts",
+    "find": "v.query.newName.length>128",
+    "replace": "false",
+    "expect": "semantic host rename packets",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 rename identifier grammar",
+    "file": "supervisor/language-service.ts",
+    "find": "!/^[$_\\p{ID_Start}][$_\\u200c\\u200d\\p{ID_Continue}]*$/u.test(v.query.newName)",
+    "replace": "false",
+    "expect": "semantic host rename packets",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 empty action result",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "if(value===null)value=[];",
+    "replace": "",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 nullable action response",
+    "file": "supervisor/lsp-client.ts",
+    "find": "if(action==='code_actions')return value===null||Array.isArray(value);",
+    "replace": "if(action==='code_actions')return Array.isArray(value);",
+    "expect": "LSP edits reject resource operations",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit count",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "value.length<=4096",
+    "replace": "true",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit bytes",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "Buffer.byteLength(v.newText)<=256<<10",
+    "replace": "true",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit file count",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "++count>256",
+    "replace": "false",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 edit aggregate bytes",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "Buffer.byteLength(JSON.stringify(result))>256<<10",
+    "replace": "false",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 action count",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "value.length>128",
+    "replace": "false",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 action title size",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "item.title.length>512",
+    "replace": "false",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 duplicate edit target",
+    "file": "extensions/lsp/edit-data.ts",
+    "find": "seen.has(path)",
+    "replace": "false",
+    "expect": "LSP edit data enforces",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 proposal bytes",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "bytes>2<<20",
+    "replace": "false",
+    "expect": "LSP proposal stores enforce",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 proposal handle count",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#proposals.size>=4",
+    "replace": "false",
+    "expect": "LSP proposal stores enforce",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 proposal store bytes",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "[...this.#proposals.values()].reduce((n,p)=>n+p.bytes,bytes)>4<<20",
+    "replace": "false",
+    "expect": "LSP proposal stores enforce",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+{
+  "name": "LSP3 session write consent continues",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "this.#alive(signal);this.#policy();\n    const after=",
+  "replace": "this.#alive(signal);if(proposal.policy!==this.#policy())throw fail();\n    const after=",
+  "expect": "LSP application accepts live write grants",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "LSP3 live read reload after edit",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "this.#alive(signal);this.#policy();\n    const after=",
+  "replace": "this.#alive(signal);\n    const after=",
+  "expect": "LSP application accepts live write grants",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "LSP3 cancellation after edit",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "this.#alive(signal);this.#policy();\n    const after=",
+  "replace": "this.#policy();\n    const after=",
+  "expect": "LSP application accepts live write grants",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "LSP3 apply rule address classification",
+  "file": "extensions/permissions/config.ts",
+  "find": "\"stop_agent\", \"lsp_apply\"]);",
+  "replace": "\"stop_agent\"]);",
+  "expect": "is refused when it names a site on a tool whose call has no address",
+  "tests": [
+    "test/dialogs-and-state.test.ts"
+  ]
+}
+];

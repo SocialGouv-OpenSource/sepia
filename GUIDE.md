@@ -3402,6 +3402,21 @@ settings, plugins and external dependencies are excluded; diagnostics describe
 that partial source project, not necessarily your normal build. See
 [scope, cursor limits and remaining work](docs/confined-lsp.md).
 
+Build the session semantic catalog with `action: "index"`; repeat with its `cursor`
+until complete. Refresh after source changes; unchanged projections reuse cached
+symbols. `indexed_symbols` searches the catalog; `indexed_references` confirms
+reverse callers using real servers. Later pages require `offset` and `generation`.
+Coverage follows local literal imports, not arbitrary package/alias configuration.
+The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
+
+`rename` (path, position, `newName`), `formatting` and `code_actions` prepare
+proposals without writing. Finish any rename cursor, then pass the returned
+`proposal` to `lsp_apply` within two minutes. Each file uses ordinary edit
+permissions and GUI consent, including in codemode. Applications can be partial;
+inspect completed/uncertain/remaining paths and refresh the index. This is not an
+atomic multi-file transaction. Mixed line endings are refused; uniform LF/CRLF
+and existing BOMs are preserved. No server command or resource operation runs.
+
 Changing a strict profile retires implicit delegates tied to the previous choice.
 Independently granted delegates survive only while their parent chain stays valid.
 A pending prompt prevents a profile change; a failed profile initialization blocks
