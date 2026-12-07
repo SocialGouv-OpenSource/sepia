@@ -1426,3 +1426,115 @@ only evidence/review documentation was updated afterwards. Proof index:
 kills in `lsp-kills.json` and source/binary hashes. No paid-provider call, native
 desktop smoke, other distribution or host-crash reclamation was qualified.
 No main advance, installation or push; R1 remains inactive/excluded.
+
+
+## Bounded multilingual LSP index — 6 December 2026
+
+The new session index streams paginated file discovery and projects the target,
+local literal imports and explicit includes. A fixture with 20,000 unrelated files
+now projects only its two relevant files; discovery covers bounded pages, empty
+pages, expiration, permission changes and cancellation. The immutable registry
+carries TypeScript 7.0.2, Pyright 1.1.407 and gopls 0.21.1 with the Go 1.26 SDK.
+All six protocol operations are exercised against all three real servers.
+References and workspace symbols cover the returned projection, not the entire
+repository. See `confined-lsp.md` for the exact limits and remaining work.
+
+The larger runtime exposed actual memory failures, retained in the evidence:
+`lsp2-final-v1` exceeded the old 512 MiB worker mount; the measured regular-file
+allocation was 563,216,384 bytes. Admission and release now reserve entry overhead
+inside a 768 MiB worker ceiling. A 540 MiB padding witness failed archive copying
+under the old 1 GiB host ceiling. The host now checks a conservative 1536 MiB
+capacity bound. These bounds are ceilings, not reservations or preallocations.
+
+Controls v3, v4 and v6 and isolated public replays still failed when a second
+launcher caused the shared 4 GiB test cgroup to kill a live GUI worker. Sampling
+only that owned cgroup established the allocation peak; early session admission
+alone could not prevent bootstrap copying. The final bootstrap retains one sealed
+archive on descriptor 3 in its private PID namespace. Controllers reopen that
+fixed backing, verify its seals, size, digest and archive grammar, and never fall
+back to a mutable snapshot. The runtime mount has no additional archive copy.
+The parent releases its archive references after successful exec. Namespace
+witnesses check the sole backing, attempted writes, inode reuse and rejection of
+unsealed files, pipes and FIFOs without writers.
+
+`lsp2-final-v8` passed in 526.856 s with 736 source hashes unchanged: types and
+36 targeted tests, native bootstrap/language/product/assets tests, immutable build,
+six real LSP host tests, public CLI/resume/GUI catalog (141.747 s), and strict GUI
+profile switching/codemode/Python/Go/delegation (92.665 s). Its owned scope was
+collected. Memory peak was 4,294,975,488 bytes, with allocation pressure (`max`
+2,836), but no OOM or OOM kill. This does not claim pressure-free operation.
+`lsp2-fifo-v1` separately qualified the additional FIFO case in 24.762 s and found
+5,974 unique mutation anchors, 196 affected. Later changes to test files are tracked
+separately from the immutable product build; product bytes remain unchanged.
+
+All 201 affected mutations are killed across twelve successful confined controls;
+all 5,979 anchors are unique and every mutation control's exact scope is gone.
+`lsp2-kills.json` records the name-to-control mapping. Two initial survivors exposed
+test weaknesses: the directory stamp also protected the pathname-identity case,
+and the lease test used a fixture bypassing the actual native controller. A private
+bind-mount replacement now isolates pathname identity; the real CLI/GUI catalog
+scenario exercises the retained native lease. Both mutants are killed after those
+test-only corrections.
+
+Two baseline timing failures were retained. The old five-second native deadline
+scenario failed its isolated replay, while an instrumented replay passed; its exact
+timing cause is not established. The test now exposes early controller exit, gives
+startup fifteen seconds and requires native settlement within twenty seconds of
+provider entry, before the broker's thirty-second timeout. Removing the native
+limit still fails the named test. Separately, a cold Go build exhausted a transport
+test's fifteen-second total limit (16.415 s observed); compilation now has its own
+sixty-second bound, while the fifteen-second test and eight-second packet guard
+remain unchanged. The transport mutation is killed. A missing payload directory
+stopped one public mutation preparation before any test; its corrected replay
+passed all three public mutations in 301.914 s.
+
+The explicit build downloader is exercised without network using a substituted
+fetch implementation and the pinned archive: valid/corrupted bytes, an oversized
+stream, a bad HTTP status and redirect policy. All five mutations fail the named
+test, including continued consumption of an oversized stream before publication.
+The final additional control passed types and the complete anchor census in
+11.398 s. No production source changed after `lsp2-final-v8`; six later test files
+are recorded as overlays for the full gate.
+
+Complete-wave qualification passed two bounded stages, retaining all fourteen
+full guarantee families and all E2Es. `lsp2-wave-gate-v1` completed in 9,600.409 s:
+types, all carrier/desktop Go tests, the complete unit suite, 48 sampled guarantee
+tests and nine full families. `lsp2-wave-gate-v2` completed in 7,059.308 s: the five
+remaining full families and every E2E file, run serially. Both stages verified all
+736 candidate source hashes unchanged; both exact owned scopes are gone.
+
+The unit suite ran 3,130 tests: 3,125 passes, zero failures or cancellations and five
+explicit skips (360.214 s). Four require the immutable LSP fixture already exercised
+without skips by `lsp2-final-v8`; the fifth is the checkout's devbox PATH integration,
+absent in this copied standalone harness. All 48 samples passed without skips in
+2,997.812 s. The full families cover 1,045,904 candidates and 511,806 executed lines,
+with zero observed violations and 195 initial timeouts. Twelve known `tail`/`rev`
+cases remain explicitly unjudged under the unchanged allowance. No family, generated
+count or assertion was removed. The key family retains its caveat about 32 wildcard
+keys whose selected name is unused by its commands.
+
+The complete E2E suite passed 344 of 353 tests, with zero failures or cancellations,
+in 1,614.051 s. Its nine skips concern the carried launcher's forced offline mode,
+mandatory package, single package root and inapplicable store/checkout reloads;
+they are not credited as passes. Actual public CLI/resume/GUI passed in 97.012 s,
+and strict GUI/profile switching/codemode/multilingual LSP/delegation in 43.607 s.
+Native deadline, cleanup and session persistence scenarios also passed. All twenty
+standalone decoy journals are empty. Ordinary and strict binary hashes matched
+between and after both stages:
+
+- Ordinary: `74109e07e09c8c5a9eb6db0afb16f827c8e5efa2646cf18d7aad84d7d1340631`.
+- Strict: `0b42a09bc33d2d38f51fece0c67a5ff1b2af4ebbaf2c3ec049dd94ca4186456d`.
+
+The outer controls remained at 4 GiB/no swap/two CPUs/512 tasks. Measured memory
+peaks were 4,294,967,296 and 4,295,036,928 bytes; allocation-pressure counts were
+337 and 20,964. Both local OOM/kill counts were zero. Stage one's hierarchical
+counters include deliberately constrained native children, not an outer-control
+OOM. This is a passing bounded run under pressure, not a pressure-free claim.
+
+The durable local index `.scratch/hardening/runtime-closure/lsp2-evidence.json`
+records receipts, logs, source manifests, binary identities, mutation mapping,
+review outputs, decoy checks and the exact files prepared for the commit. Later
+documentation updates are separate from the frozen executable sources. Failed
+preparations and interrupted controls remain retained and never count as passes.
+No paid-provider test, installation or push is credited. R1 remains inactive and
+excluded.

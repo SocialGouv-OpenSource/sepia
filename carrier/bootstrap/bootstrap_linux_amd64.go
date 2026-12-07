@@ -73,6 +73,8 @@ func Decode(r io.Reader) (Packet, error) {
 
 // Start keeps the parent lifetime separate from the bounded input packet. The
 // executable and archive already carry kernel seals before the namespace starts.
+// After a successful process start, ownership of archive transfers to the child;
+// callers must not reuse it. Failed starts leave caller ownership unchanged.
 func Start(ctx context.Context, image *immutable.Executable, archive *capsule.Archive, p Packet, stdin, stdout, stderr *os.File) error {
 	if ctx == nil || image == nil || archive == nil {
 		return ErrBootstrap
@@ -111,6 +113,9 @@ func Start(ctx context.Context, image *immutable.Executable, archive *capsule.Ar
 	if err = image.Start(cmd); err != nil {
 		return err
 	}
+	// exec has duplicated the sealed descriptor into the private child.
+	fd.Close()
+	archive.Close()
 	sent := make(chan error, 1)
 	go func() { _, e := write.Write(raw); write.Close(); sent <- e }()
 	done := make(chan error, 1)
@@ -139,6 +144,17 @@ func FailureExit(err error) int {
 		return exit.ExitCode()
 	}
 	return 0
+}
+
+// hostRuntimeBudget includes both extracted pages and the authenticated backing
+// archive kept for session controllers. Two pages per entry bound file rounding
+// and directory overhead; the limit is capacity, not preallocated memory.
+func hostRuntimeBudget(d capsule.Description) (int64, error) {
+	const limit int64 = 1536 << 20
+	if d.Size <= 0 || d.Size > limit || d.DataBytes < 0 || d.DataBytes > limit || d.Limits.Entries <= 0 || d.Limits.Entries > 65536 || d.Size+d.DataBytes+int64(d.Limits.Entries)*8192 > limit {
+		return 0, ErrBootstrap
+	}
+	return limit, nil
 }
 
 // Init is the static helper entry. It cannot run as an ordinary host process.
@@ -186,6 +202,14 @@ func Init() (code int) {
 		return 78
 	}
 	defer archive.Close()
+	description, err := archive.Description()
+	if err != nil {
+		return 78
+	}
+	mountBytes, err := hostRuntimeBudget(description)
+	if err != nil {
+		return 78
+	}
 	stage = "MOUNT"
 	if ctx.Err() != nil || syscall.Mount("", "/", "", syscall.MS_REC|syscall.MS_PRIVATE, "") != nil {
 		return 78
@@ -199,7 +223,7 @@ func Init() (code int) {
 	}
 	// tmpfs also accounts hard links against nr_inodes. Each archived member
 	// contributes at most two union entries (broad root and multiarch root).
-	if syscall.Mount("sepia-host-runtime", "/mnt", "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV, fmt.Sprintf("mode=0700,size=%d,nr_inodes=%d", 1<<30, 3*p.Runtime.Limits.Entries+32)) != nil {
+	if syscall.Mount("sepia-host-runtime", "/mnt", "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV, fmt.Sprintf("mode=0700,size=%d,nr_inodes=%d", mountBytes, 3*p.Runtime.Limits.Entries+32)) != nil {
 		return 78
 	}
 	root, err := os.OpenRoot("/mnt")
@@ -211,19 +235,11 @@ func Init() (code int) {
 	if archive.Expand(root) != nil {
 		return 78
 	}
-	// Copy only the authenticated sealed backing inside the new private tmpfs.
-	// Anonymous memfd mounts cannot be rebound across every supported user namespace.
-	// The complete mount becomes read-only before any host code can observe it.
-	stage = "ARCHIVE_COPY"
-	f, err := root.OpenFile("runtime.tar", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
-	if err != nil {
-		return 78
-	}
-	n, copyErr := io.Copy(f, io.NewSectionReader(input, 0, p.Runtime.Size))
-	closeErr := f.Close()
-	if copyErr != nil || closeErr != nil || n != p.Runtime.Size {
-		return 78
-	}
+	// Keep one sealed backing on PID 1's fixed descriptor 3. Host controllers
+	// reopen that descriptor in this private PID/proc namespace and revalidate
+	// its kernel seals, digest and archive grammar. Workers enter another PID
+	// namespace; no ordinary path or mutable backing copy is published.
+	archive.Close()
 	empty, err := root.OpenFile(".loader-empty", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0444)
 	if err != nil {
 		return 78

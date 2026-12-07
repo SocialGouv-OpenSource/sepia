@@ -40,15 +40,39 @@ type Spec struct {
 	Limit                                                    time.Duration
 }
 
+// runtimeBudget reserves data pages plus conservative per-entry page/directory
+// overhead. Release packaging also performs this check before deployment.
+func runtimeBudget(data int64, entries int) (int64, error) {
+	const limit int64 = 768 << 20
+	if data < 0 || entries < 0 || entries > 1<<20 || data > limit || data+int64(entries)*8192 > limit {
+		return 0, sessiond.ErrCapacity
+	}
+	return limit, nil
+}
+
 // Run holds the global reservation, per-session lease and persistence authority
 // through verified native reap, resource cleanup and workspace publication.
 // A failure is never downgraded to the historical, unconfined launcher.
-func Run(ctx context.Context, spec Spec) (result error) {
+func Run(ctx context.Context, spec Spec) error {
+	return runWithLease(ctx, spec, nil)
+}
+
+// The controller may hold admission before copying the runtime. Only this package
+// supplies that lease, acquired from the exact Vault and ID used by Spec.
+func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLease) (result error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if !validSpec(spec) {
 		return sessiond.ErrUnsafe
+	}
+	identity, err := spec.Runtime.Description()
+	if err != nil {
+		return sessiond.ErrUnsafe
+	}
+	runtimeBytes, err := runtimeBudget(identity.DataBytes, identity.Limits.Entries)
+	if err != nil {
+		return err
 	}
 	spec.Args = append([]string{}, spec.Args...)
 	spec.Selection = append([]string{}, spec.Selection...)
@@ -60,9 +84,11 @@ func Run(ctx context.Context, spec Spec) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, budget.Close()) }()
-	lease, err := spec.Vault.Acquire(spec.ID)
-	if err != nil {
-		return err
+	if lease == nil {
+		lease, err = spec.Vault.Acquire(spec.ID)
+		if err != nil {
+			return err
+		}
 	}
 	defer func() { result = errors.Join(result, lease.Close()) }()
 	data, err := lease.Data()
@@ -118,7 +144,7 @@ func Run(ctx context.Context, spec Spec) (result error) {
 	}
 	args, files = profileMount(args, files, spec.Profiles)
 	args = append(args, spec.Args...)
-	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Workspace: working, WorkspaceIndex: 3, Storage: persistence, Runtime: spec.Runtime, RuntimeBytes: 512 << 20, InitImage: spec.InitImage, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: spec.Stdin, Stdout: spec.Stdout, Stderr: spec.Stderr, Limit: spec.Limit})
+	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Workspace: working, WorkspaceIndex: 3, Storage: persistence, Runtime: spec.Runtime, RuntimeBytes: runtimeBytes, InitImage: spec.InitImage, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: spec.Stdin, Stdout: spec.Stdout, Stderr: spec.Stderr, Limit: spec.Limit})
 	if err != nil {
 		if worker != nil {
 			err = errors.Join(err, worker.RetryCleanup())

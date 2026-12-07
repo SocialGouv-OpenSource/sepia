@@ -3388,14 +3388,19 @@ and all provider protocols are not yet qualified. See
 ## Confined code navigation
 
 In a strict Linux amd64 session, `lsp` provides definitions, references, hover,
-document symbols and diagnostics for TypeScript/JavaScript. Codemode and explorer
-agents can call it too. Supply a project-relative path; line and character offsets
-start at zero and use UTF-16. Read refusals still apply in bypass mode.
+document/workspace symbols and diagnostics for TypeScript/JavaScript, Python and
+Go. Codemode and explorer agents can call it too. Paths are project-relative;
+line and character offsets start at zero and use UTF-16. Read refusals still
+apply in bypass mode.
 
-The index contains at most 256 permitted source files and 1 MiB. Project settings,
-plugins and dependencies are excluded, so diagnostics describe that partial index,
-not necessarily your normal build. Unsupported languages or oversized projects
-are refused. See [the boundary and remaining work](docs/confined-lsp.md).
+Use `action: "files"` with optional directory `path` and literal `query` to discover
+source paths in pages; continue with `cursor` alone until `complete`. Navigation
+loads the selected file and local literal imports, plus optional `include` paths.
+Its projection is capped at 256 files and 1 MiB regardless of unrelated repository
+size. References and workspace symbols cover that projection only. Project
+settings, plugins and external dependencies are excluded; diagnostics describe
+that partial source project, not necessarily your normal build. See
+[scope, cursor limits and remaining work](docs/confined-lsp.md).
 
 Changing a strict profile retires implicit delegates tied to the previous choice.
 Independently granted delegates survive only while their parent chain stays valid.

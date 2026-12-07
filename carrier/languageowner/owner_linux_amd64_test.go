@@ -20,7 +20,7 @@ func TestLanguageRejectsUnsafeSourcesBeforeStarting(t *testing.T) {
 	if Validate([]Source{{"a.ts", "safe"}}) != nil {
 		t.Fatal("valid source refused")
 	}
-	for _, path := range []string{"../a.ts", "/a.ts", strings.Repeat("d/", 25) + "a.ts", strings.Repeat("a", 513) + ".ts", ".secret.ts", "node_modules/a.ts", "a//b.ts", "a\\b.ts", "a.json"} {
+	for _, path := range []string{"../a.ts", "/a.ts", strings.Repeat("d/", 25) + "a.ts", strings.Repeat("a", 513) + ".ts", ".secret.ts", "node_modules/a.ts", "a//b.ts", "a\\b.ts", "a\tb.ts", "a\x7fb.ts", "a\xff.ts", "a.json"} {
 		if Validate([]Source{{path, "x"}}) == nil {
 			t.Fatalf("accepted %q", path)
 		}
@@ -33,7 +33,7 @@ func TestLanguageRejectsUnsafeSourcesBeforeStarting(t *testing.T) {
 	for i := range total {
 		total[i] = Source{fmt.Sprintf("%d.ts", i), strings.Repeat("x", 256<<10)}
 	}
-	for _, s := range [][]Source{many, total, nil, {{"a.ts", ""}, {"a.ts", ""}}, {{"a.ts", strings.Repeat("x", (256<<10)+1)}}} {
+	for _, s := range [][]Source{many, total, nil, {{"a.go", ""}, {"b.py", ""}}, {{"a.ts", ""}, {"a.ts", ""}}, {{"a.ts", strings.Repeat("x", (256<<10)+1)}}} {
 		if Validate(s) == nil {
 			t.Fatal("invalid sources accepted")
 		}
@@ -66,8 +66,9 @@ func TestLanguageNativeBoundaryAndDeadline(t *testing.T) {
 import("os";"fmt";"syscall";"time")
 func main(){var mode [1]byte;os.Stdin.Read(mode[:]);if mode[0]=='X'{os.Exit(7)};if mode[0]=='D'{for{time.Sleep(time.Second)}}
 for _,p:=range []string{"/etc/passwd","/run/model.sock","/agent","/mnt","/sys/fs/cgroup"}{if _,e:=os.Stat(p);e==nil{fmt.Println("VISIBLE",p);os.Exit(20)}}
-b,e:=os.ReadFile("/project/a.ts");if e!=nil||string(b)!="safe"{fmt.Println("SOURCE",e);os.Exit(21)}
-if os.WriteFile("/project/a.ts",[]byte("changed"),0600)==nil{fmt.Println("WRITABLE");os.Exit(22)}
+target:="";for _,p:=range []string{"/project/a.ts","/project/a.py","/project/a.go"}{if _,e:=os.Stat(p);e==nil{target=p;break}}
+b,e:=os.ReadFile(target);if e!=nil||string(b)!="safe"{fmt.Println("SOURCE",e);os.Exit(21)}
+if os.WriteFile(target,[]byte("changed"),0600)==nil{fmt.Println("WRITABLE");os.Exit(22)}
 if _,e:=syscall.Socket(syscall.AF_INET,syscall.SOCK_STREAM,0);e==nil{fmt.Println("NETWORK");os.Exit(23)}
 if syscall.Unshare(syscall.CLONE_NEWUSER)==nil{fmt.Println("NAMESPACE");os.Exit(24)}
 fmt.Println("CONFINED")}`), 0600)
@@ -76,46 +77,51 @@ fmt.Println("CONFINED")}`), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	image := runtime{init, launcher, server, os.Stderr}
+	if e := os.Link(filepath.Join(server, "tsc"), filepath.Join(server, "gopls")); e != nil {
+		t.Fatal(e)
+	}
+	image := runtime{init: init, launcher: launcher, server: server, node: filepath.Join(server, "tsc"), libraries: t.TempDir(), diagnostic: os.Stderr}
 	ownedTemp := t.TempDir()
 	t.Setenv("TMPDIR", ownedTemp)
 	modes := []string{"H", "D"}
 	for i := 0; i < 20; i++ {
 		modes = append(modes, "X")
 	}
-	for _, mode := range modes {
-		input, writer, _ := os.Pipe()
-		output, reader, _ := os.Pipe()
-		writer.WriteString(mode)
-		writer.Close()
-		start := time.Now()
-		limit := 5 * time.Second
-		if mode == "D" {
-			limit = 150 * time.Millisecond
-		}
-		done := make(chan error, 1)
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		go func() {
-			done <- run(ctx, parent, []Source{{"a.ts", "safe"}}, input, reader, limit, image)
-			input.Close()
-			reader.Close()
-		}()
-		text, _ := bufio.NewReader(output).ReadString('\n')
-		output.Close()
-		err := <-done
-		cancel()
-		leftovers, e := os.ReadDir(ownedTemp)
-		if e != nil || len(leftovers) != 0 {
-			t.Fatalf("snapshot cleanup after %s: %v %v", mode, leftovers, e)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if mode == "H" && text != "CONFINED\n" {
-			t.Fatalf("boundary failed: %q", text)
-		}
-		if time.Since(start) > 6*time.Second || mode == "D" && time.Since(start) > time.Second {
-			t.Fatal("deadline failed")
+	for _, sourceName := range []string{"a.ts", "a.py", "a.go"} {
+		for _, mode := range modes {
+			input, writer, _ := os.Pipe()
+			output, reader, _ := os.Pipe()
+			writer.WriteString(mode)
+			writer.Close()
+			start := time.Now()
+			limit := 5 * time.Second
+			if mode == "D" {
+				limit = 150 * time.Millisecond
+			}
+			done := make(chan error, 1)
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			go func() {
+				done <- run(ctx, parent, []Source{{sourceName, "safe"}}, input, reader, limit, image)
+				input.Close()
+				reader.Close()
+			}()
+			text, _ := bufio.NewReader(output).ReadString('\n')
+			output.Close()
+			err := <-done
+			cancel()
+			leftovers, e := os.ReadDir(ownedTemp)
+			if e != nil || len(leftovers) != 0 {
+				t.Fatalf("snapshot cleanup after %s: %v %v", mode, leftovers, e)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "H" && text != "CONFINED\n" {
+				t.Fatalf("boundary failed: %q", text)
+			}
+			if time.Since(start) > 6*time.Second || mode == "D" && time.Since(start) > time.Second {
+				t.Fatal("deadline failed")
+			}
 		}
 	}
 }
@@ -145,7 +151,7 @@ func TestLanguageNativeTypeScriptProtocol(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, parent, []Source{{"value.ts", "export const answer = 42;\n"}, {"use.ts", "import { answer } from './value';\nconsole.log(answer);\n"}}, input, reader, 7*time.Second, runtime{init, launcher, server, os.Stderr})
+		done <- run(ctx, parent, []Source{{"value.ts", "export const answer = 42;\n"}, {"use.ts", "import { answer } from './value';\nconsole.log(answer);\n"}}, input, reader, 7*time.Second, runtime{init: init, launcher: launcher, server: server, diagnostic: os.Stderr})
 		input.Close()
 		reader.Close()
 	}()

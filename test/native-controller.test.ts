@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { before, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, writeFileSync, openSync, closeSync } from "node:fs";
@@ -10,6 +10,8 @@ import type { Writable } from "node:stream";
 import { REPO_ROOT } from "./pi-under-test.ts";
 let program:string;
 function native(){if(!program){program=join(mkdtempSync(join(tmpdir(),"native-control-")),"controller");const built=spawnSync("go",["build","-C",join(REPO_ROOT,"carrier"),"-o",program,"./cmd/session-controller"],{encoding:"utf8",timeout:60000});assert.equal(built.status,0,built.stderr);}return program;}
+// Cold compilation has its own bound; transport deadlines measure only execution.
+before(()=>{native();},{timeout:65000});
 it("native controller rejects argv and incomplete control transports",{timeout:15000},async t=>{
  const root=mkdtempSync(join(tmpdir(),"native-request-"));const vault=join(root,"vault"),project=join(root,"project");mkdirSync(vault,{mode:0o700});mkdirSync(project,{mode:0o700});
  const packet=JSON.stringify({Version:1,Operation:"provision",Vault:vault,Project:project,ID:"controller_slot_01",Policy:{Slots:1,Bytes:1<<20,Entries:100,Transcript:{Bytes:64,FileBytes:32,Files:2},Workspace:{Bytes:4096,Entries:4,Depth:2}}});

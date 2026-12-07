@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {it} from 'node:test';
 import {PassThrough} from 'node:stream';
-import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,writeFileSync,mkdirSync,symlinkSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {LspClient,queryLsp,validLspResult} from '../supervisor/lsp-client.ts';
@@ -36,7 +37,7 @@ it('LSP validates source closure, positions and result locations',()=>{
 it('LSP snapshot excludes denied content, links and executable configuration before indexing',()=>{
  const root=mkdtempSync(join(tmpdir(),'sepia-index-'));try{
   writeFileSync(join(root,'a.ts'),'import { secret } from "./secret";');writeFileSync(join(root,'secret.ts'),'SYNTHETIC_DENIED');writeFileSync(join(root,'tsconfig.json'),'{}');mkdirSync(join(root,'node_modules'));writeFileSync(join(root,'node_modules/x.ts'),'ignored');symlinkSync(join(root,'secret.ts'),join(root,'link.ts'));
-  const snapshot=sourceSnapshot(root,'a.ts',f=>!f.endsWith('secret.ts'));assert.deepEqual(snapshot.sources,[{path:'a.ts',text:'import { secret } from "./secret";'}]);assert.ok(snapshot.omitted>=4);assert.throws(()=>snapshot.verify(()=>false));assert.throws(()=>sourceSnapshot(root,'../secret.ts',()=>true));
+  const snapshot=sourceSnapshot(root,'a.ts',f=>!f.endsWith('secret.ts'));assert.deepEqual(snapshot.sources,[{path:'a.ts',text:'import { secret } from "./secret";'}]);assert.ok(snapshot.omitted>=1);assert.throws(()=>snapshot.verify(()=>false));assert.throws(()=>sourceSnapshot(root,'../secret.ts',()=>true));
   let physical='';const read=readRegularBytes(join(root,'a.ts'),1024,{follow:false,authorize:p=>{physical=p;return false;}});assert.equal(physical,join(root,'a.ts'));assert.ok(!('bytes' in read));
  }finally{rmSync(root,{recursive:true,force:true});}
 });
@@ -69,8 +70,96 @@ it('LSP malformed result URIs produce only the generic refusal',()=>{
 it('LSP snapshot bounds source counts and aggregate bytes',()=>{
  for(const kind of ['files','bytes']){
   const root=mkdtempSync(join(tmpdir(),'sepia-index-limit-'));try{
-   const count=kind==='files'?257:5;for(let i=0;i<count;i++)writeFileSync(join(root,i+'.ts'),kind==='files'?'':'x'.repeat(256<<10));
+   const count=kind==='files'?257:5;for(let i=0;i<count;i++)writeFileSync(join(root,i+'.ts'),`import './${i+1}';\n`+(kind==='files'?'':'x'.repeat((256<<10)-32)));
    assert.throws(()=>sourceSnapshot(root,'0.ts',()=>true),/SEPIA_LSP_REFUSED/);
+  }finally{rmSync(root,{recursive:true,force:true});}
+ }
+});
+
+it('LSP multilingual packets reject mixed families and malformed modules',()=>{
+ for(const path of ['a.py','a.pyi','a.go'])assert.equal(languageInput({query:{action:'symbols',path},sources:[{path,text:''}]}).query.path,path);
+ for(const module of ['../escape','x\ny','x/y/..','x'.repeat(201)])assert.throws(()=>languageInput({query:{action:'symbols',path:'a.go'},sources:[{path:'a.go',text:''}],module}),/SEPIA_LSP_REFUSED/);
+ for(const path of [null,42,{},[]])assert.throws(()=>languageInput({query:{action:'symbols',path},sources:[{path:'a.ts',text:''}]}),/^Error: SEPIA_LSP_REFUSED$/);
+ assert.throws(()=>languageInput({query:{action:'symbols',path:'a.go'},sources:[{path:'a.go',text:''},{path:'b.py',text:''}]}));
+ assert.throws(()=>languageInput({query:{action:'symbols',path:'a.py'},sources:[{path:'a.py',text:''}],module:'x'}));
+});
+it('LSP accepts only the read-only diagnostic registration',async()=>{
+ const {validDiagnosticRegistration}=await import('../supervisor/lsp-client.ts');
+ const good={id:'d',method:'textDocument/diagnostic',registerOptions:{documentSelector:null}};assert.equal(validDiagnosticRegistration({registrations:[good]}),true);
+ for(const registrations of [[],[good,good],[{...good,method:'workspace/executeCommand'}],[{...good,id:''}],[{...good,registerOptions:{documentSelector:[{pattern:'/**'}]}}]])assert.equal(validDiagnosticRegistration({registrations}),false);
+ const p=pair();const pending=p.client.registeredDiagnostics();p.client.close();await assert.rejects(pending,/SEPIA_LSP_REFUSED/);
+});
+
+it('LSP Go SDK excludes optional object files and test fixtures',async()=>{
+ const {strictGoSource}=await import(new URL('../scripts/strict-package.mjs',import.meta.url).href);
+ for(const path of ['fmt/print.go','runtime/asm_amd64.s','crypto/internal/boring/boring.go'])assert.equal(strictGoSource(path),true);
+ for(const path of ['cmd','cmd/go/main.go','runtime/testdata/probe/main.go','fmt/print_test.go','crypto/internal/boring/syso/goboringcrypto_linux_amd64.syso'])assert.equal(strictGoSource(path),false);
+});
+
+it('LSP diagnostics negotiates only the read-only pull registration',async()=>{
+ const p=pair();let sent='';p.input.on('data',b=>sent+=b);const result=queryLsp(p.client,{action:'diagnostics',path:'use.py'},'x: int = "wrong"');void result.catch(()=>{});
+ p.output.write(frame({jsonrpc:'2.0',id:1,result:{capabilities:{}}}));await new Promise(r=>setImmediate(r));
+ p.output.write(frame({jsonrpc:'2.0',id:'registration',method:'client/registerCapability',params:{registrations:[{id:'diagnostics',method:'textDocument/diagnostic',registerOptions:{documentSelector:null,interFileDependencies:true,workspaceDiagnostics:false}}]}}));await new Promise(r=>setImmediate(r));
+ assert.match(sent,/"id":"registration","result":null/);
+ p.output.write(frame({jsonrpc:'2.0',id:'refresh',method:'workspace/diagnostic/refresh'}));assert.match(sent,/"id":"refresh","result":null/);assert.match(sent,/"method":"textDocument\/diagnostic"/);
+ const report={kind:'full',items:[{message:'wrong type',range:{start:{line:0,character:0},end:{line:0,character:1}}}]};
+ p.output.write(frame({jsonrpc:'2.0',id:2,result:report}));await new Promise(r=>setImmediate(r));p.output.write(frame({jsonrpc:'2.0',id:3,result:null}));assert.deepEqual(await result,report);p.client.close();
+});
+
+it('LSP release inputs verify server bytes and forbid module replacements',async()=>{
+ const {verifiedTypeScriptFile,pinnedGopls}=await import(new URL('../scripts/strict-package.mjs',import.meta.url).href);
+ const manifest=JSON.parse(readFileSync(new URL('../language-servers/typescript-7.0.2.json',import.meta.url),'utf8'));
+ const body=readFileSync(new URL('../node_modules/@typescript/typescript-linux-x64/lib/lib.d.ts',import.meta.url));assert.equal(verifiedTypeScriptFile(manifest,'lib/lib.d.ts',body),true);
+ const changed=Buffer.from(body);changed[0]^=1;assert.equal(verifiedTypeScriptFile(manifest,'lib/lib.d.ts',changed),false);assert.equal(verifiedTypeScriptFile(manifest,'lib/extra.d.ts',body),false);
+ const good={Path:'golang.org/x/tools/gopls',Version:'v0.21.1'};assert.equal(pinnedGopls(good),true);assert.equal(pinnedGopls({...good,Version:'v0.20.0'}),false);assert.equal(pinnedGopls({...good,Replace:{Dir:'/project/replacement'}}),false);
+});
+
+it('LSP normalizes only the pinned Go completed diagnostic report',async()=>{
+ const {completedDiagnostic}=await import('../supervisor/lsp-client.ts');const report={kind:'',items:[]};assert.deepEqual(completedDiagnostic('go',report),{kind:'full',items:[]});
+ assert.equal(completedDiagnostic('python',report),report);for(const bad of [{kind:'',items:null},{kind:'',items:[],status:'dispatched'},{kind:'unchanged',items:[]}])assert.equal(completedDiagnostic('go',bad),bad);
+});
+
+it('LSP release budget includes per-file allocation before product admission',async()=>{
+ const {runtimeFitsProduct}=await import(new URL('../scripts/strict-package.mjs',import.meta.url).href);
+ assert.equal(runtimeFitsProduct({dataBytes:487934642,entries:28935}),true);
+ for(const value of [{dataBytes:700<<20,entries:30000},{dataBytes:-1,entries:1},{dataBytes:1,entries:-1},{dataBytes:1,entries:1.5}])assert.equal(runtimeFitsProduct(value),false);
+});
+
+it('LSP release host budget includes the backing archive',async()=>{
+ const {runtimeFitsHost}=await import(new URL('../scripts/strict-package.mjs',import.meta.url).href);
+ assert.equal(runtimeFitsHost({size:600*2**20,dataBytes:600*2**20,entries:10000}),true);
+ assert.equal(runtimeFitsHost({size:900*2**20,dataBytes:600*2**20,entries:10000}),false);
+ for(const size of [-1,0,Infinity,Number.MAX_SAFE_INTEGER+1])assert.equal(runtimeFitsHost({size,dataBytes:1,entries:1}),false);
+ for(const entries of [0,65537])assert.equal(runtimeFitsHost({size:1,dataBytes:1,entries}),false);
+});
+
+
+it('LSP build download verifies bytes and stops oversized streams before publication', {skip: !process.env.SEPIA_TEST_PYRIGHT_ARCHIVE},()=>{
+ const script=new URL('../scripts/language-assets.mjs',import.meta.url).pathname;
+ const code=`
+  import assert from 'node:assert/strict';
+  import {readFileSync,writeFileSync} from 'node:fs';
+  import {pathToFileURL} from 'node:url';
+  const [script,archive,mode]=process.argv.slice(1);
+  const good=readFileSync(archive);if(mode==='corrupt')good[0]^=1;
+  globalThis.fetch=async(url,options)=>{
+   assert.equal(url,'https://registry.npmjs.org/pyright/-/pyright-1.1.407.tgz');
+   assert.equal(options.redirect,'error');assert.ok(options.signal instanceof AbortSignal);
+   return {ok:mode!=='http',body:(async function*(){
+    if(mode==='oversize'){yield Buffer.alloc(33<<20);writeFileSync('overread','');}
+    else yield good;
+   })()};
+  };
+  process.argv=[process.execPath,script,'fetch'];await import(pathToFileURL(script).href);
+ `;
+ for(const mode of ['valid','corrupt','oversize','http']){
+  const root=mkdtempSync(join(tmpdir(),'sepia-download-'));
+  try{
+   const run=spawnSync(process.execPath,['--input-type=module','-e',code,script,process.env.SEPIA_TEST_PYRIGHT_ARCHIVE!,mode],{cwd:root,encoding:'utf8',timeout:30000});
+   assert.equal(run.status===0,mode==='valid',run.stderr);
+   const output=join(root,'.scratch/language-assets/pyright-1.1.407.tgz');
+   assert.equal(existsSync(output),mode==='valid');assert.equal(existsSync(join(root,'overread')),false);
+   if(mode==='valid')assert.deepEqual(readFileSync(output),readFileSync(process.env.SEPIA_TEST_PYRIGHT_ARCHIVE!));
   }finally{rmSync(root,{recursive:true,force:true});}
  }
 });

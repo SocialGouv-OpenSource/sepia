@@ -66,7 +66,7 @@ func run() error {
 			return languageowner.ErrRefused
 		}
 		defer parent.Close()
-		return languageowner.Run(ctx, parent, request.Sources, os.Stdin, os.Stdout, time.Duration(request.LimitMS)*time.Millisecond)
+		return languageowner.Run(ctx, parent, request.Sources, os.Stdin, os.Stdout, time.Duration(request.LimitMS)*time.Millisecond, request.LanguageModule)
 	}
 	if request.Operation == "provider" {
 		if request.LimitMS < 10 || request.LimitMS > 300000 {

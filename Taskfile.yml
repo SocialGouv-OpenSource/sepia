@@ -211,6 +211,11 @@ tasks:
       - env CGO_ENABLED=0 go build -C carrier -tags sepia_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
       - node scripts/elf.mjs static {{.CARRIER}}
 
+  language:fetch:
+    desc: Fetch and verify the pinned Python server build input; this is never run by the product launcher
+    cmds:
+      - node scripts/language-assets.mjs fetch
+
   standalone:strict:
     desc: Build the authenticated strict launcher with an explicitly supplied static BWRAP; no runtime or helper is selected from PATH at startup
     deps: [payload]

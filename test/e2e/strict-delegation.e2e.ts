@@ -15,6 +15,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
  writeFileSync(join(project,'seed.txt'),'strict selected workspace');
  for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\n','use.ts':'import { answer } from "./value";\nconsole.log(answer);\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
+ for(const [name,text] of Object.entries({'value.py':'answer: int = 42\n','use.py':'from value import answer\nresult = answer\n','backend/go.mod':'module example.test/app\n\ngo 1.26\n','backend/main.go':'package main\nimport "example.test/app/value"\nvar Result = value.Answer\n','backend/value/value.go':'package value\nconst Answer = 42\n'})){mkdirSync(join(project,name,'..'),{recursive:true});writeFileSync(join(project,name),text);}
  mkdirSync(join(project,'.pi/sepia'),{recursive:true});writeFileSync(join(project,'.pi/sepia/permissions.json'),JSON.stringify({deny:['Read(**/secret.ts)']}));
  let languageWorker=0,languageBudget=false;
 
@@ -46,7 +47,10 @@ it('strict public GUI switches profile and delegates nested agents through host 
    else if(step===4){assert.match(last,/answer.*42/);tool={name:'lsp',arguments:{action:'symbols',path:'value.ts'}};}
    else if(step===5){assert.match(last,/answer/);tool={name:'lsp',arguments:{action:'diagnostics',path:'broken.ts'}};}
    else if(step===6){assert.match(last,/2322/);tool={name:'lsp',arguments:{action:'symbols',path:'secret.ts'}};}
-   else if(step===7){assert.match(last,/could not complete/);tool={name:'agent',arguments:{agent:'explore',name:'navigator',task:'strict LSP child',profile:'Peer'}};}
+   else if(step===7){assert.match(last,/could not complete/);tool={name:'lsp',arguments:{action:'files',query:'.py'}};}
+   else if(step===8){assert.match(last,/use.py/);assert.doesNotMatch(last,/secret.ts/);tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"definition",path:"use.py",line:1,character:10})'}};}
+   else if(step===9){assert.match(last,/value.py/);tool={name:'lsp',arguments:{action:'definition',path:'backend/main.go',line:2,character:20}};}
+   else if(step===10){assert.match(last,/backend\/value\/value.go/);tool={name:'agent',arguments:{agent:'explore',name:'navigator',task:'strict LSP child',profile:'Peer'}};}
    else{assert.match(last,/strict LSP child result/);text='strict LSP root result';}
   }else if(phase==='language'&&body.model==='worker'){
    if(++languageWorker===1)tool={name:'lsp',arguments:{action:'hover',path:'use.ts',line:1,character:14}};
@@ -97,7 +101,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  }catch(error){errors.push(String(error));res.writeHead(500);res.end();}});});
  http.listen(0,'127.0.0.1');await once(http,'listening');t.after(async()=>{http.closeAllConnections();await new Promise<void>(r=>http.close(()=>r()));});
  const model={provider:'fixture',id:'main',name:'Fixture',api:'openai-completions',baseUrl:`http://127.0.0.1:${(http.address() as any).port}/v1`,reasoning:false,input:['text'],contextWindow:32000,maxTokens:256,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
- writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt','value.ts','use.ts','broken.ts','secret.ts','.pi/sepia/permissions.json']}],provider:{model,credential:'fixture'}}),{mode:0o600});
+ writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['seed.txt','value.ts','use.ts','broken.ts','secret.ts','value.py','use.py','backend/go.mod','backend/main.go','backend/value/value.go','.pi/sepia/permissions.json']}],provider:{model,credential:'fixture'}}),{mode:0o600});
  writeFileSync(join(data,'agent/auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_STRICT_KEY'}}),{mode:0o600});
  writeFileSync(join(data,'agent/models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['main','alternate','worker','grand'].map(id=>({...model,id}))}}}));
  const gui=spawn(binary,['self','gui'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});

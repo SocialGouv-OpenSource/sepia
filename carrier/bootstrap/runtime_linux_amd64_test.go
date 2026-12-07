@@ -24,9 +24,13 @@ const hostWitness = `import fs from 'node:fs'; import {spawnSync} from 'node:chi
 let text='';for await(const b of fs.createReadStream('',{fd:3}))text+=b;const p=JSON.parse(text);
 const union=fs.statSync('/mnt/host-libraries',{bigint:true});for(const name of ['/lib','/usr/lib','/lib64','/lib/x86_64-linux-gnu','/usr/lib/x86_64-linux-gnu']){const dir=fs.statSync(name,{bigint:true});if(dir.dev!==union.dev||dir.ino!==union.ino)throw Error('host search root');}
 if(process.execPath!='/mnt/opt/sepia/node'||fs.readlinkSync('/proc/self')!==String(process.pid))throw Error('identity');
-for(const name of ['/mnt/opt/sepia/pkg/supervisor/public-start.ts','/mnt/runtime.tar','/lib64/ld-linux-x86-64.so.2']){
+for(const name of ['/mnt/opt/sepia/pkg/supervisor/public-start.ts','/lib64/ld-linux-x86-64.so.2']){
  let code='';try{const fd=fs.openSync(name,'r+');fs.closeSync(fd);}catch(e){code=e.code;}if(code!=='EROFS')throw Error('writable runtime');
 }
+if(fs.existsSync('/mnt/runtime.tar'))throw Error('duplicate runtime archive');
+const archives=fs.readdirSync('/proc/1/fd').filter(fd=>{try{return fs.readlinkSync('/proc/1/fd/'+fd).includes('memfd:sepia-runtime');}catch(e){if(e.code!=='ENOENT')throw e;return false;}});if(archives.join(',')!=='3')throw Error('shared archive identity');
+if(fs.statSync('/proc/1/fd/3').size!==p.Runtime.Size)throw Error('shared archive size');
+let protectedArchive=false;try{const fd=fs.openSync('/proc/1/fd/3','r+');try{fs.writeSync(fd,Buffer.from('X'),0,1,0);}finally{fs.closeSync(fd);}}catch(e){if(!['EPERM','EACCES'].includes(e.code))throw e;protectedArchive=true;}if(!protectedArchive)throw Error('mutable shared archive');
 const ld=fs.statSync('/lib64/ld-linux-x86-64.so.2',{bigint:true}),sealed=fs.statSync('/mnt/lib64/ld-linux-x86-64.so.2',{bigint:true});if(ld.dev!==sealed.dev||ld.ino!==sealed.ino)throw Error('host loader');
 try{if(fs.readlinkSync('/proc/self/fd/6').includes('memfd:sepia-bootstrap'))throw Error('bootstrap fd leaked');}catch(e){if(e.code!=='ENOENT')throw e;}
 if(fs.existsSync('/etc/ld.so.cache')&&fs.statSync('/etc/ld.so.cache').size!==0)throw Error('host loader cache');
@@ -38,6 +42,9 @@ process.stdout.write('BOOTSTRAP_OK\n');if(p.Configuration.wait)setInterval(()=>{
 `
 
 func witnessArchive(t *testing.T, omitLibraries ...bool) *capsule.Archive {
+	return witnessArchiveSized(t, 0, omitLibraries...)
+}
+func witnessArchiveSized(t *testing.T, padding int64, omitLibraries ...bool) *capsule.Archive {
 	t.Helper()
 	source := os.Getenv("SEPIA_TEST_PUBLIC_RUNTIME")
 	if source == "" {
@@ -93,6 +100,20 @@ func witnessArchive(t *testing.T, omitLibraries ...bool) *capsule.Archive {
 			t.Fatal(e)
 		}
 	}
+	if padding > 0 {
+		if e = writer.WriteHeader(&tar.Header{Name: "opt/sepia/padding", Mode: 0444, Size: padding}); e != nil {
+			t.Fatal(e)
+		}
+		entries++
+		zero := make([]byte, 32768)
+		for left := padding; left > 0; {
+			n := min(left, int64(len(zero)))
+			if _, e = writer.Write(zero[:n]); e != nil {
+				t.Fatal(e)
+			}
+			left -= n
+		}
+	}
 	if writer.Close() != nil {
 		t.Fatal("archive close")
 	}
@@ -109,7 +130,6 @@ func witnessArchive(t *testing.T, omitLibraries ...bool) *capsule.Archive {
 	return archive
 }
 func TestBootstrapKeepsRuntimeReadonlyAndOwnsItsLifetime(t *testing.T) {
-	archive := witnessArchive(t)
 	image := witnessImage(t)
 	input, e := os.Open(os.DevNull)
 	if e != nil {
@@ -117,6 +137,7 @@ func TestBootstrapKeepsRuntimeReadonlyAndOwnsItsLifetime(t *testing.T) {
 	}
 	defer input.Close()
 	for _, wait := range []bool{false, true} {
+		archive := witnessArchive(t)
 		output, e := os.CreateTemp(t.TempDir(), "output-")
 		if e != nil {
 			t.Fatal(e)
@@ -140,6 +161,9 @@ func TestBootstrapKeepsRuntimeReadonlyAndOwnsItsLifetime(t *testing.T) {
 		}
 		e = <-done
 		cancel()
+		if _, retained := archive.Description(); retained == nil {
+			t.Error("bootstrap retained consumed archive")
+		}
 		body, _ := os.ReadFile(output.Name())
 		if !strings.Contains(string(body), "BOOTSTRAP_OK") {
 			t.Fatalf("missing runtime witness: %v %s", e, body)
@@ -206,5 +230,28 @@ func TestBootstrapNeverFallsBackToHostLibraries(t *testing.T) {
 				t.Fatalf("empty closure failed before all roots were masked: %v %s", e, body)
 			}
 		})
+	}
+}
+
+func TestBootstrapHostMountAccountsForBackingArchive(t *testing.T) {
+	archive := witnessArchiveSized(t, 540<<20)
+	image := witnessImage(t)
+	input, e := os.Open(os.DevNull)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer input.Close()
+	output, e := os.CreateTemp(t.TempDir(), "large-host-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer output.Close()
+	p := Packet{InitSHA256: strings.Repeat("a", 64), InitSize: 1, Configuration: json.RawMessage(`{}`), Language: "en", Data: "/tmp", Project: "/tmp"}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	e = Start(ctx, image, archive, p, input, output, output)
+	body, _ := os.ReadFile(output.Name())
+	if e != nil || !strings.Contains(string(body), "BOOTSTRAP_OK") {
+		t.Fatalf("large authenticated runtime: %v %s", e, body)
 	}
 }

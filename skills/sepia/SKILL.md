@@ -105,12 +105,14 @@ for the supported protocols, bounds and qualification limits.
 ## Confined LSP
 
 Strict Linux amd64 sessions expose `lsp` for definition, references, hover,
-document symbols and diagnostics, including through codemode and read-only agents.
-Use project-relative TS/JS paths and zero-based UTF-16 positions. Its authorized
-source-only index is capped at 256 files and 1 MiB; project configuration, plugins
-and dependencies are excluded. Never describe these diagnostics as the normal
-project build. Do not loosen permissions to make indexing succeed. See
-`docs/confined-lsp.md` for OS bounds and unsupported navigation/edit operations.
+document/workspace symbols and diagnostics, including through codemode and agents.
+Use TS/JS, Python or Go project-relative paths and zero-based UTF-16 positions.
+Discover paths with `files` and optional directory/query; paginate with cursor alone
+until complete. Navigation follows local literal imports plus optional include paths,
+within 256 files/1 MiB. References and workspace symbols cover only that projection.
+Project configuration, plugins and external dependencies are excluded. Never call
+these diagnostics the normal project build or claim complete monorepo references.
+Do not loosen permissions to make indexing succeed. See `docs/confined-lsp.md`.
 A profile switch retires implicit delegates; explicit grants survive only with
 valid parents. Pending input blocks switching and failed initialization blocks
 new input. Provider-wide consent covers the configured account and endpoint.

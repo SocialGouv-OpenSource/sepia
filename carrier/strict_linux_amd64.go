@@ -104,6 +104,9 @@ func strictLaunch(args []string) int {
 	}
 	defer source.Close()
 	archive, err := capsule.Snapshot(source, receipt.SHA256, receipt.Size, receipt.Limits)
+	// Snapshot owns a separate sealed backing. Do not retain the full temporary
+	// input for the lifetime of every public launcher.
+	source.Close()
 	if err != nil {
 		return refuse()
 	}

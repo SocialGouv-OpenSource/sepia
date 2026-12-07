@@ -319,3 +319,52 @@ The official strict task requires a fresh ordinary payload and refuses an enrich
 old tree; direct manual reuse across different server versions is not qualified.
 The two fixture corrections found by the full unit suite preserve its assertions
 and add no permission bypass. R1 remains excluded.
+
+
+## Multilingual LSP and runtime capacity — 6 December 2026
+
+Seven GLM 5.4 source reviews completed for the bounded index, native assets/protocol,
+closure, two integration rounds, early admission and shared archive backing. Each explicitly reported no
+substantiated high/critical finding. The initial maximum-effort index attempt
+expired at 420 seconds without a verdict; the bounded low-effort retry completed.
+The first shared-runtime attempt hit the five-hour quota (429, zero usage, no
+verdict). After the recorded one-hour backoff, its retry completed in 113.124 s,
+served by GLM 5.4 (31,934 tokens), with no high/critical finding. Reviews had no tools: author-executed probes,
+not model claims of execution, establish the findings below. R1 is excluded.
+
+| Finding | Disposition and evidence |
+|---|---|
+| Imported hidden/dependency paths reached native validation. | Filter unrepresentable imported paths before projection; explicit invalid paths still refuse. Red/green index probes retained. |
+| An unusable nearest Go module could fall through to an ancestor. | Existing unreadable/invalid module files now refuse; the synthetic fallback applies only when no usable local file is present under policy. |
+| Bare extensions and multiline Python imports were mishandled. | Require a basename; recognize bounded continuations and grouped literal imports. |
+| Early push diagnostics could look complete. | Require explicit pull diagnostics from all three servers; admit only the fixed Pyright diagnostic registration and bounded refresh acknowledgement. |
+| Cancellation could wait indefinitely for an owner. | Three-second grace, stop only the owned child, destroy local pipes and poison uncertain service reuse. Forced termination never attests native cleanup. Red/green stuck-owner probe retained. |
+| Shared comment grammar, Go raw strings and Python semicolons missed imports. | Language-specific lexical handling, reproduced before correction. Invalid/incomplete source remains a partial lexical projection, not a full parser. |
+| Host capacity did not cover archive plus extraction. | Real 540 MiB padding witness failed the old limit. Conservative build/admission bounds now cover bytes and entry overhead. Later sharing removes the redundant archive copy entirely. |
+| Runtime preparation happened before busy admission. | Acquire the exact session lease before preparation; retain it through the private execution helper. A busy-vault counterexample failed before this change. Failed preparations keep inspectable bounded reservations. |
+| A remote descendant holding stdout allegedly prevents the owner's close event. | Refuted by the actual probe: close arrived after 3.7 ms while the descendant held the pipe for three seconds. The distinct stuck-owner cancellation case is retained. |
+| The image descriptor close-on-exec check was allegedly vacuous. | Refuted: immutable.Start appends the image after descriptors 3–5, at descriptor 6; the native witness exercises this launch. |
+| Background Wait allegedly ignores cancellation. | Refuted: StartWorker separately watches the original context and stops the worker. Bounded archive verification is not immediately interruptible. |
+
+Intentional limits include projection-only references/symbols, no third-party
+module acquisition, no executable project configuration and no whole-repository
+semantic graph. A synthetic archive receipt above 1 GiB is outside the actual
+closed-USTAR producer's admitted byte/entry budget; arbitrary private-helper leases
+have no caller-controlled route. Neither is evidence of an exercised product bypass.
+The final sharing review found no break in lifetime, authentication or read-only
+behavior. Its three low findings concern full archive rehash/inspection per product-session start,
+allocation churn on caller retries, and additional descriptor-type/worker-visibility
+test coverage. Ownership transfer and sealed inode reuse already have passing native
+witnesses. The language-only controller route, exercised by the real LSP tests,
+bypasses product.Control and does not rehash this archive for each navigation call.
+The actual public control includes one live GUI plus a second launch and
+passes under the stated 4 GiB bound; it does not qualify arbitrary simultaneous cold
+hosts or retry storms. Abrupt bootstrap death/recovery and the suggested expanded
+matrix remain unqualified. Authentication originates in the carrier's embedded build
+inputs, not an independently trusted digest supplied by Init itself. No additional
+production change was required by this bounded review. Subsequent full-wave
+qualification passed both bounded stages, with all fourteen exhaustive families
+and the complete serial E2E suite. The final source and binary hashes match the
+recorded candidates; exact results and explicit skips are in the evidence document.
+These executions strengthen the tested contract without broadening the intentional
+limits above.

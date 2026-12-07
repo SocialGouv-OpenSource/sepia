@@ -64,7 +64,7 @@ export async function publicStart(packet:any):Promise<void>{
  const abort=new AbortController();const stop=()=>abort.abort();process.once("SIGTERM",stop);process.once("SIGINT",stop);
  try{
  for(const project of c.projects){
-  const request:NativeRequest={Version:1,Vault:vault,ID:createHash("sha256").update(project.path).digest("hex"),Project:project.path,Cgroup:c.cgroup,Policy:policy,Runtime:{Path:"/mnt/runtime.tar",SHA256:Buffer.from(packet.Runtime.Digest).toString("hex"),Size:packet.Runtime.Size},RuntimeLimits:packet.Runtime.Limits,Init:{Path:"/mnt/opt/sepia/libexec/session-init",SHA256:packet.InitSHA256,Size:packet.InitSize},Selection:project.selection,Settings:config.settings,Models:config.broker,LimitMS:3_600_000};
+  const request:NativeRequest={Version:1,Vault:vault,ID:createHash("sha256").update(project.path).digest("hex"),Project:project.path,Cgroup:c.cgroup,Policy:policy,Runtime:{Path:"/proc/1/fd/3",SHA256:Buffer.from(packet.Runtime.Digest).toString("hex"),Size:packet.Runtime.Size},RuntimeLimits:packet.Runtime.Limits,Init:{Path:"/mnt/opt/sepia/libexec/session-init",SHA256:packet.InitSHA256,Size:packet.InitSize},Selection:project.selection,Settings:config.settings,Models:config.broker,LimitMS:3_600_000};
   // One listener per project, with a fresh finite lease for each worker. Native
   // slot ownership still serializes cross-process starts of that project.
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;

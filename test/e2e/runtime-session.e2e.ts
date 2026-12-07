@@ -243,14 +243,14 @@ function authorityOf(first:Awaited<ReturnType<typeof fixture>>) {
 
 for (const ending of ["owner loss","deadline"]) it(`native controller ${ending} cancels the real worker before releasing its slot`,async t=>{
  if(!archive||!process.env.SEPIA_TEST_CGROUP){t.skip("requires a built capsule and owned cgroup");return;}
- const f=await fixture(t,true);const {request,program}=authorityOf(f);if(ending==="deadline")request.LimitMS=5000;
+ const f=await fixture(t,true);const {request,program}=authorityOf(f);if(ending==="deadline")request.LimitMS=15000;
  const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:f.broker,models:f.lease})}]);
  const paths=controller.paths(f.box.project);const call=controller.launch(f.box.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",path.join(paths.sessions,"lost.jsonl")]);
  const packet=JSON.parse(call.control!.toString());packet.Args.push("--","owner loss");
  const child=spawnNativeSession(program,Buffer.from(JSON.stringify(packet)));const revoke=modelsUntilExit(f.lease,child);t.after(()=>{revoke();child.kill("SIGKILL");});
  child.stdin.end();child.stdout.resume();let errors="";child.stderr.on("data",b=>errors+=b);const closed=once(child,"close");
- await bounded(f.requested);const activeAt=Date.now();if(ending==="owner loss")(child.stdio[4] as unknown as Writable).destroy();
- const [code]=await bounded(closed);assert.notEqual(code,0,errors);if(ending==="deadline")assert.ok(Date.now()-activeAt<10000,"native limit was not enforced before broker timeout");await bounded(f.aborted);await bounded(f.settled);
+ await bounded(Promise.race([f.requested,closed.then(([code])=>{throw new Error(`controller closed before provider: ${code}; ${errors}`);})]));const activeAt=Date.now();if(ending==="owner loss")(child.stdio[4] as unknown as Writable).destroy();
+ const [code]=await bounded(closed);assert.notEqual(code,0,errors);if(ending==="deadline")assert.ok(Date.now()-activeAt<20000,"native limit was not enforced before broker timeout");await bounded(f.aborted);await bounded(f.settled);
  assert.equal(existsSync(path.join(f.box.vault,"slots",f.id,"control/active")),false,errors);
  assert.equal(readFileSync(path.join(f.box.vault,"slots",f.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"1");
 });

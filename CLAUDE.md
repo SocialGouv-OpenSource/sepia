@@ -3846,20 +3846,38 @@ GLM review is credited; it and the retrospective remain deferred by Jo's decisio
 
 ## Confined LSP integration — 6 December 2026
 
-The strict runtime carries a pinned native TS 7.0.2 language server and its standard
-library, including `lib.d.ts`. The source-only LSP service is a host-owned native
-worker with fixed quotas and no network, credentials, project writes or executable
-project configuration. The permission bridge authorizes pinned source reads and
-rechecks before publication; bounds/refusals and partial-index scope are explicit.
-Real protocol results are required, not dispatch placeholders. See
-`docs/confined-lsp.md` and the current evidence entry for qualification status.
-The ordinary runtime has no unconstrained LSP fallback. New language servers and
-project/dependency graphs remain separate work. The native owner distinguishes
-application exit status from reap/cleanup errors; never delete snapshots on an
-uncertain native cleanup. R1 remains inactive and excluded from review.
+Strict Linux amd64 sessions carry authenticated TypeScript 7.0.2, Pyright 1.1.407
+and gopls 0.21.1 with the Go 1.26 SDK. A session-owned bounded source index streams
+file discovery and projects the target, local literal imports and explicit includes.
+The six actual protocol operations include workspace symbols, scoped to the listed
+projection. Neither references nor workspace symbols imply a whole-monorepo graph.
+Source permissions are checked before pinned reads and before publication, including
+bypass mode. The service runs with fixed quotas, read-only inputs, no network,
+credentials, broker access or executable project configuration. There is no
+unconstrained fallback. See `docs/confined-lsp.md` for limits and remaining work.
 
-Qualification now includes the immutable build, real LSP/strict delegation E2Es,
-531 affected mutation kills, eight GLM source reviews and all full wave stages.
-The parallel E2E failures and successful isolated replay are retained in
-`docs/hardening-evidence.md`; the load-dependent No API key response has no proven
-root cause. Do not equate this evidence with full language/navigation parity.
+The bootstrap holds its sealed runtime archive on descriptor 3 in its private PID
+namespace. Controllers reopen only `/proc/1/fd/3`, verify the pinned descriptor and
+kernel seals, and share the backing. Do not reintroduce a copy into the host mount
+or each controller: the real two-launch GUI scenario exceeded its 4 GiB outer
+budget before this correction. Worker namespaces do not expose the host bootstrap.
+The mounted runtime stays read-only. Native admission precedes runtime preparation;
+failed preparations retain bounded reservations for explicit inspection/release.
+
+The native owner distinguishes application exit status from reap/cleanup errors;
+never delete snapshots on uncertain cleanup. Cancellation has a bounded grace
+period and poisons reuse when settlement is uncertain. Real diagnostics require a
+completed pull response, not the first pushed notification. All three pinned servers
+have exercised every supported protocol operation. The immutable public launch and
+strict GUI/profile/codemode/subagent scenarios pass with the shared archive. The
+201 affected mutations and seven GLM reviews are complete. Full-wave qualification
+passed in two bounded stages with unchanged source/binary hashes: 3,125 unit passes
+(five explicit skips), all 48 samples, all 14 exhaustive families without a violation,
+and 344 E2E passes (nine launcher-inapplicable skips). The twelve known nonterminating
+guarantee cases remain unjudged. Both exact owned scopes are collected. See the
+current entries in `docs/hardening-evidence.md` and `docs/hardening-cumulative-review.md`
+for evidence and limits. R1 remains inactive and excluded from review.
+
+Prior-lot parallel E2E timing failures and their successful isolated replay remain
+recorded separately. The historical load-dependent No API key response has no proven
+root cause. Do not equate any of these results with complete Claude Code parity.

@@ -28,6 +28,7 @@ import (
 // Public settings are passed through a private pipe, never argv/environment.
 type ControlRequest struct {
 	Sources                            []languageowner.Source
+	LanguageModule                     string
 	Version                            int
 	Operation                          string
 	Action, Revision                   string
@@ -95,13 +96,20 @@ func directoryInput(name string) (*os.File, error) {
 	}
 	return f, nil
 }
-func artifactInput(a Artifact) (*os.File, [32]byte, error) {
+func artifactDigest(a Artifact) ([32]byte, error) {
 	var digest [32]byte
 	bytes, err := hex.DecodeString(a.SHA256)
 	if err != nil || len(bytes) != 32 || a.Size <= 0 || a.Size > 1<<30 || !absolute(a.Path) {
-		return nil, digest, sessiond.ErrUnsafe
+		return digest, sessiond.ErrUnsafe
 	}
 	copy(digest[:], bytes)
+	return digest, nil
+}
+func artifactInput(a Artifact) (*os.File, [32]byte, error) {
+	digest, err := artifactDigest(a)
+	if err != nil {
+		return nil, digest, err
+	}
 	f, err := os.OpenFile(a.Path, 0x200000|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, digest, err
@@ -117,6 +125,47 @@ func artifactInput(a Artifact) (*os.File, [32]byte, error) {
 		return nil, digest, err
 	}
 	return read, digest, nil
+}
+
+// The authenticated bootstrap is PID 1 in its private PID/proc namespace.
+// This fixed descriptor holds a sealed archive for the entire host lifetime.
+const sharedRuntimePath = "/proc/1/fd/3"
+
+func sealedRuntime(source *os.File, a Artifact, limits capsule.Limits) (*capsule.Archive, error) {
+	digest, err := artifactDigest(a)
+	if err != nil {
+		return nil, err
+	}
+	// No copy or unsealed fallback: the kernel-held identity is mandatory.
+	return capsule.ReadSealed(source, digest, a.Size, limits)
+}
+
+func runtimeInput(a Artifact, limits capsule.Limits) (*capsule.Archive, error) {
+	if a.Path == sharedRuntimePath {
+		// Follow only the fixed bootstrap magic link with O_PATH. Refuse pipes
+		// and devices before opening a readable handle; that handle pins the inode.
+		held, err := os.OpenFile(sharedRuntimePath, 0x200000, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer held.Close()
+		info, err := held.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, sessiond.ErrUnsafe
+		}
+		source, err := os.Open(fmt.Sprintf("/proc/self/fd/%d", held.Fd()))
+		if err != nil {
+			return nil, err
+		}
+		defer source.Close()
+		return sealedRuntime(source, a, limits)
+	}
+	source, digest, err := artifactInput(a)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	return capsule.Snapshot(source, digest, a.Size, limits)
 }
 
 // Control provisions a durable catalog identity or runs its native owner.
@@ -158,13 +207,16 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		}
 		return &Binding{1, r.ID, r.Project, filepath.Join(r.Vault, "slots", r.ID, "data")}, nil
 	}
-	phase = "RUNTIME"
-	source, hash, err := artifactInput(r.Runtime)
+	// Hold admission before allocating a sealed copy of the complete runtime.
+	// Failed preparation retains the bounded reservation for explicit inspection or release.
+	phase = "ADMISSION"
+	lease, err := pool.Acquire(r.ID)
 	if err != nil {
 		return nil, err
 	}
-	defer source.Close()
-	runtime, err := capsule.Snapshot(source, hash, r.Runtime.Size, r.RuntimeLimits)
+	defer func() { result = errors.Join(result, lease.Close()) }()
+	phase = "RUNTIME"
+	runtime, err := runtimeInput(r.Runtime, r.RuntimeLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +267,7 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		return nil, sessiond.ErrUnsafe
 	}
 	phase = "SESSION"
-	err = Run(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Profiles: profiles, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond})
+	err = runWithLease(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Profiles: profiles, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond}, lease)
 	if err == nil {
 		err = ctx.Err()
 	}

@@ -62,7 +62,7 @@ export const mutations = [
   {
     "name": "LSP actual capability",
     "file": "supervisor/lsp-client.ts",
-    "find": "!initialized.capabilities[capability[1]]",
+    "find": "!caps[capability[1]]",
     "replace": "false",
     "expect": "LSP refuses a missing capability",
     "tests": [
@@ -161,9 +161,9 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot source permission",
-    "file": "extensions/lsp/snapshot.ts",
-    "find": "within(file)&&allowed(file)",
-    "replace": "within(file)",
+    "file": "extensions/lsp/source-index.ts",
+    "find": "this.#inside(file)&&allowed(file)",
+    "replace": "this.#inside(file)",
     "expect": "LSP snapshot excludes denied content, links and executable configuration",
     "tests": [
       "test/lsp.test.ts"
@@ -171,9 +171,9 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot recheck",
-    "file": "extensions/lsp/snapshot.ts",
-    "find": "if(checked.some(file=>!policy(file)))",
-    "replace": "if(false)",
+    "file": "extensions/lsp/source-index.ts",
+    "find": "checked.some(file=>!this.#permitted(file,policy))",
+    "replace": "false",
     "expect": "LSP snapshot excludes denied content, links and executable configuration",
     "tests": [
       "test/lsp.test.ts"
@@ -181,12 +181,12 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot hidden config",
-    "file": "extensions/lsp/snapshot.ts",
-    "find": "entry.text.startsWith('.')||entry.text==='node_modules'",
+    "file": "extensions/lsp/source-index.ts",
+    "find": "name.startsWith(\".\")||['node_modules','vendor','__pycache__'].includes(name)",
     "replace": "false",
-    "expect": "LSP snapshot excludes denied content, links and executable configuration",
+    "expect": "LSP discovery pages a bounded cursor",
     "tests": [
-      "test/lsp.test.ts"
+      "test/lsp-index.test.ts"
     ]
   },
   {
@@ -383,7 +383,7 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot files limit",
-    "file": "extensions/lsp/snapshot.ts",
+    "file": "extensions/lsp/source-index.ts",
     "find": "sources.length>=256",
     "replace": "false",
     "expect": "LSP snapshot bounds source counts",
@@ -393,7 +393,7 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot bytes limit",
-    "file": "extensions/lsp/snapshot.ts",
+    "file": "extensions/lsp/source-index.ts",
     "find": "bytes>1<<20",
     "replace": "false",
     "expect": "LSP snapshot bounds source counts",

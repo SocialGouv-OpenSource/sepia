@@ -26,7 +26,7 @@ function entryPoints(): string[] {
 }
 
 /** What a program with no arguments says it is: each ends with its usage. */
-const USAGE = ["scripts/deb.mjs", "scripts/elf.mjs", "scripts/payload.mjs", "scripts/scratch.mjs", "scripts/standalone-gate.mjs", "scripts/strict-package.mjs"];
+const USAGE = ["scripts/language-assets.mjs", "scripts/deb.mjs", "scripts/elf.mjs", "scripts/payload.mjs", "scripts/scratch.mjs", "scripts/standalone-gate.mjs", "scripts/strict-package.mjs"];
 const SERVER = "gui/server.ts";
 
 it("knows every program that decides whether it is the one node runs", () => {

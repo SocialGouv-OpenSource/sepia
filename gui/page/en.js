@@ -6,7 +6,7 @@
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
 	"lsp.label": "Code navigation",
-	"lsp.description": "Read TypeScript/JavaScript definitions, references, hover types, document symbols or diagnostics in a strict sandbox. Path is relative to the project; line and character are zero-based UTF-16. The bounded source-only snapshot excludes hidden files, dependencies and project configuration; results are explicitly partial. No edits or commands.",
+	"lsp.description": "Navigate TypeScript/JavaScript, Python and Go in a strict sandbox. Use files with optional path/query for paged discovery, then cursor alone to continue. Navigation needs a project-relative path; line and character are zero-based UTF-16. Local literal imports and optional include paths form a bounded projection (256 files, 1 MiB); references and workspace_symbols cover only that projection. Project configuration, plugins and external dependencies are excluded. No edits or commands.",
 	"lsp.refused": "Code navigation could not complete within its read permissions, source scope or sandbox limits. Use read/grep to inspect a smaller scope; no language-server command was run outside confinement.",
 
 	"said.sandbox.capacity": "This session reached a storage or session capacity limit. Review its quota before retrying; no data was removed.",

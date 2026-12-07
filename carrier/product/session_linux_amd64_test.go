@@ -91,3 +91,20 @@ func TestProfileMountIsReadonlyAndUsesItsOwnDescriptor(t *testing.T) {
 		}
 	}
 }
+
+func TestProductRuntimeAccountsForPageAndDirectoryAllocation(t *testing.T) {
+	// The qualified multilingual image occupies563216384bytes in regular pages,
+	// despite487934642logicalbytes; the old512MiBmount cannot contain it.
+	budget, e := runtimeBudget(487934642, 28935)
+	if e != nil || budget < 563216384 || budget > 768<<20 {
+		t.Fatalf("release cannot fit: %d %v", budget, e)
+	}
+	for _, v := range []struct {
+		data    int64
+		entries int
+	}{{700 << 20, 30000}, {769 << 20, 1}, {1, 1<<20 + 1}, {-1, 1}, {1, -1}} {
+		if _, e := runtimeBudget(v.data, v.entries); !errors.Is(e, sessiond.ErrCapacity) {
+			t.Fatalf("unsafe footprint accepted: %+v %v", v, e)
+		}
+	}
+}

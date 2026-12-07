@@ -3242,15 +3242,19 @@ abonnements personnels et tous les protocoles ne sont pas encore qualifiés. Voi
 ## Navigation confinée dans le code
 
 Dans une session stricte Linux amd64, `lsp` fournit définitions, références, survol,
-symboles d'un document et diagnostics TypeScript/JavaScript. Codemode et les agents
-d'exploration peuvent aussi l'appeler. Le chemin est relatif au projet ; ligne et
-caractère commencent à zéro, avec des positions UTF-16. Les refus de lecture
-s'appliquent même en mode bypass.
+symboles du document/de la projection et diagnostics TypeScript/JavaScript, Python
+et Go. Codemode et les agents d'exploration peuvent aussi l'appeler. Les chemins
+sont relatifs au projet ; ligne et caractère UTF-16 commencent à zéro. Les refus
+de lecture s'appliquent même en mode bypass.
 
-L'index comprend au maximum 256 fichiers autorisés et 1 Mio. Il exclut réglages,
-plugins et dépendances du projet : ses diagnostics portent sur cet index partiel,
-pas nécessairement sur votre build habituel. Les langages non pris en charge et
-les projets trop volumineux sont refusés. Voir [les limites](docs/confined-lsp.md).
+Utilisez `action: "files"`, avec un dossier `path` et une recherche littérale
+`query` facultatifs, pour découvrir les fichiers par pages ; continuez avec
+`cursor` seul jusqu'à `complete`. La navigation charge le fichier ciblé, ses imports
+locaux littéraux et les chemins `include` facultatifs. Cette projection reste
+bornée à 256 fichiers et 1 Mio, indépendamment du volume des fichiers sans rapport.
+Références et symboles de la projection couvrent ces seuls fichiers. Réglages,
+plugins et dépendances externes sont exclus : les diagnostics ne décrivent pas
+nécessairement votre build habituel. Voir [le périmètre et les limites](docs/confined-lsp.md).
 
 Changer de profil strict retire les délégations implicites liées à l'ancien choix.
 Les délégations autorisées séparément restent valides tant que leurs parents le

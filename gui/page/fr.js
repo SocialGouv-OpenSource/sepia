@@ -5,7 +5,7 @@
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
 	"lsp.label": "Navigation dans le code",
-	"lsp.description": "Lire les définitions, références, types, symboles ou diagnostics TypeScript/JavaScript en sandbox strict. Chemin relatif au projet ; ligne et caractère UTF-16 à partir de zéro. La copie bornée exclut les fichiers cachés, dépendances et configurations du projet ; les résultats sont explicitement partiels. Aucune édition ni commande.",
+	"lsp.description": "Naviguer en TypeScript/JavaScript, Python et Go en sandbox strict. Utilisez files avec path/query facultatifs pour rechercher par pages, puis cursor seul pour continuer. La navigation demande un chemin relatif au projet ; ligne et caractère UTF-16 commencent à zéro. Les imports locaux littéraux et les chemins include facultatifs forment une projection bornée (256 fichiers, 1 Mio) ; references et workspace_symbols couvrent cette seule projection. Réglages, plugins et dépendances externes sont exclus. Aucune édition ni commande.",
 	"lsp.refused": "La navigation ne peut pas aboutir dans les permissions de lecture, le périmètre ou les limites du sandbox. Utilisez read/grep sur un périmètre plus petit ; aucune commande de serveur de langage exécutée hors confinement.",
 
 	"said.sandbox.capacity": "Cette session a atteint une limite de stockage ou de sessions. Vérifiez son quota avant de réessayer ; aucune donnée n’a été supprimée.",

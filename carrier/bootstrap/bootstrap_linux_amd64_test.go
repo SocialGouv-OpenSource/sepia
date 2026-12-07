@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sepia/carrier/capsule"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,5 +111,23 @@ func TestBootstrapKeepsOnlyAuthenticatedAdmissionExitStatuses(t *testing.T) {
 	}
 	if FailureExit(context.Canceled) != 0 {
 		t.Fatal("cancellation classified as admission")
+	}
+}
+
+func TestBootstrapHostBudgetIncludesBackingAndAllocation(t *testing.T) {
+	d := capsule.Description{Size: 600 << 20, DataBytes: 600 << 20, Limits: capsule.Limits{Entries: 30000}}
+	if n, e := hostRuntimeBudget(d); e != nil || n != 1536<<20 {
+		t.Fatalf("valid budget %d %v", n, e)
+	}
+	for _, bad := range []capsule.Description{
+		{Size: 700 << 20, DataBytes: 700 << 20, Limits: capsule.Limits{Entries: 30000}},
+		{Size: 1, DataBytes: -1, Limits: capsule.Limits{Entries: 1}},
+		{Size: -1, DataBytes: 1, Limits: capsule.Limits{Entries: 1}},
+		{Size: 1, DataBytes: 1, Limits: capsule.Limits{Entries: 65537}},
+		{Size: 1, DataBytes: 1, Limits: capsule.Limits{Entries: -1}},
+	} {
+		if _, e := hostRuntimeBudget(bad); e == nil {
+			t.Fatalf("oversized or invalid host budget admitted: %+v", bad)
+		}
 	}
 }
