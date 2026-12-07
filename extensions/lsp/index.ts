@@ -30,7 +30,7 @@ export default function(pi:ExtensionAPI){
   }
  });
  pi.registerTool({name:'lsp',label:tr("lsp.label"),description:tr("lsp.description"),
-  parameters:Type.Object({action:Type.Union(['rename','formatting','code_actions','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
+  parameters:Type.Object({action:Type.Union(['incoming_calls','outgoing_calls','rename','formatting','code_actions','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
   annotations:{readOnlyHint:true,openWorldHint:false},
   async execute(_id,params,signal,_update,ctx){
    try{

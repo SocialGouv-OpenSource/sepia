@@ -52,3 +52,17 @@ for(const language of ['typescript','python','go'] as const)it(`LSP real ${langu
   const fix=await run({query:{action:'code_actions',path:'a.go',line:1,character:0},sources:[{path:'a.go',text:'package sample\nimport "fmt"\nvar X = 1\n'}]},AbortSignal.timeout(30000)) as any;assert.ok(fix.result.actions.some((a:any)=>a.changes.length>0),'real organize imports edit missing');
  }
 });
+
+for(const language of ['typescript','python','go'] as const)it(`LSP real ${language} resolves incoming and outgoing calls`,{timeout:90000},async t=>{
+ const program=process.env.SEPIA_TEST_LSP_CONTROLLER,cgroup=process.env.SEPIA_TEST_CGROUP;if(!program||!cgroup){t.skip('requires immutable native LSP fixture and delegated cgroup');return;}
+ const run=languageService({program,cgroup});
+ const sources=language==='typescript'?[{path:'core.ts',text:'export function leaf() { return 1; }\nexport function branch() { return leaf(); }\n'},{path:'use.ts',text:'import {branch} from "./core";\nexport function root() { return branch(); }\n'}]:language==='python'?[{path:'core.py',text:'def leaf():\n    return 1\ndef branch():\n    return leaf()\n'},{path:'use.py',text:'from core import branch\ndef root():\n    return branch()\n'}]:[{path:'core.go',text:'package sample\nfunc Leaf() int { return 1 }\nfunc Branch() int { return Leaf() }\n'},{path:'use.go',text:'package sample\nfunc Root() int { return Branch() }\n'}];
+ const path=sources[0]!.path,line=language==='typescript'?1:2,character=language==='typescript'?18:language==='python'?6:8;
+ for(const action of ['incoming_calls','outgoing_calls']){
+  const value=await run({query:{action,path,line,character},sources},AbortSignal.timeout(30000)) as any;
+  assert.ok(value.result.items.length>=1,'real hierarchy missing');
+  const calls=value.result.items.flatMap((v:any)=>v.calls),key=action==='incoming_calls'?'from':'to',name=action==='incoming_calls'?'root':'leaf';
+  assert.ok(calls.some((c:any)=>c[key].name.toLowerCase()===name),'actual call edge missing: '+JSON.stringify(value.result));
+  assert.ok(calls.some((c:any)=>c.fromRanges.length>0),'call site missing');assert.doesNotMatch(JSON.stringify(value.result),/"data":/);
+ }
+});

@@ -3731,6 +3731,23 @@ and 344/353 E2E passes (9 skips, zero failures/cancellations).
 the repaired harness-only stage handoff and source/binary integrity evidence.
 No paid-provider test, installation, main advance or push is credited for this increment.
 
+## Confined call hierarchy — 7 December 2026
+
+`lsp` adds `incoming_calls` and `outgoing_calls` with call-site ranges. Preparation
+and follow-up stay in one fresh native server; opaque state is bounded and never
+exposed to workers. Projection coverage and explicit `include` are documented in
+`docs/confined-lsp.md`; this does not add a persisted or catalog-wide call graph.
+The immutable runtime `lsp4-final-v3` passes types, targeted tests, all 12 real native
+checks and public CLI/resume/strict GUI scenarios. GLM source review found no
+substantiated high/critical issue. All 44 affected mutations passed, with 6,053
+unique anchors. The complete wave passed: 3161/3172 unit passes
+(11 skips), 48/48 samples, all 14 full families
+(1,045,904 candidates, 511,806 executed, zero violations), and
+344/353 E2E passes (9 skips, zero failures/cancellations).
+The dated evidence retains timeouts, resource pressure, failed packaging/test
+attempts, the equivalent mutation disposition and source/binary integrity receipts.
+No paid-provider test, installation, main advance or push is credited for this increment.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

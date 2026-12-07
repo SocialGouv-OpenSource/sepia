@@ -1,6 +1,7 @@
 /** Bounded JSON-RPC/LSP over a native-owned stdio pair. Server messages are data;
  * neither commands, workspace edits nor dynamic registrations are executed. */
 import type { Readable, Writable } from 'node:stream';
+import {queryHierarchy,validHierarchyResult} from '../extensions/lsp/hierarchy.ts';
 import {validTextEdits} from '../extensions/lsp/edit-data.ts';
 import { languageOf } from '../extensions/lsp/languages.ts';
 export const lspFailure=()=>new Error('SEPIA_LSP_REFUSED');
@@ -71,7 +72,7 @@ export function languageSettings(section:unknown):unknown {
  if(section==='pyright')return {disableOrganizeImports:true};
  return {};
 }
-export const actions={rename:['textDocument/rename','renameProvider'],formatting:['textDocument/formatting','documentFormattingProvider'],code_actions:['textDocument/codeAction','codeActionProvider'],symbols_batch:['textDocument/documentSymbol','documentSymbolProvider'],definition:['textDocument/definition','definitionProvider'],references:['textDocument/references','referencesProvider'],hover:['textDocument/hover','hoverProvider'],symbols:['textDocument/documentSymbol','documentSymbolProvider'],diagnostics:['textDocument/diagnostic','diagnosticProvider'],workspace_symbols:['workspace/symbol','workspaceSymbolProvider']} as const;
+export const actions={incoming_calls:['textDocument/prepareCallHierarchy','callHierarchyProvider'],outgoing_calls:['textDocument/prepareCallHierarchy','callHierarchyProvider'],rename:['textDocument/rename','renameProvider'],formatting:['textDocument/formatting','documentFormattingProvider'],code_actions:['textDocument/codeAction','codeActionProvider'],symbols_batch:['textDocument/documentSymbol','documentSymbolProvider'],definition:['textDocument/definition','definitionProvider'],references:['textDocument/references','referencesProvider'],hover:['textDocument/hover','hoverProvider'],symbols:['textDocument/documentSymbol','documentSymbolProvider'],diagnostics:['textDocument/diagnostic','diagnosticProvider'],workspace_symbols:['workspace/symbol','workspaceSymbolProvider']} as const;
 export type LspAction=keyof typeof actions;
 export type LspQuery={action:LspAction;path:string;line?:number;character?:number;query?:string;targets?:string[];newName?:string};
 /** Require the operation's real result shape; a transport acknowledgement is
@@ -83,6 +84,7 @@ export function validLspResult(action:LspAction,value:any):boolean {
  const definition=(v:any)=>location(v)||v&&typeof v.targetUri==='string'&&range(v.targetRange)&&range(v.targetSelectionRange);
  const text=(v:any)=>typeof v==='string'||v&&typeof v.value==='string'&&(v.kind==='plaintext'||v.kind==='markdown'||typeof v.language==='string');
  const symbol=(v:any,depth=0):boolean=>depth<=32&&v&&typeof v.name==='string'&&Number.isInteger(v.kind)&&v.kind>=1&&v.kind<=26&&(location(v.location)||range(v.range)&&range(v.selectionRange))&&(v.children===undefined||Array.isArray(v.children)&&v.children.every((s:any)=>symbol(s,depth+1)));
+ if(action==='incoming_calls'||action==='outgoing_calls')return validHierarchyResult(value,action);
  if(action==='rename')return value!==null&&typeof value==='object'&&!Array.isArray(value);
  if(action==='formatting')return validTextEdits(value);
  if(action==='code_actions')return value===null||Array.isArray(value);
@@ -122,7 +124,9 @@ export async function queryLsp(client:LspClient,query:LspQuery,text:string,sourc
  if(query.action==='code_actions'){params.range={start:{line:query.line,character:query.character},end:{line:query.line,character:query.character}};params.context={diagnostics:[],only:['quickfix','refactor.rewrite','source.organizeImports']};}
  if(query.action==='references')params.context={includeDeclaration:true};
  let response:any;
- if(query.action==='symbols_batch'){
+ if(query.action==='incoming_calls'||query.action==='outgoing_calls'){
+  response=await queryHierarchy(client,query.action,params,new Set(sources.map(s=>'file:///project/'+s.path.split('/').map(encodeURIComponent).join('/'))));
+ }else if(query.action==='symbols_batch'){
   response=[];for(const source of sources.filter(s=>(query.targets??[query.path]).includes(s.path))){const at='file:///project/'+source.path.split('/').map(encodeURIComponent).join('/');
    response.push({uri:at,symbols:await client.request('textDocument/documentSymbol',{textDocument:{uri:at}})});
   }

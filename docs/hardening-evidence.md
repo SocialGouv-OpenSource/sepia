@@ -1630,3 +1630,76 @@ No new paid-provider call, installation, main advance or push is credited; R1 re
 inactive and excluded. Detailed receipts, source/binary/log hashes, mutation mapping,
 review receipts and the stage-handoff recovery are collected in
 `.scratch/hardening/runtime-closure/lsp3-evidence.json`.
+
+## LSP4 call hierarchy — 7 December 2026
+
+The new operations prepare call-hierarchy items and resolve incoming/outgoing
+calls inside one native invocation, with explicit projection coverage and bounded
+item/edge/range/byte counts. The immutable candidate `lsp4-final-v3` passed in
+232.867 seconds, all 745 source hashes unchanged and its owned scope collected:
+types, 90 targeted passes (one download-fixture skip), 12 real native tests without
+skips, public CLI/resume/GUI in 60.712 seconds and strict GUI/profile/delegation/
+semantic/edit/call-hierarchy scenarios in 59.540 seconds. The latter uses both the
+public LSP tool and codemode, including a denied-source refusal. A sampled own-scope
+counter during that run showed memory pressure (`max` 5540), local OOM/kill zero;
+that observation was not a final resource receipt. The systemd summary excludes
+delegated-child memory and is not a full memory accounting claim.
+
+The initial `lsp4-red-v1` failed the unsupported-action witnesses. `lsp4-green-v1`
+passed types and protocol checks in 4.390 seconds. `lsp4-native-v1` passed in
+29.436 seconds using the previously verified immutable server/controller runtime:
+all 12 native tests passed, including TS/Python/Go actual incoming/outgoing call
+edges. This was protocol evidence, not the fresh public build.
+
+`lsp4-final-v1` failed in 117.754 seconds: the new supervisor module was omitted
+from the closed carried-file list, and public bootstrap refused the incomplete
+runtime. Moving the pure protocol helper under the already-carried extensions/lsp
+subtree corrected packaging. `lsp4-final-v2` then failed typechecking in 2.883 seconds
+on a test-only computed-key union; a named fixture reference corrected its type.
+Both failed receipts remain separate from the successful fresh v3 build.
+
+One GLM source-only review completed in 164.044 seconds (20,626 tokens), with no
+substantiated high/critical finding. The cumulative review records its disposition.
+The first mutation group detected three weak witnesses: aggregate call/range
+limits were masked by the independent byte budget, and final revalidation masked
+a missing early stop. The call-count witness now fits the byte budget and checks that no next
+request is sent after count exhaustion. Removing the 4,096-range ceiling was
+equivalent under the 256 KiB serialized-result cap: even minimal valid ranges
+exceed that byte cap first (the separate budget-witness control exposed this).
+That mutant was replaced with an over-restrictive range ceiling, which must not
+refuse valid calls. The product limits were not changed. All 44 affected mutations now pass across three bounded controls (4.682, 6.681
+and 9.188 seconds), with 6,053 unique anchors, unchanged sources and collected
+scopes. The initial failed mutation group and failed witness baseline remain
+uncredited. The complete wave results follow. No installation, main advance or push is
+credited for this increment.
+
+The complete wave passed serially in two bounded stages: `lsp4-wave-gate-v1`
+(8,163.067 seconds) and `lsp4-wave-gate-v2`
+(4,598.161 seconds), each under env-i/devbox, private PID/network
+namespaces, read-only host/hidden HOME and 4 GiB/no-swap/512-task/two-CPU outer limits,
+with a four-hour deadline. Types and carrier/desktop Go tests passed. Units:
+3172 tests, 3161 passes, 11 skips, zero failures/cancellations
+(293.454 seconds). The ordinary launcher/native-fixture skips
+remain explicit; the dedicated immutable native control passed without skips.
+All 48 samples passed without skips (2,543.818 seconds).
+All 14 full families covered 1,045,904 candidates and 511,806 executed lines,
+with zero violations. They recorded 196 initial timeouts, including 12
+known tail/rev cases that never ended and remain unjudged under the unchanged
+allowance. Complete serial E2E: 353 tests, 344 passes, 9 skips,
+zero failures/cancellations (1,185.611 seconds).
+
+All 20 pinned-program decoy journals are empty. All 745 candidate source hashes
+were unchanged through each gate; only the final three evidence/status documents
+were updated afterward. The gate's test/document overlay is separately retained
+from the original immutable-build manifest. Ordinary/strict binary hashes captured
+after stage 1 matched before and after stage 2. Every successful owned control scope
+was collected. Outer local OOM/kill counters remained zero; memory pressure was
+observed (`max` events 161 and 20572). This is not a pressure-free
+claim; hierarchical counters can include intentionally constrained native children.
+
+Hierarchy coverage remains the authorized projection with explicit caller includes,
+not an automatically traversed monorepo or a persisted graph. Existing source,
+metadata freshness, standard-library label and native cleanup limits remain. No
+new paid-provider test is credited, and R1 stays inactive/excluded. Detailed receipts,
+source/binary/log hashes, the mutation map, review receipt and final commit-file
+hashes are collected in `.scratch/hardening/runtime-closure/lsp4-evidence.json`.

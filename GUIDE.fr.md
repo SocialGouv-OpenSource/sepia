@@ -3264,6 +3264,14 @@ vrais serveurs. Les pages suivantes demandent `offset` et `generation`. Le péri
 suit les imports locaux littéraux, pas les réglages arbitraires de paquets/alias.
 L’index reste en mémoire de session, borné à 100 000 fichiers/64 Mio de métadonnées sérialisées.
 
+`incoming_calls` et `outgoing_calls` prennent un chemin et une position UTF-16 à
+partir de zéro. Ils renvoient les fonctions sélectionnées, les appelants/appelés
+et les emplacements exacts des appels. `include` ajoute les fichiers appelants
+absents de la projection des dépendances locales ; ces opérations ne parcourent
+pas tout le catalogue. Une capacité serveur absente provoque un refus explicite ;
+une requête prise en charge sans appel renvoie une liste vide. Les données internes
+de continuation restent dans une seule invocation confinée puis sont abandonnées.
+
 `rename` (chemin, position, `newName`), `formatting` et `code_actions` préparent
 sans écrire. Terminez tout cursor de renommage, puis passez le `proposal` à
 `lsp_apply` sous deux minutes. Chaque fichier passe par les permissions edit et le

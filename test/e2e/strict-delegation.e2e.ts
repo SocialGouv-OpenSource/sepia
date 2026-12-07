@@ -14,7 +14,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  const root=mkdtempSync(join(tmpdir(),'sepia-strict-delegation-')),data=join(root,'data/sepia'),project=join(root,'project');
  for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
  writeFileSync(join(project,'seed.txt'),'strict selected workspace');
- for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\n','other.ts':'import {answer} from "./value";\nexport const sibling=answer;\n','use.ts':'import { answer } from "./value";\nconsole.log(answer);\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
+ for(const [name,text] of Object.entries({'value.ts':'export const answer = 42;\nexport function leaf() { return 1; }\nexport function branch() { return leaf(); }\n','other.ts':'import {answer} from "./value";\nexport const sibling=answer;\n','use.ts':'import { answer, branch } from "./value";\nconsole.log(answer);\nexport function root() { return branch(); }\n','broken.ts':'export const wrong: number = "broken";\n','secret.ts':'export const secret = "SYNTHETIC_LSP_DENIED";\n'}))writeFileSync(join(project,name),text);
  for(const [name,text] of Object.entries({'value.py':'answer: int = 42\n','use.py':'from value import answer\nresult = answer\n','backend/go.mod':'module example.test/app\n\ngo 1.26\n','backend/fix.go':'package main\nimport "fmt"\nvar Fix = 1\n','backend/main.go':'package main\nimport "example.test/app/value"\nvar Result = value.Answer\n','backend/value/value.go':'package value\nconst Answer = 42\n'})){mkdirSync(join(project,name,'..'),{recursive:true});writeFileSync(join(project,name),text);}
  mkdirSync(join(project,'.pi/sepia'),{recursive:true});writeFileSync(join(project,'.pi/sepia/permissions.json'),JSON.stringify({deny:['Read(**/secret.ts)']}));
  let languageWorker=0,languageBudget=false;
@@ -58,6 +58,12 @@ it('strict public GUI switches profile and delegates nested agents through host 
    else if(step===13){assert.ok(value.actions.length>0);tool={name:'lsp_apply',arguments:{proposal:value.actions[0].proposal}};}
    else if(step===14){assert.equal(value.complete,true);tool={name:'read',arguments:{path:'backend/fix.go'}};}
    else{assert.doesNotMatch(rawText,/fmt/);assert.match(rawText,/var Fix = 1/);text='strict semantic edits result';}
+  }else if(phase==='hierarchy'&&body.model==='alternate'){
+   const step=++teamStep,last=JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content);
+   if(step===1)tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"outgoing_calls",path:"value.ts",line:2,character:18})'}};
+   else if(step===2){assert.match(last,/leaf/);assert.match(last,/fromRanges/);tool={name:'lsp',arguments:{action:'incoming_calls',path:'value.ts',line:2,character:18,include:['use.ts']}};}
+   else if(step===3){assert.match(last,/root/);assert.match(last,/use.ts/);tool={name:'lsp',arguments:{action:'incoming_calls',path:'secret.ts',line:0,character:14}};}
+   else{assert.match(last,/could not complete/);assert.doesNotMatch(last,/SYNTHETIC_LSP_DENIED/);text='strict call hierarchy result';}
   }else if(phase==='language'&&body.model==='alternate'){
    const step=++teamStep,last=JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content);
    if(step===1)tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"definition",path:"use.ts",line:1,character:14})'}};
@@ -166,6 +172,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  phase='batch';teamStep=0;await send('ultracode strict batch');await idle('strict codemode batch result');
  phase='language';teamStep=0;await send('strict LSP navigation');await idle('strict LSP root result');
  assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
+ phase='hierarchy';teamStep=0;await send('strict LSP call hierarchy');await idle('strict call hierarchy result');
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
  const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
  const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0;

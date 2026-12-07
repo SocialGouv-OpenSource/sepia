@@ -1,3 +1,4 @@
+import { mutations as lspHierarchyMutations } from "./mutations-lsp-hierarchy.mjs";
 import { mutations as lspSemanticMutations } from "./mutations-lsp-semantic.mjs";
 import { mutations as lspIndexMutations } from "./mutations-lsp-index.mjs";
 import { mutations as lspMutations } from "./mutations-lsp.mjs";
@@ -82,6 +83,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...lspHierarchyMutations,
  ...lspSemanticMutations,
  ...lspIndexMutations,
  ...lspMutations,

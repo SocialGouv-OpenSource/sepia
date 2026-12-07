@@ -429,3 +429,34 @@ receipt and collected scope were reverified before resuming only the second stag
 both binary hashes were checked across it. This was a driver failure, not a product
 fix or a reason to credit the original driver as successful. The replacement gate
 finished with zero test failures/cancellations and zero full-family violations.
+
+## Confined call hierarchy — 7 December 2026
+
+The bounded GLM 5.4 source review covered seven files (58,527 prompt bytes) and
+completed in 164.044 seconds, using 20,626 tokens. It found no substantiated
+high/critical issue. It did not execute probes. Native containment evidence comes
+from the author's confined controls and the existing runtime qualification.
+
+The low URI-layering observation is intentional: prepared items must name projected
+sources before follow-up, while final call-edge locations pass through the common
+`languageResult` boundary, which also admits immutable standard-library labels.
+Rejecting every non-projected callee inside the helper would remove that supported
+navigation. Tests now exercise foreign `from` and `to` URI rejection and retained
+standard-library mapping at the actual boundary. No product fix was needed.
+
+The alleged ineffective opaque-data guards are not a regression: the public-result
+validator explicitly refuses data-bearing envelopes, including if sanitization were
+to regress. Direct negative tests and guard-removal mutations exercise both item
+and call-edge checks. The assertion message describes its failure condition rather
+than an expected state. Bounded revalidation across at most 16 items and valid empty
+ranges are accepted protocol/implementation choices, not open defects.
+
+The subsequent packaging failure was corrected by relocating the pure protocol
+helper into the carried extension subtree; its contents are byte-identical to the
+reviewed module. Fresh public CLI/GUI and native tests then passed. Test witnesses
+were strengthened for the call-count limit and immediate follow-up refusal. The
+range-count removal was equivalent under the stricter byte cap; its replacement
+checks that a restrictive range guard cannot reject a valid call.
+All 44 affected mutations and both complete wave-gate stages passed. No test
+failure/cancellation or full-family violation remained; exact counts, skips,
+timeouts, resource pressure and source/binary integrity are in the dated evidence.

@@ -75,6 +75,28 @@ sibling callers. Continue with `offset`/`generation`; deduplicate locations acro
 pages. Oversized dependency closures refuse; aliases, dynamic imports, external
 packages and cross-module workspace configuration remain outside coverage.
 
+## Call hierarchy
+
+`incoming_calls` and `outgoing_calls` select a symbol by path and UTF-16 position.
+The host prepares its call-hierarchy items and resolves each in the same native
+server invocation. It never accepts a worker-supplied item or continuation data.
+Only projected source URIs may initiate the second request. Opaque server state
+is bounded and retained only between these two requests; results expose explicit
+item metadata and call-site ranges, never that state. Server commands still cannot
+execute. A missing capability refuses; valid null/empty results mean no item/calls.
+
+Each request allows at most 16 selected items, 1,024 total call edges, 4,096 total
+call-site ranges and 256 KiB output. Prepared opaque data is at most 16 KiB per
+item and depth 16. The existing native time, memory and source-projection limits
+still apply. Incoming ranges belong to the caller (`from`); outgoing ranges belong
+to the selected item, while `to` names the callee. Subsequent navigation selects
+the returned item by URI/selectionRange through a fresh authorized projection.
+
+Coverage is the current projection. Use `include` for explicit reverse callers;
+this operation does not automatically traverse the monorepo catalog. External
+packages and compiler aliases remain outside coverage. The operation follows
+[the LSP call-hierarchy protocol](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/callHierarchy.md).
+
 ## Confined edit proposals
 
 `rename` requires an indexed generation, path, position and `newName`. Continue
@@ -166,7 +188,7 @@ Its inspected dispatch path can return a placeholder after transport failure;
 Sepia requires the actual protocol answer. Iterion was read only.
 
 Still open: persistent indexing, complete build graphs and package dependency
-resolution, additional language servers, call hierarchies, atomic multi-file
+resolution, additional language servers, catalog-wide call hierarchies, atomic multi-file
 editing and additional server code actions. Existing subagents, messages, codemode
 and ultracode can use the strict broker route; write operations retain their
 ordinary mode and permission checks.

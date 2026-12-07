@@ -120,6 +120,13 @@ reverse callers using real servers. Later pages require `offset` and `generation
 Coverage follows local literal imports, not arbitrary package/alias configuration.
 The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
 
+`incoming_calls` and `outgoing_calls` take a path and zero-based UTF-16 position.
+They return the selected functions, callers/callees and exact call-site ranges.
+Use `include` for caller files outside the target's local dependency projection;
+these operations do not search the entire catalog. Missing server capability is
+an explicit refusal; a supported query with no calls returns an empty list.
+Server continuation data stays inside one confined invocation and is discarded.
+
 `rename` (path, position, `newName`), `formatting` and `code_actions` prepare
 proposals without writing. Finish any rename cursor, then pass the returned
 `proposal` to `lsp_apply` within two minutes. Each file uses ordinary edit
