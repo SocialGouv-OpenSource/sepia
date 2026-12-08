@@ -3812,6 +3812,18 @@ installation, main advance or push is credited. R1 remains excluded.
 
 ## Working on it
 
+- Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy
+  at a time, shared immutable runtime inputs, and no new full copy per review or mutation group.
+  Supervise allocated bytes with a 12 GiB ceiling and retain at least 20 GiB free; check before
+  staging and every five seconds during work. This is a monitored ceiling, not a filesystem
+  quota: bounded sampling can allow transient overshoot. An independent watchdog inside the
+  owned cgroup must stop writers even if the outer client disappears. Refuse another run while
+  the previous owner/lock is unresolved. Stop only the exact owned cgroup; remove temporary data
+  by the existing descriptor-based scratch cleanup only after acknowledged, settled teardown.
+  Retain compressed receipts, hashes, review dispositions and failure excerpts within 64 MiB,
+  with at most 16 MiB of raw log per control. Remove disposable build/capsule/cache copies at
+  completion; preserve user files, shared dependencies and unrelated worktrees. Never delete an
+  active run or repeat already successful controls solely because their verbose logs were lost.
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
   types, the Go tests of the folders touched and the mutations of the files modified. Before `main`
   moves: the unit suite once and the areas touched (the GUI, the desktop, the package). Once per wave or
