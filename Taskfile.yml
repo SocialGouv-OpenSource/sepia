@@ -216,6 +216,14 @@ tasks:
     cmds:
       - node scripts/language-assets.mjs fetch
 
+  test:session-capsule:
+    desc: Build a fresh synthetic CLI/GUI capsule from the current payload; CAPSULE_DIR must not exist
+    deps: [payload]
+    requires:
+      vars: [BWRAP, CAPSULE_DIR]
+    cmds:
+      - node scripts/session-capsule.ts {{.PAYLOAD_TREE}} {{shellQuote .BWRAP}} {{shellQuote .CAPSULE_DIR}}
+
   standalone:strict:
     desc: Build the authenticated strict launcher with an explicitly supplied static BWRAP; no runtime or helper is selected from PATH at startup
     deps: [payload]

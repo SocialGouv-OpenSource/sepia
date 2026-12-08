@@ -24,7 +24,11 @@ import { modelLease, type ModelAdapter } from "../../supervisor/model-channel.ts
 import { modelsUntilExit } from "../../supervisor/owned-model-channel.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
 
+import { assertSessionCapsuleCurrent } from "../../scripts/session-capsule.ts";
+
 const archive = process.env.SEPIA_TEST_SESSION_CAPSULE;
+// Refuse a stale artifact before allocating listeners, leases or native helpers.
+if (archive) assertSessionCapsuleCurrent(archive);
 let helper: string | undefined;
 function nativeHelper(): string {
  if (helper) return helper;
@@ -62,13 +66,22 @@ async function fixture(t: TestContext, slow = false, box = newBox(), supplied?: 
   return { events: events(), settled: settled.promise };
  };
  const selected: ModelAdapter = supplied ? (request, signal) => { calls++; requested.resolve(); return supplied(request, signal); } : adapter;
- const lease = modelLease({ models: new Map([["fixture/main", selected]]), maxConnections: 10, maxActive: 2, requestBytes: 1 << 20, responseBytes: 65536, frameBytes: 4096, maxTokens: 128, requestMs: 30_000, leaseMs: 120_000 });
+ // Synthetic host handshake for the current strict profile bootstrap. No worker
+ // request can grant a model, switch a profile or introduce another action.
+ let bootstrapCalls = 0;
+ const bootstrap: ModelAdapter = request => {
+  assert.deepEqual(request.messages, [{ action: "bootstrap", parent: null }]);
+  bootstrapCalls++;
+  const models = box.workerConfig ? JSON.parse(readFileSync(box.workerConfig, "utf8")).models : [];
+  return { settled: Promise.resolve(), events: (async function* () { yield { selection: { profile: null, overrides: {} }, models, profiles: [], identity: "synthetic-session" }; })() };
+ };
+ const lease = modelLease({ models: new Map([["fixture/main", selected], ["sepia/control", bootstrap]]), maxConnections: 10, maxActive: 2, requestBytes: 1 << 20, responseBytes: 65536, frameBytes: 4096, maxTokens: 128, requestMs: 30_000, leaseMs: 120_000 });
  const server = createServer(socket => lease.attach(socket)); server.listen(path.join(broker, "model.sock")); await once(server, "listening");
  t.after(async () => { lease.revoke(); await new Promise<void>(yes => server.close(() => yes())); });
  const id = "capsule_session_01";
  const paths = new SessionPaths(path.join(box.vault, "slots", id, "data"), box.project);
  const launch = (args: string[]) => ({ program: nativeHelper(), args: [box.vault, id, archive!, box.settings, box.project, broker, ...args], models: lease, sessions: paths });
- return { box, id, broker, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls };
+ return { box, id, broker, launch, paths, lease, requested: requested.promise, settled: settled.promise, aborted: aborted.promise, calls: () => calls, bootstrapCalls: () => bootstrapCalls };
 }
 const args = ["--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fixture/main"];
 function observedLauncher(log: string, words: string[]) {
@@ -165,12 +178,12 @@ it("generated worker configuration connects real CLI and GUI to the host provide
  t.after(() => { first.lease.revoke(); native.kill("SIGTERM"); }); modelsUntilExit(first.lease, native);
  let output = "", errors = ""; native.stdout.on("data", bytes => { output += bytes; }); native.stderr.on("data", bytes => { errors += bytes; });
  const [code] = await bounded(once(native, "close")); assert.equal(code, 0, errors); assert.match(output, /real SDK broker response/); observedLauncher(errors, words);
- assert.doesNotMatch(output + errors, /SYNTHETIC_CAPSULE_KEY/);
+ assert.doesNotMatch(output + errors, /SYNTHETIC_CAPSULE_KEY/); assert.ok(first.bootstrapCalls() >= 2, "CLI omitted strict bootstrap");
  const second = await fixture(t, false, box, adapter); const ended = deferred(); let seen = "";
  const child = new ThreadChild({ launch: words => second.launch([...words, ...args]), cwd: box.project, env: environment, emit: event => { seen += JSON.stringify(event); if (event.type === "agent_end") ended.resolve(); }, requestMs: 30_000 });
  t.after(async () => { await child.stop(); }); await child.trust("/opt/sepia/pkg");
  await child.command({ type: "prompt", message: "provider through isolated GUI" }); await bounded(ended.promise); await child.stop();
- assert.match(seen, /real SDK broker response/); assert.doesNotMatch(seen, /SYNTHETIC_CAPSULE_KEY/); assert.equal(calls, 2);
+ assert.match(seen, /real SDK broker response/); assert.doesNotMatch(seen, /SYNTHETIC_CAPSULE_KEY/); assert.equal(calls, 2); assert.ok(second.bootstrapCalls() >= 2, "GUI omitted strict bootstrap");
 });
 
 for (const probe of ["probe-workspace-quotas", "probe-unsafe-workspace"]) it(`product controller ${probe} retains bounded persistent state`, async t => {
@@ -207,7 +220,7 @@ it("real GUI startup and CLI share the provisioned catalog and refuse historical
  // Prepared values cannot be changed through the original mutable input.
  request.Project="/wrong";request.ID="wrong";
  let output="",errors="";const stdout=new Writable({write(chunk,_encoding,done){output+=chunk;done();}});const stderr=new Writable({write(chunk,_encoding,done){errors+=chunk;done();}});
- const cli=await startControllerCLI({controller,project:first.box.project,prompt:"catalog CLI",stdout,stderr}).catch(error=>{throw new Error(`${error} ${errors} ${output}`);});assert.match(output,/capsule response/);assert.equal(cli.code,0);
+ const cli=await startControllerCLI({controller,project:first.box.project,prompt:"catalog CLI",stdout,stderr}).catch(error=>{throw new Error(`${error} ${errors} ${output}`);});assert.match(output,/capsule response/);assert.equal(cli.code,0);assert.ok(first.bootstrapCalls()>0,"controller omitted strict bootstrap");
  const makeGUI=()=>startGui({controller,cwd:first.box.project,env:{...homeBeside(first.box.project),SEPIA_LANGUAGE:"en",LANG:"C.UTF-8"},packageRoot:REPO_ROOT,commandMs:30000});
  let gui=await makeGUI();t.after(async()=>gui.close());
  const api=async(route:string,data:unknown={})=>{const response=await fetch(gui.origin+"/api/"+route,{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify(data)});return {status:response.status,body:await response.json() as any};};

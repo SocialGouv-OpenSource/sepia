@@ -3793,6 +3793,23 @@ complete test file then passed without source changes; all 344 applicable cases
 passed at least once. The intermittent startup cause remains unestablished.
 No paid-provider test, installation, main advance or push is credited for this lot.
 
+## Startup auth capsule freshness — 8 December 2026
+
+The intermittent runtime-session CLI/GUI failure was replaying a synthetic capsule
+from before the initial-auth fix. Four deterministic source/bundle startup/resume
+checks fail against that archive's own adapter; all eight pass with the current
+adapter. The E2E suite now rejects stale embedded startup patch/loader bytes before
+allocation, and `task test:session-capsule` builds a new fixture from the current
+payload. This verifies adapter freshness, not every carried source. No further
+product authentication behavior changed. See `docs/model-startup.md`.
+Types, 57/58 targeted tests (one preexisting devbox-path skip), ten mutations and
+all nine real CLI/GUI runtime-session cases pass on the freshly built capsule.
+Sol's source review and bounded closure found no high/critical; a recipe quoting
+issue was reproduced and corrected. The rebuilt runtime also exposed missing
+strict bootstrap responses in the old synthetic host fixture; those were added
+and reviewed without changing the product. No paid provider, full unrelated wave gate,
+installation, main advance or push is credited. R1 remains excluded.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

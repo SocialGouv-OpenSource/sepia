@@ -1912,3 +1912,52 @@ E2E cases passed, with nine original skips retained.
 Receipts, source/binary/log hashes, mutation map, Sol dispositions and final commit
 file hashes are collected in `.scratch/hardening/runtime-closure/lsp6-evidence.json`.
 No push, main advance or installation. R1 remains inactive/excluded.
+
+## Startup auth capsule freshness — 8 December 2026
+
+The earlier E2E controls exported the historical `startup-build-v3` session
+capsule. Its actual patch table SHA256 is
+`aea231ff401a9324012bdc9607941c63c04a5dd916cefc1f2885789921aefc86`, with two old
+auth replacements instead of six. `startup-auth2-archive-red-v1` runs the existing
+barrier witnesses using that archive's own package, loader and table: all four
+source/bundle default/restored cases select `unknown`. Raw SDK/bundle hashes match
+the current pin. `startup-auth2-current-green-v1` passes all eight current checks.
+The original failing E2E did not capture its scheduling; this establishes a real
+pre-fix artifact still executed by the suite, not a reconstruction of that schedule.
+
+The actual two embedded adapter members are now checked before the session suite
+allocates anything, independently of the adjacent receipt. A tracked task rebuilds
+the payload and packs a synthetic capsule into a new destination. Product startup,
+credential handling and the existing live-auth fix are unchanged. The check is
+bounded to these public code members; it is not full-runtime freshness attestation.
+
+Sol's medium task quoting finding was reproduced in `startup-auth2-recipe-red-v1`
+using a checkout path with space and apostrophe, then fixed. The early rejection
+of an explicitly supplied stale capsule without cgroup is intentional and tested.
+The first combined qualification (`startup-auth2-final-v1`) failed because a nested
+Node test inherited `NODE_TEST_CONTEXT` and did not execute; removing that inherited
+marker corrected the fixture. Failed receipts/logs are retained.
+
+The fresh build in `startup-auth2-final-v2` exposed four further fixture failures:
+its synthetic host did not implement the current strict bootstrap control request.
+The fixture now answers only the exact root bootstrap message, returning its own
+synthetic catalog; all other control actions remain unsupported. Explicit counters
+prove both broker registration and profile startup used the handshake. No product
+authority or refusal was weakened. Sol reviewed this gate-driven test correction.
+
+Final `startup-auth2-runtime-v3`: PASS in 77.114 seconds using the
+same freshly built capsule and byte-identical ordinary carrier. Types and all nine
+fixture unit tests pass on the final runtime-test sources. The preceding build
+ran 58 targeted tests (57 pass, one preexisting devbox launcher-path skip) and
+killed nine mutations; the final serial mutation pass kills the new missing-handshake
+mutation and repeats suite admission. Ten distinct mutations, 6,118 unique anchors.
+The current payload, ordinary carrier and synthetic runtime are built offline from verified cached tools.
+All nine real CLI/GUI runtime-session tests pass, without skip/cancellation,
+including the original catalog-startup scenario, resume/fork, provider SDK,
+workspace limits and owner loss/deadline cleanup.
+All 8 owned scopes are collected and frozen source hashes are unchanged.
+Tests use env-i/devbox, private network/HOME/PID, read-only host and finite
+4 GiB/no-swap/512-task/2-CPU quotas. No full unrelated wave gate, paid-provider call,
+installation, main advance or push. R1 is inactive/excluded. Receipts, archive/
+adapter/source hashes and review dispositions: `startup-auth2-evidence.json` under
+`.scratch/hardening/runtime-closure/`.

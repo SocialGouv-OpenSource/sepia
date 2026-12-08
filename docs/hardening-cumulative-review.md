@@ -502,3 +502,27 @@ one intermittent startup failure; its isolated scenario and complete file passed
 without source changes. The cause remains unestablished; the failed run is retained. Canonical fresh batches do not imply warm/cold in-process equivalence,
 atomic snapshots, persistent catalog metadata or no-rescan resume. R1 remains
 inactive and excluded. No push, main advance or installation.
+
+## Startup auth capsule freshness — 8 December 2026
+
+Jo requested Sol explicitly. Source-only diagnosis isolated the synthetic fixture
+path from production broker bootstrapping; the parent then ran the old archive's
+own package against the four existing deterministic race witnesses. All four fail,
+while the current eight checks pass. No separate current product regression is
+established. The implementation review found zero high/critical, one medium double
+shell-quoting bug in the new task, and one low admission/skip behavior observation.
+The medium was reproduced and corrected. Early refusal of an explicitly supplied
+stale archive remains a deliberate tested contract even without cgroup. Bounded
+closure found no high/critical or substantiated regression. The parent then fixed
+only the nested Node test environment after qualification exposed an inherited
+runner marker. All execution is credited to the parent, not the source reviewer;
+effort/tokens are unavailable. The rebuilt capsule then exposed four missing
+strict bootstrap fixture responses. A further gate-driven source review confirmed
+the exact root-only synthetic handshake without any high/critical finding; its
+removal is killed by the real provider E2E. Four dispositions are journaled.
+
+Final types, targeted tests, ten mutations and all nine real CLI/GUI runtime
+session cases pass with the freshly built capsule. Failed attempts are retained.
+The guard certifies two startup adapter members, not every byte's source freshness.
+The native archive identity checks remain separate. No GLM or paid-provider verdict,
+R1 review, installation, main advance or push is implied.

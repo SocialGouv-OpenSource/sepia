@@ -58,3 +58,45 @@ Final qualification: 36 Node tests, TypeScript, 20 affected mutations (12 new),
 and 5,797 unique anchors. The final strict E2E passed in 58.955 seconds. All nine
 owned test units were collected. Product patch bytes match the built capsule;
 final test bytes match the closure run. Evidence index: `gui-auth-evidence.json`.
+
+## Rejecting stale session test capsules
+
+The December 8 recurrence in `runtime-session.e2e.ts` used the historical
+`startup-build-v3` synthetic capsule. Its actual patch table predates the fix
+above: two old `setModel` auth replacements, instead of the current six including
+initial/default and restored selection. Its SDK and bundle source hashes match
+the current pin. Running the deterministic barrier tests against that archive's
+own package and patch loader selects `unknown` in all four cases; the current
+eight source/bundle tests pass. A successful replay of an old capsule was not
+proof that the race was absent. This identifies a concrete defect still executed
+by that test artifact; the original failed run did not record its scheduling.
+
+The session E2E suite now compares the actual capsule members
+`bin/session-patches.json` and `bin/session-patch.mjs` with the checkout before
+allocating listeners, leases or native helpers. Tar reads use fixed member names,
+a ten-second deadline and a 128 KiB output bound, with sanitized failure text.
+A matching old sidecar does not establish freshness. This is a startup-adapter
+freshness check, not an attestation of every carried file or a replacement for
+the native archive digest/size admission. Inputs must remain immutable during
+qualification. No additional product auth retry, delay or credential was added.
+
+Build the synthetic fixture from the current payload inside the usual confined
+qualification harness (no personal HOME/network, finite CPU/memory/PID budgets):
+
+```sh
+task test:session-capsule BWRAP=/absolute/path/to/static-bwrap CAPSULE_DIR=.scratch/session-capsule-new
+SEPIA_TEST_SESSION_CAPSULE="$PWD/.scratch/session-capsule-new/session-runtime.tar" \
+  node scripts/scratch.mjs node --test --test-concurrency=1 test/e2e/runtime-session.e2e.ts
+```
+
+The task rebuilds the payload. The destination must be new; nothing is deleted or
+overwritten. The builder checks the input adapter, adds only the two synthetic
+fixture extensions, builds the offline native packer, and checks the packed
+adapter again. The test also requires the harness's owned `SEPIA_TEST_CGROUP`.
+Do not export a previous wave's capsule path as a default for a fresh build.
+
+Fresh-runtime qualification also exposed four synthetic-host fixtures that lacked
+the strict `bootstrap` handshake introduced after their historical capsule was
+built. The fixture now accepts only that exact root request and returns its own
+catalog. Provider registration and profile startup are counted explicitly. This
+updates the test host; it does not relax product control checks or grant access.
