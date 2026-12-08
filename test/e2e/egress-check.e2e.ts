@@ -83,16 +83,36 @@ describe("what a start reaches, as the egress check counts it,", () => {
 		assert.deepEqual(countedAt("rpc, started bare by another program", run.stdout), ["rpc, started bare by another program: 0 connection attempts"]);
 	});
 
-	it("ends what a start left when it does not end once it is told to, after as long again as it was watched, and says so: no process of a start is left behind the check", () => {
-		const pid = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-pid-")), "pid");
-		// On a terminal it takes no telling: neither the signal of the check nor the loss of its terminal ends it.
-		const stays = `if (!bare) {\n\twriteFileSync(${JSON.stringify(pid)}, String(process.pid));\n\tfor (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => {});\n}`;
-		const run = egressOf(comesUpAsPiThen(stays, [], 0, ['import { writeFileSync } from "node:fs";']), 3, 5);
+	it("ends what a start left when it does not end once it is told to, after as long again as it was watched, and says so: no process of a start is left behind the check", async () => {
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-pid-"));
+		const pid = path.join(folder, "pid"), program = path.join(folder, "stays.mjs");
+		// script may kill its foreground child before the check's grace expires. A traced
+		// descendant in its own session survives that terminal cleanup and tests our kill.
+		writeFileSync(program, [
+			'import { writeFileSync } from "node:fs";',
+			'for (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => {});',
+			'setInterval(() => {}, 1000);',
+			`writeFileSync(${JSON.stringify(pid)}, String(process.pid));`,
+			'process.send("ready");',
+		].join("\n"));
+		const beforeReady = `if (!bare) await new Promise((resolve, reject) => {
+			const child = spawn(process.execPath, [${JSON.stringify(program)}], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
+			child.once("error", reject);
+			child.once("exit", () => reject(new Error("fixture exited before readiness")));
+			child.once("message", (message) => {
+				if (message !== "ready") return reject(new Error("fixture readiness refused"));
+				child.disconnect(); child.unref(); resolve();
+			});
+		});`;
+		const run = egressOf(comesUpAsPiThen("", [], 0, ['import { spawn } from "node:child_process";'], beforeReady), 3, 5);
 		const left = Number(readFileSync(pid, "utf8"));
+		assert.ok(Number.isSafeInteger(left) && left > 1, "invalid fixture PID");
 		try {
 			assert.equal(run.status, 0, run.stdout + run.stderr);
 			assert.deepEqual(countedAt("interactive", run.stdout), ["interactive: 0 connection attempts", "  not ended 3 s after it was told to end: what it left was killed, and what that would have done later is not seen"]);
 			assert.deepEqual(countedAt("rpc, started bare by another program", run.stdout), ["rpc, started bare by another program: 0 connection attempts"]);
+			// The namespace init reaps the orphan asynchronously after strace's exit.
+			for (let attempt = 0; attempt < 100 && alive(left); attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
 			assert.equal(alive(left), false, "the process the interactive start left is still running");
 		} finally {
 			if (alive(left)) process.kill(left, "SIGKILL");

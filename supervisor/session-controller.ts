@@ -18,7 +18,7 @@ export type NativeRequest = {
  Selection: string[]; Settings: string; Models:string; Profiles?:string; LimitMS:number;
 };
 export type SessionContext = { session:string; selection?:Selection };
-export type SessionAuthority = { request: NativeRequest; prepare?: (context:SessionContext)=>Promise<void>; live?: (file:string)=>LiveModels; grants?: (file:string,change?:{id:string;active:boolean;revision:number})=>Promise<GrantView>; broker: (context: SessionContext) => { directory:string; models:ModelLease; configuration?:{settings:string;broker:string;profiles?:string} } };
+export type SessionAuthority = { request: NativeRequest; prepare?: (context:SessionContext)=>Promise<void>; live?: (file:string)=>LiveModels; grants?: (file:string,change?:{id:string;active:boolean;revision:number})=>Promise<GrantView>; broker: (context: SessionContext) => { directory:string; catalog?:string; models:ModelLease; configuration?:{settings:string;broker:string;profiles?:string} } };
 const refused = ():never => { throw new Error("SEPIA_CONTROLLER_REFUSED"); };
 const pathOK = (name:string):boolean => typeof name==="string" && isAbsolute(name) && normalize(name)===name && name!=="/" && !/[\x00-\x1f\x7f]/.test(name);
 const prepared = new WeakSet<SessionController>();
@@ -87,10 +87,10 @@ export class SessionController {
   if(words.length!==3||words[0]!=="--mode"||!((words[1]==="rpc"&&words[2]==="--no-mcp")||(words[1]==="json"&&words[2]==="-p")))return refused();
   const authority=owned.broker({session:session[3]!,selection:selection===undefined?undefined:structuredClone(selection)});
   try{
-   if(!pathOK(authority.directory))return refused();
+   if(!pathOK(authority.directory)||authority.catalog!==undefined&&(typeof authority.catalog!=="string"||!/^[a-f0-9]{64}$/.test(authority.catalog)))return refused();
    const generated=authority.configuration;
    if(generated&&(typeof generated.settings!=="string"||typeof generated.broker!=="string"||generated.profiles!==undefined&&typeof generated.profiles!=="string"))return refused();
-   const control=Buffer.from(JSON.stringify({...owned.request,...(generated?{Settings:generated.settings,Models:generated.broker,Profiles:generated.profiles??""}:{}),Operation:"run",Broker:authority.directory,Args:[...words,...mapped],Language:language}));
+   const control=Buffer.from(JSON.stringify({...owned.request,...(generated?{Settings:generated.settings,Models:generated.broker,Profiles:generated.profiles??""}:{}),Operation:"run",Broker:authority.directory,Catalog:authority.catalog??"",Args:[...words,...mapped],Language:language}));
    if(control.length>2<<20)return refused();
    return {program:this.#program,args:[],control,models:authority.models,sessions:owned.paths};
   }catch(error){authority.models.revoke();throw error;}

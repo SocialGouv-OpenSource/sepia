@@ -526,3 +526,69 @@ session cases pass with the freshly built capsule. Failed attempts are retained.
 The guard certifies two startup adapter members, not every byte's source freshness.
 The native archive identity checks remain separate. No GLM or paid-provider verdict,
 R1 review, installation, main advance or push is implied.
+
+## LSP7 complete persistent catalogue — 8 December 2026
+
+Jo explicitly requested Sol after GLM authentication failed. Eight source review
+rounds covered native namespace ownership/transfer, complete host manifest creation,
+persistent generations, worker restore and packaging. A supplied worker checkpoint
+is not evidence of completeness; the host creates the full authorized catalogue.
+Native watcher ownership and known-content checks also cover changes that ordinary
+metadata checks alone would miss.
+
+Two high findings were corrected: peer UID admission on the abstract native endpoint,
+and missing catalogue modules in the carried runtime. Medium findings covered
+revocation on worker exit, retaining the mounted workspace when optional proof
+transfer fails, atomic cache publication/storage bounds, failed refresh preserving
+a ready catalogue, and classic refresh accidentally reusing restored records after
+losing their attestation callback. A low private-count disclosure was removed.
+Parent-executed red/green witnesses and mutations verified the corrections. The final
+small classic-refresh correction was tested after the bounded source pass; no extra
+source closure is claimed. No GLM verdict or R1 review is credited.
+
+Jo's cleanup subsequently deleted the old checkout and most verbose qualification
+artifacts. All 36 intended changed files were salvaged with SHA256 verification and
+restored over the signed base in a new worktree. Prior observations remain labelled
+as observations; they are not reconstructed original receipts.
+
+The operational disk controller received separate Sol source review. It now has one
+owned copy, a supervised disk/free-space budget, an independent in-unit watchdog,
+componentwise no-follow source reads, and one teardown gate used on both ordinary
+and exceptional exits. Findings about launch acknowledgement races and ENOSPC skipping
+the kill were fixed. Instead of another source enumeration of the same seam, bounded
+contract tests exercised two pre-fix red failures, eight green cases including a
+96-state admission matrix and four guard weakenings. Live initial/outer/inner budget
+refusals verified rejection and owned-scope teardown. Final small operational fixes
+have executable evidence, not an additional source-review closure claim. These
+scripts are qualification scaffolding outside the product and do not alter product
+sandbox authority. Effort/token metadata unavailable from the reviews is left unknown.
+
+The resumed qualification exposed a transient nonzero disk traversal while E2E
+fixtures were changing. The stopped tree measured successfully; the exact failed
+filesystem entry was not captured. The initial retry-only helper still refused
+during GUI cleanup. Sol's next review found no high/critical and a medium limitation:
+a disappeared path can hide a renamed subtree whose blocks remain allocated. The
+final helper retries before returning an explicitly degraded estimate and requires
+25% headroom for that estimate. It preserves the independent free-space floor,
+limits private diagnostic storage to 64 KiB and emits only counters. It remains a
+periodic estimate, not a hard quota. Eleven parent contracts cover disappearance,
+unknown/mixed errors, deadlines, actual GNU diagnostics and the kernel diagnostic cap;
+owned-cgroup budget termination passed again after loading both supervisors. Final
+small fixes have executable evidence, not an additional source-review closure claim.
+
+The same interrupted run revealed an independent egress fixture failure, reproduced
+alone. Its foreground witness received its signal callbacks and was killed during
+terminal cleanup before the check's grace expired. The fixture now starts a detached
+but traced descendant, installing handlers and publishing its PID before an IPC
+readiness handshake. It retains the escalation-warning and disappearance assertions,
+with bounded orphan-reaping time. Sol found no high/critical; its minor PID-validation
+suggestion was applied before qualification. Types, all seven cases and all three
+forced-cleanup mutations pass. The egress product implementation is unchanged.
+The full E2E qualification now passes across 28 files: 345/354 cases, nine
+launcher-inapplicable skips, no failures or cancellations. All fourteen guarantee
+families and 315 affected mutation kills are accounted for, with earlier observations
+distinguished from retained receipts. The replay kept source/runtime hashes intact,
+peaked at 10.24 GiB and recorded no owned-scope OOM. One live degraded ENOENT estimate
+was accepted by each supervisor; other errors remain refusals. Each file completed
+its scratch cleanup. The sole final copy and lock were removed after compact proofs
+were exported. Successful earlier files and families were retained, not repeated.

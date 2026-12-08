@@ -4,7 +4,7 @@ import { it } from "node:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, writeFileSync, readdirSync, readFileSync, existsSync, unlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readdirSync, readFileSync, existsSync, unlinkSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,4 +65,25 @@ it("authenticated public launcher runs strict CLI, resumes it, and serves its GU
  const another=join(root,"another");mkdirSync(another,{mode:0o700});writeFileSync(join(another,"seed.txt"),"new project");config.projects.push({path:another,selection:["seed.txt"]});writeFileSync(join(data,"sandbox.json"),JSON.stringify(config),{mode:0o600});
  const capacity=start(["--mode","json","-p","--","capacity probe"]);assert.equal((await until(capacity.done,capacity.child))[0],79,capacity.err());assert.match(capacity.err(),/SEPIA_CONTROLLER_CAPACITY/);assert.doesNotMatch(capacity.err(),/SEPIA_SANDBOX_UNAVAILABLE|SEPIA_BOOTSTRAP_/);assert.equal(readdirSync(join(vault,"slots")).length,8);assert.equal(calls,4);
  const refused=start(["--mode","json","-p","--no-session","escape"]);assert.notEqual((await until(refused.done,refused.child))[0],0);assert.equal(calls,4);
+});
+it('strict CLI resumes its semantic catalogue without rewriting the private generation',{timeout:180000},async t=>{
+ if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip('requires strict release binary and owned cgroup');return;}
+ const root=mkdtempSync(join(tmpdir(),'sepia-public-catalog-')),data=join(root,'data/sepia'),project=join(root,'project');for(const d of [project,join(data,'agent')])mkdirSync(d,{recursive:true,mode:0o700});
+ writeFileSync(join(project,'value.ts'),'export function catalogAnswer() { return 42; }\n');let rounds=0;const failures:string[]=[];
+ const http=createServer((req,res)=>{let raw='';req.on('data',data=>raw+=data);req.on('end',()=>{try{
+  assert.equal(req.headers.authorization,'Bearer SYNTHETIC_CATALOG_KEY');const body=JSON.parse(raw),prompt=[...body.messages].reverse().find((m:any)=>m.role==='user'),at=body.messages.indexOf(prompt),last=[...body.messages.slice(at+1)].reverse().find((m:any)=>m.role==='tool');let tool:any,text='';
+  if(!last)tool={name:'lsp',arguments:{action:'index'}};
+  else{const rawText=typeof last.content==='string'?last.content:last.content.map((c:any)=>c.text??'').join('');const value=JSON.parse(rawText);
+   if(value.complete===false){assert.equal(typeof value.cursor,'string');tool={name:'lsp',arguments:{action:'index',cursor:value.cursor}};}
+   else if(value.complete===true){assert.equal(value.files,1);tool={name:'lsp',arguments:{action:'indexed_symbols',query:'catalogAnswer'}};}
+   else{assert.equal(value.total,1);assert.equal(value.symbols[0].name,'catalogAnswer');text='catalogue ready';rounds++;}
+  }
+  const delta=tool?{role:'assistant',tool_calls:[{index:0,id:'call_catalog',type:'function',function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:'assistant',content:text};
+  res.writeHead(200,{'content-type':'text/event-stream'});for(const [d,finish] of [[delta,null],[{},tool?'tool_calls':'stop']])res.write('data: '+JSON.stringify({id:'local',object:'chat.completion.chunk',created:1,model:'main',choices:[{index:0,delta:d,finish_reason:finish}]})+'\n\n');res.end('data: [DONE]\n\n');
+ }catch(error){failures.push(String(error));res.writeHead(500);res.end('synthetic catalogue test failed');}});});http.listen(0,'127.0.0.1');await once(http,'listening');t.after(async()=>{http.closeAllConnections();await new Promise<void>(yes=>http.close(()=>yes()));});
+ const model={provider:'fixture',id:'main',name:'Fixture',api:'openai-completions',baseUrl:`http://127.0.0.1:${(http.address() as any).port}/v1`,reasoning:false,input:['text'],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+ writeFileSync(join(data,'sandbox.json'),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:['value.ts']}],provider:{model,credential:'fixture'}}),{mode:0o600});writeFileSync(join(data,'agent/auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC_CATALOG_KEY'}}),{mode:0o600});
+ const start=async(session?:string)=>{const child=spawn(binary!,['--mode','json','-p',...(session?['--session',session]:[]),'--',session?'resume catalogue':'build catalogue'],{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,'data'),SEPIA_SANDBOX:'required',SEPIA_LANGUAGE:'en',PATH:'/no/ambient/programs'},stdio:['ignore','pipe','pipe']});let out='',err='';child.stdout.on('data',b=>out+=b);child.stderr.on('data',b=>err+=b);t.after(()=>child.kill('SIGKILL'));assert.equal((await until(once(child,'close'),child))[0],0,err);assert.deepEqual(failures,[]);assert.match(out,/catalogue ready/);};
+ await start();assert.equal(rounds,1);const folder=join(data,'agent/sepia/semantic-catalog-v1'),stamp=()=>readdirSync(folder).sort().map(n=>{const s=statSync(join(folder,n));return [n,s.ino,s.size,s.mtimeMs];}),before=stamp();assert.equal(before.length,1);
+ const slot=join(data,'sandbox-v1/slots',createHash('sha256').update(project).digest('hex'));const [session]=readdirSync(join(slot,'data'));assert.ok(session);await start(session);assert.equal(rounds,2);assert.deepEqual(stamp(),before,'CLI resume rewrote catalogue instead of restoring it');
 });

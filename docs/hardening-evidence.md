@@ -1961,3 +1961,118 @@ Tests use env-i/devbox, private network/HOME/PID, read-only host and finite
 installation, main advance or push. R1 is inactive/excluded. Receipts, archive/
 adapter/source hashes and review dispositions: `startup-auth2-evidence.json` under
 `.scratch/hardening/runtime-closure/`.
+
+## LSP7 persistent complete catalogue — 8 December 2026
+
+The host persists a complete authorized semantic catalogue in atomic private
+cache generations (32 entries, 64 MiB committed plus bounded staging). It binds
+runtime, project, session/profile and Read view. The native baseline captures the
+complete projected namespace and transfers its sole watcher to the host. Warm
+restore validates namespace and contributing contents before and after each query;
+cache failure falls back to fresh indexing, authority failure refuses the query.
+Failed refresh preserves a valid generation. The worker receives neither private
+source counts nor cache history. See `confined-lsp.md` for the precise contract.
+
+This avoids repeated directory discovery, analysis-source projection and native
+symbol rebuild on the unchanged warm route. Native baseline capture and linear
+known-path/content validation remain; these checks are sequential, not an atomic
+snapshot. The 20,000-source fixture is synthetic. Product workspace admission
+still limits imports to 4,096 entries/16 MiB. Shared worker endpoints remain one
+OS authority; the logical parent selector is not hostile-worker authentication.
+The literal import graph is not a complete compiler build graph.
+
+Before the cleanup interruption, the following results were observed in this chat:
+
+- Types, carrier/desktop Go tests, targeted catalogue and native transfer/owner tests passed.
+- Fresh immutable runtime: all three real CLI/GUI cold/resume scenarios passed,
+  without skips, in 218.911 seconds. Private catalogue identity/size/timestamps stayed
+  unchanged across restart. All 766 source hashes remained unchanged.
+- 312 distinct affected mutations were killed, including 28 new catalogue mutations.
+  The strengthened provisioning witness checks publication-directory identity;
+  the native 512 MiB fixture uses the base capsule, while full session tests use
+  the complete capsule. No fixture quota was raised.
+- Full units: 3,212 passes out of 3,225 cases, 13 skips, no failures/cancellations;
+  48/48 sampled guarantee tests passed. The first nine full families completed
+  with zero violations. The completed stage took 8,819.421 seconds.
+- The second stage was interrupted during the Git family when Jo's disk cleanup
+  removed its checkout and logs. No family completion is credited to that stage.
+
+All 36 intended source changes were recovered byte-for-byte over signed base
+`36aa8466810917d1197640b0c535557c69738e88`. Most original verbose evidence was
+already deleted. The retained `observed-results.json` explicitly distinguishes chat
+observations from original receipts; missing logs were not reconstructed. Recovery
+and compact current evidence live under `/home/jo/.codex/sepia-recovery/`.
+
+Qualification now uses one disposable copy with a 12 GiB allocated-byte supervised
+ceiling, 20 GiB free-space floor and 64 MiB retained evidence budget (gzip logs,
+16 MiB raw per control). Parent and independent in-unit watchdog checks run every
+five seconds. This is not a hard filesystem quota; sampling permits transient
+overshoot. Only the exact owned cgroup may be stopped; ambiguous teardown retains
+the copy and lock. Descriptor-based cleanup removes completed disposable copies.
+A pre-start space refusal, an outer live refusal and an independent inner-watchdog
+refusal were exercised. The inner watchdog killed its own cgroup at 5.033 seconds;
+receipt status 75 records refusal even when the systemd client exit alone is ambiguous.
+Contract checks saw two expected pre-fix failures and eight green cases, including
+96 admission states and four guard weakenings. These are operational controls,
+not changes to product quota enforcement.
+
+The five remaining full families passed: Git 178,337 candidates/143,357 executed,
+discovery 2,432/430, started 15,701/10,213, keys 20,956/17,839 and tools 7,050/5,757.
+All recorded zero violations. Git had two initial timeouts; started retained twelve
+known cases that never ended and remain unjudged under the unchanged allowance.
+The combined control stopped during E2E at 4,479.471 seconds when the independent
+watchdog refused a disk measurement, below the cap (9.45 GiB observed peak). All
+766 source hashes remained unchanged and its cgroup was stopped. This is a refused
+control, not an original green E2E run.
+
+The stopped tree measured normally. The exact transient error was not retained,
+so filesystem churn is a plausible explanation, not a proven failing entry. The
+first shared retry helper required a successful measurement within its logical
+deadline. Two expected red witnesses and nine green contract cases passed; the real
+budget refusal was repeated. The first copy and lock were removed before creating
+the second. Its offline runtime build passed in 106.405 seconds, with a 5.3 GiB peak.
+That helper still refused during GUI cleanup after 539.737 seconds (8.90 GiB peak).
+The first three E2E files completed and were retained; the fourth passed its eleven
+test bodies but had not completed cleanup, so it was not credited as a file pass.
+The exact failed traversal diagnostics were not retained in either interruption.
+
+The corrected helper bounds private diagnostic storage to 64 KiB and retries up to
+three times within five seconds. It may return an explicitly degraded estimate only
+when every diagnostic reports a disappeared name; unknown errors, malformed totals,
+truncated diagnostics and deadlines refuse. A degraded estimate requires 25% headroom
+below the supervised limit, and the independent filesystem free-space floor remains.
+Renames and open-unlinked files can still evade a live tree estimate; this is not a
+hard quota or an atomic inventory. Metadata-only counters record degraded samples.
+Eleven contracts passed, including the prior refusal witness, actual GNU diagnostics
+for a newline-containing name and the kernel diagnostic-size cap. The newly loaded
+watchdog again stopped its owned cgroup on budget refusal (status 75, 10.056 seconds).
+The second tree and lock were removed before the third copy was allocated.
+
+An egress forced-cleanup fixture had also failed before the interruption. Isolated
+replay reproduced it; selecting the pinned shell alone did not repair it. A bounded
+trace of the synthetic witness showed its signal handlers running and its foreground
+process killed during terminal cleanup, before checker escalation. The corrected
+ready detached descendant keeps the existing warning/disappearance assertions.
+`egress-fixture-green` passes types, 7/7 cases and 3/3 relevant mutations in 133.357
+seconds, with unchanged source and runtime hashes. Product egress code is unchanged.
+The full E2E qualification is complete across the first three retained files and
+the remaining 25-file replay: **354 cases, 345 passes, nine launcher-inapplicable
+skips, zero failures or cancellations**. Every file completed its scratch cleanup;
+all standalone decoy logs were empty. The replay passed in 767.208 seconds with all
+766 frozen sources unchanged. The six immutable runtime hashes match the first
+recovery build exactly. The final census has 6,105 unique active non-R1 anchors,
+none stale. The affected mutation total is **315** (312 earlier plus three egress
+fixture mutations); the full wave includes all fourteen guarantee families.
+
+The final replay peaked at 10.24 GiB allocated storage and recorded no OOM or OOM
+kill in its owned scope. The in-unit watchdog accepted one explicitly degraded
+ENOENT estimate among 150 samples; the parent also recorded one. This demonstrates
+handling of a live disappearance, but does not retrospectively identify the earlier
+unrecorded traversal errors. Temporary stores were reclaimed between test files.
+After compact proofs were exported, the final owner exited successfully and its
+entire temporary tree and lock were verified absent. No owned scratch copy remains;
+retained evidence occupies about 1 MiB. The source worktree and shared dependencies
+are preserved. `catalog-evidence.json`, the three cleanup receipts and compressed
+logs under `/home/jo/.codex/sepia-recovery/catalog-final/` retain these observations.
+No paid-provider call, installation, main advance or push is part of this lot.
+R1 remains excluded.

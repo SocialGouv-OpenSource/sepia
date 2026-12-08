@@ -3,7 +3,7 @@ import {it} from "node:test";
 import {spawn} from "node:child_process";
 import {once} from "node:events";
 import {createServer} from "node:http";
-import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync} from "node:fs";
+import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,readdirSync,statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
@@ -183,12 +183,14 @@ it('strict public GUI switches profile and delegates nested agents through host 
  assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
  phase='hierarchy';teamStep=0;await send('strict LSP call hierarchy');await idle('strict call hierarchy result');
  phase='graph';teamStep=0;await send('strict monorepo graph');await idle('strict persistent graph result');
+ const catalogueFolder=join(data,'agent/sepia/semantic-catalog-v1');const catalogueStamp=()=>readdirSync(catalogueFolder).sort().map(n=>{const s=statSync(join(catalogueFolder,n));return [n,s.ino,s.size,s.mtimeMs];});const coldCatalogue=catalogueStamp();assert.equal(coldCatalogue.length,1,'host catalogue was not persisted');
  const cacheFolder=join(data,'agent/sepia/semantic-index-v1');const coldArtifacts=readdirSync(cacheFolder).filter(n=>n.endsWith('.json')).sort();assert.ok(coldArtifacts.length>0,'public launcher did not persist semantic artifacts');
  const cacheHashes=Object.fromEntries(coldArtifacts.map(n=>[n,createHash('sha256').update(readFileSync(join(cacheFolder,n))).digest('hex')]));
  assert.equal((await post('end',{thread})).status,200);
  const graphSessions=(await post('sessions',{})).body.groups.flatMap((g:any)=>g.sessions);
  const graphOpened=await post('open',{handle:graphSessions[0].handle});assert.equal(graphOpened.status,201);thread=graphOpened.body.id;
  phase='graph';teamStep=0;await send('resume persistent monorepo graph');await idle('strict persistent graph result');
+ assert.deepEqual(catalogueStamp(),coldCatalogue,'GUI resume rebuilt its persistent semantic catalogue');
  assert.deepEqual(readdirSync(cacheFolder).filter(n=>n.endsWith('.json')).sort(),coldArtifacts,'same resumed graph changed cache scope');for(const n of coldArtifacts)assert.equal(createHash('sha256').update(readFileSync(join(cacheFolder,n))).digest('hex'),cacheHashes[n]);
 
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.

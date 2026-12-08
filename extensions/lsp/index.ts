@@ -1,3 +1,4 @@
+import {CatalogResume} from './catalog-resume.ts';
 import {CallGraph} from './call-graph.ts';
 import type {ExtensionAPI} from '@earendil-works/pi-coding-agent';
 import {Type} from 'typebox';
@@ -21,7 +22,7 @@ export function projectLocations(value:unknown,base:string,paths:ReadonlySet<str
 export default function(pi:ExtensionAPI){
  holdSessionsToTheVerifiedStore(pi);
  let context:Parameters<typeof readPolicyRevision>[0];
- const index=new SourceIndex('/project'),catalogSource=new SourceIndex('/project'),catalog=new MonorepoIndex(catalogSource,()=>readPolicyRevision(context)),edits=new EditProposals(index,catalog,()=>readPolicyRevision(context)),graph=new CallGraph(index,catalog);pi.on('session_shutdown',async()=>{edits.close();catalog.close();catalogSource.close();index.close();});
+ const index=new SourceIndex('/project'),catalogSource=new SourceIndex('/project'),catalog=new MonorepoIndex(catalogSource,()=>readPolicyRevision(context)),edits=new EditProposals(index,catalog,()=>readPolicyRevision(context)),graph=new CallGraph(index,catalog);const resume=new CatalogResume(catalog,(request,signal)=>strictCall('language',{request},'/run/model.sock',{signal,requestBytes:2<<20}),()=>readPolicy(context),()=>readPolicyRevision(context));pi.on('session_shutdown',async()=>{resume.close();edits.close();catalog.close();catalogSource.close();index.close();});
  pi.registerTool({name:'lsp_apply',label:tr("lsp.applyLabel"),description:tr("lsp.applyDescription"),parameters:Type.Object({proposal:Type.String()}),annotations:{readOnlyHint:false,openWorldHint:false},
   async execute(_id,params,signal,_update,ctx){
    try{if(!strictWorker()||ctx.cwd!=='/project')throw new Error('SEPIA_LSP_REFUSED');context=ctx;const allowed=readPolicy(ctx);
@@ -49,7 +50,7 @@ export default function(pi:ExtensionAPI){
      return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};
     }
     if(['index','indexed_symbols','indexed_references'].includes(params.action)){
-     const result=params.action==='index'?await catalog.refresh(params.cursor,allowed,languageQuery,signal):params.action==='indexed_symbols'?await catalog.search(params.query??'',params.offset??0,allowed,signal,params.generation):await catalog.references(params.path??'',params.line!,params.character!,params.offset??0,allowed,languageQuery,signal,params.generation);
+     const result=params.action==='index'?await resume.refresh(params.cursor,allowed,languageQuery,signal):params.action==='indexed_symbols'?await catalog.search(params.query??'',params.offset??0,allowed,signal,params.generation):await catalog.references(params.path??'',params.line!,params.character!,params.offset??0,allowed,languageQuery,signal,params.generation);
      return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};
     }
     if(params.action==='files'){

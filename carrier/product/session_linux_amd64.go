@@ -30,6 +30,7 @@ import (
 type Spec struct {
 	Vault                                                    *sessiond.Vault
 	ID                                                       string
+	Catalog                                                  string
 	Runtime                                                  *capsule.Archive
 	InitImage                                                *immutable.Executable
 	Parent, Source, Settings, Broker, BrokerConfig, Profiles *os.File
@@ -144,12 +145,42 @@ func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLeas
 	}
 	args, files = profileMount(args, files, spec.Profiles)
 	args = append(args, spec.Args...)
+	var catalogListener *net.UnixListener
+	if spec.Catalog != "" {
+		if err := working.EnableCatalog(); err != nil {
+			return err
+		}
+		catalogListener, err = net.ListenUnix("unix", &net.UnixAddr{Name: "\x00sepia-catalog-" + spec.Catalog, Net: "unix"})
+		if err != nil {
+			return err
+		}
+		defer catalogListener.Close()
+	}
 	worker, err := sessiond.StartWorker(ctx, lease, sessiond.WorkerSpec{Workspace: working, WorkspaceIndex: 3, Storage: persistence, Runtime: spec.Runtime, RuntimeBytes: runtimeBytes, InitImage: spec.InitImage, Resources: budget, Program: "/libexec/bwrap", Args: args, Files: files, Stdin: spec.Stdin, Stdout: spec.Stdout, Stderr: spec.Stderr, Limit: spec.Limit})
 	if err != nil {
 		if worker != nil {
 			err = errors.Join(err, worker.RetryCleanup())
 		}
 		return err
+	}
+	if catalogListener != nil {
+		proofContext, cancel := context.WithTimeout(ctx, 30*time.Second)
+		go func() {
+			select {
+			case <-worker.Exited():
+				cancel()
+			case <-proofContext.Done():
+			}
+		}()
+		proofErr := working.ReceiveCatalog(proofContext)
+		cancel()
+		if proofErr != nil {
+			worker.Stop()
+			_, cleanupErr := worker.Wait(context.Background())
+			return errors.Join(proofErr, cleanupErr)
+		}
+		catalogs := working.ServeCatalog(catalogListener)
+		defer catalogs.Close()
 	}
 	exit, err := worker.Wait(context.Background())
 	if err != nil {
@@ -166,6 +197,9 @@ func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLeas
 
 func validSpec(s Spec) bool {
 	if s.Vault == nil || s.Runtime == nil || s.InitImage == nil || s.Parent == nil || s.Source == nil || s.Settings == nil || s.Broker == nil || (s.Language != "en" && s.Language != "fr") || s.Limit < time.Millisecond || s.Limit > 24*time.Hour || len(s.Args) > 128 {
+		return false
+	}
+	if s.Catalog != "" && (len(s.Catalog) != 64 || strings.IndexFunc(s.Catalog, func(r rune) bool { return !(r >= 'a' && r <= 'f' || r >= '0' && r <= '9') }) >= 0) {
 		return false
 	}
 	total := 0

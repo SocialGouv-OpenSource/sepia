@@ -232,8 +232,8 @@ export const mutations = [
   {
     "name": "LSP3 reverse links",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "users.add(file);",
-    "replace": "",
+    "find": "    for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}",
+    "replace": "    for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());}",
     "expect": "reverse dependency candidates are confirmed",
     "tests": [
       "test/lsp-monorepo.test.ts"

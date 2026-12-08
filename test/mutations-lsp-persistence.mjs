@@ -52,8 +52,8 @@ export const mutations = [
   {
     "name": "LSP5 cache inventory file safety",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "    const stat=lstatSync(path+'/'+name);if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES)throw fail();",
-    "replace": "    const stat=lstatSync(path+'/'+name);if(false&&(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES))throw fail();",
+    "find": "    const stat=lstatSync(path+'/'+name);if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes)throw fail();",
+    "replace": "    const stat=lstatSync(path+'/'+name);if(false&&(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes))throw fail();",
     "expect": "semantic cache refuses foreign entries",
     "tests": [
       "test/lsp-persistence.test.ts"
@@ -82,7 +82,7 @@ export const mutations = [
   {
     "name": "LSP5 cache namespace admission",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "  if(!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();",
+    "find": "  if(typeof replace!=='boolean'||!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();",
     "replace": "  if(false)throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();",
     "expect": "semantic cache validates budgets",
     "tests": [
@@ -92,8 +92,8 @@ export const mutations = [
   {
     "name": "LSP5 cache input budget",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "  if(!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();",
-    "replace": "  if(!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(false)throw fail();",
+    "find": "  if(typeof replace!=='boolean'||!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();",
+    "replace": "  if(typeof replace!=='boolean'||!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(false)throw fail();",
     "expect": "semantic cache validates budgets",
     "tests": [
       "test/lsp-persistence.test.ts"
@@ -122,8 +122,8 @@ export const mutations = [
   {
     "name": "LSP5 cache selected file safety",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "   if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES)throw fail();",
-    "replace": "   if(false&&(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES))throw fail();",
+    "find": "   if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes)throw fail();",
+    "replace": "   if(false&&(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes))throw fail();",
     "expect": "semantic cache refuses foreign entries",
     "tests": [
       "test/lsp-persistence.test.ts"
@@ -152,7 +152,7 @@ export const mutations = [
   {
     "name": "LSP5 cache answer byte limit",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "  if(size>FILE_BYTES||size>this.#bytes)return {value,cache:'bypassed'};",
+    "find": "  if(size>this.#fileBytes||size>this.#bytes)return {value,cache:'bypassed'};",
     "replace": "  if(false)return {value,cache:'bypassed'};",
     "expect": "semantic cache refuses foreign entries",
     "tests": [
@@ -472,8 +472,8 @@ export const mutations = [
   {
     "name": "LSP5 cache bounded regular read",
     "file": "extensions/lsp/semantic-cache.ts",
-    "find": "   const read=readRegularBytes(path+'/'+name,FILE_BYTES,{follow:false});if(!('bytes' in read))throw fail();",
-    "replace": "   const read=readRegularBytes(path+'/'+name,FILE_BYTES,{follow:false});if(true)throw fail();",
+    "find": "   const read=readRegularBytes(path+'/'+name,this.#fileBytes,{follow:false});if(!('bytes' in read))throw fail();",
+    "replace": "   const read=readRegularBytes(path+'/'+name,this.#fileBytes,{follow:false});if(true)throw fail();",
     "expect": "semantic artifacts survive owner restart",
     "tests": [
       "test/lsp-persistence.test.ts"

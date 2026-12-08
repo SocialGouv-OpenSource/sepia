@@ -203,6 +203,7 @@ func Project(source *os.File, destination string, files []string, limits Limits)
 		view.entries[item.name] = Entry{Mode: item.before.Mode(), Size: n, Digest: digest}
 		view.bytes += n
 	}
+	view.sealBaseline()
 	complete = true
 	return view, nil
 }

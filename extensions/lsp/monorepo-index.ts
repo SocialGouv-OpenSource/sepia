@@ -3,6 +3,7 @@
  * rescans metadata and recomputes only changed projections. References are always
  * confirmed by a real LSP query, not inferred from an import spelling. */
 import {randomUUID} from 'node:crypto';
+import {resolve,relative} from 'node:path';
 import {SourceIndex,sourceRevision,directoryRevision,candidateRevision,type Policy} from './source-index.ts';
 import type {LanguageInput} from '../../supervisor/language-service.ts';
 const fail=()=>new Error('SEPIA_LSP_REFUSED');
@@ -24,11 +25,11 @@ function symbols(value:any,uri:string,parent?:string,depth=0):SymbolRecord[]{
 }
 export class MonorepoIndex {
  #source:SourceIndex;#records=new Map<string,Entry>();#directories=new Map<string,string>();#reverse=new Map<string,Set<string>>();#versions=new Map<string,string>();#resolutions=new Map<string,string>();
- #symbols:SymbolRecord[]=[];#refresh?:Refresh;#ready=false;#busy=false;#generation=0;#closed=false;#policy="";#policyVersion:()=>string;
+ #symbols:SymbolRecord[]=[];#refresh?:Refresh;#ready=false;#busy=false;#generation=0;#closed=false;#policy="";#policyVersion:()=>string;#attest?:(signal?:AbortSignal)=>Promise<void>;
  constructor(source:SourceIndex,policyVersion:()=>string=()=>""){this.#source=source;this.#policyVersion=policyVersion;}
  get generation(){return this.#generation;}
  close(){this.#closed=true;this.invalidate();}
- invalidate(){this.#symbols=[];this.#refresh=undefined;this.#records.clear();this.#directories.clear();this.#reverse.clear();this.#versions.clear();this.#resolutions.clear();this.#ready=false;this.#generation++;}
+ invalidate(){this.#attest=undefined;this.#symbols=[];this.#refresh=undefined;this.#records.clear();this.#directories.clear();this.#reverse.clear();this.#versions.clear();this.#resolutions.clear();this.#ready=false;this.#generation++;}
  #alive(signal?:AbortSignal){if(this.#closed||signal?.aborted)throw fail();}
  #current(entry:Entry,allowed:Policy){try{return [...entry.resolutions].every(([file,version])=>candidateRevision(file,allowed)===version)&&[...entry.versions].every(([file,version])=>sourceRevision(file,allowed)===version)&&[...entry.directories].every(([path,version])=>directoryRevision(path,allowed)===version);}catch{return false;}}
  async #validate(versions:Map<string,string>,directories:Map<string,string>,allowed:Policy,signal?:AbortSignal,resolutions:Map<string,string>=this.#resolutions){
@@ -39,8 +40,8 @@ export class MonorepoIndex {
   this.#alive(signal);
  }
  async #verify(allowed:Policy,signal?:AbortSignal){
-  this.#alive(signal);if(!this.#ready||this.#refresh||this.#policy!==this.#policyVersion())throw fail();const generation=this.#generation;
-  await this.#validate(this.#versions,this.#directories,allowed,signal);
+  this.#alive(signal);if(!this.#ready||this.#busy||this.#refresh||this.#policy!==this.#policyVersion())throw fail();const generation=this.#generation;
+  await this.#attest?.(signal);await this.#validate(this.#versions,this.#directories,allowed,signal);await this.#attest?.(signal);
   if(this.#refresh||!this.#ready||generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();
  }
  /** Discover at most 200 names per step, then process 32 canonical source roots
@@ -48,7 +49,9 @@ export class MonorepoIndex {
   * publishes. The bounded discovery inventory survives between steps in memory;
   * active scans renew their lease, while idle expired scans cannot be revived. */
  async refresh(cursor:string|undefined,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
-  this.#alive(signal);if(this.#busy)throw fail();this.#busy=true;
+  this.#alive(signal);if(this.#busy)throw fail();
+  if(!cursor&&this.#attest){try{await this.#attest(signal);}catch{this.#alive(signal);this.invalidate();}}
+  if(this.#busy)throw fail();this.#busy=true;
   try{
    if(cursor){if(this.#refresh?.id!==cursor)throw fail();}
    else this.#refresh={id:randomUUID(),records:new Map(),directories:new Map(),bytes:0,reused:0,indexed:0,queue:[],files:[],offset:0,discoveryBytes:0,scanComplete:false,policy:this.#policyVersion()};
@@ -81,7 +84,7 @@ export class MonorepoIndex {
    let visited=0;
    for(const file of files){
     if(++visited%8===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion())throw fail();}if(this.#refresh!==state)throw fail();
-    const old=this.#records.get(file);
+    const old=this.#attest?undefined:this.#records.get(file);
     if(old&&state.policy===this.#policy&&this.#current(old,allowed)){save(file,old);state.reused++;continue;}
     const snapshot=this.#source.snapshot(file,allowed,{signal});
     // Re-resolve imports even when the root is unchanged: a new file or a newly
@@ -120,10 +123,55 @@ export class MonorepoIndex {
     await this.#validate(versions,directories,allowed,signal,resolutions);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
     this.#records=state.records;this.#symbols=[];for(const entry of state.records.values())for(const symbol of entry.symbols)this.#symbols.push(symbol);this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();
     for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}
-    this.#policy=state.policy;this.#refresh=undefined;this.#ready=true;this.#generation++;
+    this.#attest=undefined;this.#policy=state.policy;this.#refresh=undefined;this.#ready=true;this.#generation++;
    }
    return progress(complete);
   }catch(error){this.#refresh=undefined;throw error;}finally{this.#busy=false;}
+ }
+ /** Host-owned persistence only: neither method is reachable through the worker
+  * tool/broker API. The caller must attest the COMPLETE immutable workspace and
+  * current read view before and after restoring; saved path metadata is not an
+  * attestation and cannot authenticate a worker-supplied checkpoint. */
+ async checkpoint(allowed:Policy,signal?:AbortSignal){
+  await this.#verify(allowed,signal);
+  const logical=(entries:Map<string,string>,values=false)=>[...entries].map(([p,v])=>[resolve('/project',relative(this.#source.root,p)),values?v:'']).sort((a,b)=>a[0]!<b[0]!?-1:a[0]!>b[0]!?1:0);
+  return {version:1,root:'/project',policy:this.#policy,directories:logical(this.#directories),records:[...this.#records].map(([file,e])=>[file,{versions:logical(e.versions),directories:logical(e.directories),resolutions:logical(e.resolutions,true),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols)}])};
+ }
+ async restore(checkpoint:unknown,attest:(signal?:AbortSignal)=>Promise<void>,allowed:Policy,signal?:AbortSignal,replace=false){
+  this.#alive(signal);if(this.#busy||this.#refresh||this.#ready&&!replace)throw fail();this.#busy=true;
+  try{
+   const generation=this.#generation;await attest(signal);this.#alive(signal);const saved=checkpoint as any,policy=this.#policyVersion();
+   if(!saved||saved.version!==1||typeof saved.root!=='string'||resolve(saved.root)!==saved.root||saved.policy!==policy||!Array.isArray(saved.records)||saved.records.length>LIMIT_FILES||!Array.isArray(saved.directories)||saved.directories.length>LIMIT_FILES||Buffer.byteLength(JSON.stringify(saved))>LIMIT_BYTES)throw fail();
+   const path=(value:unknown)=>{
+    if(typeof value!=='string')throw fail();const name=relative(saved.root,value);
+    if(!value.startsWith(saved.root+'/')&&value!==saved.root||resolve(saved.root,name)!==value||name==='..'||name.startsWith('../'))throw fail();
+    return resolve(this.#source.root,name);
+   };
+   const pairs=(value:unknown):Array<[string,string]>=>{
+    if(!Array.isArray(value)||value.length>LIMIT_FILES)throw fail();const seen=new Set<string>();
+    return value.map<[string,string]>(v=>{if(!Array.isArray(v)||v.length!==2||typeof v[0]!=='string'||typeof v[1]!=='string'||seen.has(v[0]))throw fail();seen.add(v[0]);return [v[0],v[1]];});
+   };
+   const remap=(value:unknown,revision:(p:string,policy:Policy)=>string)=>new Map(pairs(value).map(([p])=>{const next=path(p);return [next,revision(next,allowed)];}));
+   const records=new Map<string,Entry>(),versions=new Map<string,string>(),resolutions=new Map<string,string>();let bytes=0;
+   const directories=remap(saved.directories,directoryRevision);
+   const merge=(target:Map<string,string>,values:Map<string,string>)=>{for(const [p,v] of values){const old=target.get(p);if(old!==undefined&&old!==v)throw fail();target.set(p,v);}};
+   for(const item of saved.records){
+    this.#alive(signal);
+    if(!Array.isArray(item)||item.length!==2||typeof item[0]!=='string'||!item[0]||relative(saved.root,resolve(saved.root,item[0]))!==item[0]||item[0].startsWith('../')||records.has(item[0]))throw fail();
+    const [file,e]=item;if(!e||!Array.isArray(e.dependencies)||!Array.isArray(e.symbols)||e.dependencies.length>256||e.symbols.length>2048||e.dependencies.some((p:unknown)=>typeof p!=='string'||!p||relative(saved.root,resolve(saved.root,p))!==p||p.startsWith('../'))||e.symbols.some((v:any)=>v?.uri!==file||typeof v.name!=='string'||v.name.length>512||!Number.isInteger(v.kind)))throw fail();
+    const entry:Entry={versions:remap(e.versions,sourceRevision),directories:remap(e.directories,directoryRevision),resolutions:new Map(pairs(e.resolutions).map(([p,v])=>{const next=path(p);if(candidateRevision(next,allowed)!==v)throw fail();return [next,v];})),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols),bytes:0};
+    if(!entry.versions.has(resolve(this.#source.root,file)))throw fail();
+    entry.bytes=Buffer.byteLength(JSON.stringify(e))+256;bytes+=entry.bytes;if(bytes>LIMIT_BYTES)throw fail();
+    records.set(file,entry);merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);
+    if(records.size%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}
+   }
+   await this.#validate(versions,directories,allowed,signal,resolutions);await attest(signal);this.#alive(signal);
+   if(generation!==this.#generation||policy!==this.#policyVersion())throw fail();
+   this.#records=records;this.#directories=directories;this.#versions=versions;this.#resolutions=resolutions;this.#symbols=[];this.#reverse=new Map();
+   for(const [file,e] of records){for(const symbol of e.symbols)this.#symbols.push(symbol);for(const dependency of e.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}}
+   this.#policy=policy;this.#attest=attest;this.#ready=true;this.#generation++;
+   return {complete:true,files:records.size,generation:this.#generation};
+  }finally{this.#busy=false;}
  }
  /** Assert the selected graph root belongs to this complete live generation. */
  async verify(file:string,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){

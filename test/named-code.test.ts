@@ -435,6 +435,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		// Each is counted: one more parse in a file that has some is looked at as one in a file that had none.
 		// Three parses of bounded host-owned semantic artifacts: envelope, data and return copy.
 		assert.deepEqual(parses, {
+			"extensions/lsp/catalog-resume.ts": 1, // bounded host checkpoint protocol, not a pi configuration file
 			"extensions/lsp/semantic-cache.ts": 3,
 			"extensions/permissions/classifier-prompt.ts": 1,
 			"extensions/permissions/index.ts": 2,

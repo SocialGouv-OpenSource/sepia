@@ -515,3 +515,60 @@ func TestWorkerSealedInitSurvivesSourceChangeAndClosesItsImage(t *testing.T) {
 		t.Fatalf("sealed init or descriptor closure: %+v", result)
 	}
 }
+
+func TestWorkerReapNotifiesBeforeCleanup(t *testing.T) {
+	_, lease := owned(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	calls := 0
+	w, err := startWorker(context.Background(), lease, workerSpec(t, "exit 0"), func(file *os.File) error {
+		calls++
+		if calls == 3 {
+			close(entered)
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				return errors.New("test cleanup release timeout")
+			}
+		}
+		return file.Sync()
+	})
+	must(t, err)
+	defer func() {
+		close(release)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := w.Wait(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("cleanup did not start")
+	}
+	select {
+	case <-w.Exited():
+	default:
+		t.Fatal("exit signal waits for cleanup")
+	}
+	select {
+	case <-w.Done():
+		t.Fatal("cleanup reported complete while blocked")
+	default:
+	}
+	// The test releases cleanup via defer; keep the lease owned until that point.
+}
+func TestWorkerExitRevokesCatalogExactlyOnce(t *testing.T) {
+	workspace := &WorkspaceRun{}
+	worker := &Worker{workspace: workspace, exited: make(chan struct{})}
+	worker.markExited()
+	worker.markExited()
+	if !workspace.catalogStopped.Load() {
+		t.Fatal("catalog survives worker reap")
+	}
+	select {
+	case <-worker.Exited():
+	default:
+		t.Fatal("reap not observed")
+	}
+}

@@ -39,12 +39,19 @@ type Entry struct {
 // View is minted only after a complete capture. Names and hashes are evidence,
 // not permission authority. The held destination root survives pathname renames.
 type View struct {
-	root    *os.Root
-	entries map[string]Entry
-	bytes   int64
+	root     *os.Root
+	entries  map[string]Entry
+	bytes    int64
+	baseline *Baseline
 }
 
-func (v *View) Close() error { return v.root.Close() }
+func (v *View) Close() error {
+	var err error
+	if v.baseline != nil {
+		err = v.baseline.close()
+	}
+	return errors.Join(err, v.root.Close())
+}
 
 // Entries returns an independent snapshot; callers cannot mutate the baseline.
 func (v *View) Entries() map[string]Entry {
@@ -126,6 +133,7 @@ func Capture(source, destination string, limits Limits) (*View, error) {
 	if err := v.capture(input, ".", 0, device, mount, limits, nil); err != nil {
 		return nil, err
 	}
+	v.sealBaseline()
 	complete = true
 	return v, nil
 }

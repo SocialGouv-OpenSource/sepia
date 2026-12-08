@@ -334,7 +334,7 @@ export const mutations = [
   {
     "name": "S1 startup 38 if(!pathOK(authority.directory))",
     "file": "supervisor/session-controller.ts",
-    "find": "if(!pathOK(authority.directory))",
+    "find": "if(!pathOK(authority.directory)||authority.catalog!==undefined&&(typeof authority.catalog!==\"string\"||!/^[a-f0-9]{64}$/.test(authority.catalog)))",
     "replace": "if(false)",
     "expect": "controller revokes a broker when its directory cannot be used",
     "tests": [

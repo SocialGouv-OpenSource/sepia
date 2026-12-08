@@ -1,3 +1,5 @@
+import {catalogService,nativeCatalog} from './catalog-service.ts';
+import {SemanticCatalogStore} from './semantic-catalog.ts';
 import {SemanticCache} from '../extensions/lsp/semantic-cache.ts';
 import { languageService } from "./language-service.ts";
 /** Fixed entry of the authenticated native bootstrap, never the legacy GUI or pi
@@ -5,7 +7,7 @@ import { languageService } from "./language-service.ts";
  * neither an HTTP request nor a worker can choose a runtime, program or policy. */
 import { SessionFailure, sessionDiagnostic, spawnNativeSession, nativeFailure } from "./native-session.ts";
 import { tr } from "../extensions/shared/words.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -60,6 +62,7 @@ export async function publicStart(packet:any):Promise<void>{
  }
  const sessions=new ProductModels({agent:join(packet.Data,"agent"),fallback:c.provider.model,credential:c.provider.credential,native:{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}});
  try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
+ const catalogStore=new SemanticCatalogStore(join(packet.Data,'agent','sepia','semantic-catalog-v1'));
  const semanticCache=new SemanticCache(join(packet.Data,'agent','sepia','semantic-index-v1'));
  const resources:Array<{close:()=>Promise<void>}> = [];
  const authorities:SessionAuthority[]=[];
@@ -87,13 +90,15 @@ export async function publicStart(packet:any):Promise<void>{
     if(current)throw new SessionFailure("BUSY");
     const prepared=ready; ready=undefined;
     if(!prepared||prepared.file!==context.session){prepared?.policy.revoke();return refused();}
-    const policy=prepared.policy;const session=new LiveModels(sessions,policy,languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup},{cache:semanticCache,namespace:createHash('sha256').update(JSON.stringify([project.path,packet.Runtime.Digest])).digest('hex')}));
+    const policy=prepared.policy,token=randomBytes(32).toString('hex'),namespace=createHash('sha256').update(JSON.stringify([project.path,packet.Runtime.Digest])).digest('hex');
+    const language=catalogService({root:join(vault,'slots',request.ID,'control','workspace','current'),namespace,store:catalogStore,native:nativeCatalog(token)},languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup},{cache:semanticCache,namespace}));
+    const session=new LiveModels(sessions,policy,language.run);
     try{
      const models=modelLease({models:policy.models,resolveModel:session.resolve,maxConnections:10000,maxActive:16,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:1_000_000,requestMs:120_000,leaseMs:3_600_000});
-     const owned={attach:models.attach,revoke:()=>{session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};
+     const owned={attach:models.attach,revoke:()=>{language.close();session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};
      live=session;liveFile=context.session;
-     current=owned;return {directory,models:owned,configuration:policy.configuration};
-    }catch(error){session.revoke();throw error;}
+     current=owned;return {directory,catalog:token,models:owned,configuration:policy.configuration};
+    }catch(error){language.close();session.revoke();throw error;}
    }});
 
  }

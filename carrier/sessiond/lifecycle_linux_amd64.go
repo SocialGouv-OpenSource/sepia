@@ -60,6 +60,8 @@ type Worker struct {
 	owner     *os.File
 	pidfd     int
 	done      chan struct{}
+	exited    chan struct{}
+	exitOnce  sync.Once
 	result    Exit
 	reaped    bool
 	cleaned   bool
@@ -105,6 +107,9 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 			return nil, err
 		}
 		runtimeArgs = append(runtimeArgs, workspaceWord, strconv.Itoa(spec.WorkspaceIndex), strconv.FormatInt(spec.Workspace.limits.Bytes, 10), strconv.Itoa(spec.Workspace.limits.Entries), strconv.Itoa(spec.Workspace.limits.Depth))
+		if spec.Workspace.catalogRequested {
+			runtimeArgs = append(runtimeArgs, workspaceCatalogWord)
+		}
 	}
 	// Snapshot the controller's argument/file tables before handing them to init.
 	spec.Args = append([]string{}, spec.Args...)
@@ -148,7 +153,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 		return nil, err
 	}
 	lease.running = true
-	w := &Worker{workspace: spec.Workspace, storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
+	w := &Worker{workspace: spec.Workspace, storage: spec.Storage, lease: lease, resources: spec.Resources, marker: marker, directory: directory, owner: write, pidfd: -1, done: make(chan struct{}), exited: make(chan struct{}), syncState: func(*os.Root) error { return syncFile(directory) }}
 	err = marker.Chmod(0600)
 	if err == nil {
 		body := []byte("1\n")
@@ -167,6 +172,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	}
 	lease.mu.Unlock()
 	failedStart := func(cause error) (*Worker, error) {
+		w.markExited()
 		read.Close()
 		write.Close()
 		w.mu.Lock()
@@ -237,6 +243,7 @@ func startWorker(ctx context.Context, lease *TranscriptLease, spec WorkerSpec, s
 	}
 	go func() {
 		err := command.Wait()
+		w.markExited()
 		w.mu.Lock()
 		if w.pidfd >= 0 {
 			syscall.Close(w.pidfd)
@@ -463,4 +470,16 @@ func Init(args []string) int {
 		return 126
 	}
 	return 0
+}
+
+// Exited reports the init reap/start failure before potentially slow cleanup.
+// Done still certifies that cleanup has settled; it is deliberately separate.
+func (w *Worker) Exited() <-chan struct{} { return w.exited }
+func (w *Worker) markExited() {
+	w.exitOnce.Do(func() {
+		w.workspace.stopCatalog()
+		if w.exited != nil {
+			close(w.exited)
+		}
+	})
 }

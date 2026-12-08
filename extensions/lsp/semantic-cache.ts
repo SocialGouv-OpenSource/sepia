@@ -11,8 +11,9 @@ const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 const FILE_BYTES=512<<10;
 export type CacheAuthority={key:string;valid:()=>boolean};
 export class SemanticCache {
- readonly #folder:string;readonly #entries:number;readonly #bytes:number;
- constructor(folder:string,limits={entries:8192,bytes:64<<20}){
+ readonly #folder:string;readonly #entries:number;readonly #bytes:number;readonly #fileBytes:number;
+ constructor(folder:string,limits={entries:8192,bytes:64<<20},kind:"artifact"|"catalog"="artifact"){
+  if(kind!=="artifact"&&kind!=="catalog")throw fail();this.#fileBytes=kind==="catalog"?64<<20:FILE_BYTES;
   if(!isAbsolute(folder)||normalize(folder)!==folder||folder==='/'||!Number.isSafeInteger(limits.entries)||limits.entries<1||limits.entries>8192||!Number.isSafeInteger(limits.bytes)||limits.bytes<512||limits.bytes>64<<20)throw fail();
   this.#folder=folder;this.#entries=limits.entries;this.#bytes=limits.bytes;
  }
@@ -28,7 +29,7 @@ export class SemanticCache {
    try{for(;;){const entry=reader.next();if(!entry)break;if(++count>this.#entries+2)throw fail();const name=entry.name.toString('utf8');
     if(name==='guard.lock'&&entry.isDirectory())continue;
     if(name!=='pending'&&!/^[a-f0-9]{64}\.json$/.test(name)||!entry.isFile())throw fail();
-    const stat=lstatSync(path+'/'+name);if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES)throw fail();
+    const stat=lstatSync(path+'/'+name);if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes)throw fail();
     if(name==='pending'){unlinkSync(path+'/'+name);continue;}
     files.push({name,size:stat.size,time:stat.mtimeMs});total+=stat.size;
    }}finally{reader.close();}
@@ -36,13 +37,13 @@ export class SemanticCache {
    const result=run(path,files);if(signal.aborted||!valid()||readlinkSync(path)!==this.#folder)throw fail();return result;
   },{waitMs:1000});}finally{closeSync(fd);}
  }
- async run<T>(namespace:string,input:unknown,signal:AbortSignal,compute:()=>Promise<T>,valid:()=>boolean=()=>true):Promise<{value:T;cache:'hit'|'stored'|'bypassed'}>{
-  if(!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();
+ async run<T>(namespace:string,input:unknown,signal:AbortSignal,compute:()=>Promise<T>,valid:()=>boolean=()=>true,replace=false):Promise<{value:T;cache:'hit'|'stored'|'bypassed'}>{
+  if(typeof replace!=='boolean'||!/^[a-f0-9]{64}$/.test(namespace)||signal.aborted||!valid())throw fail();const encoded=JSON.stringify(input);if(Buffer.byteLength(encoded)>2<<20)throw fail();
   const key=digest('sepia-semantic-v1\n'+namespace+'\n'+encoded),name=key+'.json';
-  const cached=await this.#locked(signal,valid,false,(path)=>{
+  const cached=replace?undefined:await this.#locked(signal,valid,false,(path)=>{
    const stat=lstatSync(path+'/'+name,{throwIfNoEntry:false});if(!stat)return undefined;
-   if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>FILE_BYTES)throw fail();
-   const read=readRegularBytes(path+'/'+name,FILE_BYTES,{follow:false});if(!('bytes' in read))throw fail();
+   if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid!()||(stat.mode&0o077)!==0||stat.size>this.#fileBytes)throw fail();
+   const read=readRegularBytes(path+'/'+name,this.#fileBytes,{follow:false});if(!('bytes' in read))throw fail();
    try{const saved=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(read.bytes));
     if(Object.keys(saved).sort().join(',')!=='data,key,sha256,version'||saved.version!==1||saved.key!==key||typeof saved.data!=='string'||saved.sha256!==digest(saved.data))throw fail();
     return {value:JSON.parse(saved.data) as T};
@@ -50,7 +51,7 @@ export class SemanticCache {
   });
   if(signal.aborted||!valid())throw fail();if(cached)return {value:cached.value,cache:'hit'};
   const value=await compute();if(signal.aborted||!valid())throw fail();const data=JSON.stringify(value),saved=JSON.stringify({version:1,key,data,sha256:digest(data)}),size=Buffer.byteLength(saved);
-  if(size>FILE_BYTES||size>this.#bytes)return {value,cache:'bypassed'};
+  if(size>this.#fileBytes||size>this.#bytes)return {value,cache:'bypassed'};
   await this.#locked(signal,valid,true,(path,files)=>{
    let total=files.reduce((n,f)=>n+f.size,0),count=files.length;const previous=files.find(f=>f.name===name);
    if(previous){total-=previous.size;count--;}

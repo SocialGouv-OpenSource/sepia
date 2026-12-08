@@ -282,22 +282,22 @@ export const mutations = [
   {
     "name": "S1 provision one workspace transfer",
     "file": "carrier/sessiond/workspace_linux_amd64.go",
-    "find": "w.receive != nil",
-    "replace": "false",
+    "find": "w.poisoned || w.receive != nil || w.seed == nil",
+    "replace": "w.poisoned || w.seed == nil",
     "expect": "TestWorkspaceRefusesForeignTransferAndMalformedFrames",
     "runner": "go"
   },
   {
     "name": "S1 provision rejects bad transfer version",
-    "file": "carrier/sessiond/workspace_linux_amd64.go",
-    "find": "payload[0] != 1",
-    "replace": "false",
+    "file": "carrier/sessiond/catalog_linux_amd64.go",
+    "find": "payload[0] == 1 && len(files) == 1",
+    "replace": "len(files) == 1",
     "expect": "TestWorkspaceRefusesForeignTransferAndMalformedFrames",
     "runner": "go"
   },
   {
     "name": "S1 provision requires tmpfs",
-    "file": "carrier/sessiond/workspace_linux_amd64.go",
+    "file": "carrier/sessiond/catalog_linux_amd64.go",
     "find": "state.Type != 0x01021994",
     "replace": "false",
     "expect": "TestWorkspaceRefusesForeignTransferAndMalformedFrames",

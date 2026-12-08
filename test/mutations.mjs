@@ -1,3 +1,4 @@
+import {mutations as lspCatalogMutations} from "./mutations-lsp-catalog.mjs";
 import { mutations as sessionCapsuleMutations } from "./mutations-session-capsule.mjs";
 import { mutations as lspPersistenceMutations } from "./mutations-lsp-persistence.mjs";
 import { mutations as lspHierarchyMutations } from "./mutations-lsp-hierarchy.mjs";
@@ -3556,3 +3557,5 @@ mutations.push(...sessionModelsMutations);
 mutations.push(...liveModelsMutations);
 
 mutations.push(...sessionCapsuleMutations);
+
+mutations.push(...lspCatalogMutations);

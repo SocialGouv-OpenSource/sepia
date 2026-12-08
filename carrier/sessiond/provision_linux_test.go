@@ -282,7 +282,14 @@ func TestWorkspaceTransferAndPublication(t *testing.T) {
 	must(t, err)
 	sendTestWorkspace(t, channel, "1")
 	must(t, w.checkpoint(true))
+	first, err := w.root.Stat("current")
+	must(t, err)
 	must(t, w.checkpoint(true))
+	again, err := w.root.Stat("current")
+	must(t, err)
+	if !os.SameFile(first, again) {
+		t.Fatal("idempotent checkpoint republished a new workspace generation")
+	}
 	body, err := w.root.ReadFile("current/created")
 	must(t, err)
 	if string(body) != "persisted edit" {

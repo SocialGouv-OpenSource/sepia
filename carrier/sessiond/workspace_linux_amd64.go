@@ -4,6 +4,7 @@ package sessiond
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	rawunsafe "unsafe"
 
@@ -23,14 +25,18 @@ import (
 // only; init replaces it with a bounded private tmpfs before starting the worker.
 // A private descriptor transfer lets the owner capture that mount after reap.
 type WorkspaceRun struct {
-	mu            sync.Mutex
-	lease         *TranscriptLease
-	root          *os.Root
-	seed          *os.File
-	receive, send *os.File
-	limits        sandbox.Limits
-	poisoned      bool
-	finished      bool
+	mu               sync.Mutex
+	lease            *TranscriptLease
+	root             *os.Root
+	seed             *os.File
+	receive, send    *os.File
+	mounted          *os.File
+	catalog          *sandbox.View
+	catalogRequested bool
+	catalogStopped   atomic.Bool
+	limits           sandbox.Limits
+	poisoned         bool
+	finished         bool
 }
 
 // OpenStorage applies the provisioned policy, never a worker-selected budget.
@@ -200,48 +206,11 @@ func (w *WorkspaceRun) checkpoint(started bool) error {
 	if !started {
 		return nil
 	}
-	if w.receive == nil {
-		return ErrRecovery
-	}
 	w.poisoned = true
-	if w.send != nil {
-		w.send.Close()
-		w.send = nil
-	}
-	var payload [1]byte
-	control := make([]byte, syscall.CmsgSpace(4))
-	n, count, flags, _, err := syscall.Recvmsg(int(w.receive.Fd()), payload[:], control, syscall.MSG_DONTWAIT|syscall.MSG_CMSG_CLOEXEC)
-	if err != nil {
+	if err := w.receiveMountLocked(context.Background()); err != nil {
 		return ErrRecovery
 	}
-	messages, err := syscall.ParseSocketControlMessage(control[:count])
-	if err != nil {
-		return ErrRecovery
-	}
-	descriptors := []int{}
-	for _, message := range messages {
-		fds, e := syscall.ParseUnixRights(&message)
-		if e != nil {
-			err = e
-		}
-		descriptors = append(descriptors, fds...)
-	}
-	defer func() {
-		for _, fd := range descriptors {
-			syscall.Close(fd)
-		}
-	}()
-	if err != nil || n != 1 || payload[0] != 1 || flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 || len(descriptors) != 1 {
-		return ErrRecovery
-	}
-	mount := os.NewFile(uintptr(descriptors[0]), "workspace-mount")
-	// The File owns this FD now; avoid a finalizer closing a later reused number.
-	descriptors = nil
-	defer mount.Close()
-	var state syscall.Statfs_t
-	if err = syscall.Fstatfs(int(mount.Fd()), &state); err != nil || state.Type != 0x01021994 {
-		return ErrRecovery
-	}
+	mount := w.mounted
 	pending, err := directory(w.root, "pending")
 	if err != nil {
 		return err
@@ -283,8 +252,10 @@ func (w *WorkspaceRun) checkpoint(started bool) error {
 	}
 	w.finished = true
 	w.poisoned = false
-	w.receive.Close()
-	w.receive = nil
+	if w.receive != nil {
+		w.receive.Close()
+		w.receive = nil
+	}
 	return nil
 }
 
@@ -295,7 +266,11 @@ func (w *WorkspaceRun) close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var err error
-	for _, f := range []*os.File{w.seed, w.receive, w.send} {
+	if w.catalog != nil {
+		err = errors.Join(err, w.catalog.Close())
+		w.catalog = nil
+	}
+	for _, f := range []*os.File{w.seed, w.receive, w.send, w.mounted} {
 		if f != nil {
 			err = errors.Join(err, f.Close())
 		}
@@ -303,7 +278,7 @@ func (w *WorkspaceRun) close() error {
 	if w.root != nil {
 		err = errors.Join(err, w.root.Close())
 	}
-	w.seed, w.receive, w.send, w.root = nil, nil, nil, nil
+	w.seed, w.receive, w.send, w.root, w.mounted = nil, nil, nil, nil, nil
 	return err
 }
 
@@ -385,9 +360,14 @@ func prepareWorkspace(words []string, first, count int) ([]string, *os.File, int
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	if err = syscall.Sendmsg(int(channel.Fd()), []byte{1}, syscall.UnixRights(int(mounted.Fd())), nil, 0); err != nil {
+	rest := words[5:]
+	wantCatalog := len(rest) > 0 && rest[0] == workspaceCatalogWord
+	if wantCatalog {
+		rest = rest[1:]
+	}
+	if err = sendWorkspace(channel, mounted, view, wantCatalog); err != nil {
 		mounted.Close()
 		return nil, nil, 0, err
 	}
-	return words[5:], mounted, index, nil
+	return rest, mounted, index, nil
 }

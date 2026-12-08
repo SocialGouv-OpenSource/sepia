@@ -45,11 +45,13 @@ provenance: authorized copies/hard links are still authorized paths, as with rea
 
 ## Incremental semantic catalog and reverse references
 
-`index` first discovers up to 200 authorized names per step. After complete discovery,
+`index` first attempts the native-attested persistent catalog described below.
+On the classic path it discovers up to 200 authorized names per step. After complete discovery,
 it checks directory revisions, sorts the inventory, then processes 32 roots and at
 most two native server batches per step. Continue its opaque `cursor` until `complete`.
 `phase` reports `discovering`, `indexing` or `ready`; `discovered` counts inventoried
-names and `files` counts processed roots. The discovery inventory is bounded by
+names on the classic path and `files` counts processed roots. Private manifest
+transfer omits `discovered`; it does not expose counts of denied files. The discovery inventory is bounded by
 100,000 names and 8 MiB of UTF-8 path bytes plus 32 bytes per entry (accounting,
 not an exact heap bound). Reordered discovery and page boundaries therefore produce
 the same native batches for fresh catalogs with unchanged inputs. Sources are sorted
@@ -71,8 +73,9 @@ OS budget. Old and in-progress generations can coexist. Query pages validate the
 whole catalog metadata, so their cost is O(catalog size), not just page size. Directory-only discovery invalidation, including Go package siblings, still
 relies on filesystem metadata. Changes sharing the same metadata stamps are a
 remaining freshness limitation; refresh explicitly after external changes. This
-is an incremental cache, not an atomic filesystem snapshot. It is session memory,
-not an index persisted across restarts. A synthetic 20,000-source test exercises
+is an incremental cache, not an atomic filesystem snapshot. These are the classic path guarantees. Restored generations additionally retain
+the complete native attestation described below; switching back to classic indexing
+rebuilds imported entries before dropping that attestation. A synthetic 20,000-source test exercises
 cold indexing, zero-query no-op refresh and one-file recomputation; it does not
 benchmark 20,000 real server requests or a production repository's permission cost.
 
@@ -87,8 +90,8 @@ packages and cross-module workspace configuration remain outside coverage.
 
 ## Persistent semantic artifacts and monorepo graph
 
-`index` reconstructs the live authorized catalog after restart using persistent
-native semantic artifacts. `reused` counts roots reused from session memory;
+When full catalog restoration is unavailable, `index` reconstructs the live
+authorized catalog using persistent native semantic artifacts. `reused` counts roots reused from session memory;
 disk-cache hit history is not exposed to workers. Source bytes, project identity and the
 immutable runtime identify each artifact. Host-selected session/profile and
 delegate identities partition normal cache reuse. A resumed root session keeps its
@@ -108,11 +111,11 @@ pages. All pages require a complete, unchanged index and current read permission
 Coverage follows local literal dependencies, not external packages or compiler
 aliases; oversized individual projections still refuse.
 
-The persisted objects are successful native answers, not worker-controlled catalog
-snapshots. The private host cache is absent from worker mounts; the broker exposes
-no cache path, key, read or write operation. Complete validated projections select
-artifacts, so a changed permission scope cannot reuse a wider answer. Live catalog
-metadata remains in session memory and is reconstructed on restart. Failed native
+This artifact store holds successful native answers. The separate catalog store
+below holds only host-produced complete generations, never worker-supplied snapshots. The private host cache is absent from worker mounts; the broker exposes
+no arbitrary cache path, key or storage write operation. Complete validated projections select
+artifacts, so a changed permission scope cannot reuse a wider answer. The worker receives live catalog metadata only after current validation; optional
+restoration can avoid reconstruction on restart. Failed native
 cleanup, revocation and cancellation cannot publish a new cached answer. Edit
 proposals and server continuation state are never persisted. Storage failures
 bypass caching without discarding or repeating a completed native answer; native
@@ -180,6 +183,54 @@ compare-and-swap guarantee. Interruption reports completed, uncertain and remain
 paths; there is no rollback over another writer. After an attempt, refresh the
 semantic catalog. Closing the session drops proposals and pending work.
 
+## Persistent complete catalogs and restart
+
+Strict public CLI/GUI sessions create a complete workspace identity during private
+native capture, using path/type/mode/size and already computed content hashes.
+The init transfers its held mount, authenticated capture metadata and sole inotify-reader
+capability to the native owner over its private descriptor channel. A fresh mount
+can have different inode identities; persisted inode stamps never authorize reuse.
+The owner checks its kernel peer UID on a private abstract Unix socket, which is
+unreachable from the worker network namespace. The endpoint is revoked at worker
+reap, before potentially slow cleanup. An unusable optional proof disables this
+optimization while preserving ordinary workspace capture.
+
+The host builds symbols and reverse dependencies from its private seed and complete
+native inventory. The worker supplies only a freshly evaluated Read bitmask and
+policy revision, not source paths outside that inventory, saved symbols or cache
+keys. Restoration binds the immutable runtime, project, session/profile or delegate,
+complete workspace identity and exact current Read view. The host checks complete
+namespace freshness and hashes all authorized contributing language sources before
+and after publication. Restored queries retain these checks, including known-file
+content validation for shared-mapping changes that inotify or timestamps can miss.
+Missing candidate names are covered by the complete native namespace proof.
+
+A hit does not enumerate source directories, reproject source contents for analysis,
+or rebuild symbols with a language server. Native capture still reads the workspace,
+and attestation still examines known metadata and contributing bytes. This is
+linear validation, not zero I/O or an atomic snapshot. A dirty baseline makes a new
+index request use the classic path. A mid-request authority/policy change refuses;
+an ordinary failed replacement preserves a still-current published generation.
+A classic replacement recomputes imported entries rather than silently discarding
+their stronger attestation. Active header retention is bounded to two generations
+per owner and ten per service; repeated replacements can evict an older header.
+
+The private host store holds at most 32 catalogs and 64 MiB committed bytes, with
+at most 64 MiB temporary staging. Each generation is one atomic blob; writes repair
+an existing binding and eviction removes whole generations. Host checkpoint input
+is capped at 32 MiB; delivery to a worker is capped at 8 MiB and uses bounded chunks.
+Canonical paths in delivered metadata are rooted at `/project`; private host paths
+and inode stamps are absent. Storage failure leaves the freshly computed result
+usable. Unreadable cache envelopes are a miss; malformed checkpoints and authority
+failure cannot publish saved symbols.
+The broker does not report disk-hit history. Edit proposals are never persisted.
+
+The native baseline admits at most 100,000 entries, 16 MiB encoded inventory and
+8,192 watched directories. Unsupported names or limits disable acceleration only.
+These engine ceilings do not raise the current product workspace quota of 4,096
+entries and 16 MiB. The 20,000-source fixture exercises the engine with synthetic
+native answers; it is not a production-scale CLI performance benchmark.
+
 ## Native boundary and packaging
 
 The host accepts only bounded source bytes and a validated Go module identifier,
@@ -244,8 +295,7 @@ Claw's registry and operation vocabulary in Iterion informed this design
 Its inspected dispatch path can return a placeholder after transport failure;
 Sepia requires the actual protocol answer. Iterion was read only.
 
-Still open: persistent catalog metadata without a rescan, complete build graphs and
-package dependency resolution, additional language servers, atomic multi-file
+Still open: complete build graphs and package dependency resolution, additional language servers, atomic multi-file
 editing and additional server code actions. Existing subagents, messages, codemode
 and ultracode can use the strict broker route; write operations retain their
 ordinary mode and permission checks.

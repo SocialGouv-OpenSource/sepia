@@ -3810,6 +3810,41 @@ strict bootstrap responses in the old synthetic host fixture; those were added
 and reviewed without changing the product. No paid provider, full unrelated wave gate,
 installation, main advance or push is credited. R1 remains excluded.
 
+## Persistent complete semantic catalogue — 8 December 2026
+
+The strict LSP route persists a host-produced complete authorized catalogue and
+restores it after session restart. Warm queries avoid directory rediscovery,
+analysis projection and native symbol rebuild while validating the complete
+namespace and contributing contents before and after each operation. Native
+baseline capture and linear known-path/content checks remain; this is not an
+atomic snapshot or a no-I/O guarantee. Generations bind runtime/project/session,
+profile and Read view, and stay within 32 entries/64 MiB committed plus bounded
+staging. Storage failure falls back; revoked or changed authority refuses.
+See `docs/confined-lsp.md` for limits, including the unchanged product workspace
+admission and the synthetic nature of the 20,000-source fixture.
+
+Eight Sol source reviews and parent-executed witnesses addressed native endpoint
+admission/revocation, optional proof fallback, cache publication/refresh, packaging
+and restored-record reuse. Prior observed qualification includes 312 affected
+mutation kills, 3/3 real CLI/GUI restart cases, 3,212/3,225 unit passes (13 skips),
+48/48 samples and nine full guarantee families. A cleanup interruption removed
+most verbose logs; all intended source changes were recovered and checked against
+a surviving 766-file gate manifest. The only difference is the already-qualified
+parser-inventory test correction. The five remaining full families have now passed.
+A later E2E interruption exposed two qualification issues: transient disk traversal
+refusal, and a foreground fixture terminated by terminal cleanup before the egress
+checker could force its exit. Measurement retries with explicitly degraded estimates,
+25% headroom and an independent free-space floor, plus a ready detached traced witness,
+address them. Eleven measurement contracts and the live budget refusal pass; types,
+all seven fixture cases and its three mutations pass. Complete E2E qualification
+passes across 28 files: 345/354 cases, nine launcher-inapplicable skips, no failures
+or cancellations. All fourteen guarantee families and 315 affected mutation kills
+are accounted for; source and runtime hashes match. The replay peaked at 10.24 GiB,
+with no owned-scope OOM; per-file cleanup bounds temporary-store accumulation. The
+final disposable copy and lock are removed, leaving about 1 MiB of compact evidence.
+The dated evidence distinguishes observed prior results from retained original
+artifacts. No paid-provider call, main advance, installation or push; R1 remains excluded.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy
@@ -3824,6 +3859,8 @@ installation, main advance or push is credited. R1 remains excluded.
   with at most 16 MiB of raw log per control. Remove disposable build/capsule/cache copies at
   completion; preserve user files, shared dependencies and unrelated worktrees. Never delete an
   active run or repeat already successful controls solely because their verbose logs were lost.
+  Run large session suites serially with one scratch lifetime per test file, sharing the built
+  runtime and recording completed files, so temporary stores do not accumulate across the suite.
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
   types, the Go tests of the folders touched and the mutations of the files modified. Before `main`
   moves: the unit suite once and the areas touched (the GUI, the desktop, the package). Once per wave or

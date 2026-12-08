@@ -27,21 +27,21 @@ import (
 // request. Artifact digests and capabilities must come from the trusted owner.
 // Public settings are passed through a private pipe, never argv/environment.
 type ControlRequest struct {
-	Sources                            []languageowner.Source
-	LanguageModule                     string
-	Version                            int
-	Operation                          string
-	Action, Revision                   string
-	Vault, ID, Project, Cgroup, Broker string
-	Policy                             sessiond.ProvisionLimits
-	Selection                          []string
-	Settings, Models, Profiles         string
-	Runtime                            Artifact
-	Init                               Artifact
-	RuntimeLimits                      capsule.Limits
-	Args                               []string
-	Language                           string
-	LimitMS                            int64
+	Sources                                     []languageowner.Source
+	LanguageModule                              string
+	Version                                     int
+	Operation                                   string
+	Action, Revision                            string
+	Vault, ID, Project, Cgroup, Broker, Catalog string
+	Policy                                      sessiond.ProvisionLimits
+	Selection                                   []string
+	Settings, Models, Profiles                  string
+	Runtime                                     Artifact
+	Init                                        Artifact
+	RuntimeLimits                               capsule.Limits
+	Args                                        []string
+	Language                                    string
+	LimitMS                                     int64
 }
 type Artifact struct {
 	Path, SHA256 string
@@ -267,7 +267,7 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		return nil, sessiond.ErrUnsafe
 	}
 	phase = "SESSION"
-	err = runWithLease(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, BrokerConfig: models, Profiles: profiles, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond}, lease)
+	err = runWithLease(ctx, Spec{Vault: pool, ID: r.ID, Runtime: runtime, InitImage: init, Parent: parent, Source: project, Settings: settings, Broker: broker, Catalog: r.Catalog, BrokerConfig: models, Profiles: profiles, Selection: r.Selection, Args: r.Args, Language: r.Language, Stdin: stdin, Stdout: stdout, Stderr: stderr, Limit: time.Duration(r.LimitMS) * time.Millisecond}, lease)
 	if err == nil {
 		err = ctx.Err()
 	}
