@@ -159,3 +159,10 @@ and existing BOMs are preserved. No server command or resource operation runs.
 A profile switch retires implicit delegates; explicit grants survive only with
 valid parents. Pending input blocks switching and failed initialization blocks
 new input. Provider-wide consent covers the configured account and endpoint.
+
+
+For confined LSP indexing, continue `cursor` until `complete`. Discovery precedes
+native analysis; `phase` is `discovering`, `indexing`, then `ready`. `discovered`
+counts inventoried names and `files` processed roots. A fresh catalog canonicalizes
+native batches for persistent artifact reuse; resume still rescans and checks Read
+permissions. No persistent complete catalog or no-rescan guarantee.

@@ -45,8 +45,18 @@ provenance: authorized copies/hard links are still authorized paths, as with rea
 
 ## Incremental semantic catalog and reverse references
 
-`index` scans the authorized source tree in steps of 32 roots and at most two
-native server batches per step. Continue its opaque `cursor` until `complete`.
+`index` first discovers up to 200 authorized names per step. After complete discovery,
+it checks directory revisions, sorts the inventory, then processes 32 roots and at
+most two native server batches per step. Continue its opaque `cursor` until `complete`.
+`phase` reports `discovering`, `indexing` or `ready`; `discovered` counts inventoried
+names and `files` counts processed roots. The discovery inventory is bounded by
+100,000 names and 8 MiB of UTF-8 path bytes plus 32 bytes per entry (accounting,
+not an exact heap bound). Reordered discovery and page boundaries therefore produce
+the same native batches for fresh catalogs with unchanged inputs. Sources are sorted
+before native execution, not just before cache lookup. In-process incremental refresh
+may skip valid roots and uses different contexts; this is not warm/cold semantic
+equivalence. Changes during analysis are still detected at final publication;
+this is no atomic snapshot and such a change can waste the remaining native work.
 The session retains semantic symbols and conservative dependency candidates,
 not source contents. Unchanged TS/Python projections reuse symbols without rereading bytes;
 changed source or resolution-candidate identities re-resolve imports and recompute affected

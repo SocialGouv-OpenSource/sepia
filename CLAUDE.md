@@ -3773,6 +3773,26 @@ The complete wave passed: 3179/3192 unit passes (13 skips),
 resource pressure, timeouts, failed attempts and source/binary integrity. No
 paid-provider test, installation, main advance or push is credited for this increment.
 
+## Deterministic semantic restart batches — 8 December 2026
+
+LSP6 completes authorized discovery before forming canonical native batches. A
+fresh catalog executes the same sorted roots and source order despite reordered
+filesystem enumeration or different discovery page boundaries. Discovery inventory
+is bounded by 100,000 names and 8 MiB of accounted path storage. Directory stamps
+are revalidated before native analysis; final live-source and permission checks
+remain. `phase` and `discovered` distinguish traversal from analysis progress.
+Two source-only Sol review passes found one medium availability issue, reproduced
+and corrected. Persistent full catalog metadata and zero-rescan resume remain open.
+All 21 affected mutations passed; 6,108 mutation anchors are current. The fresh
+immutable runtime passed 14 real native tests and both CLI/GUI scenarios.
+Wave qualification completed across the original controls and isolated replay: 3185/3198 unit passes (13 skips),
+48/48 samples, all 14 full families (1,045,904 candidates,
+511,806 executed, zero violations). The original E2E run had 343/353
+passes, one startup failure and 9 skips. The isolated scenario and its
+complete test file then passed without source changes; all 344 applicable cases
+passed at least once. The intermittent startup cause remains unestablished.
+No paid-provider test, installation, main advance or push is credited for this lot.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

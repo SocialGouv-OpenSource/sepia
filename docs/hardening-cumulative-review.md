@@ -476,3 +476,29 @@ All 116 affected mutations, the final immutable qualification and both complete
 wave-gate stages passed. No test failure/cancellation or full-family violation
 remained. Exact receipts, failed attempts, availability-oriented mutation limits and
 remaining catalog/build-graph limits are recorded in the LSP5 evidence section.
+
+## LSP6 canonical restart batches — Sol review
+
+Jo's explicit Sol replacement for unavailable GLM remains in effect. The reviewer
+first rejected a worker-supplied catalog checkpoint as a source of completeness:
+remount changes live identities, while omitted files and absent import candidates
+cannot be authenticated by hashing the supplied subset. LSP6 therefore remains
+within exact native artifact reuse after fresh authorized discovery.
+
+Implementation pass: zero critical/high, one medium availability finding. Completed
+discovery directories were checked only at final publication. A parent-executed
+red witness observed native work after the directory had changed; the fix validates
+all discovered directory revisions before the first native shard. One bounded
+source-only closure pass found no critical/high or remaining new finding. It
+confirmed the correction and documented final-only detection of changes during
+analysis. The parent then advanced the fixture directory timestamp explicitly to
+avoid a coarse-clock race; product code did not change after closure. Effort and
+token counts were unavailable and are not invented. Review metadata and two journal
+entries are retained; no GLM verdict is credited.
+
+All 21 affected mutations, the fresh immutable runtime (14 real native tests and
+both CLI/GUI scenarios), units and all full families passed. The original E2E had
+one intermittent startup failure; its isolated scenario and complete file passed
+without source changes. The cause remains unestablished; the failed run is retained. Canonical fresh batches do not imply warm/cold in-process equivalence,
+atomic snapshots, persistent catalog metadata or no-rescan resume. R1 remains
+inactive and excluded. No push, main advance or installation.

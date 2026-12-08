@@ -1808,3 +1808,107 @@ metadata revalidation; shared endpoint authority and observable cache timing. No
 new paid-provider test is credited, and R1 stays inactive/excluded. Receipts, source/
 binary/log hashes, mutation map, Sol dispositions and final commit-file hashes are
 collected in `.scratch/hardening/runtime-closure/lsp5-evidence.json`.
+
+## LSP6 deterministic semantic restart batches — 8 December 2026
+
+The red `lsp6-resume-red-v2` witness recreated the same source project with a
+different enumeration/page schedule and observed three unnecessary warm native
+computations. Complete discovery followed by canonical root batches and sorted
+native source inputs removes that dependence. The four-restart unit fixture uses
+real distinct workspace directories and synthetic enumeration boundaries; it is
+not a production filesystem-order benchmark. The native fixture also reverses
+file creation order and checks exact artifact hits through actual language servers.
+
+Discovery advances at most 200 names per call, before native analysis advances
+32 roots and at most two shards. Names are capped at 100,000 and their UTF-8 bytes
+plus 32 bytes per entry at 8 MiB; this is accounting, not an exact heap measurement.
+Tests reject duplicate names, overflow, interrupted discovery, changed permissions
+and stale generations. An old mutation witness now drains the refresh because a
+changed file can belong to a later canonical batch. Cancellation has an explicit
+analysis-page witness, independent of the discovery yield.
+
+Sol reviewed the design, then the implementation and one bounded closure pass,
+without executing code. The implementation review found one medium availability
+issue: a change in a completed directory could waste native work before the final
+refusal. `lsp6-review-red-v1` observed one native query where zero was required.
+The transition now revalidates discovered directory revisions. The first green
+attempt exposed a coarse-clock fixture race; explicit test-directory timestamp
+advancement makes the witness deterministic. Mutation qualification removes the
+check again and requires the witness to fail. Closure found no high/critical issue.
+The final timestamp-only test adjustment followed that source review.
+
+Limits: this persists successful native artifacts, not trusted catalog metadata.
+Resume still discovers and authorizes files, reconstructs resolutions and creates a
+live generation. Canonical fresh catalogs have stable exact batch contexts;
+in-process incremental reuse can skip roots and does not promise warm/cold context
+equivalence. Changes during analysis may still waste work until final validation;
+metadata checks do not create an atomic snapshot. A full host-trusted catalog needs
+an attested complete workspace manifest and a host policy evaluator. No claim of
+complete compiler/package build-graph coverage or Claude Code feature parity.
+
+Qualification is complete across the original controls and isolated E2E replay. Receipts stay in
+`.scratch/hardening/runtime-closure/`; failed attempts are retained. R1 remains
+inactive/excluded, GLM is not retried, and no paid-provider execution, installation,
+main advance or push is credited.
+
+Fresh immutable qualification `lsp6-final-v1` passed in 240.870 s:
+246/247 targeted passes (1 pinned-download fixture skip,
+covered by the full unit gate), all 14 real native tests without skips, and both
+public CLI/resume GUI and strict GUI scenarios without skips. All 750 source
+hashes remained unchanged. Native cache restart checks passed with reverse creation
+order. The synthetic page-order witness separately exercises four discovery schedules.
+
+All 21 affected mutations passed in two serial confined controls; 6,108 unique
+anchors are current. Seven new mutations cover canonical roots, canonical source
+order, discovery count/byte limits, duplicate names, completed-directory freshness
+and discovery-before-analysis. Existing mutation witnesses retain live-source,
+permission/generation and cancellation checks. Failed red/green attempts remain
+in the evidence directory; no failed attempt is counted as a passing qualification.
+
+Wave qualification completed across the original controls and isolated replay: 3185/3198 unit passes (13 skips),
+48/48 samples, all 14 full families (1,045,904 candidates,
+511,806 executed, zero violations). The original E2E run had 343/353
+passes, one startup failure and 9 skips. The isolated scenario and its
+complete test file then passed without source changes; all 344 applicable cases
+passed at least once. The intermittent startup cause remains unestablished.
+Stage 1 `lsp6-wave-gate-v1`: 7,630.909 s; stage 2
+`lsp6-wave-gate-v2`: 5,037.544 s. Types and carrier/desktop Go tests
+passed. Unit duration 283.082 s; samples
+2,494.027 s; serial E2E 1,593.878 s.
+Families recorded 194 initial timeouts, including 12 known tail/rev
+cases that never ended and remain unjudged under the unchanged allowance.
+Native/ordinary-launcher fixture skips are explicit and the dedicated native tests
+have none; no paid-provider execution is credited.
+
+Both stages ran serially under env-i/devbox, private PID/network namespaces,
+read-only host/hidden HOME and 4 GiB/no-swap/512-task/two-CPU outer limits, each
+with a four-hour deadline. All 22 pinned-program decoy journals (20 original and two replay) are empty. All 750
+source hashes stayed unchanged during each gate. Only three final status/evidence
+documents changed afterward; their pre-gate overlay is retained. Ordinary/strict
+binary hashes matched across the stage handoff, failed E2E completion and replay. All owned
+control scopes, including failed attempts, were collected. Outer local memory events by stage:
+max=1710/20116, oom=0/0,
+oom_kill=0/0. These are local scope counters,
+not a claim about host-wide events or intentionally limited child tests.
+
+The original second stage returned status 1 solely because the GUI/CLI catalog
+scenario reported `No API key found` during startup. This symptom had already been
+recorded in the earlier LSP qualification. It is not counted as an original green
+run and is not attributed to load without proof. The first isolated replay attempt
+could not start tests because devbox's daily launcher check tried an offline
+download. Per the continuation plan, `devbox version` was run outside the namespace
+and fetched checksummed 0.23.0; subsequent tests retained the same source manifest,
+binaries, quotas, pinned project environment and confinement.
+
+`lsp6-runtime-replay-v2` passed the exact failing scenario alone in
+11.986 s. `lsp6-runtime-file-v1` then passed the full affected file
+in 62.860 s: 9 tests, 9 passes,
+no failures/cancellations/skips. This checks test ordering without repeating any
+successful unrelated file or full guarantee family. No product/test source was
+changed for either replay. The symptom did not recur; its root cause and elimination
+under load remain unproven. Across the original run and replay, all 344 applicable
+E2E cases passed, with nine original skips retained.
+
+Receipts, source/binary/log hashes, mutation map, Sol dispositions and final commit
+file hashes are collected in `.scratch/hardening/runtime-closure/lsp6-evidence.json`.
+No push, main advance or installation. R1 remains inactive/excluded.

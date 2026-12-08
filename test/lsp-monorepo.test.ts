@@ -33,7 +33,7 @@ it('semantic generation refuses partial refresh, concurrent mutation, stale path
   for(let i=0;i<40;i++)f.write(`${i}.ts`);const first=await f.index.refresh(undefined,()=>true,f.query);assert.equal(first.complete,false);await assert.rejects(f.index.search('',0,()=>true));
   f.write('new.ts');await assert.rejects(f.index.refresh(first.cursor!,()=>true,f.query));
   await refresh(f);f.write('0.ts','export const changed=2;');await assert.rejects(f.index.search('',0,()=>true));await refresh(f);f.write('another.ts');utimesSync(f.root,new Date(),new Date(Date.now()+1000));await assert.rejects(f.index.search('',0,()=>true));
-  await assert.rejects(f.index.refresh(undefined,()=>true,async input=>{f.write(input.query.path,'changed');return f.query(input);}));
+  await assert.rejects(async()=>{let page=await f.index.refresh(undefined,()=>true,async input=>{f.write(input.query.path,'changed');return f.query(input);});while(page.cursor)page=await f.index.refresh(page.cursor,()=>true,async input=>{f.write(input.query.path,'changed');return f.query(input);});});
   f.index.close();await assert.rejects(f.index.refresh(undefined,()=>true,f.query));
  }finally{f.close();}
 });
@@ -68,7 +68,7 @@ it('semantic references resolves the definition then batches reverse candidates'
  }finally{f.close();}
 });
 it('semantic no-op refresh yields to cancellation before publication',async()=>{
- const f=fixture();try{for(let i=0;i<30;i++)f.write(`${i}.ts`);await refresh(f);const abort=new AbortController();setImmediate(()=>abort.abort());await assert.rejects(f.index.refresh(undefined,()=>true,f.query,abort.signal));}finally{f.close();}
+ const f=fixture();try{for(let i=0;i<70;i++)f.write(`${i}.ts`);await refresh(f);const first=await f.index.refresh(undefined,()=>true,f.query);const abort=new AbortController();setImmediate(()=>abort.abort());await assert.rejects(f.index.refresh(first.cursor!,()=>true,f.query,abort.signal));}finally{f.close();}
 });
 
 it('semantic references selected at an imported use include sibling callers',async()=>{
@@ -103,4 +103,90 @@ it('semantic host rename packets require bounded identifiers and position',()=>{
  const sources=[{path:'a.ts',text:'export const answer=1;'}],query={action:'rename',path:'a.ts',line:0,character:14,newName:'renamed'};
  languageInput({query,sources});for(const newName of ['', 'bad name','../x','x'.repeat(129)])assert.throws(()=>languageInput({query:{...query,newName},sources}));
  assert.throws(()=>languageInput({query:{action:'symbols',path:'a.ts',newName:'x'},sources}));
+});
+
+
+it('semantic restart reuses exact native shards despite discovery order and page boundaries',async()=>{
+ const {SemanticCache}=await import('../extensions/lsp/semantic-cache.ts');
+ const {directoryRevision}=await import('../extensions/lsp/source-index.ts');
+ const root=mkdtempSync(join(tmpdir(),'sepia-semantic-resume-'));let computations=0;
+ const cache=new SemanticCache(join(root,'cache'));const names=[...Array.from({length:64},(_,i)=>`file${i}.ts`),'shared.ts'];
+ class EnumeratedSource extends SourceIndex {
+  names:string[];width:number;offset=0;
+  constructor(root:string,names:string[],width:number){super(root);this.names=names;this.width=width;}
+  override async files(...[options,allowed,signal,observe]:Parameters<SourceIndex['files']>){
+   if(signal?.aborted)throw new Error('cancelled');if(!options.cursor)this.offset=0;
+   observe?.(this.root,directoryRevision(this.root,allowed));
+   const files=this.names.slice(this.offset,this.offset+Math.min(this.width,options.limit??200));this.offset+=files.length;
+   return {files,cursor:this.offset<this.names.length?'discovery':null,complete:this.offset===this.names.length,visited:this.offset,omitted:0};
+  }
+  override retainCursor(_cursor:string){}
+ }
+ try{for(let restart=0;restart<4;restart++){
+  const project=join(root,`project${restart}`);mkdirSync(project);
+  const order=restart%2?[...names].reverse():[...names.slice(31),...names.slice(0,31)];
+  for(const name of order)writeFileSync(join(project,name),name==='shared.ts'?'export const shared=1;':"import {shared} from './shared'; export const answer=shared;");
+  const source=new EnumeratedSource(project,order,[17,23,1,200][restart]!),index=new MonorepoIndex(source);const before=computations;
+  const query:LanguageQuery=async input=>{languageInput(input);
+   const saved=await cache.run('d'.repeat(64),input,new AbortController().signal,async()=>{computations++;return {result:input.query.targets!.map(uri=>({uri,symbols:[{name:'answer',kind:13,range:{start:{line:0,character:0},end:{line:0,character:1}}}]}))};});
+   return saved.value;
+  };
+  try{let page=await index.refresh(undefined,()=>true,query);while(page.cursor)page=await index.refresh(page.cursor,()=>true,query);
+   assert.equal(page.files,65);assert.equal((await index.search('',0,()=>true)).total,65);
+   assert.equal((await index.dependents('shared.ts',()=>true)).length,64);
+   if(restart)assert.equal(computations-before,0,'an unchanged remounted project must reuse the same native batches');else assert.ok(computations>0);
+  }finally{index.close();source.close();}
+ }}finally{rmSync(root,{recursive:true,force:true});}
+});
+
+it('semantic discovery finishes before native indexing and detects concurrent tree changes',async()=>{
+ const f=fixture();try{
+  for(let i=0;i<220;i++)f.write(`${i}.ts`);
+  const first=await f.index.refresh(undefined,()=>true,f.query);
+  assert.equal(first.complete,false);assert.equal(f.calls(),0,'no native batches before complete discovery');
+  await assert.rejects(f.index.search('',0,()=>true));f.write('new.ts');
+  await assert.rejects(f.index.refresh(first.cursor!,()=>true,f.query));assert.equal(f.calls(),0);
+ }finally{f.close();}
+});
+
+it('semantic native batch executes the same canonical source order used for persistence',async()=>{
+ const f=fixture();try{f.write('a.ts',"import './z';");f.write('m.ts');f.write('z.ts');
+  await f.index.refresh(undefined,()=>true,async input=>{const paths=input.sources.map(s=>s.path);assert.deepEqual(paths,[...paths].sort());return f.query(input);});
+ }finally{f.close();}
+});
+
+
+it('semantic discovery bounds names and bytes and refuses duplicates before native work',async()=>{
+ for(const kind of ['count','bytes','duplicate']){
+  const f=fixture();let offset=0,steps=0,snapshots=0;
+  f.source.snapshot=()=>{snapshots++;throw new Error('unexpected snapshot');};
+  f.source.files=async()=>{
+   if(++steps>(kind==='bytes'?14:502))throw new Error('unexpected discovery continuation');
+   const files=Array.from({length:200},()=>kind==='duplicate'?'same.ts':`${offset++}${kind==='bytes'?'x'.repeat(4096):''}.ts`);
+   return {files,cursor:kind==='duplicate'?null:'more',complete:kind==='duplicate',visited:offset,omitted:0};
+  };f.source.retainCursor=()=>{};
+  try{await assert.rejects(refresh(f),/SEPIA_LSP_REFUSED/);assert.equal(snapshots,0);assert.equal(f.calls(),0);await assert.rejects(f.index.search('',0,()=>true));}finally{f.close();}
+ }
+});
+
+it('semantic discovery rejects cancellation and changed policy without publishing',async()=>{
+ for(const event of ['cancel','policy','invalidate']){
+  const f=fixture();let policy='one';const index=new MonorepoIndex(f.source,()=>policy),abort=new AbortController();
+  try{
+   for(let i=0;i<220;i++)f.write(`${i}.ts`);
+   const first=await index.refresh(undefined,()=>true,f.query,abort.signal);assert.equal(first.phase,'discovering');assert.equal(first.discovered,200);assert.equal(f.calls(),0);
+   if(event==='cancel')abort.abort();else if(event==='policy')policy='two';else index.invalidate();
+   await assert.rejects(index.refresh(first.cursor!,()=>true,f.query,abort.signal));assert.equal(f.calls(),0);await assert.rejects(index.search('',0,()=>true));
+  }finally{index.close();f.close();}
+ }
+});
+
+
+it('semantic discovery revalidates completed directories before native analysis',async()=>{
+ const f=fixture();try{
+  f.write('visited/a.ts');f.write('later/b.ts');
+  const files=f.source.files.bind(f.source);
+  f.source.files=async(...args)=>{const page=await files(...args);if(page.complete){f.write('visited/new.ts');utimesSync(join(f.root,'visited'),new Date(),new Date(Date.now()+1000));}return page;};
+  await assert.rejects(refresh(f));assert.equal(f.calls(),0,'stale discovery must not start native work');
+ }finally{f.close();}
 });

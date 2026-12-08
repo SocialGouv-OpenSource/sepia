@@ -3276,6 +3276,12 @@ de 512 Kio ; les plus anciens sont évincés. Les entrées corrompues bornées s
 recalculées. Les sources restent autorisées et relues après redémarrage : le cache
 n’accorde jamais une permission.
 
+La découverte de l’index précède l’analyse native : `phase` indique `discovering`,
+`indexing`, puis `ready` ; `discovered` compte les noms et `files` les racines traitées.
+Les lots canoniques permettent à un nouveau catalogue de réutiliser les réponses
+natives persistées malgré un ordre de découverte différent. Les fichiers restent
+redécouverts et soumis aux permissions après une reprise.
+
 `indexed_incoming_calls` et `indexed_outgoing_calls` prennent
 `path`/`line`/`character` ; les pages entrantes découvrent les appelants inverses du
 catalogue sans `include` manuel. Suivez `next` avec `offset` et `generation`.

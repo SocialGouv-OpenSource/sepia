@@ -459,44 +459,114 @@ export const mutations = [
       "test/lsp-edits.test.ts"
     ]
   },
-{
-  "name": "LSP3 session write consent continues",
-  "file": "extensions/lsp/edit-proposals.ts",
-  "find": "this.#alive(signal);this.#policy();\n    const after=",
-  "replace": "this.#alive(signal);if(proposal.policy!==this.#policy())throw fail();\n    const after=",
-  "expect": "LSP application accepts live write grants",
-  "tests": [
-    "test/lsp-edits.test.ts"
-  ]
-},
-{
-  "name": "LSP3 live read reload after edit",
-  "file": "extensions/lsp/edit-proposals.ts",
-  "find": "this.#alive(signal);this.#policy();\n    const after=",
-  "replace": "this.#alive(signal);\n    const after=",
-  "expect": "LSP application accepts live write grants",
-  "tests": [
-    "test/lsp-edits.test.ts"
-  ]
-},
-{
-  "name": "LSP3 cancellation after edit",
-  "file": "extensions/lsp/edit-proposals.ts",
-  "find": "this.#alive(signal);this.#policy();\n    const after=",
-  "replace": "this.#policy();\n    const after=",
-  "expect": "LSP application accepts live write grants",
-  "tests": [
-    "test/lsp-edits.test.ts"
-  ]
-},
-{
-  "name": "LSP3 apply rule address classification",
-  "file": "extensions/permissions/config.ts",
-  "find": "\"stop_agent\", \"lsp_apply\"]);",
-  "replace": "\"stop_agent\"]);",
-  "expect": "is refused when it names a site on a tool whose call has no address",
-  "tests": [
-    "test/dialogs-and-state.test.ts"
-  ]
-}
+  {
+    "name": "LSP3 session write consent continues",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#alive(signal);this.#policy();\n    const after=",
+    "replace": "this.#alive(signal);if(proposal.policy!==this.#policy())throw fail();\n    const after=",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 live read reload after edit",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#alive(signal);this.#policy();\n    const after=",
+    "replace": "this.#alive(signal);\n    const after=",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 cancellation after edit",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#alive(signal);this.#policy();\n    const after=",
+    "replace": "this.#policy();\n    const after=",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "LSP3 apply rule address classification",
+    "file": "extensions/permissions/config.ts",
+    "find": "\"stop_agent\", \"lsp_apply\"]);",
+    "replace": "\"stop_agent\"]);",
+    "expect": "is refused when it names a site on a tool whose call has no address",
+    "tests": [
+      "test/dialogs-and-state.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 canonical roots",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "state.files.sort();",
+    "replace": "state.files.reverse();",
+    "expect": "semantic restart reuses exact",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 canonical source order",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0)",
+    "replace": "sources:[...sources.values()]",
+    "expect": "semantic native batch executes",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 discovery count bound",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "state.files.length>=LIMIT_FILES||",
+    "replace": "false||",
+    "expect": "semantic discovery bounds names",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 discovery byte bound",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "state.discoveryBytes>DISCOVERY_BYTES",
+    "replace": "false",
+    "expect": "semantic discovery bounds names",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 duplicate discovery",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "if(state.files.some((file,i)=>i>0&&file===state.files[i-1]))throw fail();",
+    "replace": "",
+    "expect": "semantic discovery bounds names",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 discovery directory freshness",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "await this.#validate(new Map(),state.directories,allowed,signal,new Map());",
+    "replace": "",
+    "expect": "semantic discovery revalidates",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  },
+  {
+    "name": "LSP6 discovery before native",
+    "file": "extensions/lsp/monorepo-index.ts",
+    "find": "if(!state.scanComplete)return progress();",
+    "replace": "if(false)return progress();",
+    "expect": "semantic discovery finishes",
+    "tests": [
+      "test/lsp-monorepo.test.ts"
+    ]
+  }
 ];

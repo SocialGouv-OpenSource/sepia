@@ -76,7 +76,7 @@ it('LSP persistent monorepo shards survive a fresh catalog and confirm paginated
  try{
   for(let restart=0;restart<2;restart++){
    const project=join(root,'project'+restart);mkdirSync(project);writeFileSync(join(project,'core.ts'),'export function leaf(){return 1;}\n');
-   for(let i=0;i<35;i++)writeFileSync(join(project,`caller${i}.ts`),`import {leaf} from './core'; export function root${i}(){return leaf();}\n`);
+   for(const i of Array.from({length:35},(_,i)=>restart?34-i:i))writeFileSync(join(project,`caller${i}.ts`),`import {leaf} from './core'; export function root${i}(){return leaf();}\n`);
    const source=new SourceIndex(project),catalog=new MonorepoIndex(source),graph=new CallGraph(source,catalog),run=languageService({program,cgroup},{cache:new SemanticCache(join(root,'cache')),namespace});
    const statuses:string[]=[];const query=async(input:any,signal?:AbortSignal)=>{const value=await run(input,signal??AbortSignal.timeout(30000)) as any;statuses.push(value.cache);return value;};
    try{

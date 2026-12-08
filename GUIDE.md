@@ -3420,6 +3420,11 @@ and 64 MiB globally (plus one 512 KiB staging file); oldest artifacts are evicte
 Corrupt bounded entries are recomputed. Source files are still authorized and
 read again after restart; saved metadata never grants access.
 
+Index discovery completes before native analysis: `phase` shows `discovering`,
+`indexing`, then `ready`; `discovered` counts names and `files` processed roots.
+Canonical batches let a fresh catalog reuse persistent native answers when discovery
+order changes. Files are still discovered and authorized again after resume.
+
 `indexed_incoming_calls` and `indexed_outgoing_calls` take
 `path`/`line`/`character`; incoming pages discover reverse callers from the full
 catalog without manual `include`. Follow `next` with `offset` and `generation`.

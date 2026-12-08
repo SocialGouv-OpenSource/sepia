@@ -6,10 +6,10 @@ import {randomUUID} from 'node:crypto';
 import {SourceIndex,sourceRevision,directoryRevision,candidateRevision,type Policy} from './source-index.ts';
 import type {LanguageInput} from '../../supervisor/language-service.ts';
 const fail=()=>new Error('SEPIA_LSP_REFUSED');
-const LIMIT_FILES=100000,LIMIT_BYTES=64<<20;
+const LIMIT_FILES=100000,LIMIT_BYTES=64<<20,DISCOVERY_BYTES=8<<20;
 type SymbolRecord={name:string;kind:number;uri:string;range:unknown;container?:string};
 type Entry={resolutions:Map<string,string>;versions:Map<string,string>;directories:Map<string,string>;dependencies:string[];symbols:SymbolRecord[];bytes:number};
-type Refresh={id:string;cursor?:string;records:Map<string,Entry>;directories:Map<string,string>;bytes:number;reused:number;indexed:number;queue:string[];scanComplete:boolean;policy:string};
+type Refresh={id:string;cursor?:string;records:Map<string,Entry>;directories:Map<string,string>;bytes:number;reused:number;indexed:number;queue:string[];files:string[];offset:number;discoveryBytes:number;scanComplete:boolean;policy:string};
 export type LanguageQuery=(input:LanguageInput,signal?:AbortSignal)=>Promise<any>;
 function symbols(value:any,uri:string,parent?:string,depth=0):SymbolRecord[]{
  if(depth>32||!Array.isArray(value))throw fail();const result:SymbolRecord[]=[];
@@ -43,25 +43,43 @@ export class MonorepoIndex {
   await this.#validate(this.#versions,this.#directories,allowed,signal);
   if(this.#refresh||!this.#ready||generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();
  }
- /** One resumable page does at most 32 source roots. An interrupted or inconsistent
-  * generation is never published. Each step runs at most two bounded server shards;
+ /** Discover at most 200 names per step, then process 32 canonical source roots
+  * and at most two native shards per step. Only a complete, current generation
+  * publishes. The bounded discovery inventory survives between steps in memory;
   * active scans renew their lease, while idle expired scans cannot be revived. */
  async refresh(cursor:string|undefined,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
   this.#alive(signal);if(this.#busy)throw fail();this.#busy=true;
   try{
    if(cursor){if(this.#refresh?.id!==cursor)throw fail();}
-   else this.#refresh={id:randomUUID(),records:new Map(),directories:new Map(),bytes:0,reused:0,indexed:0,queue:[],scanComplete:false,policy:this.#policyVersion()};
+   else this.#refresh={id:randomUUID(),records:new Map(),directories:new Map(),bytes:0,reused:0,indexed:0,queue:[],files:[],offset:0,discoveryBytes:0,scanComplete:false,policy:this.#policyVersion()};
    const state=this.#refresh!;if(state.policy!==this.#policyVersion())throw fail();
-   if(state.cursor)this.#source.retainCursor(state.cursor);
-   const page=state.queue.length?{files:state.queue,cursor:state.cursor,complete:state.scanComplete}:await this.#source.files(state.cursor?{cursor:state.cursor,limit:32}:{limit:32},allowed,signal,(path,stamp)=>{
-    const old=state.directories.get(path);if(old!==undefined&&old!==stamp||state.directories.size>=LIMIT_FILES&&!state.directories.has(path))throw fail();state.directories.set(path,stamp);
-   });
+   const progress=(complete=false)=>({cursor:complete?null:state.id,complete,files:state.records.size,discovered:state.files.length,phase:complete?'ready':state.scanComplete?'indexing':'discovering',indexed:state.indexed,reused:state.reused,bytes:state.bytes,generation:this.#generation,coverage:'authorized source files; local literal dependencies; executable configuration and external packages excluded'});
+   if(!state.scanComplete){
+    if(state.cursor)this.#source.retainCursor(state.cursor);
+    const found=await this.#source.files(state.cursor?{cursor:state.cursor,limit:200}:{limit:200},allowed,signal,(path,stamp)=>{
+     const old=state.directories.get(path);if(old!==undefined&&old!==stamp||state.directories.size>=LIMIT_FILES&&!state.directories.has(path))throw fail();state.directories.set(path,stamp);
+    });
+    this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
+    for(const file of found.files){
+     state.discoveryBytes+=Buffer.byteLength(file)+32;
+     if(state.files.length>=LIMIT_FILES||state.discoveryBytes>DISCOVERY_BYTES)throw fail();state.files.push(file);
+    }
+    state.cursor=found.cursor??undefined;state.scanComplete=found.complete;
+    if(!state.scanComplete)return progress();
+    // Discovery boundaries and filesystem enumeration order must not select the
+    // native context. Execute exactly the canonical batch whose answer is cached.
+    await new Promise<void>(r=>setImmediate(r));this.#alive(signal);
+    await this.#validate(new Map(),state.directories,allowed,signal,new Map());
+    if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
+    state.files.sort();if(state.files.some((file,i)=>i>0&&file===state.files[i-1]))throw fail();
+   }
    if(state.policy!==this.#policyVersion())throw fail();
-   state.queue=[];state.cursor=page.cursor??undefined;state.scanComplete=page.complete;
+   const files=state.queue.length?state.queue:state.files.slice(state.offset,state.offset+32);
+   if(!state.queue.length)state.offset+=files.length;state.queue=[];
    const pending:Array<{file:string;snapshot:ReturnType<SourceIndex['snapshot']>}>=[];
    const save=(file:string,entry:Entry)=>{const bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],resolutions:[...entry.resolutions],dependencies:entry.dependencies,symbols:entry.symbols}))+256;if(state.records.has(file)||state.records.size>=LIMIT_FILES||state.bytes+bytes>LIMIT_BYTES)throw fail();state.records.set(file,{...entry,bytes});state.bytes+=bytes;};
    let visited=0;
-   for(const file of page.files){
+   for(const file of files){
     if(++visited%8===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion())throw fail();}if(this.#refresh!==state)throw fail();
     const old=this.#records.get(file);
     if(old&&state.policy===this.#policy&&this.#current(old,allowed)){save(file,old);state.reused++;continue;}
@@ -82,7 +100,7 @@ export class MonorepoIndex {
      for(const source of next.snapshot.sources){const old=sources.get(source.path);if(old&&old.text!==source.text)throw fail();sources.set(source.path,source);}bytes+=more;group.push(next);pending.splice(i,1);
     }
     const snapshot=first.snapshot;
-    const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()],...(snapshot.module?{module:snapshot.module}:{})},signal);
+    const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0),...(snapshot.module?{module:snapshot.module}:{})},signal);
     this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion()||!Array.isArray(answer?.result))throw fail();
     for(const item of group){
      item.snapshot.verify(allowed);const found=answer.result.find((v:any)=>v.uri===item.snapshot.path);if(!found)throw fail();
@@ -92,8 +110,8 @@ export class MonorepoIndex {
      entry.bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],dependencies,symbols:records}))+256;save(item.file,entry);state.indexed++;
     }
    }
-   state.queue=pending.map(v=>v.file);if(state.cursor)this.#source.retainCursor(state.cursor);
-   const complete=state.scanComplete&&state.queue.length===0;
+   state.queue=pending.map(v=>v.file);
+   const complete=state.offset===state.files.length&&state.queue.length===0;
    if(state.policy!==this.#policyVersion())throw fail();
    if(complete){
     const versions=new Map<string,string>(),directories=new Map(state.directories),resolutions=new Map<string,string>();let examined=0;
@@ -104,7 +122,7 @@ export class MonorepoIndex {
     for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}
     this.#policy=state.policy;this.#refresh=undefined;this.#ready=true;this.#generation++;
    }
-   return {cursor:complete?null:state.id,complete,files:state.records.size,indexed:state.indexed,reused:state.reused,bytes:state.bytes,generation:this.#generation,coverage:'authorized source files; local literal dependencies; executable configuration and external packages excluded'};
+   return progress(complete);
   }catch(error){this.#refresh=undefined;throw error;}finally{this.#busy=false;}
  }
  /** Assert the selected graph root belongs to this complete live generation. */
