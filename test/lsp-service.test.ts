@@ -66,3 +66,34 @@ for(const language of ['typescript','python','go'] as const)it(`LSP real ${langu
   assert.ok(calls.some((c:any)=>c.fromRanges.length>0),'call site missing');assert.doesNotMatch(JSON.stringify(value.result),/"data":/);
  }
 });
+
+
+it('LSP persistent monorepo shards survive a fresh catalog and confirm paginated callers',{timeout:180000},async t=>{
+ const program=process.env.SEPIA_TEST_LSP_CONTROLLER,cgroup=process.env.SEPIA_TEST_CGROUP;if(!program||!cgroup){t.skip('requires immutable native LSP fixture and delegated cgroup');return;}
+ const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const {SemanticCache}=await import('../extensions/lsp/semantic-cache.ts');const {SourceIndex}=await import('../extensions/lsp/source-index.ts');const {MonorepoIndex}=await import('../extensions/lsp/monorepo-index.ts');const {CallGraph}=await import('../extensions/lsp/call-graph.ts');
+ const root=mkdtempSync(join(tmpdir(),'sepia-native-persistent-'));const namespace='c'.repeat(64);
+ try{
+  for(let restart=0;restart<2;restart++){
+   const project=join(root,'project'+restart);mkdirSync(project);writeFileSync(join(project,'core.ts'),'export function leaf(){return 1;}\n');
+   for(let i=0;i<35;i++)writeFileSync(join(project,`caller${i}.ts`),`import {leaf} from './core'; export function root${i}(){return leaf();}\n`);
+   const source=new SourceIndex(project),catalog=new MonorepoIndex(source),graph=new CallGraph(source,catalog),run=languageService({program,cgroup},{cache:new SemanticCache(join(root,'cache')),namespace});
+   const statuses:string[]=[];const query=async(input:any,signal?:AbortSignal)=>{const value=await run(input,signal??AbortSignal.timeout(30000)) as any;statuses.push(value.cache);return value;};
+   try{
+    let page=await catalog.refresh(undefined,()=>true,query);while(page.cursor)page=await catalog.refresh(page.cursor,()=>true,query);assert.equal(page.files,36);if(restart)assert.ok(statuses.every(v=>v==='hit'));
+    const callers=new Set<string>();let offset=0;
+    for(;;){const value=await graph.neighbors('incoming_calls','core.ts',0,18,offset,()=>true,query,undefined,page.generation);if(restart)assert.ok(statuses.every(v=>v==='hit'));for(const entry of value.items)for(const call of entry.calls)callers.add(call.from.uri);if(value.next===null)break;offset=value.next;}
+    assert.equal(callers.size,35);assert.ok(callers.has('caller34.ts'));
+    await assert.rejects(graph.neighbors('incoming_calls','core.ts',0,18,0,p=>!p.endsWith('caller34.ts'),query));
+   }finally{catalog.close();source.close();}
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP native results survive cache read and post-compute write failures',{timeout:15000},async t=>{
+ const program=process.env.SEPIA_TEST_LSP_CONTROLLER,cgroup=process.env.SEPIA_TEST_CGROUP;if(!program||!cgroup){t.skip('requires immutable native LSP fixture and delegated cgroup');return;}
+ const input={query:{action:'symbols',path:'a.ts'},sources:[{path:'a.ts',text:'export const answer=1;'}]};
+ for(const after of [false,true]){let computes=0;const cache={run:async(_namespace:any,_input:any,_signal:any,compute:any)=>{if(after){computes++;await compute();}throw Object.assign(new Error('cache storage unavailable'),{code:'ENOSPC'});}};
+  const run=languageService({program,cgroup},{cache:cache as any,namespace:'f'.repeat(64)});const result=await run(input,AbortSignal.timeout(5000)) as any;assert.equal(result.cache,'bypassed');assert.match(JSON.stringify(result.result),/answer/);assert.equal(computes,after?1:0);
+ }
+});

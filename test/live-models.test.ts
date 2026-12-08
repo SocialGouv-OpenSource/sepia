@@ -8,7 +8,7 @@ import { ProductModels } from "../supervisor/product-models.ts";
 import { LiveModels, CONTROL_MODEL } from "../supervisor/live-models.ts";
 import {setGrantActive,listGrants} from "../extensions/shared/agent-grants.ts";
 const model={provider:"fixture",id:"one",name:"One",api:"openai-completions" as const,baseUrl:"https://synthetic.invalid/v1",reasoning:false,input:["text" as const],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
-async function fixture(language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>){
+async function fixture(language?: (request:unknown,signal:AbortSignal,authority?:{key:string;valid:()=>boolean})=>Promise<unknown>){
  const agent=mkdtempSync(join(tmpdir(),'sepia-live-')),project=join(agent,'project'),file=join(agent,'one.jsonl');mkdirSync(join(agent,'sepia'));
  writeFileSync(join(agent,'auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC'}}));
  writeFileSync(join(agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['one','two','three'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
@@ -143,5 +143,33 @@ it('strict profile commit retires implicit delegates and retains independently g
   await f.live.change({profile:null,overrides:{model:'fixture/three'}},async()=>{});
   assert.equal(f.live.resolve('lease:'+implicit.lease.id+':fixture/one'),undefined);
   await f.invoke('lease:'+explicit.lease.id+':fixture/two');
+ }finally{f.live.revoke();}
+});
+
+it('strict language cache authority separates sessions, profiles and delegates but survives resume',async()=>{
+ const keys:string[]=[];const handler=async(_request:unknown,_signal:AbortSignal,authority?:{key:string;valid:()=>boolean})=>{assert.ok(authority);assert.equal(authority.valid(),true);keys.push(authority.key);return {};};
+ const f=await fixture(handler);try{
+  await f.control('language',{request:{}});const first=keys.at(-1);
+  const child=await f.control('prepare',{request:{model:'fixture/one'}});await f.control('language',{request:{}},child.lease.id);assert.notEqual(keys.at(-1),first);
+  const reopenedPolicy=await f.product.prepare(f.project,f.file),reopened=new LiveModels(f.product,reopenedPolicy,handler);try{
+   const op=reopened.resolve(CONTROL_MODEL)!({model:CONTROL_MODEL,maxTokens:1,messages:[{action:'language',parent:null,request:{}}]},AbortSignal.timeout(1000));for await(const _ of op.events){}await op.settled;assert.equal(keys.at(-1),first);
+  }finally{reopened.revoke();}
+  await f.live.change({profile:null,overrides:{model:'fixture/two'}},async()=>{});await f.control('language',{request:{}});assert.notEqual(keys.at(-1),first);
+  const other=await f.product.prepare(f.project,join(f.agent,'other.jsonl')),live=new LiveModels(f.product,other,handler);try{
+   const op=live.resolve(CONTROL_MODEL)!({model:CONTROL_MODEL,maxTokens:1,messages:[{action:'language',parent:null,request:{}}]},AbortSignal.timeout(1000));for await(const _ of op.events){}await op.settled;assert.notEqual(keys.at(-1),first);
+  }finally{live.revoke();}
+ }finally{f.live.revoke();}
+});
+it('strict language release aborts owned pending work without waiting for the poll',async()=>{
+ let stopped=0;const f=await fixture(async(_request,signal)=>new Promise((_yes,no)=>signal.addEventListener('abort',()=>{stopped++;no(new Error('cancelled'));},{once:true})));
+ try{const child=await f.control('prepare',{request:{model:'fixture/one'}});const pending=f.control('language',{request:{}},child.lease.id),rejected=assert.rejects(pending,/cancelled/);
+  await new Promise(resolve=>setImmediate(resolve));await f.control('release',{id:child.lease.id});assert.equal(stopped,1,'language work remained live after release');await rejected;
+ }finally{f.live.revoke();}
+});
+
+it('strict language responses do not disclose persistent cache history on the shared worker endpoint',async()=>{
+ const f=await fixture(async()=>({result:{items:[]},cache:'hit',scope:{files:['a.ts']}}));try{
+  const root=await f.control('language',{request:{}});assert.equal(Object.hasOwn(root,'cache'),false);assert.deepEqual(root.result,{items:[]});
+  const child=await f.control('prepare',{request:{model:'fixture/one'}});const delegated=await f.control('language',{request:{}},child.lease.id);assert.equal(Object.hasOwn(delegated,'cache'),false);
  }finally{f.live.revoke();}
 });

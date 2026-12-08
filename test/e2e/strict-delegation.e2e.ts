@@ -58,6 +58,15 @@ it('strict public GUI switches profile and delegates nested agents through host 
    else if(step===13){assert.ok(value.actions.length>0);tool={name:'lsp_apply',arguments:{proposal:value.actions[0].proposal}};}
    else if(step===14){assert.equal(value.complete,true);tool={name:'read',arguments:{path:'backend/fix.go'}};}
    else{assert.doesNotMatch(rawText,/fmt/);assert.match(rawText,/var Fix = 1/);text='strict semantic edits result';}
+  }else if(phase==='graph'&&body.model==='alternate'){
+   const step=++teamStep,last=[...body.messages].reverse().find((m:any)=>m.role==='tool')?.content;
+   const rawText=typeof last==='string'?last:Array.isArray(last)?last.map((c:any)=>c.text??'').join(''):'';let value:any;try{value=JSON.parse(rawText);}catch{value={};}
+   if(step===1)tool={name:'lsp',arguments:{action:'index'}};
+   else if(step===2){if(!value.complete){teamStep--;tool={name:'lsp',arguments:{action:'index',cursor:value.cursor}};}else{assert.equal(value.files,9);assert.equal(Object.hasOwn(value,'persisted'),false);tool={name:'lsp',arguments:{action:'indexed_incoming_calls',path:'value.ts',line:2,character:18}};}}
+   else if(step===3){assert.match(rawText,/root/);assert.match(rawText,/use.ts/);assert.equal(Object.hasOwn(value,'cache'),false);tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"indexed_outgoing_calls",path:"value.ts",line:2,character:18})'}};}
+   else if(step===4){assert.match(rawText,/leaf/);tool={name:'lsp',arguments:{action:'call_graph'}};}
+   else if(step===5){assert.ok(value.total>0);assert.ok(Array.isArray(value.items));tool={name:'lsp',arguments:{action:'indexed_incoming_calls',path:'secret.ts',line:0,character:14}};}
+   else{assert.match(rawText,/could not complete/);assert.doesNotMatch(rawText,/SYNTHETIC_LSP_DENIED/);text='strict persistent graph result';}
   }else if(phase==='hierarchy'&&body.model==='alternate'){
    const step=++teamStep,last=JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content);
    if(step===1)tool={name:'codemode',arguments:{code:'return await tools.lsp({action:"outgoing_calls",path:"value.ts",line:2,character:18})'}};
@@ -173,6 +182,15 @@ it('strict public GUI switches profile and delegates nested agents through host 
  phase='language';teamStep=0;await send('strict LSP navigation');await idle('strict LSP root result');
  assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
  phase='hierarchy';teamStep=0;await send('strict LSP call hierarchy');await idle('strict call hierarchy result');
+ phase='graph';teamStep=0;await send('strict monorepo graph');await idle('strict persistent graph result');
+ const cacheFolder=join(data,'agent/sepia/semantic-index-v1');const coldArtifacts=readdirSync(cacheFolder).filter(n=>n.endsWith('.json')).sort();assert.ok(coldArtifacts.length>0,'public launcher did not persist semantic artifacts');
+ const cacheHashes=Object.fromEntries(coldArtifacts.map(n=>[n,createHash('sha256').update(readFileSync(join(cacheFolder,n))).digest('hex')]));
+ assert.equal((await post('end',{thread})).status,200);
+ const graphSessions=(await post('sessions',{})).body.groups.flatMap((g:any)=>g.sessions);
+ const graphOpened=await post('open',{handle:graphSessions[0].handle});assert.equal(graphOpened.status,201);thread=graphOpened.body.id;
+ phase='graph';teamStep=0;await send('resume persistent monorepo graph');await idle('strict persistent graph result');
+ assert.deepEqual(readdirSync(cacheFolder).filter(n=>n.endsWith('.json')).sort(),coldArtifacts,'same resumed graph changed cache scope');for(const n of coldArtifacts)assert.equal(createHash('sha256').update(readFileSync(join(cacheFolder,n))).digest('hex'),cacheHashes[n]);
+
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
  const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
  const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0;

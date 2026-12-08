@@ -1,3 +1,4 @@
+import {SemanticCache} from '../extensions/lsp/semantic-cache.ts';
 import { languageService } from "./language-service.ts";
 /** Fixed entry of the authenticated native bootstrap, never the legacy GUI or pi
  * launcher. The private deployment selects projects and one stored API credential;
@@ -59,6 +60,7 @@ export async function publicStart(packet:any):Promise<void>{
  }
  const sessions=new ProductModels({agent:join(packet.Data,"agent"),fallback:c.provider.model,credential:c.provider.credential,native:{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}});
  try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
+ const semanticCache=new SemanticCache(join(packet.Data,'agent','sepia','semantic-index-v1'));
  const resources:Array<{close:()=>Promise<void>}> = [];
  const authorities:SessionAuthority[]=[];
  const abort=new AbortController();const stop=()=>abort.abort();process.once("SIGTERM",stop);process.once("SIGINT",stop);
@@ -85,7 +87,7 @@ export async function publicStart(packet:any):Promise<void>{
     if(current)throw new SessionFailure("BUSY");
     const prepared=ready; ready=undefined;
     if(!prepared||prepared.file!==context.session){prepared?.policy.revoke();return refused();}
-    const policy=prepared.policy;const session=new LiveModels(sessions,policy,languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}));
+    const policy=prepared.policy;const session=new LiveModels(sessions,policy,languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup},{cache:semanticCache,namespace:createHash('sha256').update(JSON.stringify([project.path,packet.Runtime.Digest])).digest('hex')}));
     try{
      const models=modelLease({models:policy.models,resolveModel:session.resolve,maxConnections:10000,maxActive:16,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:1_000_000,requestMs:120_000,leaseMs:3_600_000});
      const owned={attach:models.attach,revoke:()=>{session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};

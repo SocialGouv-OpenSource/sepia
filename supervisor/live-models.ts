@@ -1,3 +1,4 @@
+import type {CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 /** Session-local host control. Workers can request capabilities, never approve
  * them or nominate private authority. The GUI supplies the consent callback. */
 import type { Selection } from "../extensions/shared/session-profile.ts";
@@ -15,8 +16,9 @@ export class LiveModels {
  #product:ProductModels; #policy:Policy; #candidate?:Policy; #revoked=false; #changing=false;
  #delegates=new Map<string,Delegate>(); #parents=new Map<string,string|null>(); #issued=0; #pending=0; #active=0;
  #abort=new AbortController(); #consent?:Consent; #consents=new Map<string,Promise<"session"|"project"|undefined>>();
- #language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>;
- constructor(product:ProductModels,policy:Policy,language?: (request:unknown,signal:AbortSignal)=>Promise<unknown>){this.#product=product;this.#policy=policy;this.#language=language;}
+ #languageWork=new Set<{parent:unknown;cancel:AbortController}>();
+ #language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>;
+ constructor(product:ProductModels,policy:Policy,language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>){this.#product=product;this.#policy=policy;this.#language=language;}
  get closed(){return this.#revoked;}
  get configuration(){return this.#policy.configuration;}
  consent(fn:Consent){if(this.#revoked)return refused();this.#consent=fn;}
@@ -30,15 +32,22 @@ export class LiveModels {
  #release(id:string):void {
   // Reclaim the whole owned subtree, including already-invalid descendants.
   for(const [child,parent] of this.#parents)if(parent===id)this.#release(child);
+  for(const work of this.#languageWork)if(work.parent===id)work.cancel.abort();
   this.#delegates.get(id)?.policy.revoke();this.#delegates.delete(id);this.#parents.delete(id);
  }
  async #control(input:unknown,signal:AbortSignal):Promise<unknown>{
   if(!object(input)||Object.keys(input).some(k=>!['action','parent','request','id'].includes(k))||!this.#valid(input.parent))return refused();
   if(input.action==='language'){
    if(!this.#language||this.#changing||this.#active>=4||signal.aborted)return refused();
-   this.#active++;const cancel=new AbortController();const timer=setInterval(()=>{if(!this.#valid(input.parent))cancel.abort();},100);timer.unref();
-   try{return await this.#language(input.request,AbortSignal.any([signal,cancel.signal]));}
-   finally{clearInterval(timer);this.#active--;}
+   this.#active++;const cancel=new AbortController(),owner=this.#policy,work={parent:input.parent,cancel};this.#languageWork.add(work);
+   const valid=()=>!this.#changing&&owner===this.#policy&&this.#valid(input.parent);
+   const authority={key:JSON.stringify(input.parent===null?['root',owner.identity,owner.selection]:['delegate',owner.identity,input.parent]),valid};
+   const timer=setInterval(()=>{if(!valid())cancel.abort();},100);timer.unref();
+   try{const answer=await this.#language(input.request,AbortSignal.any([signal,cancel.signal]),authority);if(signal.aborted||cancel.signal.aborted||!valid())return refused();
+    // Shared worker sockets are one OS authority. Do not expose cache-history
+    // status through a logical parent selector that raw callers can supply.
+    if(object(answer)){const visible={...answer};delete visible.cache;return visible;}return answer;}
+   finally{clearInterval(timer);this.#languageWork.delete(work);this.#active--;}
   }
   if(input.action==='bootstrap')return this.#bootstrap(input.parent);
   if(input.action==='valid')return {valid:this.#valid(input.id)};

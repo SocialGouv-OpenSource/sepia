@@ -3748,6 +3748,31 @@ The dated evidence retains timeouts, resource pressure, failed packaging/test
 attempts, the equivalent mutation disposition and source/binary integrity receipts.
 No paid-provider test, installation, main advance or push is credited for this increment.
 
+## Persistent semantic artifacts and monorepo call graph — 8 December 2026
+
+The strict LSP tool adds `indexed_incoming_calls`, `indexed_outgoing_calls` and
+`call_graph`. Native successful artifacts persist in a private host cache, keyed
+by exact projections, runtime/project and host session/profile/delegate authority.
+Catalog metadata is reconstructed after resume; no persistent full build-graph or
+zero-rescan claim. Read policy, generation, native admission and cleanup still apply.
+Cache storage failure falls back to one computation, never retries a native failure,
+and preserves an already computed result. Workers receive no cache-hit history.
+The shared worker endpoint is one OS authority; the logical parent field is not
+transport authentication. See `docs/confined-lsp.md` for precise boundaries.
+
+Two source-only Sol review passes replaced GLM at Jo's explicit request after
+HTTP 401. Neither found a substantiated high/critical issue; medium/low findings
+were reproduced, corrected or bounded explicitly. The final cache-status removal
+was tested by the author after the closure review. All 116 affected mutations pass,
+with 6,101 unique anchors. The fresh immutable runtime passed all 14 native tests
+and both public/strict GUI scenarios, including artifact stability across resume.
+The complete wave passed: 3179/3192 unit passes (13 skips),
+48/48 samples, all 14 full families (1,045,904 candidates,
+511,806 executed, zero violations), and 344/353 E2E passes
+(9 skips, zero failures/cancellations). Detailed dated evidence records
+resource pressure, timeouts, failed attempts and source/binary integrity. No
+paid-provider test, installation, main advance or push is credited for this increment.
+
 ## Working on it
 
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the

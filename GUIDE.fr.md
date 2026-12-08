@@ -3264,6 +3264,28 @@ vrais serveurs. Les pages suivantes demandent `offset` et `generation`. Le péri
 suit les imports locaux littéraux, pas les réglages arbitraires de paquets/alias.
 L’index reste en mémoire de session, borné à 100 000 fichiers/64 Mio de métadonnées sérialisées.
 
+`index` reconstitue le catalogue autorisé après redémarrage à partir de fragments
+sémantiques natifs persistants. `reused` compte les fichiers réutilisés en mémoire
+de session ; l’historique des accès au cache disque n’est pas exposé aux agents. Le contenu exact des
+sources, le projet et le runtime immuable identifient chaque fragment. Les sessions,
+profils et délégataires ont des espaces de cache distincts attestés par l’hôte ;
+reprendre la même session et le même profil réutilise ses fragments. Une panne du
+cache laisse fonctionner le LSP natif sans répéter une requête déjà calculée. Le stockage
+hôte est limité globalement à 8 192 fragments et 64 Mio, plus un fichier temporaire
+de 512 Kio ; les plus anciens sont évincés. Les entrées corrompues bornées sont
+recalculées. Les sources restent autorisées et relues après redémarrage : le cache
+n’accorde jamais une permission.
+
+`indexed_incoming_calls` et `indexed_outgoing_calls` prennent
+`path`/`line`/`character` ; les pages entrantes découvrent les appelants inverses du
+catalogue sans `include` manuel. Suivez `next` avec `offset` et `generation`.
+`call_graph` parcourt les déclarations potentiellement appelables du catalogue,
+avec au plus un symbole résolu par page. `items` contient les appels sortants et
+leurs positions ; une page vide peut encore avoir un `next`. Dédupliquez les arcs
+répétés entre pages. Le catalogue doit être complet, inchangé et toujours autorisé.
+La couverture suit les dépendances locales littérales, sans paquets externes ni
+alias compilateur ; une projection individuelle trop grande reste refusée.
+
 `incoming_calls` et `outgoing_calls` prennent un chemin et une position UTF-16 à
 partir de zéro. Ils renvoient les fonctions sélectionnées, les appelants/appelés
 et les emplacements exacts des appels. `include` ajoute les fichiers appelants

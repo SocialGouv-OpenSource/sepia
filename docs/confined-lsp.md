@@ -75,6 +75,53 @@ sibling callers. Continue with `offset`/`generation`; deduplicate locations acro
 pages. Oversized dependency closures refuse; aliases, dynamic imports, external
 packages and cross-module workspace configuration remain outside coverage.
 
+## Persistent semantic artifacts and monorepo graph
+
+`index` reconstructs the live authorized catalog after restart using persistent
+native semantic artifacts. `reused` counts roots reused from session memory;
+disk-cache hit history is not exposed to workers. Source bytes, project identity and the
+immutable runtime identify each artifact. Host-selected session/profile and
+delegate identities partition normal cache reuse. A resumed root session keeps its
+namespace; new sessions/profiles and newly issued delegate leases do not share
+cache hits. Host validity is checked before reading/publishing an artifact. The host keeps at most 8,192 artifacts
+and 64 MiB globally (plus one 512 KiB staging file); oldest artifacts are evicted.
+Corrupt bounded entries are recomputed. Source files are still authorized and
+read again after restart; saved metadata never grants access.
+
+`indexed_incoming_calls` and `indexed_outgoing_calls` take
+`path`/`line`/`character`; incoming pages discover reverse callers from the full
+catalog without manual `include`. Follow `next` with `offset` and `generation`.
+`call_graph` walks the catalog's callable declaration candidates, resolving at
+most one symbol per page. Its `items` contain outgoing adjacency and call-site
+ranges; an empty page may still have `next`. Deduplicate repeated edges across
+pages. All pages require a complete, unchanged index and current read permission.
+Coverage follows local literal dependencies, not external packages or compiler
+aliases; oversized individual projections still refuse.
+
+The persisted objects are successful native answers, not worker-controlled catalog
+snapshots. The private host cache is absent from worker mounts; the broker exposes
+no cache path, key, read or write operation. Complete validated projections select
+artifacts, so a changed permission scope cannot reuse a wider answer. Live catalog
+metadata remains in session memory and is reconstructed on restart. Failed native
+cleanup, revocation and cancellation cannot publish a new cached answer. Edit
+proposals and server continuation state are never persisted. Storage failures
+bypass caching without discarding or repeating a completed native answer; native
+errors and cancellation still refuse. Cache hits inspect only the selected entry;
+a bounded directory inventory runs only on writes. Graph symbol order and counts
+are prepared once per generation. Live catalog metadata validation remains
+O(catalog size) per operation; this is not a constant-time whole-graph guarantee.
+
+Go values/constants are omitted from automatic declaration traversal: gopls only
+prepares function/method declarations. No server error is converted to an empty
+call graph. TypeScript/Python callable-value candidates remain included.
+
+Workers sharing the root broker socket share one OS authority: the logical
+`parent` field is not a transport-authenticated process identity. Namespace
+partitioning is therefore not claimed as isolation against a raw peer on that
+same endpoint. The broker strips cache-history status from all worker replies;
+cache timing within that shared authority is not hidden. Source and permission
+revalidation still applies to every tool operation.
+
 ## Call hierarchy
 
 `incoming_calls` and `outgoing_calls` select a symbol by path and UTF-16 position.
@@ -187,8 +234,8 @@ Claw's registry and operation vocabulary in Iterion informed this design
 Its inspected dispatch path can return a placeholder after transport failure;
 Sepia requires the actual protocol answer. Iterion was read only.
 
-Still open: persistent indexing, complete build graphs and package dependency
-resolution, additional language servers, catalog-wide call hierarchies, atomic multi-file
+Still open: persistent catalog metadata without a rescan, complete build graphs and
+package dependency resolution, additional language servers, atomic multi-file
 editing and additional server code actions. Existing subagents, messages, codemode
 and ultracode can use the strict broker route; write operations retain their
 ordinary mode and permission checks.

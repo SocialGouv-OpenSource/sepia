@@ -120,6 +120,27 @@ reverse callers using real servers. Later pages require `offset` and `generation
 Coverage follows local literal imports, not arbitrary package/alias configuration.
 The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
 
+`index` reconstructs the live authorized catalog after restart using persistent
+native semantic artifacts. `reused` counts roots reused from session memory;
+disk-cache hit history is not exposed to workers. Source bytes, project identity and the
+immutable runtime identify each artifact. Host-authenticated sessions/profiles and
+delegate leases have separate cache namespaces; resuming the same session and
+profile reuses its artifacts. Cache storage failures fall back to native LSP
+without repeating a completed query. The host keeps at most 8,192 artifacts
+and 64 MiB globally (plus one 512 KiB staging file); oldest artifacts are evicted.
+Corrupt bounded entries are recomputed. Source files are still authorized and
+read again after restart; saved metadata never grants access.
+
+`indexed_incoming_calls` and `indexed_outgoing_calls` take
+`path`/`line`/`character`; incoming pages discover reverse callers from the full
+catalog without manual `include`. Follow `next` with `offset` and `generation`.
+`call_graph` walks the catalog's callable declaration candidates, resolving at
+most one symbol per page. Its `items` contain outgoing adjacency and call-site
+ranges; an empty page may still have `next`. Deduplicate repeated edges across
+pages. All pages require a complete, unchanged index and current read permission.
+Coverage follows local literal dependencies, not external packages or compiler
+aliases; oversized individual projections still refuse.
+
 `incoming_calls` and `outgoing_calls` take a path and zero-based UTF-16 position.
 They return the selected functions, callers/callees and exact call-site ranges.
 Use `include` for caller files outside the target's local dependency projection;

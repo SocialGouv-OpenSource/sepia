@@ -1,3 +1,4 @@
+import {queryWithCache,type SemanticCache,type CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 /** Host-only service: fixed executable/limits, source bytes instead of host paths. */
 import {editResult} from '../extensions/lsp/edit-data.ts';
 import { spawnNativeSession } from './native-session.ts';
@@ -41,11 +42,12 @@ export function languageResult(value:unknown,paths:ReadonlySet<string>,depth=0):
  }));
  return value;
 }
-export function languageService(owner:{program:string;cgroup:string}){
+export function languageService(owner:{program:string;cgroup:string},persistence?:{cache:SemanticCache;namespace:string}){
  const native={...owner};let busy=false,uncertain=false;
- return async (value:unknown,signal:AbortSignal):Promise<unknown>=>{
+ return async (value:unknown,signal:AbortSignal,authority?:CacheAuthority):Promise<unknown>=>{
   const input=languageInput(value);if(busy||uncertain||signal.aborted)throw lspFailure();busy=true;
   try{
+   const compute=async()=>{
    const child=spawnNativeSession(native.program,Buffer.from(JSON.stringify({Version:1,Operation:'language',Cgroup:native.cgroup,Sources:input.sources,...(input.module===undefined?{}:{LanguageModule:input.module}),LimitMS:30000})));
    child.stderr.resume();const stop=()=>child.kill('SIGTERM');
    const settled=new Promise<void>((resolve,reject)=>{child.once('error',()=>{});child.once('close',(code)=>code===0?resolve():reject(lspFailure()));});void settled.catch(()=>{});
@@ -71,6 +73,10 @@ export function languageService(owner:{program:string;cgroup:string}){
      throw lspFailure();
     }
    }
+   };
+   if(!persistence||!['symbols','symbols_batch','definition','references','workspace_symbols','incoming_calls','outgoing_calls'].includes(input.query.action))return await compute();
+   const saved=await queryWithCache(persistence.cache,persistence.namespace,input,signal,compute,authority);if(signal.aborted)throw lspFailure();
+   return {...saved.value,cache:saved.cache};
   }finally{busy=false;}
  };
 }

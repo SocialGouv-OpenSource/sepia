@@ -1,3 +1,4 @@
+import {CallGraph} from './call-graph.ts';
 import type {ExtensionAPI} from '@earendil-works/pi-coding-agent';
 import {Type} from 'typebox';
 import {strictCall,strictWorker} from '../shared/strict-control.ts';
@@ -20,7 +21,7 @@ export function projectLocations(value:unknown,base:string,paths:ReadonlySet<str
 export default function(pi:ExtensionAPI){
  holdSessionsToTheVerifiedStore(pi);
  let context:Parameters<typeof readPolicyRevision>[0];
- const index=new SourceIndex('/project'),catalogSource=new SourceIndex('/project'),catalog=new MonorepoIndex(catalogSource,()=>readPolicyRevision(context)),edits=new EditProposals(index,catalog,()=>readPolicyRevision(context));pi.on('session_shutdown',async()=>{edits.close();catalog.close();catalogSource.close();index.close();});
+ const index=new SourceIndex('/project'),catalogSource=new SourceIndex('/project'),catalog=new MonorepoIndex(catalogSource,()=>readPolicyRevision(context)),edits=new EditProposals(index,catalog,()=>readPolicyRevision(context)),graph=new CallGraph(index,catalog);pi.on('session_shutdown',async()=>{edits.close();catalog.close();catalogSource.close();index.close();});
  pi.registerTool({name:'lsp_apply',label:tr("lsp.applyLabel"),description:tr("lsp.applyDescription"),parameters:Type.Object({proposal:Type.String()}),annotations:{readOnlyHint:false,openWorldHint:false},
   async execute(_id,params,signal,_update,ctx){
    try{if(!strictWorker()||ctx.cwd!=='/project')throw new Error('SEPIA_LSP_REFUSED');context=ctx;const allowed=readPolicy(ctx);
@@ -30,7 +31,7 @@ export default function(pi:ExtensionAPI){
   }
  });
  pi.registerTool({name:'lsp',label:tr("lsp.label"),description:tr("lsp.description"),
-  parameters:Type.Object({action:Type.Union(['incoming_calls','outgoing_calls','rename','formatting','code_actions','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
+  parameters:Type.Object({action:Type.Union(['call_graph','indexed_incoming_calls','indexed_outgoing_calls','incoming_calls','outgoing_calls','rename','formatting','code_actions','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
   annotations:{readOnlyHint:true,openWorldHint:false},
   async execute(_id,params,signal,_update,ctx){
    try{
@@ -39,6 +40,10 @@ export default function(pi:ExtensionAPI){
     // policy revision at publication; direct calls refresh again after awaiting.
     context=ctx;let policy=readPolicy(ctx);const allowed=(file:string)=>policy(file);
     const languageQuery=(request:any,signal?:AbortSignal)=>strictCall('language',{request},'/run/model.sock',{signal,requestBytes:2<<20});
+    if(['call_graph','indexed_incoming_calls','indexed_outgoing_calls'].includes(params.action)){
+     const result=params.action==='call_graph'?await graph.page(params.offset??0,allowed,languageQuery,signal,params.generation):await graph.neighbors(params.action==='indexed_incoming_calls'?'incoming_calls':'outgoing_calls',params.path??'',params.line!,params.character!,params.offset??0,allowed,languageQuery,signal,params.generation);
+     return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};
+    }
     if(['rename','formatting','code_actions'].includes(params.action)){
      const result=await edits.prepare(params.action as 'rename'|'formatting'|'code_actions',params,allowed,languageQuery,signal);
      return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};

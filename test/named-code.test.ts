@@ -393,7 +393,10 @@ describe("a start in a project that holds what cannot be read", () => {
 		assert.ok(sources.includes("supervisor/model-channel.ts"));
 		// These host-only exceptions do not open pi configuration: public-start consumes
 		// authenticated bootstrap fd3; the binding store opens only its directory for fsync.
-		assert.deepEqual(readers, ["extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts"]);
+		// The semantic artifact cache also opens only its pinned directory for fsync;
+		// actual artifact bytes go through readRegularBytes, never a pi config reader.
+		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts"]);
+		assert.match(readFileSync(path.join(root, "extensions/lsp/semantic-cache.ts"), "utf8"), /openSync\(path,constants\.O_RDONLY\|constants\.O_DIRECTORY\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/public-start.ts"), "utf8"), /createReadStream\("",\{fd:3,autoClose:true\}\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/session-model-store.ts"), "utf8"), /openSync\(dirname\(this\.#file\),constants\.O_RDONLY\|constants\.O_DIRECTORY\|constants\.O_NOFOLLOW\)/);
 	});
@@ -430,7 +433,9 @@ describe("a start in a project that holds what cannot be read", () => {
 		// Bounded profile/revocation command arguments and the launch lease supplied through the
 		// environment are protocol data, not pi configuration files.
 		// Each is counted: one more parse in a file that has some is looked at as one in a file that had none.
+		// Three parses of bounded host-owned semantic artifacts: envelope, data and return copy.
 		assert.deepEqual(parses, {
+			"extensions/lsp/semantic-cache.ts": 3,
 			"extensions/permissions/classifier-prompt.ts": 1,
 			"extensions/permissions/index.ts": 2,
 			"extensions/permissions/json-file.ts": 1,

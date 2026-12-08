@@ -24,11 +24,11 @@ function symbols(value:any,uri:string,parent?:string,depth=0):SymbolRecord[]{
 }
 export class MonorepoIndex {
  #source:SourceIndex;#records=new Map<string,Entry>();#directories=new Map<string,string>();#reverse=new Map<string,Set<string>>();#versions=new Map<string,string>();#resolutions=new Map<string,string>();
- #refresh?:Refresh;#ready=false;#busy=false;#generation=0;#closed=false;#policy="";#policyVersion:()=>string;
+ #symbols:SymbolRecord[]=[];#refresh?:Refresh;#ready=false;#busy=false;#generation=0;#closed=false;#policy="";#policyVersion:()=>string;
  constructor(source:SourceIndex,policyVersion:()=>string=()=>""){this.#source=source;this.#policyVersion=policyVersion;}
  get generation(){return this.#generation;}
  close(){this.#closed=true;this.invalidate();}
- invalidate(){this.#refresh=undefined;this.#records.clear();this.#directories.clear();this.#reverse.clear();this.#versions.clear();this.#resolutions.clear();this.#ready=false;this.#generation++;}
+ invalidate(){this.#symbols=[];this.#refresh=undefined;this.#records.clear();this.#directories.clear();this.#reverse.clear();this.#versions.clear();this.#resolutions.clear();this.#ready=false;this.#generation++;}
  #alive(signal?:AbortSignal){if(this.#closed||signal?.aborted)throw fail();}
  #current(entry:Entry,allowed:Policy){try{return [...entry.resolutions].every(([file,version])=>candidateRevision(file,allowed)===version)&&[...entry.versions].every(([file,version])=>sourceRevision(file,allowed)===version)&&[...entry.directories].every(([path,version])=>directoryRevision(path,allowed)===version);}catch{return false;}}
  async #validate(versions:Map<string,string>,directories:Map<string,string>,allowed:Policy,signal?:AbortSignal,resolutions:Map<string,string>=this.#resolutions){
@@ -100,15 +100,20 @@ export class MonorepoIndex {
     const merge=(target:Map<string,string>,entries:Map<string,string>)=>{for(const [path,revision] of entries){const old=target.get(path);if(old!==undefined&&old!==revision)throw fail();target.set(path,revision);}};
     for(const entry of state.records.values()){merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
     await this.#validate(versions,directories,allowed,signal,resolutions);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
-    this.#records=state.records;this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();
+    this.#records=state.records;this.#symbols=[];for(const entry of state.records.values())for(const symbol of entry.symbols)this.#symbols.push(symbol);this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();
     for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}
     this.#policy=state.policy;this.#refresh=undefined;this.#ready=true;this.#generation++;
    }
    return {cursor:complete?null:state.id,complete,files:state.records.size,indexed:state.indexed,reused:state.reused,bytes:state.bytes,generation:this.#generation,coverage:'authorized source files; local literal dependencies; executable configuration and external packages excluded'};
   }catch(error){this.#refresh=undefined;throw error;}finally{this.#busy=false;}
  }
+ /** Assert the selected graph root belongs to this complete live generation. */
+ async verify(file:string,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
+  await this.#verify(allowed,signal);if(!this.#records.has(file)||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;
+ }
  async search(query:string,offset:number,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
-  if(query.length>200||!Number.isSafeInteger(offset)||offset<0||offset>0&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;await this.#verify(allowed,signal);
+  if(query.length>200||!Number.isSafeInteger(offset)||offset<0||(offset>0||expectedGeneration!==undefined)&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;await this.#verify(allowed,signal);
+  if(query==='')return {symbols:this.#symbols.slice(offset,offset+200),next:offset+200<this.#symbols.length?offset+200:null,total:this.#symbols.length,generation};
   const matches:SymbolRecord[]=[];let total=0;
   for(const entry of this.#records.values())for(const symbol of entry.symbols)if(symbol.name.includes(query)){if(total>=offset&&matches.length<200)matches.push(symbol);total++;}
   if(generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();return {symbols:matches,next:offset+matches.length<total?offset+matches.length:null,total,generation};
@@ -131,7 +136,7 @@ export class MonorepoIndex {
   await this.#verify(allowed,signal);if(generation!==this.#generation)throw fail();found.delete(path);return [...found].sort();
  }
  async references(path:string,line:number,character:number,offset:number,allowed:Policy,query:LanguageQuery,signal?:AbortSignal,expectedGeneration?:number){
-  if(!Number.isSafeInteger(offset)||offset<0||offset>0&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;const candidates=await this.candidateFiles(path,line,character,allowed,query,signal);
+  if(!Number.isSafeInteger(offset)||offset<0||(offset>0||expectedGeneration!==undefined)&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;const candidates=await this.candidateFiles(path,line,character,allowed,query,signal);
   const page=candidates.slice(offset,offset+16);const results=new Map<string,unknown>();
   if(offset>candidates.length)throw fail();
   if(offset===0||page.length){

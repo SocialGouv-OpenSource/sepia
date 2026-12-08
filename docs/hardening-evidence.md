@@ -1703,3 +1703,108 @@ metadata freshness, standard-library label and native cleanup limits remain. No
 new paid-provider test is credited, and R1 stays inactive/excluded. Detailed receipts,
 source/binary/log hashes, the mutation map, review receipt and final commit-file
 hashes are collected in `.scratch/hardening/runtime-closure/lsp4-evidence.json`.
+
+## LSP5 persistent artifacts and monorepo call graph — 8 December 2026
+
+The new cache persists successful native semantic answers in the private host data
+subtree (8,192 entries / 64 MiB total, 512 KiB per artifact plus one pending file).
+Keys include validated projection bytes, query, module and runtime/project namespace;
+host session/profile/delegate authority partitions reuse. Reads check only the
+selected artifact; writes perform bounded inventory/eviction and atomic publication.
+Corruption, private-path checks, cancellation and revocation are exercised directly.
+The service treats storage as optional acceleration and computes once on an outage;
+native failure and uncertain cleanup still fail closed. Edit proposals are excluded.
+
+The monorepo graph pages over actual native call edges: incoming traversal supplies
+16 local reverse candidates per page; declaration traversal makes at most one native
+query per page. Explicit generations, read permission, source/catalog freshness and
+existing projection budgets remain mandatory. Symbol ordering is prepared once per
+published generation; live metadata verification is still O(catalog size). Local
+literal imports do not form a complete compiler/package graph. The 20,000-source
+fixture is synthetic, not a production real-server benchmark. Go noncallable values
+are excluded from hierarchy preparation. Catalog metadata itself is rebuilt after
+resume using persisted fragments; no zero-rescan claim.
+
+Two source-only reviews by `gpt-6.2-sol` replaced GLM on explicit user instruction.
+The attempted GLM cache review returned HTTP 401 after 190.549 seconds with no
+verdict (zero tokens); the prepared graph packet was not sent. Sol first found
+three medium issues (cache availability, history disclosure, scaling) and two low
+issues (delegate revocation window, first-page stale generation). The closure found
+no high/critical issue, with a residual medium concern about the shared socket's
+logical parent selector. The author then stripped cache-history status from all
+worker responses and documented that this endpoint is one OS authority: parent is
+not transport authentication, and cache timing within it is not hidden. This last
+change was tested directly and by mutation, not independently rereviewed. Both
+review passes were read-only and did not execute tests; parent-run evidence is
+separate. No successful GLM review or GLM coauthor credit is claimed for this lot.
+
+Intermediate failures remain retained, not counted as green: the first types check
+caught erasable parameter properties and fixture narrowing; the first real GUI graph
+walk selected a Go constant rejected by gopls; named-code inventory initially lacked
+the private pinned-directory fsync and three bounded envelope JSON parses. Five
+regression witnesses failed in `lsp5-review-red-v1` (23 passes / 5 failures),
+whose intended native command was never reached after the unit failure. The separate
+cache-outage red failed at the read-failure case before native computation; it did
+not reach the later write-failure case. Corrected unit/type qualification passed,
+and the real native service subsequently exercised both storage fault paths.
+
+The earlier immutable `lsp5-final-v3` passed in 240.869 seconds: types, targeted
+tests, all 14 native language tests without skips, public CLI/resume GUI (54.804 s)
+and strict GUI (66.828 s). All 749 source hashes were unchanged. Its product code
+is current; later tests add host artifact filename/content stability across actual
+GUI resume and a malformed envelope witness. The fresh final run below qualifies them.
+
+All 116 affected mutations pass across eight bounded controls. The 6,101 anchors
+are unique. An old outgoing-call enum anchor was disambiguated after new operation
+names made it occur twice. The first second-group run killed 14/15: its response
+shape mutant survived because the existing nested-field witness also hit the final
+shape guard. An unexpected outer-envelope field now distinguishes the first guard;
+`lsp5-mutants-1-v2` passes 15/15. Product behavior was already correct. Some capacity,
+canonical-location, output-budget and selected-position mutations deliberately make
+valid input fail rather than removing an equivalent/redundant bound; they are
+availability witnesses, not evidence that every guard-removal mutant is killed.
+The literal witness selector remains SHA-256
+`434831af36b8eb1e902df592270140bb2e887e41e547e8080d37a72de54a11f1`;
+it is a source substring selector, not an AST analysis, and the standard mutation
+runner still requires a passing original and failing named witness for each mutant.
+
+The complete wave results follow. No new paid-provider execution, installation,
+main advance or push is credited. R1 remains inactive and excluded.
+
+Fresh immutable qualification `lsp5-final-v4` passed in 239.917 seconds:
+240/241 targeted tests passed (one download-fixture skip, exercised in the full
+unit gate), followed by all 14 real native language tests without skips,
+and both public CLI/resume GUI and strict GUI scenarios without skips. The latter
+compares private host artifact filenames and content hashes before and after the
+actual worker/session resume. All 750 source hashes stayed unchanged.
+
+The complete wave passed serially in `lsp5-wave-gate-v1` (8,102.126 s)
+and `lsp5-wave-gate-v2` (5,052.039 s). Each ran under env-i/devbox,
+private PID/network namespaces, read-only host/hidden HOME and 4 GiB/no-swap/512-task/
+two-CPU outer limits, with a four-hour deadline. Types and carrier/desktop Go tests
+passed. Units: 3192 tests, 3179 passes, 13 skips,
+zero failures/cancellations (278.530 s). Ordinary-launcher/
+native-fixture skips remain explicit; dedicated immutable native tests had no skips.
+All 48 samples passed without skips (2,759.377 s).
+All 14 full families covered 1,045,904 candidates and 511,806 executed lines,
+with zero violations. They recorded 195 initial timeouts, including 12
+known tail/rev cases that never ended and remain unjudged under the unchanged
+allowance. Serial E2E: 353 tests, 344 passes, 9 skips,
+zero failures/cancellations (1,198.534 s).
+
+All 20 pinned-program decoy journals are empty. All 750 candidate source hashes
+were unchanged through each gate; only the final three status/evidence documents
+changed afterward. The pre-gate document overlay is retained separately from the
+immutable-build manifest. Ordinary/strict binary hashes captured after stage 1
+matched before and after stage 2. Every successful owned control scope was collected.
+Outer local memory events by stage: max=124/21444,
+oom=0/0, oom_kill=0/0.
+Memory pressure is reported, not erased by a successful exit; hierarchical counters
+may include intentionally constrained native children and are not a host-wide claim.
+
+Remaining boundaries: persisted native fragments, not persistent catalog metadata;
+local literal imports, not a complete compiler/package build graph; O(catalog)
+metadata revalidation; shared endpoint authority and observable cache timing. No
+new paid-provider test is credited, and R1 stays inactive/excluded. Receipts, source/
+binary/log hashes, mutation map, Sol dispositions and final commit-file hashes are
+collected in `.scratch/hardening/runtime-closure/lsp5-evidence.json`.

@@ -202,8 +202,8 @@ export const mutations = [
   {
     "name": "LSP hierarchy public outgoing_calls",
     "file": "extensions/lsp/index.ts",
-    "find": "'outgoing_calls',",
-    "replace": "",
+    "find": "'incoming_calls','outgoing_calls','rename'",
+    "replace": "'incoming_calls','rename'",
     "expect": "LSP hierarchy operations are registered",
     "tests": [
       "test/lsp-hierarchy.test.ts"

@@ -460,3 +460,19 @@ checks that a restrictive range guard cannot reject a valid call.
 All 44 affected mutations and both complete wave-gate stages passed. No test
 failure/cancellation or full-family violation remained; exact counts, skips,
 timeouts, resource pressure and source/binary integrity are in the dated evidence.
+
+## LSP5 review disposition — 7 December 2026
+
+Sol replaced unavailable GLM on Jo's explicit instruction. Two read-only source
+passes found no substantiated critical/high issue. Parent-executed red/green tests
+cover cache-outage fallback, host authority partition, immediate revocation, stale
+first-page generation and avoiding a full cache-directory scan on hits. Native
+storage-fault tests retain one computation and its answer. The residual shared-socket
+history concern was addressed after closure by suppressing cache status in worker
+responses; it does not authenticate the logical parent selector or conceal timing.
+All workers sharing that endpoint remain one OS authority. No GLM verdict is credited.
+
+All 116 affected mutations, the final immutable qualification and both complete
+wave-gate stages passed. No test failure/cancellation or full-family violation
+remained. Exact receipts, failed attempts, availability-oriented mutation limits and
+remaining catalog/build-graph limits are recorded in the LSP5 evidence section.
