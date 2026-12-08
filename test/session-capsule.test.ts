@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
-import { assertSessionCapsuleCurrent, buildSessionCapsule } from "../scripts/session-capsule.ts";
+import { assertSessionCapsuleCurrent, buildSessionCapsule } from "../scripts/session-capsule.mjs";
 
 function fixture(changed?: string, oversized = false) {
  const root = mkdtempSync(join(tmpdir(), "sepia-capsule-fresh-"));
@@ -74,10 +74,10 @@ it("session capsule task preserves quoted checkout and input paths", () => {
  const root = mkdtempSync(join(tmpdir(), "sepia capsule's recipe-"));
  const taskfile = readFileSync(new URL("../Taskfile.yml", import.meta.url), "utf8");
  const variable = taskfile.split("\n").find(line => line.startsWith("  PAYLOAD_TREE:"));
- const command = taskfile.split("\n").find(line => line.includes("node scripts/session-capsule.ts"));
+ const command = taskfile.split("\n").find(line => line.includes("node scripts/session-capsule.mjs"));
  assert.ok(variable && command);
  writeFileSync(join(root, "capture.mjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
- writeFileSync(join(root, "Taskfile.yml"), 'version: "3"\nvars:\n' + variable + '\ntasks:\n  probe:\n    cmds:\n' + command.replace("scripts/session-capsule.ts", "capture.mjs") + "\n");
+ writeFileSync(join(root, "Taskfile.yml"), 'version: "3"\nvars:\n' + variable + '\ntasks:\n  probe:\n    cmds:\n' + command.replace("scripts/session-capsule.mjs", "capture.mjs") + "\n");
  const launcher = join(root, "static bwrap"), output = join(root, "new capsule");
  const result = spawnSync("task", ["--silent", "probe", "BWRAP=" + launcher, "CAPSULE_DIR=" + output], { cwd: root, encoding: "utf8", timeout: 10_000 });
  assert.equal(result.status, 0, result.stderr);

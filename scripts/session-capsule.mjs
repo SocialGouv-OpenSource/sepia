@@ -1,8 +1,8 @@
 /** Synthetic session E2E input, never a product startup path or credential reader. */
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const STARTUP_FILES = ["bin/session-patches.json", "bin/session-patch.mjs"];
@@ -11,7 +11,7 @@ const REFUSED = "Session test capsule is stale or unreadable; rebuild with task 
 /** Read only fixed public code members; never extract the capsule or echo tar errors.
  * This catches stale startup adapters, not freshness of the entire runtime.
  * Native admission still validates the complete archive against its own receipt. */
-export function assertSessionCapsuleCurrent(archive: string, root = ROOT): void {
+export function assertSessionCapsuleCurrent(archive, root = ROOT) {
  for (const name of STARTUP_FILES) {
   const member = spawnSync("tar", ["-xOf", resolve(archive), "--", "opt/sepia/pkg/" + name], {
    timeout: 10_000, maxBuffer: 128 * 1024, env: { PATH: process.env.PATH, LC_ALL: "C" },
@@ -21,7 +21,7 @@ export function assertSessionCapsuleCurrent(archive: string, root = ROOT): void 
 }
 
 /** Inputs are build-owned payloads. A new output directory prevents reuse/overwrite. */
-export function buildSessionCapsule(payload: string, launcher: string, output: string, root = ROOT): string {
+export function buildSessionCapsule(payload, launcher, output, root = ROOT) {
  for (const name of STARTUP_FILES) {
   if (!readFileSync(join(payload, "pkg", name)).equals(readFileSync(join(root, name)))) throw new Error(REFUSED);
  }
@@ -44,8 +44,10 @@ export function buildSessionCapsule(payload: string, launcher: string, output: s
  return archive;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
  const [payload, launcher, output] = process.argv.slice(2);
- if (!payload || !launcher || !output || process.argv.length !== 5) throw new Error("usage: session-capsule.ts <payload-tree> <static-bwrap> <new-output-directory>");
- buildSessionCapsule(payload, launcher, output);
+ if (!payload || !launcher || !output || process.argv.length !== 5) {
+  process.stderr.write("usage: session-capsule.mjs <payload-tree> <static-bwrap> <new-output-directory>\n");
+  process.exitCode = 2;
+ } else buildSessionCapsule(payload, launcher, output);
 }

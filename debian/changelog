@@ -1,3 +1,11 @@
+sepia-code (0.1.0-5) unstable; urgency=medium
+
+  * Ship the validated session, authentication and code navigation updates.
+  * Preserve the ordinary CLI/desktop launch; strict sandbox activation remains
+    explicit through the separately installed sepia-strict companion.
+
+ -- devthejo <devthejo@protonmail.com>  Tue, 08 Dec 2026 13:39:35 +0100
+
 sepia-code (0.1.0-4) unstable; urgency=medium
 
   * Le paquet s'appelle désormais sepia-code. Le nom sepia est déjà celui

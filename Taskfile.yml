@@ -222,7 +222,7 @@ tasks:
     requires:
       vars: [BWRAP, CAPSULE_DIR]
     cmds:
-      - node scripts/session-capsule.ts {{.PAYLOAD_TREE}} {{shellQuote .BWRAP}} {{shellQuote .CAPSULE_DIR}}
+      - node scripts/session-capsule.mjs {{.PAYLOAD_TREE}} {{shellQuote .BWRAP}} {{shellQuote .CAPSULE_DIR}}
 
   standalone:strict:
     desc: Build the authenticated strict launcher with an explicitly supplied static BWRAP; no runtime or helper is selected from PATH at startup

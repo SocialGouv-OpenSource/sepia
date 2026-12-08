@@ -24,7 +24,7 @@ import { modelLease, type ModelAdapter } from "../../supervisor/model-channel.ts
 import { modelsUntilExit } from "../../supervisor/owned-model-channel.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
 
-import { assertSessionCapsuleCurrent } from "../../scripts/session-capsule.ts";
+import { assertSessionCapsuleCurrent } from "../../scripts/session-capsule.mjs";
 
 const archive = process.env.SEPIA_TEST_SESSION_CAPSULE;
 // Refuse a stale artifact before allocating listeners, leases or native helpers.

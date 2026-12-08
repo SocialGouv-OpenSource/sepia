@@ -1,6 +1,6 @@
 export const mutations = [
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -10,7 +10,7 @@ export const mutations = [
     "expect": "session capsule refuses stale session-patches.json bytes"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -20,7 +20,7 @@ export const mutations = [
     "expect": "session capsule refuses stale session-patch.mjs bytes"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -30,7 +30,7 @@ export const mutations = [
     "expect": "session capsule accepts matching startup code independently of sidecar metadata"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -40,7 +40,7 @@ export const mutations = [
     "expect": "session capsule refuses failed tar even when its empty output matches local files"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -50,7 +50,7 @@ export const mutations = [
     "expect": "session capsule caps member output even when oversized bytes match local files"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -60,7 +60,7 @@ export const mutations = [
     "expect": "session capsule builder refuses stale inputs before creating output and never overwrites an existing destination"
   },
   {
-    "file": "scripts/session-capsule.ts",
+    "file": "scripts/session-capsule.mjs",
     "tests": [
       "test/session-capsule.test.ts"
     ],
@@ -85,8 +85,8 @@ export const mutations = [
       "test/session-capsule.test.ts"
     ],
     "name": "session capsule: task path quoting",
-    "find": "node scripts/session-capsule.ts {{.PAYLOAD_TREE}}",
-    "replace": "node scripts/session-capsule.ts {{shellQuote .PAYLOAD_TREE}}",
+    "find": "node scripts/session-capsule.mjs {{.PAYLOAD_TREE}}",
+    "replace": "node scripts/session-capsule.mjs {{shellQuote .PAYLOAD_TREE}}",
     "expect": "session capsule task preserves quoted checkout and input paths"
   },
   {
@@ -98,5 +98,25 @@ export const mutations = [
     "find": "[\"fixture/main\", selected], [\"sepia/control\", bootstrap]",
     "replace": "[\"fixture/main\", selected]",
     "expect": "generated worker configuration connects real CLI and GUI to the host provider SDK"
+  },
+  {
+    "name": "session capsule: linked entry",
+    "file": "scripts/session-capsule.mjs",
+    "find": "realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))",
+    "replace": "resolve(process.argv[1]) === fileURLToPath(import.meta.url)",
+    "expect": "runs a script of this repository reached through a link, as it runs by its own path",
+    "tests": [
+      "test/entry-points.test.ts"
+    ]
+  },
+  {
+    "name": "session capsule: usage status",
+    "file": "scripts/session-capsule.mjs",
+    "find": "process.exitCode = 2;",
+    "replace": "process.exitCode = 1;",
+    "expect": "runs a script of this repository reached through a link, as it runs by its own path",
+    "tests": [
+      "test/entry-points.test.ts"
+    ]
   }
 ];
