@@ -3845,6 +3845,46 @@ final disposable copy and lock are removed, leaving about 1 MiB of compact evide
 The dated evidence distinguishes observed prior results from retained original
 artifacts. No paid-provider call, main advance, installation or push; R1 remains excluded.
 
+## Ultracode tracking and operator budgets — 8 December 2026
+
+Ultracode now has one run controller shared by the CLI and GUI, with persisted
+branch observations, bounded todo progress and operator status/stop/budget controls.
+Defaults are 256 coordinator tool admissions (including nested codemode calls),
+16 direct-agent attempts counted before consent, and 30 elapsed wall minutes,
+including waits. Descendant tools and provider tokens are not counted; existing
+OS quotas remain complementary. Stop closes owned direct helpers and reports their
+confirmed exit to the GUI without drawing protocol metadata on the native terminal.
+The progress widget yields to terminal permission questions and survives GUI
+reconnection. Only exact status/stop and a validated bounded budget command are
+admitted by the GUI command route.
+
+Restored active observations become interrupted. This increment restores tracking,
+not execution: there is no automatic continuation, effect replay or R1 activation.
+Inspect uncertain effects before issuing a fresh explicit request with a new budget.
+Unknown shutdown or failed observation blocks further admission in that controller.
+
+Sol source reviews addressed timer ownership, observer-independent child shutdown,
+post-consent lease release, admission after attachment, and strict GUI lifecycle
+publication. No concrete review finding remains open. Real runtime witnesses cover
+nested codemode budgets, refusal before spawn, background-agent stop, restart,
+provider failure, an actual wall timer, terminal questions and strict GUI controls.
+Qualification across recorded completed-file controls passes 3193/3206 unit cases
+(13 skips), 353/362 E2E cases (nine launcher-inapplicable skips), 48/48 samples,
+and all 14 full guarantee families: 1,045,904 candidates, 511,806 executed,
+zero observed violations, 194 timeouts including 12 known nonterminating cases
+that remain unjudged. All 201 affected mutations were killed; 6,130 non-R1 anchors
+are unique. Types and carrier/desktop Go tests pass. Six immutable runtime artifacts
+match across the composed E2E proofs and final gate; changed sources match the frozen
+qualification manifest. R1 tests and paid-provider calls are excluded.
+
+Qualification used one disposable copy with per-file scratch cleanup. A transient
+unreadable fixture required spaced measurement retries within the unchanged five-second
+deadline; permanent refusal and partial counts remain rejected. Completed unit files
+were retained as evidence instead of rerun. The final controls peaked at 10.47 GiB
+under the monitored 12 GiB ceiling, with no owned-scope OOM observed. The disposable
+source/build/cache tree and owner lock are removed; compact receipts, hashes and review
+records remain. No main advance, installation or push is credited for this increment.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy

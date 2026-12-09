@@ -166,3 +166,17 @@ native analysis; `phase` is `discovering`, `indexing`, then `ready`. `discovered
 counts inventoried names and `files` processed roots. A fresh catalog canonicalizes
 native batches for persistent artifact reuse; resume still rescans and checks Read
 permissions. No persistent complete catalog or no-rescan guarantee.
+
+
+## Ultracode execution tracking
+
+The operator can set `/ultracode budget tools=256 agents=16 minutes=30` between runs,
+inspect `/ultracode status`, and stop with `/ultracode stop` in either CLI or GUI.
+The counters cover coordinator tools including codemode nesting, direct delegation
+attempts before consent, and wall time including waiting. They do not account for
+all descendant tools or tokens. The model cannot increase these limits through a tool.
+Use `todo` for bounded progress observations; retain concrete verification evidence
+in the conversation. Observations and budgets survive session restoration, but active
+work becomes interrupted and is never replayed. Inspect uncertain effects before a
+new explicit request. R1 replay remains disabled. Successful completion closes idle
+helpers owned by the run; stop requests shutdown of its owned direct agents.

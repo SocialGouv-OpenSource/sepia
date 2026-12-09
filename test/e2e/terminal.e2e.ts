@@ -312,3 +312,18 @@ describe("a change asked about on pi's own terminal", () => {
 	});
 });
 
+
+it("Ultracode tracking leaves native permission choices visible and returns after the answer", async () => {
+ const terminal = await startTerminal({ script: { lead: [
+  { tool: "write", args: { path: "ultracode-terminal.txt", content: "synthetic" } }, { text: "done" },
+ ] }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: write the fixture file"); terminal.keys("Enter");
+  const screen = await terminal.until(text => text.includes("Autorisation requise"), "the Ultracode permission dialog");
+  assert.ok(dialogOn(screen, "Autorisation requise"), screen);
+  terminal.keys("Enter");
+  const completed = await terminal.until(text => text.includes("Ultracode") && text.includes("terminé"), "the completed Ultracode observation");
+  assert.ok(completed.includes("1/256"), completed);
+  assert.equal(existsSync(path.join(terminal.sandbox.project, "ultracode-terminal.txt")), true);
+ } finally { terminal.close(); }
+});

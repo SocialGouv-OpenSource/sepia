@@ -1,23 +1,25 @@
+import { AGENT_STOPPED_PREFIX } from "../shared/agent-lifecycle.ts";
+import { ultracodeRun } from "../shared/ultracode-run.ts";
 import { STRICT_LEASE } from "../shared/strict-control.ts";
 import { QUESTION_KEY, questionIn, matchesQuestion, type QuestionPresentation } from "../shared/question-presentation.ts";
 import { presentationOf } from "../shared/presentation.ts";
 import { text as p, joined, textBlock, render, type Value } from "../shared/presentation.ts";
 import { processLanguage } from "../shared/words.ts";
 /**
- * Subagents and agent-to-agent messaging.
- *
- *   agent         start one or several subagents, each with its own context window
- *   send_message  write to another agent of the team
- *   list_agents   who is on the team and what they are doing
- *   stop_agent    end a background agent
- *
- * A subagent is a `pi --mode rpc` child. It loads the same extensions as this session, so it
- * obeys the same permission mode; what it has to ask travels back here and is put to the
- * user. A background agent stays alive after its turn: a message sent to it starts its next
- * turn, and each result comes back to the caller as a message.
- *
- * Adapted from pi's subagent example (MIT, Mario Zechner).
- */
+	* Subagents and agent-to-agent messaging.
+	*
+	*   agent         start one or several subagents, each with its own context window
+	*   send_message  write to another agent of the team
+	*   list_agents   who is on the team and what they are doing
+	*   stop_agent    end a background agent
+	*
+	* A subagent is a `pi --mode rpc` child. It loads the same extensions as this session, so it
+	* obeys the same permission mode; what it has to ask travels back here and is put to the
+	* user. A background agent stays alive after its turn: a message sent to it starts its next
+	* turn, and each result comes back to the caller as a message.
+	*
+	* Adapted from pi's subagent example (MIT, Mario Zechner).
+	*/
 
 import * as fs from "node:fs";
 import { AgentGrants } from "./grants.ts";
@@ -94,11 +96,11 @@ const TEAM_TOOLS = ["send_message", "list_agents", "todo"];
 const LEAD_ONLY_TOOLS = new Set(["exit_plan_mode"]);
 
 /**
- * What the calling model is told of a record of an agent's that passed the bound of a record and
- * was skipped. A UI request is said by what this session does with it (`relayDialog`): it puts a
- * question to the user and shows a notification; any other request it never shows, and one
- * skipped loses nothing, which is said to nobody (undefined).
- */
+	* What the calling model is told of a record of an agent's that passed the bound of a record and
+	* was skipped. A UI request is said by what this session does with it (`relayDialog`): it puts a
+	* question to the user and shows a notification; any other request it never shows, and one
+	* skipped loses nothing, which is said to nobody (undefined).
+	*/
 export function skippedNote(agentName: string, skipped: { type?: unknown; method?: unknown; length: number }): string | undefined {
 	const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
 	let means = SKIPPED_MEANS.get(kind) ?? "what it held is missing";
@@ -231,7 +233,7 @@ function notesOf(runs: readonly AgentRun[]): string {
 }
 
 /** Clip at the original English boundary. Whole owned segments retain identities; a segment
- * cut in the middle stays a literal excerpt, exactly as the previous result presented it. */
+	* cut in the middle stays a literal excerpt, exactly as the previous result presented it. */
 function clippedWords(parts: readonly Value[]): Value {
 	const english = parts.map(part => render("en", part));
 	const clipped = truncateHead(english.join(""));
@@ -545,6 +547,10 @@ export default function (pi: ExtensionAPI) {
 		if (grants) grants.removeLease(agent.grantLease.id);
 		const published = updateMember(agent, status);
 		if (live.get(agent.run.name) === agent) { live.delete(agent.run.name); relayedPresentations.delete(agent.run.name); }
+		if (depth === 0 && agent.process.exited && latestCtx?.hasUI) {
+			try { latestCtx.ui.setStatus(`${AGENT_STOPPED_PREFIX}${agent.run.name}`, undefined); }
+			catch { /* Optional observation cannot undo confirmed cleanup. */ }
+		}
 		return published;
 	}
 
@@ -593,17 +599,23 @@ export default function (pi: ExtensionAPI) {
 			return fail(`The agent was not started: the store sepia runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`sepia self verify\` says what changed in the store.`);
 		}
 
+		const ultracode = ultracodeRun(ctx.sessionManager);
+		const admission = ultracode?.reserveAgent();
+		if (ultracode && !admission) return fail(tr("ultra.blocked"));
+		let agentActivity = (_busy: boolean) => {};
 		let prepared;
 		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx); }
 		catch { return fail(grantError()); }
+		const abandon = (result: AgentRun): AgentRun => { grants?.removeLease(prepared.lease.id); return result; };
 		// Approval may wait while a parallel batch reserves the last slot or this call is cancelled.
-		if (signal?.aborted) return { ...run, status: "aborted", error: "Aborted before starting" };
-		if (live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) return fail(grantError());
+		if (signal?.aborted) return abandon({ ...run, status: "aborted", error: "Aborted before starting" });
+		if (live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) return abandon(fail(grantError()));
+		if (admission && !admission.allowed()) return abandon(fail(tr("ultra.blocked")));
 		const team = ensureTeam();
 		try {
 			run.name = uniqueName(options.name, options.agent);
 		} catch (error) {
-			return fail(error instanceof Error ? error.message : String(error));
+			return abandon(fail(error instanceof Error ? error.message : String(error)));
 		}
 
 		const model = prepared.model;
@@ -693,6 +705,7 @@ export default function (pi: ExtensionAPI) {
 					...(childMode ? { [ENV_PERMISSION_MODE]: childMode } : {}),
 				},
 				onTurnStart: () => {
+					agentActivity(true);
 					// The agent is at work from the start of its loop, before any message of it: a
 					// background agent's next turn, on a message, or pi's continuing a run.
 					if (afterItsTurn()) return;
@@ -734,6 +747,8 @@ export default function (pi: ExtensionAPI) {
 				},
 				onUiRequest: (request) => relayDialog(run.name, request),
 				onSettled: () => {
+					agentActivity(false);
+					if (agent.stopping) return;
 					agent.grantRevoked ||= !grants?.stillGranted(agent.grantLease);
 					run.status = agent.aborted ? "aborted" : run.error ? "failed" : "completed";
 					agent.turnEnded = true;
@@ -752,6 +767,7 @@ export default function (pi: ExtensionAPI) {
 					}
 				},
 				onExit: (exit) => {
+					agentActivity(false);
 					if (grants) grants.removeLease(agent.grantLease.id);
 					if (agent.idleTimer) clearTimeout(agent.idleTimer);
 					try {
@@ -792,8 +808,19 @@ export default function (pi: ExtensionAPI) {
 			fs.rmdirSync(promptDir);
 			return fail(`Could not register agent "${run.name}": ${error instanceof Error ? error.message : String(error)}`);
 		}
+		let startedByRun = false;
+		agentActivity = admission?.attach(async () => {
+			await stopAgent(agent, "stopped");
+			if (startedByRun && !agent.process.exited) throw new Error("Ultracode child shutdown was not confirmed");
+		}) ?? (() => {});
+		if (admission && !admission.allowed()) {
+			await ultracode?.stop();
+			fs.unlinkSync(promptFile); fs.rmdirSync(promptDir);
+			return abandon(fail(tr("ultra.blocked")));
+		}
 		live.set(run.name, agent);
 		onProgress(run);
+		startedByRun = true;
 		agent.process.start();
 
 		const turnOver = new Promise<void>((resolve) => {
@@ -1079,7 +1106,7 @@ export default function (pi: ExtensionAPI) {
 		latestCtx = ctx;
 		state = enterSession(event, ctx.sessionManager);
 		grants = new AgentGrants(pi, ctx, state);
-  if(grants.strict)await grants.valid(ctx);
+		if(grants.strict)await grants.valid(ctx);
 		if (grants.own) state.profileSelection = { profile: grants.own.target.profile, overrides: { model: grants.own.target.model } };
 		if (grantPoll) clearInterval(grantPoll);
 		grantPoll = setInterval(refreshGrants, 500); grantPoll.unref();

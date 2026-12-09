@@ -1712,6 +1712,24 @@ for the entire session.
 It uses `codemode`: the agent writes a script that starts subagents in parallel and
 chains the steps, and only the script's output returns to its context.
 
+The same observation appears in CLI and GUI: run identity, status, up to 24 todo steps,
+coordinator tool calls (including nested codemode calls), direct delegation attempts,
+unsettled work and tool errors. `/ultracode status` refreshes it; `/ultracode stop`
+stops the coordinator and requests shutdown of its owned direct agents. Use these commands
+in the GUI composer too. Completed requests close their remaining idle helpers.
+
+Between runs, `/ultracode budget tools=256 agents=16 minutes=30` sets the next budget.
+Limits are 1–4096 tools, 0–64 direct delegation attempts and 1–240 minutes. Consent
+waits and background work consume elapsed time. Attempts reserve before provider consent;
+failed or cancelled attempts are not refunded. Descendant tools and tokens are not counted;
+these budgets complement the strict runtime's OS quotas rather than replacing them.
+
+Budgets and observations are saved in the current session branch. On restart or branch
+change, a previously active observation is marked interrupted. Nothing is replayed.
+Completed steps remain visible, but their labels are observations, not proof of effects.
+Inspect unfinished tools and files before explicitly submitting a new request. Such a
+request starts a fresh budget; this increment has no automatic workflow continuation or R1 replay.
+
 ## Exploration
 
 - `grep`, `find`, and `ls` are enabled alongside `read` and `bash`. `grep` removes lines

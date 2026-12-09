@@ -1,3 +1,4 @@
+import { parseBudget } from "../extensions/shared/ultracode-run.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { type Code, consoleText, type ParamsArg, type Said, said } from "./said.ts";
 
@@ -123,6 +124,12 @@ function imagesOf(value: unknown): { type: "image"; data: string; mimeType: stri
 /** A provider's name or a model's id as a page names it: a text of 1 to MAX_MODEL_NAME characters. */
 const modelName = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= MAX_MODEL_NAME;
 
+/** Only explicit operator controls; free-form Ultracode requests remain ordinary prompts. */
+function ultracodeControl(value: unknown): boolean {
+ if (value === "/ultracode status" || value === "/ultracode stop") return true;
+ return typeof value === "string" && value.startsWith("/ultracode budget ") && parseBudget(value.slice(18)) !== undefined;
+}
+
 /** Rebuild each command from its fields: a page cannot supply an RPC id or extra options. */
 export function forwardedCommand(value: unknown, permissionCommand = "permissions"): Record<string, unknown> {
 	if (!object(value) || typeof value.type !== "string") throw new GuiError(400, "command.invalid");
@@ -168,9 +175,9 @@ export function forwardedCommand(value: unknown, permissionCommand = "permission
 		command.entryId = value.entryId;
 	}
 	// Extension commands execute before model hooks, during a run as well. Only this package's
-	// picker is exposed, without arguments: /mode acceptEdits would otherwise change the mode
-	// without a question. Every command that carries a message is held to it.
-	if (Object.hasOwn(command, "message") && String(command.message).trimStart().startsWith("/") && command.message !== `/${permissionCommand}`) throw new GuiError(403, "prompt.slash");
+	// picker and the bounded Ultracode operator controls are exposed: /mode acceptEdits
+	// would otherwise change the mode without a question. Every message is held to this list.
+	if (Object.hasOwn(command, "message") && String(command.message).trimStart().startsWith("/") && command.message !== `/${permissionCommand}` && !ultracodeControl(command.message)) throw new GuiError(403, "prompt.slash");
 	return command;
 }
 

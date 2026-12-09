@@ -1,3 +1,4 @@
+import { stoppedAgent } from "../extensions/shared/agent-lifecycle.ts";
 import { GRANTS_STATUS, GRANTS_STATUS_CHARS, grantViewOf, type GrantView } from "../extensions/shared/agent-grants.ts";
 import { PROFILE_STATUS, PROFILE_STATUS_CHARS, profileStateOf, type ProfileState } from "../extensions/shared/session-profile.ts";
 import { LEAD_AGENT_NAME } from "../extensions/shared/env.ts";
@@ -135,6 +136,11 @@ export class ThreadState {
 
 	/** Follows the agents left in the background, from the `agent`, `stop_agent` and `list_agents` calls of the thread. */
 	private followAgents(record: RecordData): void {
+		if (record.type === "extension_ui_request" && record.method === "setStatus") {
+			const stopped = stoppedAgent(record.statusKey, record.statusText);
+			if (stopped !== undefined) this.background.delete(stopped);
+			return;
+		}
 		if (record.type === "tool_execution_start" && record.toolName === "stop_agent" && name(record.toolCallId) && object(record.args) && name(record.args.name)) {
 			setLast(this.stops, record.toolCallId, record.args.name, MAX_CALLS);
 			return;
@@ -200,6 +206,8 @@ export class ThreadState {
 				} else if (record.method === "setWidget" && record.widgetKey === CHANGE_KEY) {
 					this.change = changeIn(record.widgetLines) === undefined ? null : (record.widgetLines as string[]).slice();
 				} else if (record.method === "setWidget" && name(record.widgetKey)) {
+     const ultracode = this.widgets.get("sepia-ultracode-run");
+     if (ultracode !== undefined) { this.widgets.delete("sepia-ultracode-run"); this.widgets.set("sepia-ultracode-run", ultracode); }
 					if (Array.isArray(record.widgetLines)) setLast(this.widgets, record.widgetKey, this.lines(record.widgetLines), MAX_KEYS);
 					else this.widgets.delete(record.widgetKey);
 				}

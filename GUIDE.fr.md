@@ -1718,6 +1718,27 @@ l'active pour toute la session.
 Il s'appuie sur `codemode` : l'agent écrit un script qui lance des subagents en parallèle et
 enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 
+Le même suivi apparaît en CLI et GUI : identité, état, jusqu’à 24 étapes todo,
+appels d’outils du coordinateur (y compris les appels imbriqués codemode), tentatives de
+délégation directe, travaux non terminés et erreurs d’outils. `/ultracode status`
+actualise le suivi ; `/ultracode stop` arrête le coordinateur et demande l’arrêt de ses
+agents directs. Ces commandes s’utilisent aussi dans le compositeur GUI. À la fin
+d’une demande, les agents auxiliaires devenus inactifs sont fermés.
+
+Entre deux exécutions, `/ultracode budget tools=256 agents=16 minutes=30` fixe le
+prochain budget : 1–4096 outils, 0–64 tentatives de délégation directe et 1–240 minutes.
+L’attente d’une approbation et le travail en arrière-plan consomment la durée. Une tentative
+réserve avant l’approbation du fournisseur ; échecs et annulations ne sont pas remboursés.
+Les outils internes des descendants et les jetons ne sont pas comptés. Ces budgets
+complètent les quotas OS du runtime strict.
+
+Budgets et observations sont enregistrés dans la branche courante de la session.
+Après un redémarrage ou un changement de branche, un suivi précédemment actif apparaît
+interrompu. Aucune action n’est rejouée. Les étapes terminées restent visibles, mais leur
+étiquette n’est pas une preuve de leurs effets. Vérifie les outils et fichiers non soldés
+avant de soumettre explicitement une nouvelle demande. Celle-ci ouvre un nouveau budget ;
+ce lot n’active ni continuation automatique du workflow ni rejeu R1.
+
 ## Exploration
 
 - `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses résultats

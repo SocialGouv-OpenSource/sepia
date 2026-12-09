@@ -3012,3 +3012,17 @@ describe("the ended reads of a ledger", () => {
 		assert.equal(tagged(group, "details")[0].hasAttribute("open"), true);
 	});
 });
+
+it("draws the shared Ultracode observation after reconnect and updates its stop state", async () => {
+ const lines = ["Ultracode 12345678 · interrupted", "Coordinator tools 2/4", "/ultracode status · /ultracode stop"];
+ const p = await composing({ ...NO_STATE, widgets: [{ key: "sepia-ultracode-run", lines }] });
+ assert.ok(p.element("status").textContent.includes(lines.join("\n")));
+ p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-ultracode-run", widgetLines: ["Ultracode stopped"] });
+ assert.ok(p.element("status").textContent.includes("Ultracode stopped"));
+});
+
+it("keeps agent shutdown protocol metadata out of the visible status panel", async () => {
+ const p = await composing(NO_STATE);
+ p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-agent-stopped-v1:worker", statusText: undefined });
+ assert.equal(p.element("status").textContent, "");
+});

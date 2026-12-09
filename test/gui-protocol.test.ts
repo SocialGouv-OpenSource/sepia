@@ -143,7 +143,13 @@ describe("GUI RPC allowlist", () => {
 		const echo = JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: command.message }, ...(command.images as unknown[])], timestamp: Date.now() } });
 		assert.ok(echo.length < MAX_RECORD, `${echo.length} characters`);
 	});
-	it("makes mode selection a question and refuses every other slash command", () => {
+	it("forwards only exact Ultracode operator controls and bounded budgets", () => {
+		for (const message of ["/ultracode status", "/ultracode stop", "/ultracode budget tools=1 agents=0 minutes=1", "/ultracode budget tools=4096 agents=64 minutes=240"]) {
+			for (const streamingBehavior of ["steer", "followUp"]) assert.deepEqual(forwardedCommand({ type: "prompt", message, streamingBehavior }), { type: "prompt", message, streamingBehavior });
+		}
+		for (const message of ["/ultracode", "/ultracode do anything", "/ultracode status more", "/ultracode stop now", " /ultracode stop", "/ultracode stop\n/reload", "/xxxxxxxxx budget tools=1 agents=0 minutes=1", "/ultracode budget tools=0 agents=0 minutes=1", "/ultracode budget tools=4097 agents=0 minutes=1", "/ultracode budget tools=1 agents=65 minutes=1", "/ultracode budget tools=1 agents=0 minutes=241", "/ultracode budget tools=1 agents=0 minutes=1 extra", "/ultracode budget tools=1 agents=0 minutes=1\n/reload"]) assert.equal(refusal({ type: "prompt", message })[0], 403, message);
+	});
+	it("makes mode selection a question and refuses unlisted slash commands", () => {
 		assert.deepEqual(forwardedCommand({ type: "prompt", message: "/permissions" }), { type: "prompt", message: "/permissions" });
 		assert.equal(forwardedCommand({ type: "prompt", message: "/permissions:2" }, "permissions:2").message, "/permissions:2");
 		for (const message of ["/permissions acceptEdits", "/mode bypass", "/mode", "/reload", "/permissions\nauto", " /permissions auto", "/skill:anything", "/permissions:2"]) assert.throws(() => forwardedCommand({ type: "prompt", message }));

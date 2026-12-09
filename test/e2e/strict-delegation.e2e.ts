@@ -35,7 +35,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
    assert.doesNotMatch(JSON.stringify(body.messages),/SYNTHETIC_LSP_DENIED/);
    for(const name of readdirSync(process.env.SEPIA_TEST_CGROUP!))if(name.startsWith('language-')){try{languageBudget ||= readFileSync(join(process.env.SEPIA_TEST_CGROUP!,name,'memory.max'),'utf8').trim()==='536870912';}catch{}}
   }
-  if(phase==='revoke'&&body.model==='worker'){
+  if((phase==='revoke'||phase==='ultra-stop')&&body.model==='worker'){
    heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
    res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
   }
@@ -89,6 +89,9 @@ it('strict public GUI switches profile and delegates nested agents through host 
   }else if(phase==='language'&&body.model==='worker'){
    if(++languageWorker===1)tool={name:'lsp',arguments:{action:'hover',path:'use.ts',line:1,character:14}};
    else{assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/answer.*42/);text='strict LSP child result';}
+  }else if(phase==='ultra-stop'&&body.model==='alternate'){
+   if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'ultra-waiter',task:'strict held provider',profile:'Peer',background:true}};
+   else text='strict ultra waiting';
   }else if(phase==='revoke'&&body.model==='alternate'){
    if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'revocable',task:'strict held provider',profile:'Peer',background:true}};
    else text='strict revocation ready';
@@ -161,7 +164,11 @@ it('strict public GUI switches profile and delegates nested agents through host 
    }
   }
  }})();void watch.catch(error=>errors.push(String(error)));
- await send('delegate with strict profiles');await idle('strict root result');
+ await send('/ultracode budget tools=200 agents=15 minutes=30');
+ await send('ultracode: delegate with strict profiles');await idle('strict root result');
+ await send('/ultracode status');
+ for(let i=0;i<100&&!events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('1/15')));i++)await sleep(20);
+ assert.ok(events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('1/15'))),'strict GUI did not track the direct Ultracode delegation');
  assert.deepEqual(errors,[]);assert.equal(questions,2);assert.equal(counts.worker,2);assert.equal(counts.grand,2);
  const grants=await post('grants/list',{thread});assert.equal(grants.body.grants.length,2);assert.ok(grants.body.grants.every((g:any)=>g.scope==='session'));
  const sessionState=await post('command',{thread,command:{type:'get_state'}});const file=sessionState.body.data.sessionFile;
@@ -195,9 +202,10 @@ it('strict public GUI switches profile and delegates nested agents through host 
 
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
  const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
- const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0;
+ const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0,ultraStopped=false;
  const editWatch=(async()=>{let buffer='';for(;;){const chunk=await editReader.read();if(chunk.done)return;buffer+=editDecoder.decode(chunk.value,{stream:true});let at;
   while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const record=JSON.parse(line);
+   if(record.type==='extension_ui_request'&&record.method==='setStatus'&&record.statusKey==='sepia-agent-stopped-v1:ultra-waiter'&&record.statusText===undefined)ultraStopped=true;
    for(const question of record.dialogs??[]){if(editAsked.has(question.id))continue;editAsked.add(question.id);assert.ok(question.options.includes('Allow once'),JSON.stringify(question));assert.match(question.title,/value.ts|use.ts|other.ts|main.go|fix.go/);editQuestions++;
     const value=editQuestions===1?question.options.find((option:string)=>option.startsWith('Always allow ')&&option.endsWith(' — this session')):'Allow once';assert.equal(typeof value,'string');
     assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);
@@ -205,6 +213,12 @@ it('strict public GUI switches profile and delegates nested agents through host 
   }
  }})();void editWatch.catch(error=>(errors as string[]).push(String(error)));
  phase='semantic';teamStep=0;await send('strict incremental semantic index and edits');await idle('strict semantic edits result');
+ phase='ultra-stop';teamStep=0;await send('ultracode: hold a strict delegate');await idle('strict ultra waiting');
+ for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true,'Ultracode background provider never started');
+ await send('/ultracode stop');
+ for(let i=0;i<400&&(!heldClosed||!ultraStopped);i++)await sleep(25);
+ assert.equal(heldClosed,true,'Ultracode did not cancel its strict provider');assert.equal(ultraStopped,true,'strict GUI did not observe confirmed Ultracode child shutdown');
+ heldProvider=false;heldClosed=false;
  await editReader.cancel();await editWatch;assert.equal(editQuestions,1,'ordinary session edit consent must cover the remaining writes');
  // The selected host workspace remains unchanged; edits belong to the strict slot.
  assert.match(readFileSync(join(project,'other.ts'),'utf8'),/sibling=answer/);

@@ -1,3 +1,4 @@
+import { mutations as ultracodeMutations } from "./mutations-ultracode.mjs";
 import {mutations as lspCatalogMutations} from "./mutations-lsp-catalog.mjs";
 import { mutations as sessionCapsuleMutations } from "./mutations-session-capsule.mjs";
 import { mutations as lspPersistenceMutations } from "./mutations-lsp-persistence.mjs";
@@ -86,6 +87,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...ultracodeMutations,
  ...lspPersistenceMutations,
  ...lspHierarchyMutations,
  ...lspSemanticMutations,
@@ -647,10 +649,8 @@ export const mutations = [
 			fs.unlinkSync(promptFile);
 			fs.rmdirSync(promptDir);
 			return fail(\`Could not register agent "\${run.name}": \${error instanceof Error ? error.message : String(error)}\`);
-		}
-		live.set(run.name, agent);`,
-		replace: `		live.set(run.name, agent);
-		grants.publishLease(agent.grantLease);
+		}`,
+		replace: `		grants.publishLease(agent.grantLease);
 		recordMember(agent, "running");`,
 		expect: "refuses an oversized team record without reserving the agent name",
 		tests: agentSessions,

@@ -468,7 +468,7 @@ export const guiMutations = [
 		file: "gui/protocol.ts",
 		find: 'String(command.message).trimStart().startsWith("/") && command.message !== `/${permissionCommand}`',
 		replace: 'false',
-		expect: "makes mode selection a question and refuses every other slash command",
+		expect: "makes mode selection a question and refuses unlisted slash commands",
 		tests: ["test/gui-protocol.test.ts"],
 	},
 	{

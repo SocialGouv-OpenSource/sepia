@@ -298,3 +298,21 @@ describe("the state the GUI holds of a thread", () => {
 		assert.deepEqual(working(ended("a", [run(7), run("n".repeat(MAX_NAME + 1))])), [MORE_AGENTS]);
 	});
 });
+
+it("retains Ultracode tracking through widget churn for reconnect", () => {
+ const lines = ["Ultracode run · interrupted", "Tools 1/2"];
+ const state = taken(widget("sepia-ultracode-run", lines), ...Array.from({ length: MAX_KEYS * 2 }, (_, n) => widget(`other-${n}`, [String(n)])));
+ assert.deepEqual(state.widgets.find(w => w.key === "sepia-ultracode-run")?.lines, lines);
+ assert.equal(state.widgets.length, MAX_KEYS);
+});
+
+it("clears only a confirmed stopped agent from GUI activity without exposing the protocol status", () => {
+ const state = new ThreadState(CLOCK), key = "sepia-agent-stopped-v1:worker";
+ state.take({ type: "tool_execution_end", toolCallId: "agents", toolName: "agent", result: { details: { runs: ["worker", "other"].map(name => ({ name, background: true, status: "running" })) } } });
+ for (const other of ["sepia-agent-stopped-v2:worker", "sepia-agent-stopped-v1:" + "x".repeat(257)]) state.take(status(other, undefined));
+ state.take(status(key, "still running"));
+ assert.deepEqual(state.agentsAtWork(), ["worker", "other"]);
+ state.take(status(key, undefined));
+ assert.deepEqual(state.agentsAtWork(), ["other"]);
+ assert.equal((state.snapshot() as Snapshot).statuses.some(s => s.key === key), false);
+});
