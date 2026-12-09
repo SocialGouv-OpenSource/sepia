@@ -180,3 +180,12 @@ in the conversation. Observations and budgets survive session restoration, but a
 work becomes interrupted and is never replayed. Inspect uncertain effects before a
 new explicit request. R1 replay remains disabled. Successful completion closes idle
 helpers owned by the run; stop requests shutdown of its owned direct agents.
+
+`/ultracode resume` is an explicit operator command with a checkpoint confirmation in the
+idle CLI/GUI. Continue only the latest eligible workflow on the current branch, retaining
+spent tools, direct-agent attempts and elapsed active/waiting time. Stopped time is excluded.
+Inspect and reconcile uncertain effects before planning remaining work; never automatically
+repeat stored calls or restart old agents. Earlier completed steps are observations. Fresh
+calls still need their normal permissions. A new attempt keeps lineage to the originating
+persisted request; legacy unanchored observations cannot resume. Budget increases require
+an explicit operator budget command; at most 64 attempts share a workflow. R1 remains off.

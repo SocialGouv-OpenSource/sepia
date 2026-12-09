@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 import { createSandbox, Session } from "./harness.ts";
@@ -126,4 +126,45 @@ it("Ultracode wall timer aborts an in-flight tool without another admission", { 
   assert.match(widget(session), /durée atteint/);
   assert.equal(existsSync(join(box.project, "deadline.txt")), false);
  } finally { await session.close(); }
+});
+
+
+it("Ultracode explicit continuation confirms the checkpoint and spends remaining budget without replay", async () => {
+ const box = createSandbox({ script: { lead: [
+  { tool: "todo", args: { todos: [{ content: "write once", status: "completed" }, { content: "finish remaining work", status: "pending" }] } },
+  { tool: "bash", args: { command: "printf once >> once.txt" } }, { error: "interrupted fixture" },
+  { tool: "write", args: { path: "after.txt", content: "continued" } }, { echo: "continuation:" },
+ ] } });
+ let confirm = false;
+ const session = new Session(box, request => request.options?.find(option => confirm ? option.startsWith("J’ai vérifié") || option.startsWith("Suite (") : option === "Annuler"), ["--permission-mode", "bypass"], { saved: true });
+ try {
+  await session.prompt("/ultracode budget tools=3 agents=0 minutes=1");
+  await session.prompt("ultracode: do this workflow"); assert.match(widget(session), /échec/); assert.match(widget(session), /2\/3/);
+  await session.prompt("/ultracode resume"); assert.equal(existsSync(join(box.project, "after.txt")), false); assert.equal(session.transcript.toolResults.length, 2); assert.equal(session.customRecords.some(record => record.customType === "sepia-ultracode-continuation-v1"), false);
+  confirm = true; await session.prompt("/ultracode resume"); await session.until(() => /Ultracode[^\n]*· terminé(?:\n|$)/.test(widget(session)) && /Tentative 2/.test(widget(session)), "the explicit continuation to complete");
+  assert.equal(readFileSync(join(box.project, "once.txt"), "utf8"), "once"); assert.equal(readFileSync(join(box.project, "after.txt"), "utf8"), "continued"); assert.match(widget(session), /3\/3/);
+  const checkpoint = session.transcript.assistantTexts.find(text => text.startsWith("continuation:"));
+  assert.equal(session.customRecords.some(record => record.customType === "sepia-ultracode-checkpoint"), false); assert.ok(checkpoint); assert.match(checkpoint, /write once/); assert.match(checkpoint, /not a replay/); assert.match(checkpoint, /reconcile/);
+  await session.prompt("/ultracode resume"); assert.equal(session.transcript.toolResults.length, 3);
+ } finally { await session.close(); }
+ const restored = new Session(box, () => undefined, ["--continue"], { saved: true });
+ try { await restored.until(() => /Tentative 2/.test(widget(restored)), "saved continuation lineage"); assert.equal(restored.transcript.toolResults.length, 0); assert.match(widget(restored), /3\/3/); }
+ finally { await restored.close(); }
+});
+it("Ultracode restart is inert until explicit continuation and rejects a stale confirmation", async () => {
+ const box = createSandbox({ script: { lead: [{ tool: "write", args: { path: "before.txt", content: "once" } }, { error: "interrupted" }] } });
+ const first = new Session(box, () => undefined, ["--permission-mode", "bypass"], { saved: true });
+ try { await first.prompt("ultracode: start work"); } finally { await first.close(); }
+ writeFileSync(box.env.SEPIA_FAKE_SCRIPT!, JSON.stringify({ lead: [{ tool: "write", args: { path: "next.txt", content: "remaining" } }, { text: "finished" }] }));
+ let stale = true; let second: Session;
+ second = new Session(box, async request => {
+  if (request.options?.some(option => option.startsWith("J’ai vérifié"))) { if (stale) await second.prompt("/ultracode stop"); return request.options.find(option => option.startsWith("J’ai vérifié")); }
+  return request.options?.find(option => option.startsWith("Suite ("));
+ }, ["--continue", "--permission-mode", "bypass"], { saved: true });
+ try {
+  await second.until(() => /échec/.test(widget(second)), "saved failed observation"); assert.equal(existsSync(join(box.project, "next.txt")), false); assert.equal(second.transcript.toolResults.length, 0);
+  await second.prompt("/ultracode resume"); assert.equal(existsSync(join(box.project, "next.txt")), false); assert.ok(second.transcript.notifications.some(text => text.includes("Rien n’a été repris")));
+  stale = false; await second.prompt("/ultracode resume"); await second.until(() => /Tentative 2/.test(widget(second)) && /Ultracode[^\n]*· terminé(?:\n|$)/.test(widget(second)), "resumed work after restart");
+  assert.equal(readFileSync(join(box.project, "before.txt"), "utf8"), "once"); assert.equal(readFileSync(join(box.project, "next.txt"), "utf8"), "remaining"); assert.match(widget(second), /2\/256/);
+ } finally { await second.close(); }
 });

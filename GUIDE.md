@@ -1730,6 +1730,19 @@ Completed steps remain visible, but their labels are observations, not proof of 
 Inspect unfinished tools and files before explicitly submitting a new request. Such a
 request starts a fresh budget; this increment has no automatic workflow continuation or R1 replay.
 
+Use `/ultracode resume` in an idle interactive CLI or GUI session to review the latest
+interrupted workflow and explicitly confirm continuation. The review shows the checkpoint
+and total limits. A new attempt keeps the recorded steps and earlier tool/agent/time usage;
+time spent stopped is excluded. Adjust `/ultracode budget` explicitly if the remaining
+budget is exhausted. An unrelated new request still starts a fresh budget.
+
+Continuation starts a new model turn to inspect current state and plan remaining work.
+No stored call is replayed and no old agent is restarted; new calls use normal permissions.
+Changed branches/checkpoints invalidate confirmation. Only a checkpoint anchored to its
+persisted original request is eligible; older unanchored observations require a new explicit
+request. A failed tracking/unknown shutdown state and more than 64 attempts are refused.
+R1 stays disabled. Completed labels remain observations, not proof of exactly-once effects.
+
 ## Exploration
 
 - `grep`, `find`, and `ls` are enabled alongside `read` and `bash`. `grep` removes lines

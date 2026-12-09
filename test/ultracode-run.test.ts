@@ -103,3 +103,55 @@ test("Ultracode terminal observation failure never reopens admission", async () 
  await assert.rejects(() => broken.begin(DEFAULT_BUDGET), /tracking or shutdown failed/);
  await broken.release(); assert.equal(broken.admitTool("ordinary"), false);
 });
+
+
+test("Ultracode continuation retains completed work, spent budgets and uncertain observations without replay", async () => {
+ const f = fixture(); await f.run.begin({ tools: 4, agents: 2, minutes: 1 }); f.run.anchorRequest("request-unit");
+ f.run.admitTool("todo"); f.run.result("todo", false, [{ content: "already written", status: "completed" }, { content: "inspect uncertain write", status: "in_progress" }]);
+ f.run.admitTool("uncertain"); let closed = 0; f.run.reserveAgent()!.attach(async () => { closed++; });
+ f.advance(12_000); await f.run.stop(); const source = f.run.snapshot()!;
+ f.advance(900_000); assert.equal(await f.run.resume(source, source.budget), true);
+ const resumed = f.run.snapshot()!;
+ assert.notEqual(resumed.id, source.id); assert.equal(resumed.continuation?.workflowId, source.id); assert.equal(resumed.continuation?.sourceId, source.id); assert.equal(resumed.continuation?.attempt, 2);
+ assert.equal(resumed.tools, 2); assert.equal(resumed.agents, 1); assert.equal(resumed.elapsedMs, 12_000); assert.deepEqual(resumed.steps, source.steps);
+ assert.equal(resumed.pendingTools, 0); assert.equal(resumed.activeAgents, 0); assert.equal(resumed.continuation?.unsettledTools, 1); assert.equal(resumed.continuation?.unfinishedAgents, 1); assert.equal(closed, 1);
+ f.run.result("uncertain", true); assert.equal(f.run.snapshot()?.failedTools, 0);
+ assert.equal(f.run.admitTool("next"), true); assert.equal(f.run.admitTool("last"), true); assert.equal(f.run.admitTool("overflow"), false);
+ assert.equal(await f.run.resume(f.run.snapshot()!, source.budget), false);
+ assert.equal(await f.run.resume(f.run.snapshot()!, { ...source.budget, tools: 5 }), true); assert.equal(f.run.snapshot()?.continuation?.attempt, 3); assert.equal(f.run.snapshot()?.continuation?.workflowId, source.id);
+ await f.run.stop();
+});
+test("Ultracode continuation requires the exact inactive checkpoint and available limits", async () => {
+ const f = fixture(); await f.run.begin(DEFAULT_BUDGET); f.run.anchorRequest("request-unit"); const active = f.run.snapshot()!;
+ assert.equal(await f.run.resume(active, DEFAULT_BUDGET), false);
+ f.run.admitTool("used"); f.run.result("used", false); f.advance(60_000); await f.run.stop(); const source = f.run.snapshot()!;
+ assert.equal(await f.run.resume(source, DEFAULT_BUDGET, () => false), false);
+ for (const budget of [{ ...DEFAULT_BUDGET, tools: 1 }, { ...DEFAULT_BUDGET, minutes: 1 }, { ...DEFAULT_BUDGET, agents: -1 }]) assert.equal(await f.run.resume(source, budget), false);
+ assert.equal(await f.run.resume({ ...source, tools: 0 }, DEFAULT_BUDGET), false);
+ assert.equal(await f.run.resume({ ...source, id: "00000000-0000-0000-0000-000000000000" }, DEFAULT_BUDGET), false);
+ for (const sourceChange of [{ requestId: undefined }, { status: "completed" }, { reason: "recording" }, { reason: "shutdown" }, { continuation: { workflowId: source.id, sourceId: source.id, attempt: 64, unsettledTools: 0, unfinishedAgents: 0 } }] as const) {
+  await f.run.restore({ ...source, ...sourceChange }); assert.equal(await f.run.resume(f.run.snapshot()!, DEFAULT_BUDGET), false);
+ }
+ await f.run.restore(source);
+ const results = await Promise.all([f.run.resume(source, DEFAULT_BUDGET), f.run.resume(source, DEFAULT_BUDGET)]); assert.equal(results.filter(Boolean).length, 1);
+ await f.run.stop();
+});
+test("Ultracode continuation timer uses remaining time instead of a fresh duration", async t => {
+ t.mock.timers.enable({ apis: ["setTimeout"] });
+ const f = fixture(); await f.run.begin({ ...DEFAULT_BUDGET, minutes: 1 }); f.run.anchorRequest("request-unit"); f.advance(50_000); await f.run.stop();
+ assert.equal(await f.run.resume(f.run.snapshot()!, { ...DEFAULT_BUDGET, minutes: 1 }), true);
+ t.mock.timers.tick(10_001); assert.equal(f.run.snapshot()?.status, "budget"); assert.equal(f.run.snapshot()?.reason, "time"); await f.run.stop();
+});
+test("Ultracode continuation schema preserves lineage and rejects unbounded records", async () => {
+ const f = fixture(); await f.run.begin(DEFAULT_BUDGET); f.run.anchorRequest("request-unit"); await f.run.stop(); await f.run.resume(f.run.snapshot()!, DEFAULT_BUDGET);
+ const value = f.run.snapshot()!, copied = restoredRun(value)!; assert.deepEqual(copied.continuation, value.continuation); assert.notEqual(copied.continuation, value.continuation);
+ for (const continuation of [null, {}, { ...value.continuation, attempt: 65 }, { ...value.continuation, attempt: 1 }, { ...value.continuation, workflowId: "bad" }, { ...value.continuation, sourceId: "bad" }, { ...value.continuation, unsettledTools: 1 }, { ...value.continuation, unfinishedAgents: 1 }]) assert.equal(restoredRun({ ...value, continuation }), undefined);
+ assert.equal(restoredRun({ ...value, requestId: "bad\nrequest" }), undefined);
+ await f.run.stop();
+});
+test("Ultracode continuation refuses observer failure and a transition to another branch", async () => {
+ const f = fixture(); await f.run.begin(DEFAULT_BUDGET); f.run.anchorRequest("request-unit"); await f.run.stop(); const source = f.run.snapshot()!;
+ const resumed = f.run.resume(source, DEFAULT_BUDGET); await f.run.restore(); assert.equal(await resumed, false); assert.equal(f.run.snapshot(), undefined);
+ let fail = false; const run = new UltracodeRun(() => { if (fail) throw new Error("recording"); }, () => {});
+ await run.restore(source); fail = true; assert.equal(await run.resume(source, DEFAULT_BUDGET), false); assert.equal(run.admitTool("late"), false); await run.stop();
+});

@@ -327,3 +327,23 @@ it("Ultracode tracking leaves native permission choices visible and returns afte
   assert.equal(existsSync(path.join(terminal.sandbox.project, "ultracode-terminal.txt")), true);
  } finally { terminal.close(); }
 });
+
+
+it("Ultracode continuation confirmation keeps its decision visible on the native terminal", async () => {
+ const terminal = await startTerminal({ script: { lead: [{ error: "interrupted fixture" }, { text: "continued fixture" }] }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: continue a bounded workflow"); terminal.keys("Enter");
+  await terminal.until(text => /Ultracode[^\n]*· échec/.test(text), "the failed workflow");
+  terminal.type("/ultracode resume"); terminal.keys("Enter");
+  let confirmed = false;
+  for (let page = 1; page <= 20; page++) {
+   const screen = await terminal.until(text => text.includes("Reprendre ce workflow Ultracode") && (page === 1 || text.includes(`page ${page}/`)), "the continuation review page");
+   const dialog = dialogOn(screen, "Reprendre ce workflow Ultracode"); assert.ok(dialog, screen);
+   const last = !dialog.choices[0].startsWith("Suite");
+   if (last) { assert.ok(dialog.choices[0].startsWith("J’ai vérifié"), JSON.stringify(dialog.choices)); confirmed = true; }
+   terminal.keys("Enter"); if (last) break;
+  }
+  assert.equal(confirmed, true);
+  await terminal.until(text => /Ultracode[^\n]*· terminé/.test(text) && text.includes("Tentative 2"), "the continued native workflow");
+ } finally { terminal.close(); }
+});

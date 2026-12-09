@@ -126,7 +126,7 @@ const modelName = (value: unknown): value is string => typeof value === "string"
 
 /** Only explicit operator controls; free-form Ultracode requests remain ordinary prompts. */
 function ultracodeControl(value: unknown): boolean {
- if (value === "/ultracode status" || value === "/ultracode stop") return true;
+ if (value === "/ultracode status" || value === "/ultracode stop" || value === "/ultracode resume") return true;
  return typeof value === "string" && value.startsWith("/ultracode budget ") && parseBudget(value.slice(18)) !== undefined;
 }
 

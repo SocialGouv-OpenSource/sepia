@@ -1739,6 +1739,21 @@ interrompu. Aucune action n’est rejouée. Les étapes terminées restent visib
 avant de soumettre explicitement une nouvelle demande. Celle-ci ouvre un nouveau budget ;
 ce lot n’active ni continuation automatique du workflow ni rejeu R1.
 
+Utilise `/ultracode resume` dans une session CLI interactive ou GUI inactive pour examiner
+le dernier workflow interrompu et confirmer explicitement sa continuation. Le dialogue
+montre le point de reprise et les limites totales. Une nouvelle tentative conserve les étapes
+et la consommation précédente d’outils, d’agents et de durée ; le temps passé à l’arrêt est
+exclu. Ajuste explicitement `/ultracode budget` si le budget restant est épuisé. Une nouvelle
+demande indépendante ouvre toujours un budget neuf.
+
+La continuation lance un nouveau tour du modèle pour examiner l’état actuel et planifier
+le travail restant. Aucun appel enregistré n’est rejoué et aucun ancien agent n’est relancé ;
+les nouveaux appels suivent les permissions habituelles. Un changement de branche ou de
+point de reprise invalide la confirmation. Seul un suivi lié à sa demande d’origine enregistrée
+est éligible ; les anciens suivis sans cette ancre nécessitent une nouvelle demande explicite.
+Un échec du suivi, un arrêt non confirmé ou plus de 64 tentatives sont refusés. R1 reste inactif.
+Les étapes terminées restent des observations, sans garantie d’exécution exactement une fois.
+
 ## Exploration
 
 - `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses résultats

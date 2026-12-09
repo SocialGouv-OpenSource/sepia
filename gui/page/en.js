@@ -5,12 +5,20 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"dialog.ultraTransition": "The session is changing or closing. Wait until it is ready before using Ultracode controls.",
+	"ultra.continuation": "Attempt {attempt} · Continued from {from} · Previous unsettled tools {tools}, unfinished agents {agents}",
+	"ultra.runReference": "Ultracode run reference {id}.",
+	"dialog.ultraResumeReview": "Continue this Ultracode workflow?\n\n{detail}\n\nWorkflow limits: {tools} tools, {agents} direct delegation attempts, {minutes} minutes. Prior usage is retained; time while stopped is excluded. No old call or agent will be replayed. Inspect uncertain effects before confirming; the model will first reconcile the checkpoint and plan remaining work.",
+	"dialog.ultraResumeConfirm": "I checked the effects; continue remaining work",
+	"dialog.ultraResumeUnavailable": "Continuation requires a persisted origin request, an idle interactive session and an interrupted, stopped, failed or budget-limited run with budget remaining. Inspect /ultracode status; adjust /ultracode budget if needed. Recording or shutdown failures require session inspection before restarting. At most 64 attempts per workflow.",
+	"dialog.ultraResumeChanged": "The session or checkpoint changed during confirmation. Nothing was resumed; inspect the current status and request continuation again.",
+	"dialog.ultraResumeUsage": "Use /ultracode resume to review and explicitly continue the latest interrupted workflow in this branch.",
 	"ultra.state.failed": "failed",
 	"ultra.reason.recording": "Tracking could not be saved or displayed. Inspect unfinished effects before restarting.",
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Coordinator tools {tools}/{maxTools} · Direct delegation attempts {agents}/{maxAgents} · Time {minutes}/{maxMinutes} min",
 	"ultra.pending": "Unsettled tools {tools} · Unfinished direct-agent work {agents} · Tool errors {failed}",
-	"ultra.controls": "/ultracode status · /ultracode stop · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode stopped or reached its budget. No new tool or direct agent was admitted. Inspect /ultracode status before a new request.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "No Ultracode run in this branch.",

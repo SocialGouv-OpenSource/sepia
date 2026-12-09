@@ -4,12 +4,20 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+	"dialog.ultraTransition": "La session change ou se ferme. Attends qu’elle soit prête avant d’utiliser les commandes Ultracode.",
+	"ultra.continuation": "Tentative {attempt} · Reprise de {from} · Précédents outils non terminés {tools}, agents inachevés {agents}",
+	"ultra.runReference": "Référence de l’exécution Ultracode {id}.",
+	"dialog.ultraResumeReview": "Reprendre ce workflow Ultracode ?\n\n{detail}\n\nLimites du workflow : {tools} outils, {agents} tentatives de délégation directe, {minutes} minutes. La consommation précédente est conservée ; le temps à l’arrêt est exclu. Aucun ancien appel ni agent ne sera rejoué. Vérifie les effets incertains avant de confirmer ; le modèle commencera par réconcilier le point de reprise et planifier le travail restant.",
+	"dialog.ultraResumeConfirm": "J’ai vérifié les effets ; poursuivre le travail restant",
+	"dialog.ultraResumeUnavailable": "La reprise nécessite une demande d’origine enregistrée, une session interactive inactive et une exécution interrompue, arrêtée, en échec ou limitée par son budget, avec du budget restant. Consulte /ultracode status ; ajuste /ultracode budget si nécessaire. Un échec du suivi ou de l’arrêt exige de vérifier la session avant de repartir. Au plus 64 tentatives par workflow.",
+	"dialog.ultraResumeChanged": "La session ou le point de reprise a changé pendant la confirmation. Rien n’a été repris ; vérifie l’état actuel et redemande la reprise.",
+	"dialog.ultraResumeUsage": "Utilise /ultracode resume pour examiner et reprendre explicitement le dernier workflow interrompu de cette branche.",
 	"ultra.state.failed": "échec",
 	"ultra.reason.recording": "Le suivi n’a pas pu être sauvegardé ou affiché. Vérifiez les effets non terminés avant de redémarrer.",
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Outils du coordinateur {tools}/{maxTools} · Tentatives de délégation directe {agents}/{maxAgents} · Durée {minutes}/{maxMinutes} min",
 	"ultra.pending": "Outils non terminés {tools} · Travaux délégués non soldés {agents} · Erreurs d’outils {failed}",
-	"ultra.controls": "/ultracode status · /ultracode stop · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode est arrêté ou a atteint son budget. Aucun nouvel outil ni agent direct admis. Consultez /ultracode status avant une nouvelle demande.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "Aucune exécution Ultracode dans cette branche.",

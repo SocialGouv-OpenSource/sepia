@@ -8,7 +8,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
 const sleep=(n:number)=>new Promise(resolve=>setTimeout(resolve,n));
-it('strict public GUI switches profile and delegates nested agents through host consent', {timeout:180000}, async t=>{
+// This cumulative scenario includes multilingual indexing, edits and several session restarts.
+// Keep per-step waits bounded; allow their total to finish under the qualification's two-CPU quota.
+it('strict public GUI switches profile and delegates nested agents through host consent', {timeout:300000}, async t=>{
  const binary=process.env.SEPIA_TEST_PUBLIC_CARRIER;
  if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip('requires strict binary and owned cgroup');return;}
  const root=mkdtempSync(join(tmpdir(),'sepia-strict-delegation-')),data=join(root,'data/sepia'),project=join(root,'project');
@@ -92,6 +94,11 @@ it('strict public GUI switches profile and delegates nested agents through host 
   }else if(phase==='ultra-stop'&&body.model==='alternate'){
    if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'ultra-waiter',task:'strict held provider',profile:'Peer',background:true}};
    else text='strict ultra waiting';
+   }else if(phase==='ultra-resume'&&body.model==='alternate'){
+   assert.ok(JSON.stringify(body.messages).includes('Observed checkpoint:'),'confirmed checkpoint missing from strict provider context');
+   assert.ok(JSON.stringify(body.messages).includes('not a replay'),'continuation contract missing');
+   if(++teamStep===1)tool={name:'read',arguments:{path:'/project/seed.txt'}};
+   else text='strict explicit continuation result';
   }else if(phase==='revoke'&&body.model==='alternate'){
    if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'revocable',task:'strict held provider',profile:'Peer',background:true}};
    else text='strict revocation ready';
@@ -202,11 +209,14 @@ it('strict public GUI switches profile and delegates nested agents through host 
 
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
  const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
- const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0,ultraStopped=false;
+ const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0,ultraStopped=false,continuationSeen=false,resumeQuestions=0;
  const editWatch=(async()=>{let buffer='';for(;;){const chunk=await editReader.read();if(chunk.done)return;buffer+=editDecoder.decode(chunk.value,{stream:true});let at;
   while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const record=JSON.parse(line);
    if(record.type==='extension_ui_request'&&record.method==='setStatus'&&record.statusKey==='sepia-agent-stopped-v1:ultra-waiter'&&record.statusText===undefined)ultraStopped=true;
-   for(const question of record.dialogs??[]){if(editAsked.has(question.id))continue;editAsked.add(question.id);assert.ok(question.options.includes('Allow once'),JSON.stringify(question));assert.match(question.title,/value.ts|use.ts|other.ts|main.go|fix.go/);editQuestions++;
+   if(record.type==='extension_ui_request'&&record.widgetKey==='sepia-ultracode-run'&&record.widgetLines?.some((line:string)=>line.includes('Attempt 2')))continuationSeen=true;
+   for(const question of record.dialogs??[]){if(editAsked.has(question.id))continue;editAsked.add(question.id);
+    if(question.title.startsWith('Continue this Ultracode workflow?')){resumeQuestions++;const value=question.options.find((option:string)=>option.startsWith('I checked the effects'));assert.equal(typeof value,'string');assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);continue;}
+    assert.ok(question.options.includes('Allow once'),JSON.stringify(question));assert.match(question.title,/value.ts|use.ts|other.ts|main.go|fix.go/);editQuestions++;
     const value=editQuestions===1?question.options.find((option:string)=>option.startsWith('Always allow ')&&option.endsWith(' — this session')):'Allow once';assert.equal(typeof value,'string');
     assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);
    }
@@ -219,6 +229,8 @@ it('strict public GUI switches profile and delegates nested agents through host 
  for(let i=0;i<400&&(!heldClosed||!ultraStopped);i++)await sleep(25);
  assert.equal(heldClosed,true,'Ultracode did not cancel its strict provider');assert.equal(ultraStopped,true,'strict GUI did not observe confirmed Ultracode child shutdown');
  heldProvider=false;heldClosed=false;
+ const beforeResumeWorkers=counts.worker;phase='ultra-resume';teamStep=0;await send('/ultracode resume');await idle('strict explicit continuation result');
+ assert.equal(resumeQuestions,1);assert.equal(continuationSeen,true,'strict GUI lost continuation lineage');assert.equal(counts.worker,beforeResumeWorkers,'continuation restarted the old delegate');
  await editReader.cancel();await editWatch;assert.equal(editQuestions,1,'ordinary session edit consent must cover the remaining writes');
  // The selected host workspace remains unchanged; edits belong to the strict slot.
  assert.match(readFileSync(join(project,'other.ts'),'utf8'),/sibling=answer/);

@@ -3885,6 +3885,53 @@ under the monitored 12 GiB ceiling, with no owned-scope OOM observed. The dispos
 source/build/cache tree and owner lock are removed; compact receipts, hashes and review
 records remain. No main advance, installation or push is credited for this increment.
 
+## Explicit Ultracode continuation — 9 December 2026
+
+`/ultracode resume` reviews the current interrupted checkpoint and total budgets in CLI/GUI,
+then requires explicit operator confirmation. One ephemeral ticket starts one new attempt:
+spent tools, direct-agent attempts, elapsed active/waiting time and observed todo steps carry
+forward; offline time does not. The lineage identifies the source attempt. Pending calls and
+old delegates are never restarted. New work uses ordinary permissions. An explicit budget
+command can raise totals; a new request still gets its own fresh budget.
+
+Continuation is bound to the authoritative branch checkpoint, originating user request,
+configured budget and confirmation generation. A branch switch, shutdown or new request
+invalidates pending consent. Runtime preparation may append compaction/context edits on the
+approved path. Persisted wakeups are neutral references; continuation instructions exist only
+in the active model context and cannot revive through history or summarization. Legacy
+observations without an anchored original request remain visible but require a new explicit
+request. Completed runs and uncertain recording/shutdown states cannot be continued.
+
+Verified: Sol identified ten confirmed findings, each covered by a pre-fix red witness and
+post-fix green checks; the final focused source closure has no unresolved high/critical finding.
+Final targeted qualification passes types, 58 unit cases, two actual continuation/restart E2E
+cases and the native 80x24 confirmation. All 100 affected mutations are killed; 6157 non-R1
+mutation anchors are unique. A fresh ordinary/strict runtime passes nine Ultracode E2E cases
+and the strict GUI scenario, including checkpoint delivery through the broker, attempt lineage
+and no restart of the previous delegate.
+
+The full frozen wave passes carrier/desktop Go, 3208 unit cases (13 skips), 356 E2E cases
+(9 launcher-inapplicable skips), 48 guarantee samples and all 14 full standalone families:
+1045904 generated candidates, 511806 executions, zero observed guarantee violations and
+195 bounded timeouts, including 12 nonterminating cases not judged. Twelve unit skips lack
+dedicated native LSP fixture variables and one requires devbox; real LSP is exercised by the
+strict GUI scenario. These results precede the final branch-budget-only guard. Its affected
+paths were requalified on the fresh runtime above; unchanged permission families were not
+repeated. Both source manifests and runtime hashes are retained in the local qualification
+receipts under `~/.codex/sepia-recovery/ultracode-resume-evidence/`.
+
+The cumulative strict GUI scenario exceeded its former 180-second ceiling twice under load.
+A metadata-only phase probe passed the same assertions/deadline in 162 seconds. Its final
+ceiling is 300 seconds, with every assertion and per-step deadline unchanged (reviewed by Sol);
+the final hash-verified fixture passed in 102 seconds against the unchanged immutable runtime.
+This test-only post-build difference is recorded separately in the qualification manifest.
+
+Qualification used one disposable source/build/test copy at a time, 4 GiB memory, two CPUs,
+no swap, isolated loopback and synthetic data. Allocated storage peaked at 11.08 GiB under the
+12 GiB monitored ceiling (not a hard filesystem quota); retained evidence is about 2.2 MB.
+Both owners acknowledged teardown and descriptor-based cleanup removed their roots and lock.
+No R1 activation, paid-provider call, GTK smoke, installation, main advance or push was done.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy

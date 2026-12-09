@@ -6,10 +6,12 @@ export interface RunBudget { tools: number; agents: number; minutes: number }
 export const DEFAULT_BUDGET: Readonly<RunBudget> = Object.freeze({ tools: 256, agents: 16, minutes: 30 });
 export type RunStatus = "running" | "waiting" | "completed" | "failed" | "stopped" | "budget" | "interrupted";
 export interface RunSnapshot {
-	version: 1; id: string; status: RunStatus; startedAt: number; elapsedMs: number;
+	version: 1; id: string; requestId?: string; status: RunStatus; startedAt: number; elapsedMs: number;
 	budget: RunBudget; tools: number; agents: number; failedTools: number; pendingTools: number;
-	activeAgents: number; reason: string; steps: { content: string; status: string }[];
+	activeAgents: number; reason: string; continuation?: { workflowId: string; sourceId: string; attempt: number; unsettledTools: number; unfinishedAgents: number }; steps: { content: string; status: string }[];
 }
+const uuid = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+const requestId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const statuses = new Set(["running", "waiting", "completed", "failed", "stopped", "budget", "interrupted"]);
 const clean = (s: string) => printable(s.slice(0, 160).replace(/[\r\n]/g, " ")).slice(0, 160);
 const integer = (n: unknown, min: number, max: number): n is number => Number.isSafeInteger(n) && Number(n) >= min && Number(n) <= max;
@@ -28,14 +30,29 @@ export function parseBudget(text: string): RunBudget | undefined {
 export function restoredRun(value: unknown): RunSnapshot | undefined {
 	if (!value || typeof value !== "object") return;
 	const v = value as RunSnapshot;
-	if (v.version !== 1 || typeof v.id !== "string" || !/^[a-f0-9-]{36}$/.test(v.id) || !statuses.has(v.status) || !validBudget(v.budget)) return;
+	if (v.version !== 1 || !uuid(v.id) || !statuses.has(v.status) || !validBudget(v.budget)) return;
 	if (!integer(v.startedAt, 0, Number.MAX_SAFE_INTEGER) || !integer(v.elapsedMs, 0, Number.MAX_SAFE_INTEGER) || !integer(v.tools, 0, 4096) || !integer(v.agents, 0, 64) || !integer(v.failedTools, 0, v.tools) || !integer(v.pendingTools, 0, v.tools) || !integer(v.activeAgents, 0, v.agents) || typeof v.reason !== "string" || !Array.isArray(v.steps) || v.steps.length > 24) return;
+	if (v.requestId !== undefined && !requestId(v.requestId)) return;
+	let continuation: RunSnapshot["continuation"];
+	if (v.continuation !== undefined) {
+		const c = v.continuation;
+		if (!c || !uuid(c.workflowId) || !uuid(c.sourceId) || !integer(c.attempt, 2, 64) || !integer(c.unsettledTools, 0, v.tools) || !integer(c.unfinishedAgents, 0, v.agents)) return;
+		continuation = { workflowId: c.workflowId, sourceId: c.sourceId, attempt: c.attempt, unsettledTools: c.unsettledTools, unfinishedAgents: c.unfinishedAgents };
+	}
 	const steps: RunSnapshot["steps"] = [];
 	for (const step of v.steps) {
 		if (!step || typeof step.content !== "string" || !["pending", "in_progress", "completed"].includes(step.status)) return;
 		steps.push({ content: clean(step.content), status: step.status });
 	}
-	return { version: 1, id: v.id, status: v.status === "running" || v.status === "waiting" ? "interrupted" : v.status, startedAt: v.startedAt, elapsedMs: v.elapsedMs, budget: { tools: v.budget.tools, agents: v.budget.agents, minutes: v.budget.minutes }, tools: v.tools, agents: v.agents, failedTools: v.failedTools, pendingTools: v.pendingTools, activeAgents: v.activeAgents, reason: clean(v.reason), steps };
+	return { version: 1, id: v.id, status: v.status === "running" || v.status === "waiting" ? "interrupted" : v.status, startedAt: v.startedAt, elapsedMs: v.elapsedMs, budget: { tools: v.budget.tools, agents: v.budget.agents, minutes: v.budget.minutes }, tools: v.tools, agents: v.agents, failedTools: v.failedTools, pendingTools: v.pendingTools, activeAgents: v.activeAgents, reason: clean(v.reason), steps, ...(v.requestId ? { requestId: v.requestId } : {}), ...(continuation ? { continuation } : {}) };
+}
+
+/** Explicit continuation spends the remaining workflow budget; it never replays calls. */
+export function resumable(source: RunSnapshot | undefined, budget: RunBudget): boolean {
+	return !!source && requestId(source.requestId) && ["interrupted", "stopped", "failed", "budget"].includes(source.status)
+		&& !["recording", "shutdown"].includes(source.reason) && validBudget(budget)
+		&& source.tools < budget.tools && source.agents <= budget.agents && source.elapsedMs < budget.minutes * 60_000
+		&& (source.continuation?.attempt ?? 1) < 64;
 }
 
 export class UltracodeRun {
@@ -84,6 +101,26 @@ export class UltracodeRun {
 		const owner = this.state;
 		this.timer = setTimeout(() => { if (this.state === owner) void this.stop("budget", "time"); }, budget.minutes * 60_000); this.timer.unref();
 		this.publish();
+	}
+	/** Bind only after the runtime persisted the originating user request. */
+	anchorRequest(id: string): void {
+		if (this.active && !this.state!.requestId && requestId(id)) { this.state!.requestId = id; this.publish(); }
+	}
+	/** The operator approved this exact terminal observation, on this branch. */
+	async resume(source: RunSnapshot, budget: RunBudget, authorize = () => true): Promise<boolean> {
+		const ticket = ++this.transition;
+		await this.stopping;
+		if (ticket !== this.transition || this.observerFailed || this.shutdownFailed || this.active) return false;
+		try { if (!authorize()) return false; } catch { return false; }
+		const saved = restoredRun(source);
+		if (!saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
+		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear();
+		this.state = { ...saved, id: randomUUID(), status: "running", startedAt: Date.now(), budget: { ...budget }, pendingTools: 0, activeAgents: 0, reason: "",
+			continuation: { workflowId: saved.continuation?.workflowId ?? saved.id, sourceId: saved.id, attempt: (saved.continuation?.attempt ?? 1) + 1, unsettledTools: saved.pendingTools, unfinishedAgents: saved.activeAgents } };
+		const owner = this.state;
+		this.timer = setTimeout(() => { if (owner === this.state) void this.stop("budget", "time"); }, budget.minutes * 60_000 - saved.elapsedMs); this.timer.unref();
+		this.publish();
+		return this.active && !this.observerFailed;
 	}
 	/** A fresh ordinary user request leaves the previous observation visible, without its gate. */
 	async release(): Promise<void> { const ticket = ++this.transition; await this.close("interrupted"); if (ticket === this.transition && !this.observerFailed && !this.shutdownFailed) this.guarded = false; }
