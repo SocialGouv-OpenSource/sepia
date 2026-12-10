@@ -172,9 +172,9 @@ permissions. No persistent complete catalog or no-rescan guarantee.
 
 The operator can set `/ultracode budget tools=256 agents=16 minutes=30` between runs,
 inspect `/ultracode status`, and stop with `/ultracode stop` in either CLI or GUI.
-The counters cover coordinator tools including codemode nesting, direct delegation
-attempts before consent, and wall time including waiting. They do not account for
-all descendant tools or tokens. The model cannot increase these limits through a tool.
+The counters cover all team tools including descendant codemode nesting, delegation
+attempts at every supported depth before consent, and wall time including waiting.
+Provider tokens and monetary cost are not counted. The model cannot increase these limits through a tool.
 Use `todo` for bounded progress observations; retain concrete verification evidence
 in the conversation. Observations and budgets survive session restoration, but active
 work becomes interrupted and is never replayed. Inspect uncertain effects before a
@@ -183,9 +183,17 @@ helpers owned by the run; stop requests shutdown of its owned direct agents.
 
 `/ultracode resume` is an explicit operator command with a checkpoint confirmation in the
 idle CLI/GUI. Continue only the latest eligible workflow on the current branch, retaining
-spent tools, direct-agent attempts and elapsed active/waiting time. Stopped time is excluded.
+spent team tools, delegation attempts and elapsed active/waiting time. Stopped time is excluded.
 Inspect and reconcile uncertain effects before planning remaining work; never automatically
 repeat stored calls or restart old agents. Earlier completed steps are observations. Fresh
 calls still need their normal permissions. A new attempt keeps lineage to the originating
 persisted request; legacy unanchored observations cannot resume. Budget increases require
 an explicit operator budget command; at most 64 attempts share a workflow. R1 remains off.
+
+The durable delegation registry in `/ultracode status` records attempt identity, parent,
+actual agent name, bounded task brief/status/tool counts and up to eight 160-character todo
+observations per agent (24 for the coordinator). These are observations, not proof of effects,
+a complete task history, or a shared task-claim scheduler. A restored active agent is interrupted,
+never restarted. Missing subtree-exit confirmation prevents continuation. Unmanaged ordinary
+agents remain outside this workflow. The protocol is part of the trusted harness, not a new OS
+boundary; existing strict resource quotas and provider/profile permissions remain required.

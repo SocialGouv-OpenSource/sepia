@@ -3932,6 +3932,58 @@ no swap, isolated loopback and synthetic data. Allocated storage peaked at 11.08
 Both owners acknowledged teardown and descriptor-based cleanup removed their roots and lock.
 No R1 activation, paid-provider call, GTK smoke, installation, main advance or push was done.
 
+## Durable Ultracode team — 9–10 December 2026
+
+The existing tool, delegation-attempt and wall-time totals now cover the complete supported
+team, including nested codemode and later managed mailbox turns. Admission is serialized by
+the root over existing owned RPC pipes and persisted before a positive reply. Attempts reserve
+before provider consent and are never refunded. Per-run and live-incarnation scopes retire late
+messages. Ordinary agents started outside the workflow retain their previous lifecycle.
+Provider token/cost budgets and OS quotas are separate; this is trusted-harness admission,
+not a new kernel isolation boundary.
+
+The branch-local run entry atomically records its summary and changed task/agent observations:
+stable attempt ID, parent, actual name, bounded task excerpt, lifecycle and tool counters, plus
+up to eight todo excerpts per agent. `/ultracode status` exposes the registry in CLI and GUI.
+Restoration marks active delegates interrupted and starts nothing. Explicit continuation keeps
+observations and spent budgets; it does not restore old agent contexts or replay effects.
+This bounded registry is not a shared task-claim/dependency scheduler or a full result archive.
+
+Physical stop is shared by concurrent callers. Sealed subtree-exit observations reconcile nested
+activity; missing confirmation latches uncertainty even after a terminal observation. Grants
+are revoked while unconfirmed processes remain owned. An exit settles a waiting workflow only
+on the intentional no-follow-up path, with no pending tools/agents and a quiescent runtime.
+Leader and descendant tool IDs occupy separate pending-call namespaces.
+
+Sol reviewed the design, implementation and corrections; the final bounded source closure has
+no blocking finding. The reviewer executed no probes: root-owned confined tests and mutations
+supply the runtime evidence. A rebuilt immutable runtime passes all 13 Ultracode E2E cases and
+the strict public GUI profile/nested-delegation scenario. Native 80x24 registry rendering,
+deferred follow-up and colliding leader/child call identities have passing regression checks.
+The standalone wave is complete on that same runtime: 152 unit files (3232 passes,
+13 fixture skips), 29 E2E files (361 passes, nine immutable-fixture skips), types, carrier
+and desktop Go, and 48 guarantee sample tests pass. All 187 affected mutations are killed;
+6180 non-R1 mutation anchors are unique. The 14 full guarantee families cover 1045904
+candidates and 511806 executions with no observed violation. Their 195 timeout observations
+and 12 known unjudged first runs remain limitations, not successful checks. The unit skips
+require dedicated native LSP/cgroup or devbox fixtures; the E2E skips cover configurations
+incompatible with a launcher carrying its own package.
+
+The grep performance check initially took 2740 ms against its unchanged 2500 ms bound;
+its one unchanged retry passed. External-test corrections make late settlement deterministic,
+exempt exactly the bounded internal team RPC from the human-dialog guard, and inventory its
+two JSON decoders. No product source changed after the immutable rebuild. Complete file and
+family results were preserved across two chat interruptions; each unfinished family received
+its own final receipt. An E2E control stopped on degraded disk-measurement headroom during
+cleanup: its failure remains recorded, the completed store-reload TAP was reconciled separately,
+and only unfinished files resumed after retiring settled temporary stores and the owned Go cache.
+No bound or confinement was weakened. Six artifact hashes and 777 source hashes were verified;
+205 launcher decoy logs are empty. Observed disk peak was 11307233280 bytes under the monitored
+12 GiB ceiling, with one disposable candidate, 4 GiB RAM/no swap, two CPUs and 512 tasks.
+Compact receipts, hashes, skips and review dispositions are retained in the lot's recovery evidence.
+
+No R1 activation, paid-provider call, installation, main advance or push is part of this lot.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy

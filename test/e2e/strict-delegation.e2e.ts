@@ -174,8 +174,9 @@ it('strict public GUI switches profile and delegates nested agents through host 
  await send('/ultracode budget tools=200 agents=15 minutes=30');
  await send('ultracode: delegate with strict profiles');await idle('strict root result');
  await send('/ultracode status');
- for(let i=0;i<100&&!events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('1/15')));i++)await sleep(20);
- assert.ok(events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('1/15'))),'strict GUI did not track the direct Ultracode delegation');
+ for(let i=0;i<100&&!events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('2/15')));i++)await sleep(20);
+ assert.ok(events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('2/15'))),'strict GUI did not track both Ultracode delegation levels');
+ assert.ok(events.some(e=>e.widgetKey==='sepia-ultracode-run'&&e.widgetLines?.some((line:string)=>line.includes('3/200'))),'strict GUI did not count the grandchild read');
  assert.deepEqual(errors,[]);assert.equal(questions,2);assert.equal(counts.worker,2);assert.equal(counts.grand,2);
  const grants=await post('grants/list',{thread});assert.equal(grants.body.grants.length,2);assert.ok(grants.body.grants.every((g:any)=>g.scope==='session'));
  const sessionState=await post('command',{thread,command:{type:'get_state'}});const file=sessionState.body.data.sessionFile;

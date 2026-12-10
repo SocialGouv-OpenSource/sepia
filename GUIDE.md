@@ -1713,15 +1713,15 @@ It uses `codemode`: the agent writes a script that starts subagents in parallel 
 chains the steps, and only the script's output returns to its context.
 
 The same observation appears in CLI and GUI: run identity, status, up to 24 todo steps,
-coordinator tool calls (including nested codemode calls), direct delegation attempts,
+team tool calls (including descendant and nested codemode calls), delegation attempts at every supported depth,
 unsettled work and tool errors. `/ultracode status` refreshes it; `/ultracode stop`
 stops the coordinator and requests shutdown of its owned direct agents. Use these commands
 in the GUI composer too. Completed requests close their remaining idle helpers.
 
 Between runs, `/ultracode budget tools=256 agents=16 minutes=30` sets the next budget.
-Limits are 1–4096 tools, 0–64 direct delegation attempts and 1–240 minutes. Consent
+Limits are 1–4096 tools, 0–64 team delegation attempts and 1–240 minutes. Consent
 waits and background work consume elapsed time. Attempts reserve before provider consent;
-failed or cancelled attempts are not refunded. Descendant tools and tokens are not counted;
+failed or cancelled attempts are not refunded. Provider tokens and monetary cost are not counted;
 these budgets complement the strict runtime's OS quotas rather than replacing them.
 
 Budgets and observations are saved in the current session branch. On restart or branch
@@ -1729,6 +1729,13 @@ change, a previously active observation is marked interrupted. Nothing is replay
 Completed steps remain visible, but their labels are observations, not proof of effects.
 Inspect unfinished tools and files before explicitly submitting a new request. Such a
 request starts a fresh budget; this increment has no automatic workflow continuation or R1 replay.
+
+`/ultracode status` also shows the durable delegation registry: stable attempt identity,
+parent, actual agent name, bounded task brief, lifecycle status and tool totals. Up to eight
+observed todo steps per agent are retained, with 160-character excerpts; the coordinator
+keeps up to 24. This is a bounded observation summary, not a complete task history or a
+shared task-claim scheduler. Keep detailed evidence in the conversation. Ordinary agents
+started outside an Ultracode workflow retain their ordinary lifecycle and do not join its budget.
 
 Use `/ultracode resume` in an idle interactive CLI or GUI session to review the latest
 interrupted workflow and explicitly confirm continuation. The review shows the checkpoint

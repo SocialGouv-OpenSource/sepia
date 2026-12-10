@@ -93,15 +93,27 @@ it("Ultracode never spawns after attachment publication fails", async () => {
 });
 
 it("Ultracode discards late completion while child shutdown is underway", async () => {
- const { writeFileSync, readFileSync } = await import("node:fs");
  const box = createSandbox({ script: { lead: [
-  { tool: "agent", args: { agent: "general", task: "finish shortly", name: "worker", background: true } }, { text: "waiting" },
- ], worker: [{ tool: "bash", args: { command: "sleep 0.3" } }, { text: "late result" }] } });
- const fixture = join(box.agentDir, "slow-close.mjs");
+  { tool: "agent", args: { agent: "general", task: "wait for shutdown", name: "worker", background: true } }, { text: "waiting" },
+ ], worker: [{ tool: "bash", args: { command: "sleep 30" } }, { text: "late result" }] } });
+ const reached = join(box.project, "late-settlement.txt");
+ const fixture = join(box.agentDir, "late-settlement.mjs");
  writeFileSync(fixture, `
- import {ChildProcess} from 'node:child_process';
+ import fs from 'node:fs'; import {ChildProcess} from 'node:child_process';
  const originalSpawn=ChildProcess.prototype.spawn;
- ChildProcess.prototype.spawn=function(options){const result=originalSpawn.call(this,options);if(options.envPairs?.includes('SEPIA_AGENT_NAME=worker')){const end=this.stdin.end.bind(this.stdin);this.stdin.end=(...args)=>{setTimeout(()=>end(...args),2000);return this.stdin;};}return result;};
+ ChildProcess.prototype.spawn=function(options){
+  const result=originalSpawn.call(this,options);
+  if(options.envPairs?.includes('SEPIA_AGENT_NAME=worker')){
+   const end=this.stdin.end.bind(this.stdin);
+   this.stdin.end=(...args)=>{
+    // Deliver the final wire record exactly after stop marked this owned child stopping.
+    fs.writeFileSync(${JSON.stringify(reached)},'delivered');
+    this.stdout.emit('data',Buffer.from(JSON.stringify({type:'agent_settled',aborted:false})+'\\n'));
+    return end(...args);
+   };
+  }
+  return result;
+ };
  export default function(){}
  `);
  const settingsFile = join(box.agentDir, "settings.json"), settings = JSON.parse(readFileSync(settingsFile, "utf8"));
@@ -109,10 +121,13 @@ it("Ultracode discards late completion while child shutdown is underway", async 
  const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
  try {
   await session.prompt("ultracode: delegate work");
+  await session.until(() => /attente des agents/.test(widget(session)), "the background child to belong to the workflow");
   await session.prompt("/ultracode stop");
-  assert.equal(session.transcript.customMessages.some(text => text.includes('Background agent "worker"')), false);
+  assert.equal(readFileSync(reached, "utf8"), "delivered");
+  assert.equal(session.customRecords.some(message => message.customType === "sepia-agent-result"), false);
  } finally { await session.close(); }
 });
+
 
 it("Ultracode wall timer aborts an in-flight tool without another admission", { timeout: 100_000 }, async () => {
  const box = createSandbox({ script: { lead: [
@@ -167,4 +182,85 @@ it("Ultracode restart is inert until explicit continuation and rejects a stale c
   stale = false; await second.prompt("/ultracode resume"); await second.until(() => /Tentative 2/.test(widget(second)) && /Ultracode[^\n]*· terminé(?:\n|$)/.test(widget(second)), "resumed work after restart");
   assert.equal(readFileSync(join(box.project, "before.txt"), "utf8"), "once"); assert.equal(readFileSync(join(box.project, "next.txt"), "utf8"), "remaining"); assert.match(widget(second), /2\/256/);
  } finally { await second.close(); }
+});
+
+it("Ultracode team budget covers grandchild codemode writes before execution", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "parent", task: "delegate" } }, { text: "done" }],
+  parent: [{ tool: "agent", args: { agent: "general", name: "nested", task: "write" } }, { text: "done" }],
+  nested: [{ tool: "codemode", args: { code: 'await tools.write({path:"first.txt",content:"first"}); await tools.write({path:"second.txt",content:"second"});' } }, { text: "done" }],
+ } });
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
+ try {
+  await session.prompt("/ultracode budget tools=4 agents=2 minutes=1");
+  await session.prompt("ultracode: delegate this nested task");
+  assert.equal(existsSync(join(box.project, "first.txt")), true);
+  assert.equal(existsSync(join(box.project, "second.txt")), false);
+  assert.match(widget(session), /4\/4/); assert.match(widget(session), /2\/2/); assert.match(widget(session), /budget atteint/);
+  assert.equal(session.transcript.dialogs.some(d => d.title.includes("sepia-ultracode-team")), false);
+ } finally { await session.close(); }
+});
+
+it("Ultracode team registry survives restart with nested task observations and inert delegates", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "parent", task: "inspect modules" } }, { text: "done" }],
+  parent: [{ tool: "agent", args: { agent: "general", name: "nested", task: "verify module" } }, { tool: "write", args: { path: "parent.txt", content: "parent continued" } }, { text: "parent done" }],
+  nested: [{ tool: "todo", args: { todos: [{ content: "Inspect nested module", status: "completed" }] } }, { tool: "bash", args: { command: "printf once >> nested.txt" } }, { text: "nested done" }],
+ } });
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"], { saved: true });
+ try {
+  await session.prompt("ultracode: complete the nested workflow");
+  assert.equal(readFileSync(join(box.project, "parent.txt"), "utf8"), "parent continued");
+  assert.equal(readFileSync(join(box.project, "nested.txt"), "utf8"), "once");
+  await session.prompt("/ultracode status");
+  const status = session.transcript.notifications.at(-1)!;
+  assert.match(status, /nested ← parent/); assert.match(status, /Inspect nested module/); assert.match(status, /5\/256/);
+ } finally { await session.close(); }
+ const restored = new Session(box, () => undefined, ["--continue"], { saved: true });
+ try {
+  await restored.prompt("/ultracode status");
+  assert.match(restored.transcript.notifications.at(-1)!, /nested ← parent/);
+  assert.match(restored.transcript.notifications.at(-1)!, /Inspect nested module/);
+  assert.equal(restored.transcript.toolResults.length, 0);
+  assert.equal(readFileSync(join(box.project, "nested.txt"), "utf8"), "once");
+ } finally { await restored.close(); }
+});
+
+it("Ultracode never spawns after a stop races the final team admission", async () => {
+ const box = createSandbox({ script: { lead: [{ tool: "agent", args: { agent: "general", task: "fixture", name: "worker" } }, { text: "done" }], worker: [{ text: "child" }] } });
+ const marker = join(box.project, "spawned.txt"), reached = join(box.project, "fault.txt");
+ const fault = join(box.agentDir, "team-admission-fault.mjs");
+ writeFileSync(fault, `
+ import fs from 'node:fs'; import {ChildProcess} from 'node:child_process';
+ const spawn=ChildProcess.prototype.spawn;
+ ChildProcess.prototype.spawn=function(options) {if(options.envPairs?.includes('SEPIA_AGENT_NAME=worker'))fs.writeFileSync(${JSON.stringify(marker)},'spawned');return spawn.call(this,options);};
+ export default function(pi) { pi.on('before_agent_start',(_event,ctx)=>{
+ const run=globalThis[Symbol.for('sepia.ultracode.runs.v1')]?.get(ctx.sessionManager);if(!run)return;
+ const reserve=run.reserveAgent.bind(run);run.reserveAgent=(...args)=>{const ticket=reserve(...args);if(!ticket)return;let checks=0;
+ return {...ticket,allowed:()=>{const allowed=ticket.allowed();if(++checks===5){fs.writeFileSync(${JSON.stringify(reached)},'reached');queueMicrotask(()=>run.stop());}return allowed;}};};
+ });}
+ `);
+ const settingsFile = join(box.agentDir, "settings.json"), settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+ settings.extensions.push(fault); writeFileSync(settingsFile, JSON.stringify(settings));
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
+ try {
+  await session.prompt("ultracode: delegate the fixture");
+  assert.equal(existsSync(reached), true); assert.equal(existsSync(marker), false);
+ } finally { await session.close(); }
+});
+
+it("Ultracode foreground parent closes a background descendant and leaves no waiting registry", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "parent", task: "delegate background" } }, { text: "lead done" }],
+  parent: [{ tool: "agent", args: { agent: "general", name: "nested", task: "wait", background: true } }, { text: "parent done" }],
+  nested: [{ tool: "bash", args: { command: "sleep 3; printf late > late.txt" } }, { text: "nested done" }],
+ } });
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
+ try {
+  await session.prompt("ultracode: finish the parent and close its helpers");
+  await session.until(() => /Ultracode[^\n]*· terminé(?:\n|$)/.test(widget(session)), "the foreground subtree to be reconciled");
+  await session.prompt("/ultracode status");
+  assert.match(session.transcript.notifications.at(-1)!, /nested ← parent · arrêté/);
+  await new Promise(resolve => setTimeout(resolve, 3300)); assert.equal(existsSync(join(box.project, "late.txt")), false);
+ } finally { await session.close(); }
 });

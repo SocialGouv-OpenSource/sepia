@@ -347,3 +347,17 @@ it("Ultracode continuation confirmation keeps its decision visible on the native
   await terminal.until(text => /Ultracode[^\n]*· terminé/.test(text) && text.includes("Tentative 2"), "the continued native workflow");
  } finally { terminal.close(); }
 });
+
+it("Ultracode team registry is readable on the native terminal without internal RPC dialogs", async () => {
+ const terminal = await startTerminal({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "worker", task: "inspect module" } }, { text: "done" }],
+  worker: [{ tool: "todo", args: { todos: [{ content: "verify module", status: "completed" }] } }, { text: "done" }],
+ }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: delegate the inspection"); terminal.keys("Enter");
+  const screen = await terminal.until(text => /Ultracode[^\n]*· terminé/.test(text) && text.includes("worker"), "the native team registry");
+  assert.match(screen, /2\/256/); assert.match(screen, /1\/16/);
+  assert.match(screen, /inspect module/); assert.match(screen, /verify module/);
+  assert.doesNotMatch(screen, /sepia-ultracode-team-v1/);
+ } finally { terminal.close(); }
+});

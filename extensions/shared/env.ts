@@ -61,7 +61,7 @@ export const ENV_GUI_HOST = "SEPIA_GUI_HOST";
 export const REFRESH_COMMAND = "sepia-models";
 
 /** The variables above that carry a caller's state, as opposed to the agent's own name. */
-export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH, "SEPIA_AGENT_GRANT"] as const;
+export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH, "SEPIA_AGENT_GRANT", "SEPIA_ULTRACODE_TEAM"] as const;
 
 /** Name of the agent the user talks to. */
 export const LEAD_AGENT_NAME = "lead";

@@ -5,7 +5,7 @@ import { MAX_RECORD } from "../extensions/shared/record-reader.ts";
 import { skippedNote } from "../extensions/subagents/index.ts";
 import { type AgentExit, AgentProcess, DIALOG_METHODS, READ_RECORDS } from "../extensions/subagents/runner.ts";
 
-function scripted(code: string, handlers: { onMessage?: (message: { role: string; content: string }) => void; onSkip?: (skip: { type?: unknown; length: number }) => void; onUiRequest?: (request: { method: string }) => void } = {}) {
+function scripted(code: string, handlers: { onSettled?: (aborted: boolean) => void; onMessage?: (message: { role: string; content: string }) => void; onSkip?: (skip: { type?: unknown; length: number }) => void; onUiRequest?: (request: { method: string }) => void } = {}) {
 	let exited!: (exit: AgentExit) => void;
 	const closed = new Promise<AgentExit>((resolve) => { exited = resolve; });
 	const seen: { type?: string; [key: string]: unknown }[] = [];
@@ -18,7 +18,7 @@ function scripted(code: string, handlers: { onMessage?: (message: { role: string
 		onRecordSkipped: handlers.onSkip,
 		onMessage: (message) => handlers.onMessage?.(message as unknown as { role: string; content: string }),
 		onUiRequest: async (request) => { handlers.onUiRequest?.(request); return undefined; },
-		onSettled: () => {},
+		onSettled: aborted => handlers.onSettled?.(aborted),
 		onExit: exited,
 	});
 	process.start();
@@ -136,4 +136,16 @@ describe("what the calling model is told of an agent's record that passed the bo
 		assert.equal(told("constructor"), `A constructor ${after}what it held is missing.`);
 		assert.equal(told("odd\x1b[2J"), `An odd\\x1b[2J ${after}what it held is missing.`);
 	});
+});
+
+
+it("AgentProcess propagates aborted settlement rather than claiming success", async () => {
+ const outcomes: boolean[] = [];
+ const run = scripted(`process.stdout.write(JSON.stringify({type:'agent_settled',aborted:true})+'\\n',()=>process.exit(0));`, { onSettled: aborted => outcomes.push(aborted) });
+ await run.closed; assert.deepEqual(outcomes, [true]);
+});
+it("AgentProcess concurrent stop callers share one physical shutdown", async () => {
+ const run = scripted(`process.stdin.resume(); process.stdin.on('end',()=>setTimeout(()=>process.exit(0),10));`);
+ const first = run.process.stop(), second = run.process.stop();
+ assert.equal(first, second); await first; await run.closed; assert.equal(run.process.exited, true);
 });

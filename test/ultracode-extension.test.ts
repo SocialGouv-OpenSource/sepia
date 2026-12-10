@@ -117,3 +117,20 @@ test("Ultracode requires the authoritative branch budget before offering or cons
   await f.run().stop();
  }
 });
+
+test("Ultracode writes each team observation and its counters as one atomic entry", async () => {
+ const f = fixture(); await f.start();
+ const id = "00000000-0000-0000-0000-000000000001";
+ f.run().reserveAgent({ id, parent: "lead", name: "worker", task: "inspect" });
+ const entry = f.entries().at(-1);
+ assert.equal(entry.customType, "sepia-ultracode-run-v1");
+ assert.equal(entry.data.agents, 1); assert.equal(entry.data.teamCount, 1); assert.equal(entry.data.teamDelta[0].id, id); assert.equal(entry.data.team, undefined);
+ f.run().admitTool("worker/tool", id);
+ const admission = f.entries().at(-1).data;
+ assert.equal(admission.tools, 1); assert.equal(admission.teamDelta[0].tools, 1);
+ f.run().result("worker/tool", false, [{ content: "inspect", status: "completed" }], id);
+ const result = f.entries().at(-1).data; assert.equal(result.pendingTools, 0); assert.equal(result.teamDelta[0].steps[0].status, "completed");
+ await f.run().stop(); await f.emit("session_tree");
+ assert.equal(f.run().snapshot()?.team?.[0].tools, 1); assert.equal(f.run().snapshot()?.team?.[0].steps[0].status, "completed");
+ await f.command("resume"); assert.equal(f.sent.length, 1);
+});

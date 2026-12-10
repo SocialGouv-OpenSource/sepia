@@ -446,6 +446,7 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/shared/session-profile-extension.ts": 1,
 			"extensions/shared/strict-control.ts": 1, // bounded broker frames, never file input
+			"extensions/shared/ultracode-team.ts": 2, // bounded internal request/reply frames on owned pipes, never file input
 			"extensions/subagents/grants.ts": 1,
 			"extensions/subagents/index.ts": 1,
 			"extensions/subagents/runner.ts": 1,

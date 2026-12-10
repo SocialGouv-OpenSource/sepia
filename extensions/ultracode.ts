@@ -11,7 +11,7 @@ import { text as p } from "./shared/presentation.ts";
 	*   /ultracode <request>  run one request this way
 	*/
 
-import { DEFAULT_BUDGET, UltracodeRun, parseBudget, validBudget, restoredRun, setUltracodeRun, resumable, type RunBudget, type RunSnapshot } from "./shared/ultracode-run.ts";
+import { DEFAULT_BUDGET, UltracodeRun, parseBudget, validBudget, restoredRun, setUltracodeRun, resumable, observedRun, type RunBudget, type RunSnapshot } from "./shared/ultracode-run.ts";
 import { tr } from "./shared/words.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ask, notify } from "./shared/dialogs.ts";
@@ -68,14 +68,13 @@ export default function (pi: ExtensionAPI) {
 	function requestInBranch(source: RunSnapshot | undefined, ctx: ExtensionContext): boolean {
 		if (!source?.requestId) return false;
 		const branch = ctx.sessionManager.getBranch();
-		let saved: RunSnapshot | undefined, configured: RunBudget | undefined;
+		let saved = observedRun(ctx.sessionManager.getBranch()), configured: RunBudget | undefined;
 		for (const entry of branch) {
 			if (entry.type !== "custom") continue;
-			if (entry.customType === RUN_ENTRY) saved = restoredRun(entry.data);
 			if (entry.customType === BUDGET_ENTRY && validBudget(entry.data)) configured = { tools: entry.data.tools, agents: entry.data.agents, minutes: entry.data.minutes };
 		}
 		return branch.some(entry => entry.id === source.requestId && entry.type === "message" && entry.message.role === "user")
-			&& JSON.stringify(saved) === JSON.stringify(restoredRun(source))
+			&& JSON.stringify(restoredRun(saved)) === JSON.stringify(restoredRun(source))
 			&& JSON.stringify(configured ?? saved?.budget ?? DEFAULT_BUDGET) === JSON.stringify(budget);
 	}
 
@@ -85,13 +84,22 @@ export default function (pi: ExtensionAPI) {
 		return at >= 0 && branch.slice(at + 1).every(entry => entry.type === "compaction" || entry.type === "context_edit");
 	}
 
+	let publishedRun: string | undefined;
+	const publishedTeam = new Map<string, string>();
 	const run = new UltracodeRun(snapshot => {
 		if (restoring) return;
-		pi.appendEntry(RUN_ENTRY, snapshot);
+		if (publishedRun !== snapshot.id) { publishedRun = snapshot.id; publishedTeam.clear(); }
+		const { team, ...summary } = snapshot;
+		const changed = (team ?? []).filter(member => publishedTeam.get(member.id) !== JSON.stringify(member));
+		pi.appendEntry(RUN_ENTRY, team ? { ...summary, teamCount: team.length, teamDelta: changed } : summary);
+		for (const member of changed) publishedTeam.set(member.id, JSON.stringify(member));
 		showRun(snapshot);
-	}, () => latest?.abort());
+	}, () => latest?.abort(), () => performance.now(), () => !!latest?.isIdle() && !latest.hasPendingMessages());
 	const stateText = {
 		failed: () => tr("ultra.state.failed"), running: () => tr("ultra.state.running"), waiting: () => tr("ultra.state.waiting"), completed: () => tr("ultra.state.completed"), stopped: () => tr("ultra.state.stopped"), budget: () => tr("ultra.state.budget"), interrupted: () => tr("ultra.state.interrupted"),
+	};
+	const teamStateText = {
+		reserved: () => tr("ultra.team.reserved"), running: () => tr("ultra.team.running"), idle: () => tr("ultra.team.idle"), completed: () => tr("ultra.team.completed"), failed: () => tr("ultra.team.failed"), stopped: () => tr("ultra.team.stopped"), interrupted: () => tr("ultra.team.interrupted"),
 	};
 	const reasonText: Record<string, () => string> = { recording: () => tr("ultra.reason.recording"), time: () => tr("ultra.reason.time"), tools: () => tr("ultra.reason.tools"), agents: () => tr("ultra.reason.agents"), shutdown: () => tr("ultra.reason.shutdown") };
 	function lines(snapshot: RunSnapshot): string[] {
@@ -102,6 +110,10 @@ export default function (pi: ExtensionAPI) {
 			tr("ultra.pending", { tools: snapshot.pendingTools, agents: snapshot.activeAgents, failed: snapshot.failedTools }),
 			...(snapshot.reason ? [reasonText[snapshot.reason]?.() ?? tr("ultra.reason.shutdown")] : []),
 			...snapshot.steps.map(step => `${step.status === "completed" ? "✓" : step.status === "in_progress" ? "→" : "·"} ${step.content}`),
+			...(snapshot.team?.length ? [tr("ultra.teamHeading"), ...snapshot.team.flatMap(member => [
+				tr("ultra.teamMember", { name: member.name, parent: member.parent === "lead" ? tr("ultra.teamLead") : snapshot.team!.find(m => m.id === member.parent)?.name ?? member.parent.slice(0, 8), state: teamStateText[member.status](), tools: member.tools, task: member.task }),
+				...member.steps.map(step => `  ${step.status === "completed" ? "✓" : step.status === "in_progress" ? "→" : "·"} ${step.content}`),
+			])] : []),
 			tr("ultra.controls"),
 		];
 	}
@@ -109,13 +121,13 @@ export default function (pi: ExtensionAPI) {
 		if (latest?.hasUI) latest.ui.setWidget(RUN_WIDGET, snapshot && questions === 0 ? lines(snapshot).slice(0, 12) : undefined);
 	}
 	async function restore(ctx: ExtensionContext): Promise<void> {
+		publishedRun = undefined; publishedTeam.clear();
 		restoring++; closing = false; invalidateResume(); const epoch = resumeEpoch;
 		latest = ctx; sticky = false; nextRun = false; budget = { ...DEFAULT_BUDGET };
 		setUltracodeRun(ctx.sessionManager, run);
-		let saved: RunSnapshot | undefined, configured: RunBudget | undefined;
+		let saved = observedRun(ctx.sessionManager.getBranch()), configured: RunBudget | undefined;
 		for (const entry of ctx.sessionManager.getBranch()) {
 			if (entry.type !== "custom") continue;
-			if (entry.customType === RUN_ENTRY) saved = restoredRun(entry.data);
 			if (entry.customType === BUDGET_ENTRY && validBudget(entry.data)) configured = { tools: entry.data.tools, agents: entry.data.agents, minutes: entry.data.minutes };
 		}
 		budget = configured ?? saved?.budget ?? { ...DEFAULT_BUDGET };

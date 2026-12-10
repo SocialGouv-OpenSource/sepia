@@ -1,5 +1,5 @@
+import { reserveTeamAgent, installTeamClient, TEAM_ENV, TEAM_SEAL, TEAM_COMMAND, type TeamAdmission } from "../shared/ultracode-team.ts";
 import { AGENT_STOPPED_PREFIX } from "../shared/agent-lifecycle.ts";
-import { ultracodeRun } from "../shared/ultracode-run.ts";
 import { STRICT_LEASE } from "../shared/strict-control.ts";
 import { QUESTION_KEY, questionIn, matchesQuestion, type QuestionPresentation } from "../shared/question-presentation.ts";
 import { presentationOf } from "../shared/presentation.ts";
@@ -148,6 +148,7 @@ interface AgentRun {
 }
 
 interface LiveAgent {
+	teamAdmission?: TeamAdmission;
 	run: AgentRun;
 	process: AgentProcess;
 	/** Resolves the wait for the current turn. */
@@ -308,6 +309,7 @@ const AgentOutput = Type.Object({
 });
 
 export default function (pi: ExtensionAPI) {
+	if (isSubagent() && process.env[TEAM_ENV] === "1") installTeamClient(pi);
 	const store = holdSessionsToTheVerifiedStore(pi);
 	const depth = Number.parseInt(process.env[ENV_DEPTH] ?? "0", 10) || 0;
 	const selfName = currentAgentName();
@@ -322,6 +324,7 @@ export default function (pi: ExtensionAPI) {
 	let stopWatching: (() => void) | undefined;
 	let inboundMessages = 0;
 	let nameCounter = 0;
+	let shuttingDown = false, shutdownUncertain = false;
 	let grants: AgentGrants | undefined;
 	let grantPoll: ReturnType<typeof setInterval> | undefined;
 	let receiving: Promise<void> = Promise.resolve();
@@ -545,6 +548,7 @@ export default function (pi: ExtensionAPI) {
 		agent.stopping = true;
 		await agent.process.stop();
 		if (grants) grants.removeLease(agent.grantLease.id);
+		if (!agent.process.exited) { shutdownUncertain = true; return false; }
 		const published = updateMember(agent, status);
 		if (live.get(agent.run.name) === agent) { live.delete(agent.run.name); relayedPresentations.delete(agent.run.name); }
 		if (depth === 0 && agent.process.exited && latestCtx?.hasUI) {
@@ -583,13 +587,14 @@ export default function (pi: ExtensionAPI) {
 			activity: [],
 			notes: [],
 		};
-		const fail = (error: string): AgentRun => ({ ...run, status: "failed", error });
+		let admission: TeamAdmission | undefined;
+		const fail = (error: string): AgentRun => { void admission?.finish("failed"); return { ...run, status: "failed", error }; };
 
 		const definition = definitions.find((candidate) => candidate.name === options.agent);
 		if (!definition) {
 			return fail(`Unknown agent "${options.agent}". Available: ${definitions.map((candidate) => candidate.name).join(", ") || "none"}`);
 		}
-		if (signal?.aborted) return { ...run, status: "aborted", error: "Aborted before starting" };
+		if (signal?.aborted || shuttingDown) return { ...run, status: "aborted", error: "Aborted before starting" };
 		if (live.size >= MAX_LIVE_AGENTS) {
 			return fail(`${MAX_LIVE_AGENTS} agents are already running; wait for one to finish or stop one with stop_agent`);
 		}
@@ -599,18 +604,17 @@ export default function (pi: ExtensionAPI) {
 			return fail(`The agent was not started: the store sepia runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`sepia self verify\` says what changed in the store.`);
 		}
 
-		const ultracode = ultracodeRun(ctx.sessionManager);
-		const admission = ultracode?.reserveAgent();
-		if (ultracode && !admission) return fail(tr("ultra.blocked"));
+		admission = await reserveTeamAgent(ctx.sessionManager, run.name, run.task);
+		if (!admission) return fail(tr("ultra.blocked"));
 		let agentActivity = (_busy: boolean) => {};
 		let prepared;
 		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx); }
 		catch { return fail(grantError()); }
 		const abandon = (result: AgentRun): AgentRun => { grants?.removeLease(prepared.lease.id); return result; };
 		// Approval may wait while a parallel batch reserves the last slot or this call is cancelled.
-		if (signal?.aborted) return abandon({ ...run, status: "aborted", error: "Aborted before starting" });
+		if (signal?.aborted || shuttingDown) { await admission.finish("stopped"); return abandon({ ...run, status: "aborted", error: "Aborted before starting" }); }
 		if (live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) return abandon(fail(grantError()));
-		if (admission && !admission.allowed()) return abandon(fail(tr("ultra.blocked")));
+		if (admission && !await admission.allowed()) return abandon(fail(tr("ultra.blocked")));
 		const team = ensureTeam();
 		try {
 			run.name = uniqueName(options.name, options.agent);
@@ -690,11 +694,13 @@ export default function (pi: ExtensionAPI) {
 			configuredModel: model,
 			grantLease: prepared.lease,
 			grantRevoked: false,
+			teamAdmission: admission,
 			process: new AgentProcess({
 				cwd: childDir,
 				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),
 				env: {
 					...inherited,
+					...(admission?.managed ? { [TEAM_ENV]: "1" } : {}),
 					[ENV_AGENT_NAME]: run.name,
 					[ENV_TEAM_DIR]: team,
 					[ENV_DEPTH]: String(depth + 1),
@@ -745,12 +751,13 @@ export default function (pi: ExtensionAPI) {
 					else console.error(`sepia subagents: ${render(processLanguage(), run.skipNotice)}`);
 					onProgress(run);
 				},
-				onUiRequest: (request) => relayDialog(run.name, request),
-				onSettled: () => {
+				onUiRequest: async (request) => await admission?.relay(request) ?? relayDialog(run.name, request),
+				onSettled: (aborted) => {
 					agentActivity(false);
 					if (agent.stopping) return;
 					agent.grantRevoked ||= !grants?.stillGranted(agent.grantLease);
-					run.status = agent.aborted ? "aborted" : run.error ? "failed" : "completed";
+					run.status = agent.aborted || aborted ? "aborted" : run.error ? "failed" : "completed";
+					if (!run.background) void admission?.finish(run.status === "completed" ? "completed" : "failed");
 					agent.turnEnded = true;
 					const waiting = agent.settle;
 					agent.settle = undefined;
@@ -768,6 +775,7 @@ export default function (pi: ExtensionAPI) {
 				},
 				onExit: (exit) => {
 					agentActivity(false);
+					queueMicrotask(() => { void admission?.exited(run.status === "completed" ? "completed" : agent.stopping ? "stopped" : "failed", agent.stopping); });
 					if (grants) grants.removeLease(agent.grantLease.id);
 					if (agent.idleTimer) clearTimeout(agent.idleTimer);
 					try {
@@ -777,7 +785,7 @@ export default function (pi: ExtensionAPI) {
 					} catch (error) {
 						console.error(`sepia subagents: could not remove ${promptDir}: ${String(error)}`);
 					}
-					if (!agent.stopping && live.get(run.name) === agent) live.delete(run.name);
+					if (live.get(run.name) === agent) live.delete(run.name);
 					const waiting = agent.settle;
 					agent.settle = undefined;
 					if (agent.stopping) {
@@ -808,13 +816,16 @@ export default function (pi: ExtensionAPI) {
 			fs.rmdirSync(promptDir);
 			return fail(`Could not register agent "${run.name}": ${error instanceof Error ? error.message : String(error)}`);
 		}
-		let startedByRun = false;
-		agentActivity = admission?.attach(async () => {
+		let startedByRun = false, cancelledByRun = false;
+		try { agentActivity = await admission.attach(async () => {
+			cancelledByRun = true;
 			await stopAgent(agent, "stopped");
 			if (startedByRun && !agent.process.exited) throw new Error("Ultracode child shutdown was not confirmed");
-		}) ?? (() => {});
-		if (admission && !admission.allowed()) {
-			await ultracode?.stop();
+		}, run.name); } catch {
+			updateMember(agent, "failed"); await admission.exited("failed"); fs.unlinkSync(promptFile); fs.rmdirSync(promptDir); return abandon(fail(tr("ultra.blocked")));
+		}
+		if (admission && !await admission.allowed() || cancelledByRun || shuttingDown || signal?.aborted || live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) {
+			updateMember(agent, "failed"); await admission.exited("failed");
 			fs.unlinkSync(promptFile); fs.rmdirSync(promptDir);
 			return abandon(fail(tr("ultra.blocked")));
 		}
@@ -836,6 +847,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			// Nothing is sent to a child that is not under the session's checks.
 			const commands = await agent.process.commands();
+			if (admission.managed && !commands.some(command => new RegExp(`^${TEAM_COMMAND}(?::\\d+)?$`).test(command.name) && fs.realpathSync(command.path) === fs.realpathSync(path.join(PACKAGE_ROOT, "extensions/subagents/index.ts")))) throw new Error(tr("ultra.blocked"));
 			if (!loadedPermissions(commands, PACKAGE_ROOT) || !commands.some((command) => /^sepia-grants(?::\d+)?$/.test(command.name) && fs.realpathSync(command.path) === fs.realpathSync(path.join(PACKAGE_ROOT, "extensions/subagents/index.ts")))) {
 				throw new Error("The agent started without sepia's permission extension, so it was stopped before it was given its task.");
 			}
@@ -1063,6 +1075,7 @@ export default function (pi: ExtensionAPI) {
 				if (!agent) throw new Error(`No running agent named "${params.name}". Running: ${[...live.keys()].join(", ") || "none"}`);
 				agent.aborted = true;
 				const published = await stopAgent(agent, "stopped");
+				if (!agent.process.exited) return { content: [{ type: "text", text: tr("ultra.stopUnconfirmed", { name: params.name }) }], isError: true, details: { name: params.name } };
 				const status = published ? "" : " Its mailbox status could not be updated and may still show it as reachable.";
 				return { content: [{ type: "text", text: `Agent "${params.name}" stopped.${status}` }], details: { name: params.name } };
 			},
@@ -1146,6 +1159,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", async (event) => {
+		shuttingDown = true;
 		if (grantPoll) clearInterval(grantPoll); grantPoll = undefined;
 		stopWatching?.();
 		stopWatching = undefined;
@@ -1155,6 +1169,8 @@ export default function (pi: ExtensionAPI) {
 		if (event.reason === "reload" && stopped.length > 0 && latestCtx?.hasUI) {
 			notify(latestCtx, p("dialog.agentsReload", { count: stopped.length, names: stopped.map(name => printable(name)).join(", ") }), "warning");
 		}
-		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
+		const owned = [...live.values()];
+		await Promise.all(owned.map((agent) => stopAgent(agent, "stopped")));
+		if (isSubagent() && process.env[TEAM_ENV] === "1" && latestCtx) latestCtx.ui.setStatus(TEAM_SEAL, !shutdownUncertain && owned.every(agent => agent.process.exited && agent.teamAdmission?.sealed()) ? "settled" : "unknown");
 	});
 }

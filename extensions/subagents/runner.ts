@@ -39,7 +39,7 @@ export interface AgentProcessOptions {
 	/** The child started its agent loop: once at the start of a run, and again each time pi continues the run. */
 	onTurnStart?(): void;
 	/** The child finished its run and will not continue by itself. */
-	onSettled(): void;
+	onSettled(aborted: boolean): void;
 	onExit(exit: AgentExit): void;
 }
 
@@ -258,6 +258,7 @@ export class AgentProcess {
 	private exit: AgentExit | undefined;
 	/** Set once this process ended the child's input: no answer reaches the child after it. */
 	private inputEnded = false;
+	private stopping?: Promise<void>;
 	private readonly exitWaiters: (() => void)[] = [];
 	private readonly stderrDecoder = new StringDecoder("utf8");
 	stderr = "";
@@ -364,7 +365,7 @@ export class AgentProcess {
 			return;
 		}
 		if (record.type === "agent_start") this.options.onTurnStart?.();
-		if (record.type === "agent_settled") this.options.onSettled();
+		if (record.type === "agent_settled") this.options.onSettled(record.aborted === true);
 	}
 
 	private async answerUiRequest(request: RpcExtensionUIRequest): Promise<void> {
@@ -440,7 +441,8 @@ export class AgentProcess {
 	}
 
 	/** Orderly shutdown: close stdin, then SIGTERM, then SIGKILL, waiting `graceMs` at each step. */
-	async stop(graceMs = 5000): Promise<void> {
+	stop(graceMs = 5000): Promise<void> { return this.stopping ??= this.shutdown(graceMs); }
+	private async shutdown(graceMs: number): Promise<void> {
 		if (this.exited || !this.process) return;
 		this.inputEnded = true;
 		this.process.stdin?.end();
