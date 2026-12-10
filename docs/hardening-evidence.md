@@ -2136,3 +2136,70 @@ changed after the tested snapshot; product code and tests remained identical.
 
 No paid-provider test, installation, main advance or push is part of this lot.
 R1 remains inactive and excluded. The source worktree is retained for later integration.
+
+
+## Bounded delegate results and explicit recovery — 10–11 December 2026
+
+Branch `codex/ultracode-recovery`, base signed `0b6d768`. The contract is in
+`ultracode-recovery.md`: settled bounded observations, charged `team_context`
+reads and explicit fresh delegation with current authority. No automatic replay,
+old mailbox/claim/lease reuse or exactly-once effect guarantee is introduced.
+Sol's three implementation review rounds and the parent mailbox follow-up are
+recorded in `hardening-cumulative-review.md` and the compact `sol-review.json`.
+
+Qualification retained one disposable candidate, synthetic HOME/accounts, a
+read-only host, private network/PID namespace and an owned cgroup capped at
+4 GiB RAM, zero swap, two CPUs and 512 tasks. Parent and independent in-unit
+watchdogs kept the existing supervised 12 GiB allocated-byte ceiling, 20 GiB
+free-space floor and bounded logs. These are sampled disk controls, not a hard
+filesystem quota. The final source manifest contains 786 files; six immutable
+runtime/capsule hashes remained equal. All 203 pinned-launcher decoy logs are empty.
+
+Completed checks:
+
+- Types, 154 unit files: 3,272 passes, 13 explicit skips, no failures or
+  cancellations. The Go carrier and desktop packages also pass.
+- 29 E2E files: 370 passes, nine launcher-inapplicable skips, no failing final
+  case. This credits 20 immutable Ultracode cases, the actual strict GUI/CLI
+  recovery scenario, 346 passes in the main session control and three in its
+  two-file tail. The strengthened stop witness was then rerun against both
+  source and the same immutable runtime. Recovery confirms current profile
+  authority, fresh provenance/checkpoints and no extra coordinator model turn.
+- All 29 new mutations are killed. Of 456 existing affected mutations, 455
+  passed initially; the old late-stop witness needed an individual-delegate
+  scenario within the original model turn. Its first extension still released
+  the workflow and survived; the corrected witness passes and kills the exact
+  mutation. This yields 485 unique affected kills, without a survivor exemption.
+  All 6,232 active non-R1 mutation anchors are unique.
+- All 48 sampled guarantee cases pass. All fourteen full families pass over
+  1,045,904 candidates and 511,806 executions, with zero observed violations.
+  Their 194 timeouts include twelve known nonterminating `started` cases that
+  remain unjudged under the unchanged allowance. They are not positive proofs.
+
+The main E2E control reached a resource stop during terminal scratch cleanup,
+after all 21 terminal assertions passed. Its observed disk peak was 12,829,360,128
+bytes (11.95 GiB); a degraded measurement lacked the required headroom. The receipt
+remains failed. Completed per-file assertions and empty decoys were preserved;
+only the two missing files were run afterward. The automatically started first
+mutation control was frozen, checked against its source manifest and stopped to
+recover space before any mutant was planted. Its client returned zero on external
+stop; `affected-storage-stop.json` overrides that misleading raw success, and no
+mutation is credited from it. The later `affected-existing-v2` results are used.
+
+Cleanup of exact retired owned paths reclaimed about 4.24 GB by truncating only
+large single-link regular files before paced descriptor removal. The paced cleanup
+hit its deadline, leaving its holder inside the sole disposable root. Shared inputs
+and all canonical runtime archives were preserved. The remaining qualification
+stayed around 3.5 GiB. Resource thresholds were not relaxed and no second owner
+was started. The final qualified controls recorded no owned-scope OOM or OOM kill.
+
+Compact receipts, compressed logs, hashes and review dispositions occupy about
+3.6 MiB in `/home/jo/.codex/sepia-recovery/ultracode-recovery-evidence`, including
+`qualification-final.json`, `mutation-witness-closure.json` and the interrupted-run
+records. Owner 57222 exited with status zero after acknowledged teardown and
+descriptor-based removal of its entire disposable root, including the remaining
+cleanup holder. The root and active lock are verified absent (`cleanup-final.json`).
+Only prose describing these results changed after the tested source snapshot;
+product code and tests remained identical.
+No paid-provider test, installation, main advance or push is part of this lot.
+R1 remains inactive and excluded. The source branch is retained for later integration.

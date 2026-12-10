@@ -22,6 +22,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  let languageWorker=0,languageBudget=false;
 
  let phase='nested',teamStep=0,heldProvider=false,heldClosed=false;
+ const progress=setInterval(()=>console.log('strict phase: '+phase),10000);t.after(()=>clearInterval(progress));
  let sampledBudget=false,oomKills=0;
  const counts:Record<string,number>={},requests:any[]=[],errors:string[]=[],events:any[]=[],memory:any[]=[];
  const group=join(process.env.SEPIA_TEST_CGROUP!,'product-'+createHash('sha256').update(project).digest('hex'));
@@ -37,7 +38,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
    assert.doesNotMatch(JSON.stringify(body.messages),/SYNTHETIC_LSP_DENIED/);
    for(const name of readdirSync(process.env.SEPIA_TEST_CGROUP!))if(name.startsWith('language-')){try{languageBudget ||= readFileSync(join(process.env.SEPIA_TEST_CGROUP!,name,'memory.max'),'utf8').trim()==='536870912';}catch{}}
   }
-  if((phase==='revoke'||phase==='ultra-stop')&&body.model==='worker'){
+  if((phase==='revoke'||phase==='ultra-stop'||phase==='recovery-stop')&&body.model==='worker'){
    heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
    res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
   }
@@ -91,10 +92,15 @@ it('strict public GUI switches profile and delegates nested agents through host 
   }else if(phase==='language'&&body.model==='worker'){
    if(++languageWorker===1)tool={name:'lsp',arguments:{action:'hover',path:'use.ts',line:1,character:14}};
    else{assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/answer.*42/);text='strict LSP child result';}
-  }else if(phase==='ultra-stop'&&body.model==='alternate'){
-   if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:'ultra-waiter',task:'strict held provider',profile:'Peer',background:true}};
-   else text='strict ultra waiting';
-   }else if(phase==='ultra-resume'&&body.model==='alternate'){
+  }else if((phase==='ultra-stop'||phase==='recovery-stop')&&body.model==='alternate'){
+   if(++teamStep===1)tool={name:'agent',arguments:{agent:'general',name:phase==='recovery-stop'?'recovery-waiter':'ultra-waiter',task:'strict held provider',profile:'Peer',background:true}};
+   else text=phase==='recovery-stop'?'strict recovery waiting':'strict ultra waiting';
+   }else if(phase==='delegate-recovery'&&body.model==='alternate'){
+   assert.match(JSON.stringify(body.messages),/operator explicitly authorized a new delegate/);
+   assert.match(JSON.stringify(body.messages),/No settled turn was recorded/);
+   if(++teamStep===1)tool={name:'team_context',arguments:{}};
+   else{assert.match(JSON.stringify(body.messages),/recovery-waiter/);text='strict recovered delegate result';}
+  }else if(phase==='ultra-resume'&&body.model==='alternate'){
    assert.ok(JSON.stringify(body.messages).includes('Observed checkpoint:'),'confirmed checkpoint missing from strict provider context');
    assert.ok(JSON.stringify(body.messages).includes('not a replay'),'continuation contract missing');
    if(++teamStep===1)tool={name:'read',arguments:{path:'/project/seed.txt'}};
@@ -163,7 +169,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  let out='',err='';gui.stdout.on('data',b=>out+=b);gui.stderr.on('data',b=>err+=b);const closed=once(gui,'close');t.after(()=>gui.kill('SIGKILL'));
  let address='';for(let i=0;i<1200;i++){address=out.match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??'';if(address)break;if(gui.exitCode!==null)break;await sleep(25);}assert.ok(address,err);
  const url=new URL(address);let key='';
- const post=async(route:string,body:any)=>{const response=await fetch(url.origin+'/api/'+route,{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json',...(key?{'X-Sepia-Key':key}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
+ const post=async(route:string,body:any)=>{const response=await fetch(url.origin+'/api/'+route,{signal:AbortSignal.timeout(15000),method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json',...(key?{'X-Sepia-Key':key}:{})},body:JSON.stringify(body)}).catch(error=>{throw new Error('GUI API '+route+' failed in '+phase+': '+String(error)+'; '+errors.join('; '));});return {status:response.status,body:await response.json() as any};};
  key=(await post('key',{code:url.hash.slice(1)})).body.key;
  const ids:Record<string,string>={};
  for(const [name,id] of [['Main','main'],['Alternate','alternate'],['Peer','worker'],['Grand','grand']]){const saved=await post('profiles/save',{fields:{name,provider:'fixture',model:id,thinking:'off'}});assert.equal(saved.status,200,JSON.stringify(saved.body));ids[name!]=saved.body.id;}
@@ -222,12 +228,14 @@ it('strict public GUI switches profile and delegates nested agents through host 
 
  // Real nested edit dialogs must flow through the GUI while lsp_apply is running.
  const editStream=await fetch(url.origin+'/api/events',{method:'POST',headers:{Origin:url.origin,'Content-Type':'application/json','X-Sepia-Key':key},body:JSON.stringify({thread})});
- const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0,ultraStopped=false,continuationSeen=false,resumeQuestions=0;
+ const editReader=editStream.body!.getReader(),editDecoder=new TextDecoder(),editAsked=new Set<string>();let editQuestions=0,ultraStopped=false,continuationSeen=false,resumeQuestions=0,recoveryQuestions=0;const recoveryNotices:string[]=[];
  const editWatch=(async()=>{let buffer='';for(;;){const chunk=await editReader.read();if(chunk.done)return;buffer+=editDecoder.decode(chunk.value,{stream:true});let at;
   while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const record=JSON.parse(line);
+   if(record.type==='extension_ui_request'&&record.method==='notify')recoveryNotices.push(record.message);
    if(record.type==='extension_ui_request'&&record.method==='setStatus'&&record.statusKey==='sepia-agent-stopped-v1:ultra-waiter'&&record.statusText===undefined)ultraStopped=true;
    if(record.type==='extension_ui_request'&&record.widgetKey==='sepia-ultracode-run'&&record.widgetLines?.some((line:string)=>line.includes('Attempt 2')))continuationSeen=true;
    for(const question of record.dialogs??[]){if(editAsked.has(question.id))continue;editAsked.add(question.id);
+    if(question.title.startsWith('Start a new delegate from ')){const value=question.options.find((option:string)=>option.startsWith('Continue (')||option.startsWith('I checked the effects'));assert.equal(typeof value,'string',JSON.stringify({title:question.title,options:question.options}));if(value.startsWith('I checked the effects'))recoveryQuestions++;assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);continue;}
     if(question.title.startsWith('Continue this Ultracode workflow?')){resumeQuestions++;const value=question.options.find((option:string)=>option.startsWith('I checked the effects'));assert.equal(typeof value,'string');assert.equal((await post('answer',{thread,response:{type:'extension_ui_response',id:question.id,value}})).status,200);continue;}
     assert.ok(question.options.includes('Allow once'),JSON.stringify(question));assert.match(question.title,/value.ts|use.ts|other.ts|main.go|fix.go/);editQuestions++;
     const value=editQuestions===1?question.options.find((option:string)=>option.startsWith('Always allow ')&&option.endsWith(' — this session')):'Allow once';assert.equal(typeof value,'string');
@@ -244,6 +252,22 @@ it('strict public GUI switches profile and delegates nested agents through host 
  heldProvider=false;heldClosed=false;
  const beforeResumeWorkers=counts.worker;phase='ultra-resume';teamStep=0;await send('/ultracode resume');await idle('strict explicit continuation result');
  assert.equal(resumeQuestions,1);assert.equal(continuationSeen,true,'strict GUI lost continuation lineage');assert.equal(counts.worker,beforeResumeWorkers,'continuation restarted the old delegate');
+ phase='recovery-stop';teamStep=0;await send('ultracode: retain a strict delegate context');await idle('strict recovery waiting');
+ for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true);await send('/ultracode stop');
+ for(let i=0;i<400&&!heldClosed;i++)await sleep(25);assert.equal(heldClosed,true);heldProvider=false;heldClosed=false;
+ await send('/ultracode context');
+ for(let i=0;i<400&&!recoveryNotices.some(n=>n.includes('recovery-waiter'));i++)await sleep(25);
+ const sourceId=recoveryNotices.find(n=>n.includes('recovery-waiter'))!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+ const priorWorkers=counts.worker;phase='delegate-recovery';teamStep=0;await send('/ultracode recover '+sourceId);
+ for(let i=0;i<800&&!recoveryNotices.some(n=>n.startsWith('The new delegate finished.'));i++)await sleep(25);
+ assert.equal(recoveryQuestions,1);assert.ok(recoveryNotices.some(n=>n.startsWith('The new delegate finished.')),JSON.stringify(recoveryNotices));
+ assert.equal(counts.worker,priorWorkers,'recovery reused the historical Peer profile');assert.equal(teamStep,2,'recovery started an extra coordinator turn');
+ recoveryNotices.length=0;await send('/ultracode context');
+ for(let i=0;i<400&&!recoveryNotices.some(n=>n.includes('recovery-waiter'));i++)await sleep(25);
+ const recoveryIds=recoveryNotices.find(n=>n.includes('recovery-waiter'))!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g)!;assert.equal(recoveryIds.length,2);
+ const fresh=recoveryIds.find(id=>id!==sourceId)!;recoveryNotices.length=0;await send('/ultracode context '+fresh);
+ for(let i=0;i<400&&!recoveryNotices.some(n=>n.includes('resumedFrom'));i++)await sleep(25);
+ const recovered=JSON.parse(recoveryNotices.find(n=>n.includes('resumedFrom'))!);assert.equal(recovered.resumedFrom,sourceId);assert.equal(recovered.checkpoint.text,'strict recovered delegate result');
  await editReader.cancel();await editWatch;assert.equal(editQuestions,1,'ordinary session edit consent must cover the remaining writes');
  // The selected host workspace remains unchanged; edits belong to the strict slot.
  assert.match(readFileSync(join(project,'other.ts'),'utf8'),/sibling=answer/);

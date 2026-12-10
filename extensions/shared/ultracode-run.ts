@@ -2,11 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { changeTask, validTaskTransition, interruptTasks, reconcileTask, restoredTaskBoard, type TaskBoard, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
 import { printable } from "./visible.ts";
+import { validRecoveryFields, validRecoverySource, recoveryFields, validRecoveryTransition, validCheckpoint, validContextAction, validContextReply, type ContextAction, type ContextReply, type RecoveryFields, type AgentCheckpoint } from "./ultracode-recovery.ts";
 
 export interface RunBudget { tools: number; agents: number; minutes: number }
 export const DEFAULT_BUDGET: Readonly<RunBudget> = Object.freeze({ tools: 256, agents: 16, minutes: 30 });
 export type RunStatus = "running" | "waiting" | "completed" | "failed" | "stopped" | "budget" | "interrupted";
-export interface TeamRecord {
+export interface TeamRecord extends RecoveryFields {
 	id: string; parent: string; name: string; task: string; status: "reserved" | "running" | "idle" | "completed" | "failed" | "stopped" | "interrupted";
 	tools: number; failedTools: number; steps: { content: string; status: string }[];
 }
@@ -53,6 +54,7 @@ export function restoredRun(value: unknown, interrupted = true): RunSnapshot | u
 		for (const member of v.team) {
 			if (!member || !uuid(member.id) || ids.has(member.id) || (member.parent !== "lead" && !ids.has(member.parent)) || typeof member.name !== "string" || typeof member.task !== "string"
 				|| !["reserved", "running", "idle", "completed", "failed", "stopped", "interrupted"].includes(member.status)
+				|| !validRecoveryFields(member) || (member.resumedFrom !== undefined && !validRecoverySource(member, v.team.find(m => m.id === member.resumedFrom && ids.has(m.id))))
 				|| !integer(member.tools, 0, v.tools) || !integer(member.failedTools, 0, member.tools) || !Array.isArray(member.steps) || member.steps.length > 8) return;
 			const steps: TeamRecord["steps"] = [];
 			for (const step of member.steps) {
@@ -60,7 +62,7 @@ export function restoredRun(value: unknown, interrupted = true): RunSnapshot | u
 				steps.push({ content: clean(step.content), status: step.status });
 			}
 			ids.add(member.id);
-			team.push({ id: member.id, parent: member.parent, name: clean(member.name), task: clean(member.task), status: interrupted && ["reserved", "running", "idle"].includes(member.status) ? "interrupted" : member.status, tools: member.tools, failedTools: member.failedTools, steps });
+			team.push({ ...recoveryFields(member), id: member.id, parent: member.parent, name: clean(member.name), task: clean(member.task), status: interrupted && ["reserved", "running", "idle"].includes(member.status) ? "interrupted" : member.status, tools: member.tools, failedTools: member.failedTools, steps });
 		}
 	}
 	const taskBoard = v.taskBoard === undefined ? undefined : restoredTaskBoard(v.taskBoard, new Set(["lead", ...(team ?? []).map(m => m.id)]), interrupted);
@@ -90,13 +92,25 @@ export function observedRun(entries: readonly { type: string; customType?: strin
 				const changed = new Set<string>();
 				for (const member of raw.teamDelta) {
 					if (!member || typeof member.id !== "string" || changed.has(member.id)) { damaged = true; break; }
+					const prior = team.get(member.id);
+					if (prior && !validRecoveryTransition(prior, member)) { damaged = true; break; }
 					changed.add(member.id); team.set(member.id, member);
 				}
 			}
 			const merged = restoredRun({ ...next, team: [...team.values()] }, false);
 			if (!merged || team.size !== raw.teamCount) damaged = true;
 			saved = merged ?? next;
-		} else saved = next;
+		} else {
+   saved = next;
+   if (previous?.id === next.id && previous.team?.some(member => {
+    const after = next.team?.find(m => m.id === member.id);
+    return (member.recipe || member.checkpoint || member.resumedFrom) && (!after || !validRecoveryTransition(member, after));
+   })) damaged = true;
+  }
+  if (next.id !== previous?.id && next.continuation && previous?.team) {
+   const prior = restoredRun(previous);
+   if (next.continuation.sourceId !== previous.id || JSON.stringify(saved.team) !== JSON.stringify(prior?.team)) damaged = true;
+  }
 		if (raw.taskRevision !== undefined) {
 			const prior = previous?.id === next.id ? previous.taskBoard : undefined;
 			const tasks = new Map((prior?.tasks ?? []).map(t => [t.id, t]));
@@ -138,10 +152,12 @@ export class UltracodeRun {
 	private guarded = false;
 	private calls = new Set<string>();
 	private taskCalls = new Set<string>();
+ private contextCalls = new Set<string>();
 	private children = new Set<{ busy: boolean; stop: () => Promise<unknown> }>();
 	private stopping: Promise<void> = Promise.resolve();
 	private transition = 0;
 	private incarnation = 0;
+ private completionOwner?: symbol;
 	get generation(): number { return this.incarnation; }
 	private observerFailed = false;
 	private shutdownFailed = false;
@@ -168,7 +184,7 @@ export class UltracodeRun {
 		this.incarnation++;
 		this.state = value ? restoredRun(value) : undefined;
 		this.guarded = this.observerFailed || this.shutdownFailed;
-		this.calls.clear(); this.taskCalls.clear();
+		this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
 		this.publish();
 	}
 	async begin(budget: RunBudget): Promise<void> {
@@ -178,7 +194,7 @@ export class UltracodeRun {
 		if (this.observerFailed || this.shutdownFailed) throw new Error("Ultracode tracking or shutdown failed; inspect the session before restarting");
 		if (!validBudget(budget)) throw new Error("Invalid Ultracode budget");
 		this.incarnation++;
-		this.start = this.now(); this.guarded = true; this.calls.clear(); this.taskCalls.clear();
+		this.start = this.now(); this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
 		this.state = { version: 1, id: randomUUID(), status: "running", startedAt: Date.now(), elapsedMs: 0, budget: { ...budget }, tools: 0, agents: 0, failedTools: 0, pendingTools: 0, activeAgents: 0, reason: "", steps: [], team: [], taskBoard: { revision: 0, tasks: [] } };
 		const owner = this.state;
 		this.timer = setTimeout(() => { if (this.state === owner) void this.stop("budget", "time"); }, budget.minutes * 60_000); this.timer.unref();
@@ -197,7 +213,7 @@ export class UltracodeRun {
 		const saved = restoredRun(source);
 		if (!saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
 		this.incarnation++;
-		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear(); this.taskCalls.clear();
+		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
 		this.state = { ...saved, id: randomUUID(), status: "running", startedAt: Date.now(), budget: { ...budget }, pendingTools: 0, activeAgents: 0, reason: "",
 			continuation: { workflowId: saved.continuation?.workflowId ?? saved.id, sourceId: saved.id, attempt: (saved.continuation?.attempt ?? 1) + 1, unsettledTools: saved.pendingTools, unfinishedAgents: saved.activeAgents } };
 		const owner = this.state;
@@ -220,11 +236,13 @@ export class UltracodeRun {
 		if (this.state!.tools >= this.state!.budget.tools) { void this.stop("budget", "tools"); return false; }
 		const member = this.state!.team?.find(m => m.id === actor); if (member) member.tools++;
 		if (name === "team_tasks") this.taskCalls.add(JSON.stringify([actor ?? "lead", id]));
+  if (name === "team_context") this.contextCalls.add(JSON.stringify([actor ?? "lead", id]));
 		this.state!.tools++; this.calls.add(JSON.stringify([actor ?? "lead", id])); this.state!.pendingTools = this.calls.size; this.publish(); return this.active;
 	}
 	result(id: string, error: boolean, todos?: unknown, actor?: string): void {
 		if (!this.calls.delete(JSON.stringify([actor ?? "lead", id])) || !this.state) return;
 		this.taskCalls.delete(JSON.stringify([actor ?? "lead", id]));
+  this.contextCalls.delete(JSON.stringify([actor ?? "lead", id]));
 		this.state.pendingTools = this.calls.size;
 		const member = this.state.team?.find(m => m.id === actor);
 		if (error) { this.state.failedTools++; if (member) member.failedTools++; }
@@ -232,12 +250,12 @@ export class UltracodeRun {
 		this.publish();
 	}
 	/** Counts attempts before awaiting provider consent; parallel admissions cannot oversubscribe. */
-	reserveAgent(member?: { id: string; parent: string; name: string; task: string }): { allowed(): boolean; attach(stop: () => Promise<unknown>): (busy: boolean) => void } | undefined {
+	reserveAgent(member?: { id: string; parent: string; name: string; task: string } & RecoveryFields): { allowed(): boolean; attach(stop: () => Promise<unknown>): (busy: boolean) => void } | undefined {
 		if (!this.available()) return;
 		const owner = this.state;
 		if (this.active) {
 			if (owner!.agents >= owner!.budget.agents) { void this.stop("budget", "agents"); return; }
-			if (member && (!uuid(member.id) || owner!.team?.some(m => m.id === member.id) || (member.parent !== "lead" && !owner!.team?.some(m => m.id === member.parent)))) return;
+			if (member && (!validRecoveryFields(member) || (member.resumedFrom !== undefined && !validRecoverySource(member, owner!.team?.find(m => m.id === member.resumedFrom))) || !uuid(member.id) || owner!.team?.some(m => m.id === member.id) || (member.parent !== "lead" && !owner!.team?.some(m => m.id === member.parent)))) return;
 			owner!.agents++;
 			if (member) (owner!.team ??= []).push({ ...member, name: clean(member.name), task: clean(member.task), status: "reserved", tools: 0, failedTools: 0, steps: [] });
 			this.publish();
@@ -276,8 +294,35 @@ export class UltracodeRun {
 		if (this.observerFailed) this.state.taskBoard = before;
 		return !this.observerFailed;
 	}
+ /** Append-only metadata pages are observations, not a frozen multi-page snapshot. */
+ contexts(actor: string, action: ContextAction, callId: string): ContextReply | undefined {
+  if (!this.contextCalls.delete(JSON.stringify([actor, callId])) || !this.active || !this.available() || !validContextAction(action)
+   || actor !== "lead" && !this.state!.team?.some(m => m.id === actor && ["running", "idle"].includes(m.status))) return;
+  const team = this.state!.team ?? [], offset = action.offset ?? 0;
+  const selected = action.agentId ? team.filter(m => m.id === action.agentId) : team.slice(offset, offset + 4);
+  if (action.agentId && selected.length !== 1 || offset > team.length) return;
+  const reply: ContextReply = { runId: this.state!.id, total: team.length,
+   ...(!action.agentId && offset + 4 < team.length ? { next: offset + 4 } : {}),
+   members: selected.map(m => ({ id: m.id, name: m.name, status: m.status, ...(action.agentId ? recoveryFields(m) : { ...(m.resumedFrom ? { resumedFrom: m.resumedFrom } : {}) }) })) };
+  return validContextReply(reply) ? reply : undefined;
+ }
+ /** Publish a settled turn and its lifecycle state together, before acknowledging it. */
+ checkpointAgent(id: string, checkpoint: AgentCheckpoint, terminal: boolean): boolean {
+  const member = this.state?.team?.find(m => m.id === id);
+  if (!this.active || !this.available() || !member || !["running", "idle"].includes(member.status) || !validCheckpoint(checkpoint)
+   || checkpoint.turn !== (member.checkpoint?.turn ?? 0) + 1) return false;
+  const before = structuredClone(member);
+  member.checkpoint = { ...checkpoint }; member.status = terminal ? checkpoint.outcome : "idle";
+  if (terminal) interruptTasks(this.state?.taskBoard, id);
+  this.publish();
+  if (this.observerFailed) {
+   const current = this.state?.team?.find(m => m.id === id);
+   if (current) { current.status = "interrupted"; delete current.checkpoint; if (before.checkpoint) current.checkpoint = before.checkpoint; }
+  }
+  return !this.observerFailed && this.active;
+ }
 	settleAfterExit(): void {
-		if (this.state?.status === "waiting" && this.state.activeAgents === 0 && this.calls.size === 0 && this.quiescent()) void this.stop("completed");
+		if (!this.completionOwner && this.state?.status === "waiting" && this.state.activeAgents === 0 && this.calls.size === 0 && this.quiescent()) void this.stop("completed");
 	}
 	/** Lost subtree confirmation latches even after a stop already wrote its terminal snapshot. */
 	shutdownUnconfirmed(): void {
@@ -293,11 +338,21 @@ export class UltracodeRun {
 		if (change.status && ["completed", "failed", "stopped", "interrupted"].includes(change.status)) interruptTasks(this.state?.taskBoard, id);
 		this.publish();
 	}
+ /** An explicit delegate recovery owns positive completion until its launcher returns. */
+ holdCompletion(): ((failed: boolean) => void) | undefined {
+  if (!this.active || this.completionOwner) return;
+  const owner = Symbol(), generation = this.generation, id = this.state!.id;
+  this.completionOwner = owner;
+  return failed => {
+   if (this.completionOwner !== owner || this.generation !== generation || this.state?.id !== id || !this.active) return;
+   this.completionOwner = undefined; this.settled(false, failed);
+  };
+ }
 	settled(aborted: boolean, failed = false): void {
 		if (!this.active) return;
 		if (aborted) { void this.stop("stopped"); return; }
 		if (failed) { void this.stop("failed"); return; }
-		if (this.state!.activeAgents > 0) { this.state!.status = "waiting"; this.publish(); return; }
+		if (this.completionOwner || this.state!.activeAgents > 0) { this.state!.status = "waiting"; this.publish(); return; }
 		void this.stop("completed");
 	}
 	async stop(status: RunStatus = "stopped", reason = ""): Promise<void> {
@@ -305,6 +360,7 @@ export class UltracodeRun {
 		await this.close(status, reason);
 	}
 	private async close(status: RunStatus, reason = ""): Promise<void> {
+  this.completionOwner = undefined;
 		if (this.timer) clearTimeout(this.timer); this.timer = undefined;
 		if (this.active) {
 			if (status === "completed" && this.state!.taskBoard?.tasks.some(t => t.status !== "completed")) { status = "interrupted"; reason = "tasks"; }

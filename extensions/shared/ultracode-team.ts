@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { ultracodeRun, UltracodeRun, type TeamRecord } from "./ultracode-run.ts";
 import { validTaskAction, validTaskReply, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
+import { validRecipe, validCheckpoint, recoveryFields, recoveryText, validContextAction, validContextReply, type RecoveryBinding, type AgentRecipe, type AgentCheckpoint, type ContextAction, type ContextReply } from "./ultracode-recovery.ts";
 import { printable } from "./visible.ts";
 import { tr } from "./words.ts";
 
@@ -13,10 +14,11 @@ export const TEAM_COMMAND = "sepia-ultracode-team";
 const MAX_BYTES = 16_384;
 const clean = (value: string) => printable(value.slice(0, 160).replace(/[\r\n]/g, " ")).slice(0, 160);
 type Request = { op: "probe" } | { op: "tool"; id: string; name?: string } | { op: "tasks"; id: string; action: TaskAction } | { op: "result"; id: string; error: boolean; steps?: TeamRecord["steps"] }
-	| { op: "reserve"; name: string; task: string } | { op: "forward"; id: string; request: Request }
+	| { op: "contexts"; id: string; action: ContextAction } | { op: "turn"; checkpoint: AgentCheckpoint; terminal: boolean }
+	| { op: "reserve"; name: string; task: string; recipe?: AgentRecipe; resumedFrom?: string } | { op: "forward"; id: string; request: Request }
 	| { op: "ended"; sealed: boolean; maySettle: boolean; status: "completed" | "failed" | "stopped" }
 	| { op: "attach"; name?: string } | { op: "activity"; busy: boolean } | { op: "finish"; status: "completed" | "failed" | "stopped" };
-interface Reply { ok: boolean; id?: string; tasks?: TaskReply }
+interface Reply { ok: boolean; id?: string; tasks?: TaskReply; contexts?: ContextReply }
 export type Endpoint = (request: Request) => Promise<Reply>;
 const denied = (): Reply => ({ ok: false });
 function valid(value: unknown, depth = 0): value is Request {
@@ -29,7 +31,9 @@ function valid(value: unknown, depth = 0): value is Request {
 		case "tool": return id(r.id) && (r.name === undefined || (typeof r.name === "string" && r.name.length <= 64));
 		case "tasks": return id(r.id) && validTaskAction(r.action);
 		case "result": return id(r.id) && typeof r.error === "boolean" && (r.steps === undefined || (Array.isArray(r.steps) && r.steps.length <= 8 && r.steps.every(s => s && typeof s.content === "string" && s.content.length <= 160 && ["pending", "in_progress", "completed"].includes(s.status))));
-		case "reserve": return typeof r.name === "string" && r.name.length <= 160 && typeof r.task === "string" && r.task.length <= 160;
+		case "contexts": return id(r.id) && validContextAction(r.action);
+  case "turn": return validCheckpoint(r.checkpoint) && typeof r.terminal === "boolean";
+		case "reserve": return (r.recipe === undefined || validRecipe(r.recipe)) && (r.resumedFrom === undefined || id(r.resumedFrom)) && typeof r.name === "string" && r.name.length <= 160 && typeof r.task === "string" && r.task.length <= 160;
 		case "forward": return id(r.id) && valid(r.request, depth + 1);
 		case "activity": return typeof r.busy === "boolean";
 		case "ended": return typeof r.sealed === "boolean" && typeof r.maySettle === "boolean" && ["completed", "failed", "stopped"].includes(r.status);
@@ -92,6 +96,18 @@ export class TeamScope {
 		if (!this.available()) return denied();
 		switch (value.op) {
 			case "probe": return { ok: true };
+			case "contexts": {
+    const contexts = this.managed ? this.run.contexts(this.id, value.action, `${this.id}:${value.id}`) : undefined;
+    return contexts ? { ok: true, contexts } : denied();
+   }
+   case "turn": {
+    if (!this.managed || !this.activity || !this.run.checkpointAgent(this.id, value.checkpoint, value.terminal)) return denied();
+    this.activity(false);
+    if (value.terminal) this.closed = true;
+    const ok = !["recording", "shutdown"].includes(this.run.snapshot()?.reason ?? "");
+    if (!ok) this.run.observeAgent(this.id, { status: "interrupted" });
+    return { ok };
+   }
 			case "tasks": {
 				const tasks = this.managed ? this.run.tasks(this.id, value.action, `${this.id}:${value.id}`) : undefined;
 				return tasks ? { ok: true, tasks } : denied();
@@ -103,9 +119,9 @@ export class TeamScope {
 				return { ok: this.available() };
 			}
 			case "reserve": {
-				if (this.children.size >= 64) return denied();
+				if (this.children.size >= 64 || value.resumedFrom !== undefined && this.id !== "lead") return denied();
 				const id = randomUUID();
-				const reservation = this.run.reserveAgent({ id, parent: this.id, name: value.name, task: value.task });
+				const reservation = this.run.reserveAgent({ id, parent: this.id, name: value.name, task: value.task, ...recoveryFields(value) });
 				if (!reservation) return denied();
 				const scope = new TeamScope(this.run, id, () => this.shutdown(), reservation, () => this.available());
 				this.children.set(id, scope);
@@ -144,39 +160,47 @@ export interface TeamAdmission {
 	allowed(): Promise<boolean>;
 	attach(stop: () => Promise<unknown>, name?: string): Promise<(busy: boolean) => void>;
 	finish(status: "completed" | "failed" | "stopped"): Promise<void>;
+ turn(output: string, outcome: AgentCheckpoint["outcome"], terminal: boolean, incomplete?: boolean): Promise<boolean>;
 	relay(request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined>;
 }
-export async function reserveTeamAgent(session: object, name: string, task: string): Promise<TeamAdmission | undefined> {
+export async function reserveTeamAgent(session: object, name: string, task: string, recipe?: AgentRecipe, resumedFrom?: string, binding?: RecoveryBinding): Promise<TeamAdmission | undefined> {
 	let endpoint = remotes().get(session);
 	const run = ultracodeRun(session);
+ const recoveryCurrent = () => {
+  if (!resumedFrom) return true;
+  try { return !!binding && !!run?.active && run.generation === binding.generation && run.snapshot()?.id === binding.runId && binding.authorized(); } catch { return false; }
+ };
+ if (!recoveryCurrent() || resumedFrom !== undefined && endpoint !== undefined) return;
 	if (!endpoint && !run?.active) {
 		const admission = run?.reserveAgent();
 		if (run && !admission) return;
-		return { managed: false, sealed: () => true, exited: async () => {}, allowed: async () => admission?.allowed() ?? true, attach: async stop => admission?.attach(stop) ?? (() => {}), finish: async () => {}, relay: async () => undefined };
+		return { managed: false, sealed: () => true, exited: async () => {}, allowed: async () => admission?.allowed() ?? true, attach: async stop => admission?.attach(stop) ?? (() => {}), finish: async () => {}, turn: async () => true, relay: async () => undefined };
 	}
 	let root: TeamScope | undefined;
 	if (!endpoint && run) {
 		root = roots.get(run);
-		if (!root || !(await root.request({ op: "probe" })).ok) { root = new TeamScope(run); roots.set(run, root); }
+		if (!root || !(await root.request({ op: "probe" })).ok) { if (!recoveryCurrent()) return; root = new TeamScope(run); roots.set(run, root); }
 		endpoint = r => root!.request(r);
 	}
-	if (!endpoint) return;
-	const response = await endpoint({ op: "reserve", name: clean(name), task: clean(task) });
-	if (!response.ok || !response.id) return;
+	if (!endpoint || !recoveryCurrent()) return;
+	const response = await endpoint({ op: "reserve", name: clean(name), task: clean(task), ...(recipe ? { recipe } : {}), ...(resumedFrom ? { resumedFrom } : {}) });
+	if (!response.ok || !response.id || !recoveryCurrent()) return;
 	let sealed = false;
 	const id = response.id, parent = endpoint;
-	const send: Endpoint = r => parent({ op: "forward", id, request: r });
+	let serial: Promise<unknown> = Promise.resolve(), turn = 0;
+ const send: Endpoint = r => { const reply = serial.then(() => parent({ op: "forward", id, request: r })); serial = reply.catch(() => {}); return reply; };
 	return {
 		managed: true,
 		sealed: () => sealed,
 		exited: async (status, maySettle = false) => { await send({ op: "ended", status, sealed, maySettle }); },
-		allowed: async () => (await send({ op: "probe" })).ok,
+		allowed: async () => recoveryCurrent() && (await send({ op: "probe" })).ok && recoveryCurrent(),
 		attach: async (stop, name) => {
 			root?.child(id)?.setStop(stop);
-			if (!(await send({ op: "attach", ...(name ? { name: clean(name) } : {}) })).ok) throw new Error(tr("ultra.blocked"));
+			if (!recoveryCurrent() || !(await send({ op: "attach", ...(name ? { name: clean(name) } : {}) })).ok || !recoveryCurrent()) throw new Error(tr("ultra.blocked"));
 			return busy => { void send({ op: "activity", busy }).then(r => { if (!r.ok) void stop(); }).catch(() => { void stop(); }); };
 		},
 		finish: async status => { await send({ op: "finish", status }); },
+  turn: async (output, outcome, terminal, incomplete = false) => { const text = recoveryText(output); return (await send({ op: "turn", checkpoint: { turn: ++turn, ...text, truncated: text.truncated || incomplete, outcome }, terminal })).ok; },
 		relay: async request => {
 			if (request.method === "setStatus" && request.statusKey === TEAM_SEAL) { sealed = request.statusText === "settled"; return; }
 			if (request.method !== "input" || request.title !== TEAM_RPC) return;
@@ -184,7 +208,7 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 			try {
 				if (typeof request.placeholder === "string" && Buffer.byteLength(request.placeholder) <= MAX_BYTES) {
 					const value: unknown = JSON.parse(request.placeholder);
-					if (valid(value)) result = await send(value);
+					if (valid(value) && value.op !== "turn") result = await send(value);
 				}
 			} catch { /* Missing, malformed and stale channel requests fail closed. */ }
 			return { type: "extension_ui_response", id: request.id, value: JSON.stringify(result) };
@@ -203,13 +227,13 @@ export function installTeamClient(pi: ExtensionAPI): void {
 			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal });
 			if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
 			const result = JSON.parse(reply) as Reply;
-			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks))) throw new Error("Invalid team response");
+			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks)) || (result.contexts !== undefined && !validContextReply(result.contexts)) || (request.op === "contexts" && result.ok && !validContextReply(result.contexts))) throw new Error("Invalid team response");
 			return result;
 		} catch { failed = true; latest.abort(); return denied(); }
 	};
 	pi.on("session_start", (_event, ctx) => { latest = ctx; remotes().set(ctx.sessionManager, send); });
 	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) latest?.abort(); });
-	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(event.toolName === "team_tasks" ? { name: "team_tasks" } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
+	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(["team_tasks", "team_context"].includes(event.toolName) ? { name: event.toolName } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
 	pi.on("tool_result", async (event, ctx) => {
 		latest = ctx;
 		const todos = (event.details as { todos?: unknown } | undefined)?.todos;
@@ -223,4 +247,11 @@ export async function requestTeamTasks(session: object, callId: string, action: 
 	const remote = remotes().get(session);
 	if (remote) { const result = await remote({ op: "tasks", id: callId, action }); return result.ok ? result.tasks : undefined; }
 	return ultracodeRun(session)?.tasks("lead", action, callId);
+}
+
+export async function requestTeamContexts(session: object, id: string, action: ContextAction): Promise<ContextReply | undefined> {
+ if (!validContextAction(action)) return;
+ const remote = remotes().get(session);
+ if (remote) { const result = await remote({ op: "contexts", id, action }); return result.ok ? result.contexts : undefined; }
+ return ultracodeRun(session)?.contexts("lead", action, id);
 }

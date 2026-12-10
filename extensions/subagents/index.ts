@@ -1,3 +1,4 @@
+import { recipeFor, recoveryPrompt, setRecoveryLauncher, type AgentRecipe, type RecoveryBinding } from "../shared/ultracode-recovery.ts";
 import { reserveTeamAgent, installTeamClient, TEAM_ENV, TEAM_SEAL, TEAM_COMMAND, type TeamAdmission } from "../shared/ultracode-team.ts";
 import { AGENT_STOPPED_PREFIX } from "../shared/agent-lifecycle.ts";
 import { STRICT_LEASE } from "../shared/strict-control.ts";
@@ -515,7 +516,7 @@ export default function (pi: ExtensionAPI) {
 		// project defines, which the child does not connect. pi has connected the caller's
 		// servers by now, since the agent tool says it reaches them (`reachesTools`).
 		const reachable = definition.mcp && !inherited.includes("--no-mcp") ? reachableMcpTools(pi.getAllTools(), pi.getActiveTools(), serversAProjectDefines(callerDir, CONFIG_DIR_NAME)) : [];
-		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...(managed ? ["team_tasks"] : []), ...reachable])].join(","));
+		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...(managed ? ["team_tasks", "team_context"] : []), ...reachable])].join(","));
 		if (reachable.length === 0 && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
 		return args;
@@ -566,6 +567,9 @@ export default function (pi: ExtensionAPI) {
 		profile?: string;
 		cwd?: string;
 		background: boolean;
+  resumedFrom?: string;
+  recoveryRecipe?: AgentRecipe;
+  recoveryBinding?: RecoveryBinding;
 	}
 
 	/** Start an agent and send it its task. Resolves when its first turn is over, or at once in the background. */
@@ -588,6 +592,7 @@ export default function (pi: ExtensionAPI) {
 			notes: [],
 		};
 		let admission: TeamAdmission | undefined;
+		const recoveryCurrent = () => !options.resumedFrom || options.recoveryBinding?.authorized() === true;
 		const fail = (error: string): AgentRun => { void admission?.finish("failed"); return { ...run, status: "failed", error }; };
 
 		const definition = definitions.find((candidate) => candidate.name === options.agent);
@@ -604,9 +609,22 @@ export default function (pi: ExtensionAPI) {
 			return fail(`The agent was not started: the store sepia runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`sepia self verify\` says what changed in the store.`);
 		}
 
-		admission = await reserveTeamAgent(ctx.sessionManager, run.name, run.task);
-		if (!admission) return fail(tr("ultra.blocked"));
+		// The agent works inside the caller's project. Its directory may be a subdirectory, never
+		// somewhere else: its edits there would otherwise count as edits "inside the workspace".
+		const projectRoot = physicalPath(path.resolve((isSubagent() && process.env[ENV_PROJECT_ROOT]) || ctx.cwd)) ?? path.resolve(ctx.cwd);
+		const callerDir = physicalPath(path.resolve(ctx.cwd)) ?? path.resolve(ctx.cwd);
+		const childDir = physicalPath(path.resolve(ctx.cwd, options.cwd ?? "."));
+		if (childDir === undefined || !(childDir === projectRoot || childDir.startsWith(`${projectRoot}${path.sep}`))) {
+			return fail(`cwd "${options.cwd}" is outside the project (${projectRoot}). Start the agent in a directory inside it.`);
+		}
+		if (!fs.statSync(childDir, { throwIfNoEntry: false })?.isDirectory()) {
+			return fail(`cwd "${options.cwd}" is not an existing directory.`);
+		}
+  if (!recoveryCurrent() || options.recoveryRecipe && options.recoveryRecipe.cwd !== childDir) return fail(tr("ultra.blocked"));
+		admission = await reserveTeamAgent(ctx.sessionManager, run.name, run.task, options.recoveryRecipe ?? recipeFor(options.agent, childDir, options.task), options.resumedFrom, options.recoveryBinding);
+		if (!admission || options.resumedFrom && !admission.managed || !recoveryCurrent()) return fail(tr("ultra.blocked"));
 		let agentActivity = (_busy: boolean) => {};
+  let turnText = "", turnIncomplete = false, settling: Promise<void> = Promise.resolve();
 		let prepared;
 		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx); }
 		catch { return fail(grantError()); }
@@ -614,7 +632,7 @@ export default function (pi: ExtensionAPI) {
 		// Approval may wait while a parallel batch reserves the last slot or this call is cancelled.
 		if (signal?.aborted || shuttingDown) { await admission.finish("stopped"); return abandon({ ...run, status: "aborted", error: "Aborted before starting" }); }
 		if (live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) return abandon(fail(grantError()));
-		if (admission && !await admission.allowed()) return abandon(fail(tr("ultra.blocked")));
+		if (admission && !await admission.allowed() || !recoveryCurrent() || physicalPath(childDir) !== childDir) return abandon(fail(tr("ultra.blocked")));
 		const team = ensureTeam();
 		try {
 			run.name = uniqueName(options.name, options.agent);
@@ -641,22 +659,6 @@ export default function (pi: ExtensionAPI) {
 			{ encoding: "utf8", mode: 0o600 },
 		);
 
-		// The agent works inside the caller's project. Its directory may be a subdirectory, never
-		// somewhere else: its edits there would otherwise count as edits "inside the workspace".
-		const projectRoot = physicalPath(path.resolve((isSubagent() && process.env[ENV_PROJECT_ROOT]) || ctx.cwd)) ?? path.resolve(ctx.cwd);
-		const callerDir = physicalPath(path.resolve(ctx.cwd)) ?? path.resolve(ctx.cwd);
-		const childDir = physicalPath(path.resolve(ctx.cwd, options.cwd ?? "."));
-		if (childDir === undefined || !(childDir === projectRoot || childDir.startsWith(`${projectRoot}${path.sep}`))) {
-			// The prompt file written above for this agent is not needed after all.
-			fs.unlinkSync(promptFile);
-			fs.rmdirSync(promptDir);
-			return fail(`cwd "${options.cwd}" is outside the project (${projectRoot}). Start the agent in a directory inside it.`);
-		}
-		if (!fs.statSync(childDir, { throwIfNoEntry: false })?.isDirectory()) {
-			fs.unlinkSync(promptFile);
-			fs.rmdirSync(promptDir);
-			return fail(`cwd "${options.cwd}" is not an existing directory.`);
-		}
 		// The child is handed this session's state as it is now. Nothing is taken from the
 		// environment this process was started with.
 		const childMode = state.mode && definition.permissionMode ? stricterMode(state.mode, definition.permissionMode) : (state.mode ?? definition.permissionMode);
@@ -715,6 +717,7 @@ export default function (pi: ExtensionAPI) {
 					// The agent is at work from the start of its loop, before any message of it: a
 					// background agent's next turn, on a message, or pi's continuing a run.
 					if (afterItsTurn()) return;
+     turnText = ""; turnIncomplete = false;
 					run.status = "running";
 					updateMember(agent, "running");
 				},
@@ -730,6 +733,7 @@ export default function (pi: ExtensionAPI) {
 					run.usage.contextTokens = message.usage.totalTokens;
 					run.model ??= `${message.provider}/${message.model}`;
 					const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+					turnText = text;
 					if (text.trim()) run.output = text;
 					for (const block of message.content) {
 						if (block.type === "toolCall") run.activity.push(describeToolCall(block.name, block.arguments));
@@ -741,6 +745,7 @@ export default function (pi: ExtensionAPI) {
 				onRecordSkipped: (skipped) => {
 					const note = skippedNote(run.name, skipped);
 					if (note === undefined || afterItsTurn()) return;
+     turnIncomplete = true;
 					nextTurn();
 					// What was lost goes with the result to the calling model; the status stays the run's.
 					run.notes.push(note);
@@ -752,27 +757,29 @@ export default function (pi: ExtensionAPI) {
 					onProgress(run);
 				},
 				onUiRequest: async (request) => await admission?.relay(request) ?? relayDialog(run.name, request),
-				onSettled: (aborted) => {
-					agentActivity(false);
-					if (agent.stopping) return;
-					agent.grantRevoked ||= !grants?.stillGranted(agent.grantLease);
-					run.status = agent.aborted || aborted ? "aborted" : run.error ? "failed" : "completed";
-					if (!run.background) void admission?.finish(run.status === "completed" ? "completed" : "failed");
-					agent.turnEnded = true;
-					const waiting = agent.settle;
-					agent.settle = undefined;
-					if (waiting) {
-						waiting();
-					} else if (run.background) {
-						// A later turn of a background agent: nobody is waiting, so report it.
-						notifyCaller(agent);
-					}
-					if (agent.grantRevoked || !grants?.stillGranted(agent.grantLease)) { void stopAgent(agent, "stopped"); return; }
-					if (run.background) {
-						updateMember(agent, "idle");
-						armIdleTimer(agent);
-					}
-				},
+    onSettled: (aborted) => {
+     if (agent.stopping || afterItsTurn()) return;
+     agent.grantRevoked ||= !grants?.stillGranted(agent.grantLease);
+     run.status = agent.aborted || aborted ? "aborted" : run.error ? "failed" : "completed";
+     agent.turnEnded = true;
+     const output = turnText, incomplete = turnIncomplete;
+     const outcome = run.status === "aborted" ? "stopped" : run.status;
+     const waiting = agent.settle; agent.settle = undefined;
+     const observed = structuredClone(run);
+     // Enqueue now, in wire-record order, before a following start or exit record.
+     const publication = admission!.turn(output, outcome, !run.background, incomplete).catch(() => false);
+     settling = settling.then(async () => {
+      let recorded = false;
+      try { recorded = await publication; } catch { /* Unknown acknowledgement refuses success. */ }
+      if (!recorded) { run.status = "failed"; run.error = tr("ultra.contextRefused"); void stopAgent(agent, "failed"); }
+      if (waiting) waiting();
+      else if (run.background && !agent.stopping) notifyCaller({ ...agent, run: observed });
+      if (!recorded || agent.grantRevoked || !grants?.stillGranted(agent.grantLease)) { void stopAgent(agent, "stopped"); return; }
+      if (run.background && !agent.stopping && agent.turnEnded && run.status !== "running") { updateMember(agent, "idle"); armIdleTimer(agent); }
+     }).catch(() => {
+      run.status = "failed"; run.error = tr("ultra.contextRefused"); waiting?.(); void stopAgent(agent, "failed");
+     });
+    },
 				onExit: (exit) => {
 					agentActivity(false);
 					queueMicrotask(() => { void admission?.exited(run.status === "completed" ? "completed" : agent.stopping ? "stopped" : "failed", agent.stopping); });
@@ -791,7 +798,7 @@ export default function (pi: ExtensionAPI) {
 					if (agent.stopping) {
 						// Ended on purpose; a turn cut short counts as aborted.
 						if (run.status === "running") run.status = "aborted";
-						waiting?.();
+						void settling.then(() => waiting?.());
 						return;
 					}
 					const stderr = agent.process.stderr.trim();
@@ -801,8 +808,7 @@ export default function (pi: ExtensionAPI) {
 						exit.error?.message ??
 						`The agent process ended unexpectedly (${exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`})${stderr ? `: ${stderr.slice(-2000)}` : ""}`;
 					updateMember(agent, "failed");
-					if (waiting) waiting();
-					else if (run.background) notifyCaller(agent);
+					void settling.then(() => { if (waiting) waiting(); else if (run.background) notifyCaller(agent); });
 				},
 			}),
 		};
@@ -824,7 +830,7 @@ export default function (pi: ExtensionAPI) {
 		}, run.name); } catch {
 			updateMember(agent, "failed"); await admission.exited("failed"); fs.unlinkSync(promptFile); fs.rmdirSync(promptDir); return abandon(fail(tr("ultra.blocked")));
 		}
-		if (admission && !await admission.allowed() || cancelledByRun || shuttingDown || signal?.aborted || live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) {
+		if (admission && !await admission.allowed() || !recoveryCurrent() || physicalPath(childDir) !== childDir || cancelledByRun || shuttingDown || signal?.aborted || live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) {
 			updateMember(agent, "failed"); await admission.exited("failed");
 			fs.unlinkSync(promptFile); fs.rmdirSync(promptDir);
 			return abandon(fail(tr("ultra.blocked")));
@@ -851,7 +857,7 @@ export default function (pi: ExtensionAPI) {
 			if (!loadedPermissions(commands, PACKAGE_ROOT) || !commands.some((command) => /^sepia-grants(?::\d+)?$/.test(command.name) && fs.realpathSync(command.path) === fs.realpathSync(path.join(PACKAGE_ROOT, "extensions/subagents/index.ts")))) {
 				throw new Error("The agent started without sepia's permission extension, so it was stopped before it was given its task.");
 			}
-			if (await agent.process.model() !== model || !await grants.destination(agent.grantLease.id)) throw new Error(grantError());
+			if (await agent.process.model() !== model || !await grants.destination(agent.grantLease.id) || !recoveryCurrent()) throw new Error(grantError());
 			// Behind a fixed first line, a task that starts with a slash stays a task: pi would
 			// otherwise run it as one of the child's own commands.
 			const { started } = await agent.process.prompt(`Task:\n\n${options.task}`);
@@ -1129,6 +1135,13 @@ export default function (pi: ExtensionAPI) {
 		// An agent that has ended its turn and waits for a message touches nothing: only those at work count.
 		countsAgents(ctx.sessionManager, () => [...live.values()].filter((agent) => agent.run.status === "running").length);
 		if (depth < MAX_DEPTH) registerAgentTool(discoverAgents(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted()));
+  if (!isSubagent() && depth < MAX_DEPTH) setRecoveryLauncher(ctx.sessionManager, async (record, current, started, binding) => {
+   const task = recoveryPrompt(record);
+   if (!binding.authorized() || !task || !record.recipe || current.sessionManager !== latestCtx?.sessionManager || shuttingDown) return false;
+   const result = await startAgent({ agent: record.recipe.agent, cwd: record.recipe.cwd, task, background: false, resumedFrom: record.id, recoveryRecipe: record.recipe, recoveryBinding: binding },
+    discoverAgents(PACKAGE_ROOT, current.cwd, current.isProjectTrusted()), current, current.signal, () => started());
+   return result.status === "completed";
+  });
 		// A subagent joins the team it was started in; the lead creates one on first use.
 		if (isSubagent()) watchOwnInbox();
 	});

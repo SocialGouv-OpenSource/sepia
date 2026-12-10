@@ -1,3 +1,5 @@
+import { recipeFor, setRecoveryLauncher } from "../extensions/shared/ultracode-recovery.ts";
+import { reserveTeamAgent } from "../extensions/shared/ultracode-team.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import ultracode from "../extensions/ultracode.ts";
@@ -171,4 +173,75 @@ test("Scheduler resumed model context keeps only a bounded board summary", async
  const f=fixture(); await f.start(); for(let i=0;i<20;i++) taskCall(f,{action:"create",title:`board-only-marker-${i}`}); await f.run().stop(); await f.command("resume"); await f.consume(f.sent[0]);
  const result=await f.emit("context",{messages:[]}); const checkpoint=result.messages.find((m:any)=>m.customType==="sepia-ultracode-checkpoint").content;
  assert.ok(checkpoint.includes('"total":20')); assert.ok(!checkpoint.includes("board-only-marker")); assert.ok(checkpoint.includes("team_tasks list")); await f.run().stop();
+});
+
+async function recoverable() {
+ const f = fixture(); f.ctx.cwd = "/project"; await f.start();
+ const a = (await reserveTeamAgent(f.ctx.sessionManager, "reader", "inspect", recipeFor("explore", "/project", "Inspect the index")))!;
+ await a.attach(async () => { await a.exited("stopped"); }); await a.turn("Verified first result", "completed", false);
+ await f.run().stop(); return { ...f, member: f.run().snapshot()!.team![0] };
+}
+test("Recovery command confirms one new delegate with cumulative budget and no coordinator turn", async () => {
+ const f = await recoverable(); let launched = 0;
+ setRecoveryLauncher(f.ctx.sessionManager, async (member, ctx, started, binding) => {
+  launched++; assert.equal(member.id, f.member.id);
+  const a = (await reserveTeamAgent(ctx.sessionManager, "new", "remaining", member.recipe, member.id, binding))!;
+  await a.attach(async () => { await a.exited("stopped"); }); started();
+  await a.turn("Remaining work checked", "completed", true); await a.exited("completed"); return true;
+ });
+ await f.command(`recover ${f.member.id}`); await new Promise(setImmediate);
+ assert.equal(launched, 1); assert.equal(f.sent.length, 0); assert.equal(f.run().snapshot()!.agents, 2);
+ assert.equal(f.run().snapshot()!.status, "completed"); assert.match(f.questions[0], /Verified first result/);
+ assert.equal(f.run().snapshot()!.team![1].resumedFrom, f.member.id); await f.run().stop();
+});
+test("Recovery command cancels or refuses a changed branch before any new delegate", async () => {
+ for (const change of ["cancel", "branch", "budget"]) {
+  const f = await recoverable(); let launched = 0; setRecoveryLauncher(f.ctx.sessionManager, async () => { launched++; return true; });
+  f.ctx.ui.select = async (_title: string, choices: string[]) => {
+   if (change === "branch") f.branch([]);
+   if (change === "budget") f.run().observeAgent(f.member.id, { task: "changed" } as any);
+   return change === "cancel" ? undefined : choices[0];
+  };
+  await f.command(`recover ${f.member.id}`); await new Promise(setImmediate); assert.equal(launched, 0, change); await f.run().stop();
+ }
+});
+test("Recovery failed launch terminates the new attempt instead of leaving a phantom run", async () => {
+ const f = await recoverable(); setRecoveryLauncher(f.ctx.sessionManager, async () => false);
+ await f.command(`recover ${f.member.id}`); await new Promise(setImmediate);
+ assert.equal(f.run().active, false); assert.equal(f.run().snapshot()!.status, "failed"); await f.run().stop();
+});
+test("Recovery shared context is removed from ordinary turns and not repeated in continuation context", async () => {
+ const f = await recoverable(); await f.command("resume"); await f.consume(f.sent[0]);
+ assert.ok(f.active().includes("team_context"));
+ const context = await f.emit("context", { messages: [] }); assert.ok(!JSON.stringify(context).includes("Verified first result"));
+ await f.emit("before_agent_start", { messageType: "user", prompt: "ordinary" }); assert.ok(!f.active().includes("team_context")); await f.run().stop();
+});
+
+test("Recovery command refuses a transition immediately after resume publishes", async () => {
+ for (const replace of [false,true]) {
+  const f = await recoverable(); let launched = 0;
+  setRecoveryLauncher(f.ctx.sessionManager, async () => { launched++; return true; });
+  const resume = f.run().resume.bind(f.run());
+  f.run().resume = async (...args) => { const result = await resume(...args); await f.run().release(); if(replace)await f.run().begin(DEFAULT_BUDGET);return result; };
+  await f.command(`recover ${f.member.id}`); await new Promise(setImmediate); assert.equal(launched, 0); assert.equal(f.run().active, replace);await f.run().stop();
+ }
+});
+
+
+test("Recovery binding refuses return to its source branch before the restoration hook", async () => {
+ const f=await recoverable(),sourceBranch=[...f.entries()];let refused=false;
+ setRecoveryLauncher(f.ctx.sessionManager,async(member,ctx,_started,binding)=>{
+  assert.equal(binding.authorized(),true);f.branch(sourceBranch);assert.equal(binding.authorized(),false);
+  refused=await reserveTeamAgent(ctx.sessionManager,"fresh","remaining",member.recipe,member.id,binding)===undefined;return false;
+ });
+ await f.command(`recover ${f.member.id}`);await new Promise(setImmediate);assert.equal(refused,true);await f.run().stop();
+});
+
+
+test("Recovery missing new-attempt anchor refuses without publishing into the source branch", async () => {
+ const f=await recoverable(),sourceBranch=structuredClone(f.entries());let launched=false;
+ setRecoveryLauncher(f.ctx.sessionManager,async()=>{launched=true;return true;});
+ const resume=f.run().resume.bind(f.run());f.run().resume=async(...args)=>{const result=await resume(...args);f.branch(structuredClone(sourceBranch));return result;};
+ await f.command(`recover ${f.member.id}`);await new Promise(setImmediate);assert.equal(launched,false);assert.deepEqual(f.entries(),sourceBranch);
+ await f.emit("session_tree");assert.equal(f.run().active,false);
 });

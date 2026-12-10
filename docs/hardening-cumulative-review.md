@@ -592,3 +592,42 @@ peaked at 10.24 GiB and recorded no owned-scope OOM. One live degraded ENOENT es
 was accepted by each supervisor; other errors remain refusals. Each file completed
 its scratch cleanup. The sole final copy and lock were removed after compact proofs
 were exported. Successful earlier files and families were retained, not repeated.
+
+
+## UDR bounded delegate context and explicit recovery — 10–11 December 2026
+
+Jo authorized Sol as the review route. The existing `gpt-6.2-sol` reviewer examined
+the design, implementation and two bounded correction rounds without runtime
+probes. The parent ran all witnesses inside the qualification confinement.
+
+The initial high findings concerned fallback outside the approved recovery binding,
+premature positive completion, and settled-turn publication racing the next turn.
+Fixes bind each launch to the approved run incarnation, synchronously enqueue the
+parent-owned settled checkpoint, and freeze the notification's result observation.
+The first bounded round found that the old source leaf could survive a branch
+transition and that descendant settlement could bypass direct-child protection.
+The final implementation binds the new attempt's durable entry and gives its
+launcher run-wide completion ownership. Explicit stop, failure and budget closure
+still work. No remaining high/critical finding was reported in these bounded paths.
+
+Medium findings corrected canonical cwd retention, raw predecessor/provenance
+validation, rollback after failed publication, missing settled-context/todo labels,
+and refusal without writing onto the old branch when the new anchor is absent.
+The last medium correction has executable witnesses and a killed mutation; it is
+not claimed as a further source-review round. The parent subsequently reproduced
+an old acknowledgement writing idle after a new turn started but before output.
+Its guard now preserves the running mailbox observation. The real-process witness
+was red before the fix and green after it, and its dedicated mutation is killed.
+
+`sol-review.json` in the lot's compact evidence directory records three implementation
+rounds and the parent follow-up. The three journal entries are retained separately.
+This review does not certify exactly-once external effects, a durable mailbox,
+automatic dispatch or R1. No GLM or paid-provider verdict is credited.
+
+The affected mutation pass exposed an insufficient older stop witness. Its
+whole-workflow shutdown also closed the team publication channel, masking the
+removed child-stopping guard. The final witness retains that case and also stops
+one delegate within the original model turn, requiring no durable late checkpoint.
+A separate user prompt was not a valid setup because it releases the workflow;
+that failed witness extension is retained. The corrected source and immutable E2E
+pass and the exact mutation is killed. Product code did not change for this repair.

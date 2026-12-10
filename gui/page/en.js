@@ -5,6 +5,12 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"ultra.contextRefused": "Delegate context is unavailable. Use an active Ultracode workflow or /ultracode context to inspect saved observations.",
+	"dialog.ultraRecoveryUnavailable": "Use /ultracode recover <agent-id> for an interrupted, stopped or failed delegate in an idle interactive session with a resumable saved workflow and remaining delegation budget. A complete saved brief is required. Inspect /ultracode context first.",
+	"dialog.ultraRecoveryReview": "Start a new delegate from {id}?\n\n{detail}\n\nThis saved context may be incomplete or stale. Inspect uncertain effects first. The current agent definition, model, profile and permissions apply; old claims and grants are not transferred. The original working directory is checked again. Prior usage remains charged: {tools} tools, {agents} delegation attempts, {minutes} minutes. No old call is replayed.",
+	"dialog.ultraRecoveryConfirm": "I checked the effects; start a new delegate for remaining work",
+	"dialog.ultraRecoveryDone": "The new delegate finished. Inspect /ultracode context and the task board; completion does not attest earlier uncertain effects.",
+	"dialog.ultraRecoveryFailed": "The delegate did not finish successfully. Inspect the saved context and current effects before another explicit recovery.",
 	"ultra.reason.tasks": "Shared tasks remain unfinished. Inspect /ultracode tasks before continuing.",
 	"ultra.tasksHeading": "Shared tasks {completed}/{total} · Revision {revision}",
 	"ultra.taskRow": "{id} · {state} · {owner} · {title} · Depends on: {dependencies}",
@@ -42,7 +48,7 @@ export const EN = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Team tools {tools}/{maxTools} · Team delegation attempts {agents}/{maxAgents} · Time {minutes}/{maxMinutes} min",
 	"ultra.pending": "Unsettled tools {tools} · Unfinished delegated work {agents} · Tool errors {failed}",
-	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode stopped or reached its budget. No new tool or agent was admitted. Inspect /ultracode status before a new request.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "No Ultracode run in this branch.",

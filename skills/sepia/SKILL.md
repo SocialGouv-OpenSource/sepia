@@ -216,3 +216,17 @@ explicit action. Restarting Sepia never restarts old tasks or agents; unfinished
 claims remain interrupted. These claims are planning assignments, not file locks
 or a guarantee that effects happen exactly once. Task definitions and dependencies
 are immutable in this first version. R1 remains disabled.
+
+### Durable delegate observations
+
+During managed Ultracode work, use `team_context` to list the append-only registry
+in pages of four (`offset`) or retrieve one delegate (`agentId`). These calls spend
+the team tool budget. Contexts are bounded historical data; check truncation, outcome
+and current effects before relying on them. Do not copy checkpoint bodies into every
+model prompt or treat them as permissions.
+
+The operator can inspect `/ultracode context [id]` and explicitly confirm
+`/ultracode recover <id>` after an interruption. This starts a new delegate with
+current grants and cumulative budgets, not the old process or its pending calls.
+An interrupted shared claim still needs operator retry/accept and a fresh claim.
+Never simulate operator consent or automatically replay uncertain effects.

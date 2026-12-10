@@ -4,6 +4,12 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+	"ultra.contextRefused": "Le contexte du délégué est indisponible. Utilise un workflow Ultracode actif ou /ultracode context pour consulter les observations enregistrées.",
+	"dialog.ultraRecoveryUnavailable": "Utilise /ultracode recover <id-agent> pour un délégué interrompu, arrêté ou en échec, dans une session interactive inactive avec un workflow enregistré reprenable et du budget de délégation restant. Le bref enregistré doit être complet. Consulte d’abord /ultracode context.",
+	"dialog.ultraRecoveryReview": "Créer un nouveau délégué à partir de {id} ?\n\n{detail}\n\nCe contexte peut être incomplet ou périmé. Vérifie d’abord les effets incertains. La définition d’agent, le modèle, le profil et les permissions actuels s’appliquent ; les anciennes attributions et autorisations ne sont pas transférées. Le dossier d’origine est revérifié. La consommation précédente reste comptée : {tools} outils, {agents} tentatives de délégation, {minutes} minutes. Aucun ancien appel n’est rejoué.",
+	"dialog.ultraRecoveryConfirm": "J’ai vérifié les effets ; créer un délégué pour le travail restant",
+	"dialog.ultraRecoveryDone": "Le nouveau délégué a terminé. Consulte /ultracode context et le tableau des tâches ; cette fin ne valide pas les effets incertains antérieurs.",
+	"dialog.ultraRecoveryFailed": "Le délégué n’a pas terminé correctement. Vérifie le contexte enregistré et les effets actuels avant une nouvelle reprise explicite.",
 	"ultra.reason.tasks": "Des tâches partagées restent inachevées. Consultez /ultracode tasks avant de continuer.",
 	"ultra.tasksHeading": "Tâches partagées {completed}/{total} · Révision {revision}",
 	"ultra.taskRow": "{id} · {state} · {owner} · {title} · Dépend de : {dependencies}",
@@ -41,7 +47,7 @@ export const FR = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Outils de l’équipe {tools}/{maxTools} · Tentatives de délégation de l’équipe {agents}/{maxAgents} · Durée {minutes}/{maxMinutes} min",
 	"ultra.pending": "Outils non terminés {tools} · Travaux délégués non soldés {agents} · Erreurs d’outils {failed}",
-	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode est arrêté ou a atteint son budget. Aucun nouvel outil ni agent admis. Consultez /ultracode status avant une nouvelle demande.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "Aucune exécution Ultracode dans cette branche.",

@@ -104,7 +104,7 @@ const PLAN_TOOL = "exit_plan_mode";
 /** Harness tools that talk to the user, the task list or other agents: never a permission question. */
 const INTERNAL_TOOLS = new Set([
 	"todo",
-	"team_tasks",
+	"team_tasks", "team_context",
 	"ask_user",
 	PLAN_TOOL,
 	"agent",

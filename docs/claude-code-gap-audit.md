@@ -1,6 +1,6 @@
 # Sepia / Claude Code gap audit
 
-## Current parity backlog — 10 December 2026
+## Current parity backlog — 11 December 2026
 
 Jo requests that all identified gaps be retained here and revisited after the current
 Ultracode scheduler lot. The target is the best practical behavior of Claude Code and
@@ -20,7 +20,7 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 | ID / priority | Remaining delivery | Acceptance criterion and boundary |
 | --- | --- | --- |
 | UDS / qualified branch | Shared tasks, dependencies, exclusive claims | Persist before positive acknowledgement; concurrent claim has one winner; dependencies gate eligibility; stale owners cannot complete reassigned work; restore never launches effects. Qualified on `codex/ultracode-scheduler`; main and installation still await integration. |
-| UDR / P1 | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. |
+| UDR / qualified branch | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Qualified on `codex/ultracode-recovery`; bounded results, current grants and explicit recovery pass CLI/GUI tests. Main and installation still await integration. |
 | UDM / P1 | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Existing live messaging remains available. |
 | GIT / P1 | Managed workspace per task | Integrated create/attach/inspect/test/review/apply/merge/cleanup flow, with conflicts and user changes preserved; track ownership and storage so parallel agents do not silently overwrite each other. |
 | UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
@@ -43,7 +43,7 @@ prioritize UDR/UDM with GIT/UNDO, introduce COST/MEM and practical strict workfl
 and run EVAL early enough to change priorities. Then expand navigation/editor,
 automation/extensions and remote/platform surfaces according to observed needs.
 Each lot needs a concrete contract, scoped tests, independent review and signed
-commits. This backlog does not start those lots during the active scheduler task.
+commits. The completed scheduler and bounded-context lots do not start the remaining work automatically.
 R1 stays inactive: no automatic effect replay is authorized by this roadmap.
 No push is authorized. User-requested sudo operations remain manual in desktop.
 

@@ -142,7 +142,7 @@ export const mutations = [
   {
     "name": "Scheduler terminal actor closure",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "interruptTasks(this.state?.taskBoard, id);",
+    "find": "if (change.status && [\"completed\", \"failed\", \"stopped\", \"interrupted\"].includes(change.status)) interruptTasks(this.state?.taskBoard, id);",
     "replace": "{}",
     "expect": "sibling claims serialize",
     "tests": [

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 import { createSandbox, Session } from "./harness.ts";
@@ -93,8 +93,10 @@ it("Ultracode never spawns after attachment publication fails", async () => {
 });
 
 it("Ultracode discards late completion while child shutdown is underway", async () => {
+ for (const stop of ["workflow", "delegate"] as const) {
  const box = createSandbox({ script: { lead: [
-  { tool: "agent", args: { agent: "general", task: "wait for shutdown", name: "worker", background: true } }, { text: "waiting" },
+  { tool: "agent", args: { agent: "general", task: "wait for shutdown", name: "worker", background: true } },
+  ...(stop === "delegate" ? [{ tool: "stop_agent", args: { name: "worker" } }, { text: "worker stopped" }] : [{ text: "waiting" }]),
  ], worker: [{ tool: "bash", args: { command: "sleep 30" } }, { text: "late result" }] } });
  const reached = join(box.project, "late-settlement.txt");
  const fixture = join(box.agentDir, "late-settlement.mjs");
@@ -121,11 +123,22 @@ it("Ultracode discards late completion while child shutdown is underway", async 
  const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
  try {
   await session.prompt("ultracode: delegate work");
-  await session.until(() => /attente des agents/.test(widget(session)), "the background child to belong to the workflow");
-  await session.prompt("/ultracode stop");
+  if (stop === "workflow") {
+   await session.until(() => /attente des agents/.test(widget(session)), "the background child to belong to the workflow");
+   await session.prompt("/ultracode stop");
+  } else {
+   // A new user prompt releases the workflow; stop within the original model turn.
+   assert.match(session.transcript.toolResults.find(result => result.toolName === "stop_agent")!.text, /Agent "worker" stopped/);
+  }
   assert.equal(readFileSync(reached, "utf8"), "delivered");
   assert.equal(session.customRecords.some(message => message.customType === "sepia-agent-result"), false);
+  await session.prompt("/ultracode context");
+  const id = session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await session.prompt(`/ultracode context ${id}`);
+  const record = JSON.parse(session.transcript.notifications.at(-1)!);
+  assert.equal(record.checkpoint, undefined, `${stop}: shutdown must not create a settled checkpoint`);
  } finally { await session.close(); }
+ }
 });
 
 
@@ -298,4 +311,158 @@ it("Scheduler real session restart and operator reconciliation do not replay unc
   confirm = true; await resumed.prompt("/ultracode tasks retry t1"); assert.match(widget(resumed), /en attente/);
   assert.equal(resumed.transcript.toolResults.length, 0); assert.match(resumed.transcript.notifications.at(-1)!, /Décision enregistrée/);
  } finally { await resumed.close(); }
+});
+
+it("Recovery cold session shares bounded context and starts only the explicitly confirmed fresh delegate", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "worker", task: "Write once then verify remaining work", cwd: "alias" } }, { error: "parent interrupted" }],
+  worker: [{ tool: "bash", args: { command: "printf once >> once.txt" } }, { error: "worker interrupted" }],
+ } });
+ const originalDir = join(box.project, "original"), otherDir = join(box.project, "other"), alias = join(box.project, "alias");
+ mkdirSync(originalDir); mkdirSync(otherDir); symlinkSync(originalDir, alias);
+ const first = new Session(box, () => undefined, ["--permission-mode", "bypass"], { saved: true }); let original = "";
+ try {
+  await first.prompt("ultracode: delegate and retain partial progress");
+  await first.prompt("/ultracode context"); original = first.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await first.prompt(`/ultracode context ${original}`);
+  const saved = JSON.parse(first.transcript.notifications.at(-1)!); assert.equal(saved.recipe.task, "Write once then verify remaining work"); assert.equal(saved.checkpoint.outcome, "failed"); assert.equal(saved.recipe.cwd, originalDir);
+ } finally { await first.close(); }
+ unlinkSync(alias); symlinkSync(otherDir, alias);
+ writeFileSync(box.env.SEPIA_FAKE_SCRIPT!, JSON.stringify({ lead: [{ tool: "write", args: { path: "unwanted-lead.txt", content: "must not run" } }],
+  "*": [{ tool: "read", args: { path: "once.txt" } }, { tool: "write", args: { path: "remaining.txt", content: "verified remaining work" } }, { echo: "recovered-context:" }] }));
+ let confirm = false;
+ const second = new Session(box, dialog => dialog.options?.find(s => s.startsWith("Suite (") || (confirm ? s.startsWith("J’ai vérifié") : s === "Annuler")), ["--continue", "--permission-mode", "bypass"], { saved: true });
+ try {
+  await second.prompt(`/ultracode context ${original}`); assert.equal(second.transcript.toolResults.length, 0); assert.equal(existsSync(join(originalDir, "remaining.txt")), false);
+  await second.prompt(`/ultracode recover ${original}`); assert.equal(existsSync(join(originalDir, "remaining.txt")), false);
+  confirm = true; await second.prompt(`/ultracode recover ${original}`);
+  await second.until(() => /Tentative 2/.test(widget(second)) && /Ultracode[^\n]*· terminé(?:\n|$)/.test(widget(second)), "the explicitly recovered delegate to settle");
+  assert.equal(readFileSync(join(originalDir, "once.txt"), "utf8"), "once"); assert.equal(readFileSync(join(originalDir, "remaining.txt"), "utf8"), "verified remaining work");
+  assert.equal(existsSync(join(box.project, "unwanted-lead.txt")), false); assert.match(widget(second), /2\/16/);
+  await second.prompt("/ultracode context"); const ids = second.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g)!;assert.equal(ids.length,2);
+  const fresh = ids.find(id => id !== original)!; await second.prompt(`/ultracode context ${fresh}`);
+  const saved = JSON.parse(second.transcript.notifications.at(-1)!); assert.equal(saved.resumedFrom, original); assert.equal(saved.recipe.task, "Write once then verify remaining work");
+  assert.equal(saved.checkpoint.outcome, "completed"); assert.match(saved.checkpoint.text, /not a replay/); assert.match(saved.checkpoint.text, /Write once then verify/);
+ } finally { await second.close(); }
+});
+it("Recovery codemode reads persisted nested results through the admitted shared context tool", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "parent", task: "delegate inspection" } },
+   { tool: "codemode", args: { code: 'const page=await tools.team_context({}); const nested=page.members.find(m=>m.name==="nested"); const detail=await tools.team_context({agentId:nested.id}); await tools.write({path:"context.txt",content:detail.members[0].checkpoint.text});' } }, { text: "done" }],
+  parent: [{ tool: "agent", args: { agent: "explore", name: "nested", task: "report known facts" } }, { text: "parent done" }],
+  nested: [{ text: "verified nested evidence" }],
+ } });
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"]);
+ try { await session.prompt("ultracode: share nested results"); assert.equal(readFileSync(join(box.project,"context.txt"),"utf8"),"verified nested evidence"); assert.match(widget(session), /6\/256/); }
+ finally { await session.close(); }
+});
+
+it("Recovery failed foreground delegate cannot settle its root as completed", async () => {
+ const box = createSandbox({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "worker", task: "inspect remaining work" } }, { error: "lead interrupted" }],
+  worker: [{ error: "first interruption" }], "*": [{ tool: "agent", args: {agent:"general", name:"helper", task:"inspect child"} }, { error: "new delegate failed" }], helper: [{text:"nested inspection done"}],
+ } });
+ const session = new Session(box, dialog => dialog.options?.find(s => s.startsWith("Suite (") || s.startsWith("J’ai vérifié")), ["--permission-mode", "bypass"], { saved: true });
+ try {
+  await session.prompt("ultracode: fail then recover explicitly"); await session.prompt("/ultracode context");
+  const id = session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await session.prompt(`/ultracode recover ${id}`);
+  await session.until(() => /Tentative 2/.test(widget(session)) && /Ultracode[^\n]*· échec/.test(widget(session)), "failed recovery to retain its failure");
+  assert.doesNotMatch(widget(session), /Ultracode[^\n]*· terminé/);
+ } finally { await session.close(); }
+});
+
+
+it("Recovery orders a settled checkpoint before the next wire turn and freezes its notification", async () => {
+ const box = createSandbox({ script: { lead: [
+  { tool: "agent", args: { agent: "general", name: "worker", task: "report then remain active", background: true } },
+  { tool: "bash", args: { command: "sleep 1" } }, { text: "lead waiting" }, { text: "follow-up waiting" },
+ ], worker: [{ text: "turn one evidence" }] } });
+ const fixture = join(box.agentDir, "ordered-turns.mjs");
+ writeFileSync(fixture, `
+ import {ChildProcess} from 'node:child_process';
+ const spawn=ChildProcess.prototype.spawn;
+ ChildProcess.prototype.spawn=function(options){
+  const result=spawn.call(this,options);
+  if(options.envPairs?.includes('SEPIA_AGENT_NAME=worker')){
+   const emit=this.stdout.emit.bind(this.stdout);let buffer='',message,done=false;
+   this.stdout.emit=(event,...args)=>{
+    if(event!=='data'||done)return emit(event,...args);
+    buffer+=args[0].toString();let at;
+    while((at=buffer.indexOf('\\n'))>=0){
+     const line=buffer.slice(0,at);buffer=buffer.slice(at+1);let record;try{record=JSON.parse(line)}catch{}
+     if(record?.type==='message_end'&&record.message?.role==='assistant')message=record;
+     if(record?.type==='agent_settled'&&message){
+      done=true;const next=structuredClone(message);next.message.content=[{type:'text',text:'turn two in progress'}];
+      // All three records are read synchronously before publication promises run.
+      emit('data',Buffer.from(line+'\\n'+JSON.stringify({type:'agent_start'})+'\\n'+JSON.stringify(next)+'\\n'+buffer));buffer='';return true;
+     }
+     emit('data',Buffer.from(line+'\\n'));
+    }
+    return true;
+   };
+  }
+  return result;
+ };
+ export default function(){}
+ `);
+ const settingsFile=join(box.agentDir,"settings.json"),settings=JSON.parse(readFileSync(settingsFile,"utf8"));settings.extensions.push(fixture);writeFileSync(settingsFile,JSON.stringify(settings));
+ const session=new Session(box,()=>undefined,["--permission-mode","bypass"]);
+ try {
+  await session.prompt("ultracode: preserve ordered observations");
+  await session.until(()=>session.customRecords.some(m=>m.customType==='sepia-agent-result'),"the first turn notification");
+  const notice=session.customRecords.find(m=>m.customType==='sepia-agent-result')!;
+  assert.match(JSON.stringify(notice.content),/turn one evidence/);assert.doesNotMatch(JSON.stringify(notice.content),/turn two in progress/);
+  await session.prompt("/ultracode context");const id=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await session.prompt(`/ultracode context ${id}`);const record=JSON.parse(session.transcript.notifications.at(-1)!);
+  assert.equal(record.checkpoint.turn,1);assert.equal(record.checkpoint.text,"turn one evidence");assert.equal(record.status,"running");
+  assert.match(widget(session),/attente des agents/);await session.prompt("/ultracode stop");
+ } finally { await session.close(); }
+});
+
+it("Recovery keeps next-turn mailbox running while its output is pending", async () => {
+ const box = createSandbox({ script: { lead: [
+  { tool: "agent", args: { agent: "general", name: "worker", task: "report then remain active", background: true } },
+  { tool: "bash", args: { command: "sleep 1" } }, { tool: "list_agents", args: {} }, { text: "lead waiting" }, { text: "follow-up waiting" },
+ ], worker: [{ text: "turn one evidence" }] } });
+ const fixture = join(box.agentDir, "ordered-turns.mjs");
+ writeFileSync(fixture, `
+ import {ChildProcess} from 'node:child_process';
+ const spawn=ChildProcess.prototype.spawn;
+ ChildProcess.prototype.spawn=function(options){
+  const result=spawn.call(this,options);
+  if(options.envPairs?.includes('SEPIA_AGENT_NAME=worker')){
+   const emit=this.stdout.emit.bind(this.stdout);let buffer='',message,done=false;
+   this.stdout.emit=(event,...args)=>{
+    if(event!=='data'||done)return emit(event,...args);
+    buffer+=args[0].toString();let at;
+    while((at=buffer.indexOf('\\n'))>=0){
+     const line=buffer.slice(0,at);buffer=buffer.slice(at+1);let record;try{record=JSON.parse(line)}catch{}
+     if(record?.type==='message_end'&&record.message?.role==='assistant')message=record;
+     if(record?.type==='agent_settled'&&message){
+      done=true;const next=structuredClone(message);next.message.content=[{type:'text',text:'turn two in progress'}];
+      // All three records are read synchronously before publication promises run.
+      emit('data',Buffer.from(line+'\\n'+JSON.stringify({type:'agent_start'})+'\\n'+buffer));buffer='';return true;
+     }
+     emit('data',Buffer.from(line+'\\n'));
+    }
+    return true;
+   };
+  }
+  return result;
+ };
+ export default function(){}
+ `);
+ const settingsFile=join(box.agentDir,"settings.json"),settings=JSON.parse(readFileSync(settingsFile,"utf8"));settings.extensions.push(fixture);writeFileSync(settingsFile,JSON.stringify(settings));
+ const session=new Session(box,()=>undefined,["--permission-mode","bypass"]);
+ try {
+  await session.prompt("ultracode: preserve ordered observations");
+  await session.until(()=>session.customRecords.some(m=>m.customType==='sepia-agent-result'),"the first turn notification");
+  const notice=session.customRecords.find(m=>m.customType==='sepia-agent-result')!;
+  assert.match(JSON.stringify(notice.content),/turn one evidence/);assert.doesNotMatch(JSON.stringify(notice.content),/turn two in progress/);
+  await session.prompt("/ultracode context");const id=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await session.prompt(`/ultracode context ${id}`);const record=JSON.parse(session.transcript.notifications.at(-1)!);
+  assert.equal(record.checkpoint.turn,1);assert.equal(record.checkpoint.text,"turn one evidence");assert.equal(record.status,"running");
+  assert.match(widget(session),/attente des agents/);assert.match(session.transcript.toolResults.find(r=>r.toolName==="list_agents")!.text,/worker \[general, running\]/);await session.prompt("/ultracode stop");
+ } finally { await session.close(); }
 });

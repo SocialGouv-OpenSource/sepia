@@ -53,8 +53,9 @@ task board below provides separate assignment state. No stdout/stderr, credentia
 registry. A completed label is not proof of exactly-once effects. Restored reserved,
 running or idle agents become interrupted. Explicit workflow continuation carries
 these observations and cumulative budgets, but never restarts old delegates or
-replays calls. Durable message acknowledgements, explicit delegate-context recovery,
-provider-token budgets remain separate work.
+replays calls. Bounded settled-turn results and explicit delegate-context recovery are described
+in [the recovery contract](ultracode-recovery.md). Durable message acknowledgements
+and provider-token budgets remain separate work.
 
 ## Shared tasks and exclusive assignment
 
@@ -102,6 +103,6 @@ Restored claims cannot be completed by old agents. R1 remains inactive.
 
 Task definitions are immutable in this first lot; there is no delete, arbitrary
 reordering, automatic agent restart, durable result archive or durable mailbox.
-Token/cost reservations, worktree isolation and delegate-context recovery remain in
+Token/cost reservations, worktree isolation and complete result histories remain in
 [the parity backlog](claude-code-gap-audit.md). Normal transcript durability applies;
 `--no-session` remains ephemeral. This lot is qualified independently of installation.

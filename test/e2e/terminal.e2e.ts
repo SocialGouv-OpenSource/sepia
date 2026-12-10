@@ -377,3 +377,26 @@ it("Scheduler reconciliation choices remain visible on the native terminal", asy
   assert.equal(confirmed, true); await terminal.until(text => text.includes("en attente"), "the explicitly requeued task without a model turn");
  } finally { terminal.close(); }
 });
+
+it("Recovery confirmation keeps the exact delegate and final decision visible on the native terminal", async () => {
+ const terminal = await startTerminal({ script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "worker", task: "Inspect the module and verify remaining work" } }, { error: "lead interrupted" }],
+  worker: [{ error: "worker interrupted" }], "*": [{ text: "remaining work checked" }],
+ }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: prepare delegate recovery"); terminal.keys("Enter");
+  await terminal.until(text => /Ultracode[^\n]*· échec/.test(text), "the failed workflow");
+  terminal.type("/ultracode context"); terminal.keys("Enter");
+  const index = await terminal.until(text => /[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/.test(text), "the saved delegate identifier");
+  const id = index.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  terminal.type(`/ultracode recover ${id}`); terminal.keys("Enter"); let confirmed = false;
+  for (let page = 1; page <= 30; page++) {
+   const screen = await terminal.until(text => text.includes("Créer un nouveau délégué") && (page === 1 || text.includes(`page ${page}/`)), "the delegate recovery review");
+   const dialog = dialogOn(screen, "Créer un nouveau délégué"); assert.ok(dialog, screen);
+   const last = !dialog.choices[0].startsWith("Suite"); if (last) { assert.ok(dialog.choices[0].startsWith("J’ai vérifié")); confirmed = true; }
+   terminal.keys("Enter"); if (last) break;
+  }
+  assert.equal(confirmed, true);
+  await terminal.until(text => /Ultracode[^\n]*· terminé/.test(text) && text.includes("Tentative 2"), "the recovered delegate to finish");
+ } finally { terminal.close(); }
+});

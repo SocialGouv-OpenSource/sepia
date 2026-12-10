@@ -3378,3 +3378,19 @@ reste une décision explicite distincte. Un redémarrage de Sepia ne relance ni 
 ni ancien agent : les attributions inachevées restent interrompues. Il s’agit d’une
 attribution de travail, pas d’un verrou de fichier ni d’une garantie d’effet unique.
 Les définitions et dépendances sont immuables dans cette version. R1 reste désactivé.
+
+### Consulter et reprendre un délégué
+
+`/ultracode context` liste les identifiants des délégués enregistrés ;
+`/ultracode context <id>` affiche le bref d’origine et le dernier résultat de tour
+terminé. Dans un workflow Ultracode actif, `team_context` donne accès à ces
+observations bornées aux agents, y compris depuis Codemode.
+
+Après avoir arrêté un workflow interrompu et vérifié ses effets, utilise
+`/ultracode recover <id>` pour un délégué arrêté, interrompu ou en échec. La
+confirmation montre son contexte et le budget : Sepia crée un nouvel agent avec
+les permissions actuelles et conserve le lien historique. La consommation passée
+reste comptée. Restaurer la session ne relance rien ; aucun effet incertain n’est
+rejoué automatiquement. Un bref tronqué ou un échec du suivi ou de l’arrêt empêche
+la reprise. Les tâches partagées nécessitent toujours leur décision retry/accept
+distincte. Voir [le contrat complet](docs/ultracode-recovery.md).

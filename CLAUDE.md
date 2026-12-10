@@ -4010,6 +4010,32 @@ mutations. Twelve known nonterminating guarantee cases remain unjudged. The owne
 qualification copy and lock were removed after acknowledged teardown; compact
 receipts remain. See `docs/hardening-evidence.md`. The installation and main are unchanged.
 
+## Explicit delegate-context recovery — 10–11 December 2026
+
+Ultracode records each managed delegate's bounded original brief, canonical working
+directory and latest settled assistant result in the existing branch-local journal.
+`team_context` lets the active team and Codemode inspect those observations within
+the shared tool budget. Ordinary sessions do not expose this tool. CLI and GUI
+provide `/ultracode context [id]` and explicit `/ultracode recover <id>`.
+
+Recovery requires an idle interactive session, eligible saved delegate, remaining
+team budget and confirmation. It launches a new delegate with current definitions,
+profile and grants; it reopens no old process, claim, permission or mailbox. The
+new attempt is bound to its durable branch entry and owns completion until its
+launcher returns. Restore alone remains inert. Interrupted task effects still need
+separate reconciliation; completed labels are not exactly-once evidence.
+
+See `docs/ultracode-recovery.md` for bounds and semantics. Sol's bounded source
+review has no remaining high/critical finding in scope; a later parent mailbox
+race has a red/green witness and killed mutation. Qualification passed types, Go,
+3,272 unit cases (13 skips), 370 E2E cases (nine skips) across retained stages,
+all 485 affected mutations, 48 guarantee samples and all fourteen full families.
+Twelve known nonterminating guarantee cases remain unjudged. The stopped E2E
+cleanup and targeted witness repair are documented in `docs/hardening-evidence.md`;
+neither interrupted control is credited as a global pass. Main and installation
+are unchanged; R1, automatic replay and durable messaging remain outside this lot.
+The owned qualification root and lock were removed after compact proof export.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy

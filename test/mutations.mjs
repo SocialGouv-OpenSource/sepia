@@ -1,3 +1,4 @@
+import { mutations as recoveryMutations } from "./mutations-ultracode-recovery.mjs";
 import { mutations as schedulerMutations } from "./mutations-ultracode-tasks.mjs";
 import { mutations as teamMutations } from "./mutations-ultracode-team.mjs";
 import { mutations as ultracodeMutations } from "./mutations-ultracode.mjs";
@@ -338,8 +339,8 @@ export const mutations = [
 	{
 		name: "a record a background agent's new turn loses joins the last turn's result",
 		file: subagents,
-		find: "\t\t\t\t\tif (note === undefined || afterItsTurn()) return;\n\t\t\t\t\tnextTurn();\n",
-		replace: "\t\t\t\t\tif (note === undefined || afterItsTurn()) return;\n",
+		find: "\t\t\t\t\tif (note === undefined || afterItsTurn()) return;\n     turnIncomplete = true;\n\t\t\t\t\tnextTurn();\n",
+		replace: "\t\t\t\t\tif (note === undefined || afterItsTurn()) return;\n     turnIncomplete = true;\n",
 		expect: "reports each later turn in the background with what that turn wrote, and what of it was lost",
 		tests: agentSessions,
 	},
@@ -354,8 +355,8 @@ export const mutations = [
 	{
 		name: "a foreground agent's turn nobody waits for sets it to work again",
 		file: subagents,
-		find: "\t\t\t\t\tif (afterItsTurn()) return;\n\t\t\t\t\trun.status = \"running\";\n",
-		replace: "\t\t\t\t\trun.status = \"running\";\n",
+		find: "\t\t\t\t\tif (afterItsTurn()) return;\n     turnText = \"\"; turnIncomplete = false;\n\t\t\t\t\trun.status = \"running\";\n",
+		replace: "     turnText = \"\"; turnIncomplete = false;\n\t\t\t\t\trun.status = \"running\";\n",
 		expect: "keeps the result of its turn when it starts another one nobody waits for",
 		tests: agentSessions,
 	},
@@ -386,7 +387,7 @@ export const mutations = [
 	{
 		name: "the end of an agent's turn is not marked",
 		file: subagents,
-		find: "\t\t\t\t\tagent.turnEnded = true;\n",
+		find: "     agent.turnEnded = true;\n",
 		replace: "",
 		expect: "reports each later turn in the background with what that turn wrote, and what of it was lost",
 		tests: agentSessions,
@@ -3563,3 +3564,5 @@ mutations.push(...liveModelsMutations);
 mutations.push(...sessionCapsuleMutations);
 
 mutations.push(...lspCatalogMutations);
+
+mutations.push(...recoveryMutations);

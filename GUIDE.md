@@ -3511,3 +3511,17 @@ explicit action. Restarting Sepia never restarts old tasks or agents; unfinished
 claims remain interrupted. These claims are planning assignments, not file locks
 or a guarantee that effects happen exactly once. Task definitions and dependencies
 are immutable in this first version. R1 remains disabled.
+
+### Inspect and recover a delegate
+
+Use `/ultracode context` to list saved delegate IDs, then `/ultracode context <id>`
+to inspect the original brief and last settled-turn result. Active Ultracode agents
+can read these bounded observations with `team_context`, including from Codemode.
+
+After stopping an interrupted workflow and checking its effects, use
+`/ultracode recover <id>` for a failed, stopped or interrupted delegate. Confirm the
+context and remaining budget: Sepia creates a new agent with current permissions and
+records its link to the old one. Earlier usage remains charged. Nothing restarts on
+session restore; uncertain effects are never automatically replayed. A truncated
+brief or recording/shutdown failure prevents recovery. Shared tasks still need their
+separate retry/accept decision. See [the complete contract](docs/ultracode-recovery.md).
