@@ -3358,3 +3358,23 @@ Les délégations autorisées séparément restent valides tant que leurs parent
 restent. Un prompt en attente empêche le changement ; une initialisation de profil
 en échec bloque les nouvelles saisies. Le consentement pour un profil fournisseur
 annonce explicitement l'accès aux modèles de ce compte.
+
+### Tâches partagées dans Ultracode
+
+L’outil `team_tasks` crée un tableau partagé avant la délégation. Chaque tâche peut
+dépendre de huit tâches antérieures au maximum. Donnez leur identifiant aux agents :
+chacun réclame sa tâche avant d’agir, puis la termine avec sa référence d’attribution
+et un bref résultat vérifié. Une seule attribution est possible à la fois ; toutes
+les dépendances doivent être terminées. Les permissions et la coordination des
+éditions partagées restent nécessaires. Codemode accède au même outil. Le tableau
+contient au plus 128 tâches ; les pages de quatre au maximum utilisent `offset` et
+la `revision` et le `runId` retournés pour éviter de mélanger plusieurs états.
+
+Consultez `/ultracode tasks` en CLI ou GUI. Après une interruption, arrêtez d’abord
+le workflow et vérifiez ses effets réels. `/ultracode tasks retry t1` rend la tâche
+disponible ; `/ultracode tasks accept t1` enregistre votre validation comme terminée.
+Ces commandes demandent confirmation et ne lancent aucun travail. `/ultracode resume`
+reste une décision explicite distincte. Un redémarrage de Sepia ne relance ni tâche
+ni ancien agent : les attributions inachevées restent interrompues. Il s’agit d’une
+attribution de travail, pas d’un verrou de fichier ni d’une garantie d’effet unique.
+Les définitions et dépendances sont immuables dans cette version. R1 reste désactivé.

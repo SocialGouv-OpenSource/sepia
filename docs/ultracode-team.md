@@ -48,10 +48,60 @@ render control characters visibly. Per-agent todo updates do not replace the lea
 steps. The complete registry is available through `/ultracode status` in both CLI
 and GUI; the compact progress widget remains bounded.
 
-These are task observations, not a shared task-claim scheduler or a complete result
-archive. No stdout/stderr, credential, lease or command argument is added by this
+These delegation records are observations, not a complete result archive. The shared
+task board below provides separate assignment state. No stdout/stderr, credential, lease or command argument is added by this
 registry. A completed label is not proof of exactly-once effects. Restored reserved,
 running or idle agents become interrupted. Explicit workflow continuation carries
 these observations and cumulative budgets, but never restarts old delegates or
 replays calls. Durable message acknowledgements, explicit delegate-context recovery,
-shared task dependencies and provider-token budgets remain separate work.
+provider-token budgets remain separate work.
+
+## Shared tasks and exclusive assignment
+
+`team_tasks` is activated for an Ultracode workflow and handed to managed children,
+including restricted agent definitions. Ordinary sessions do not activate it. The
+same tool is callable through Codemode and pays the ordinary team tool budget.
+`create` records a title (160 UTF-16 units), detail (512) and up to eight immutable
+dependencies on existing task IDs. IDs `t1` to `t128` are creation ordered within a
+workflow; dependencies cannot form cycles. `list` returns up to four records within
+a 12 KiB encoded page. Pass `next` as `offset` with the returned `revision` and `runId`; if either
+changes, restart the listing rather than mixing revisions.
+
+`claim` succeeds only for a pending task with all dependencies completed, and binds
+it to the pipe-owned actor. There is one synchronous root decision and one durable
+summary/delta entry before success. `complete` requires that same actor, the current
+live scope and the returned claim reference, plus a bounded result (512). The claim
+reference is public generation metadata, **not a credential**: possession does not
+let another actor complete the task. Reassignment creates a different reference.
+This coordinates planning; it neither locks workspace files nor proves exactly-once
+effects. Agents must still follow their file scopes and ordinary permissions.
+
+No new listener, shared authority file, retry queue or automatic dispatcher is added.
+The model explicitly creates/claims work and delegates it through the existing agent
+tool. Replies travel on existing owned pipes, within the same three-second deadline;
+only an already admitted `team_tasks` call may make one task request. A lost reply
+has an unknown outcome: inspect the recorded board, never repeat effects blindly.
+Storage failure refuses the acknowledgement and latches the workflow closed.
+UI failure after persistence cannot turn that write into an unrecorded success.
+
+Task changes are persisted atomically with the run summary and agent delta. Restore
+validates bounds, graph ordering, actors, immutable fields, completed records and
+revisions before converting outstanding claims to interrupted. It launches nothing.
+Agent exit or subtree closure interrupts its open claims; an idle live background
+agent retains them. A quiescent workflow with unfinished tasks ends as interrupted,
+not completed. Existing budget/stop/storage/shutdown failure reasons take priority.
+
+`/ultracode tasks` and `/ultracode status` show the board in CLI/GUI. For an interrupted
+task, stop the workflow and inspect effects, then use `/ultracode tasks retry t1`
+(make it pending) or `/ultracode tasks accept t1` (operator-attested completion).
+The confirmation names the task and action. The command waits for owned shutdown and
+rechecks the exact branch, incarnation and snapshot after all waits. Uncertain
+shutdown or recording failure prevents reconciliation. These commands start no
+model turn or effect; `/ultracode resume` remains a separate explicit decision.
+Restored claims cannot be completed by old agents. R1 remains inactive.
+
+Task definitions are immutable in this first lot; there is no delete, arbitrary
+reordering, automatic agent restart, durable result archive or durable mailbox.
+Token/cost reservations, worktree isolation and delegate-context recovery remain in
+[the parity backlog](claude-code-gap-audit.md). Normal transcript durability applies;
+`--no-session` remains ephemeral. This lot is qualified independently of installation.

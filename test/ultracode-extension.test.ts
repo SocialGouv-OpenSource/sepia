@@ -3,7 +3,8 @@ import { test } from "node:test";
 import ultracode from "../extensions/ultracode.ts";
 import { UltracodeRun, DEFAULT_BUDGET, ultracodeRun, type RunSnapshot } from "../extensions/shared/ultracode-run.ts";
 
-function fixture() {
+function fixture(restoredTools: string[] = []) {
+ let active = [...restoredTools]; const tools = new Map<string, any>();
  const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
  let command: any, branch: any[] = [], serial = 0, idle = true, aborts = 0;
  const sent: any[] = [], notices: string[] = [], questions: string[] = [];
@@ -12,9 +13,9 @@ function fixture() {
   theme: { fg: (_: string, text: string) => text }, setWidget: () => {}, setStatus: () => {}, notify: (text: string) => notices.push(text),
   select: async (title: string, options: string[]) => { questions.push(title); return options[0]; },
  } };
- ultracode({ on: (name: string, fn: any) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return () => {}; }, registerCommand: (_: string, value: any) => { command = value; }, appendEntry: (customType: string, data: any) => branch.push({ id: `entry-${++serial}`, type: "custom", customType, data: structuredClone(data) }), getAllTools: () => [], getActiveTools: () => [], sendMessage: (message: any) => sent.push(message) } as any);
+ ultracode({ registerTool: (tool: any) => tools.set(tool.name, tool), on: (name: string, fn: any) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return () => {}; }, registerCommand: (_: string, value: any) => { command = value; }, appendEntry: (customType: string, data: any) => branch.push({ id: `entry-${++serial}`, type: "custom", customType, data: structuredClone(data) }), getAllTools: () => [...tools.values()], getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; }, sendMessage: (message: any) => sent.push(message) } as any);
  const emit = async (name: string, event: any = {}) => { let result: any; for (const fn of handlers.get(name) ?? []) result = await fn(event, ctx) ?? result; return result; };
- return { ctx, sent, notices, questions, emit, command: (text: string) => command.handler(text, ctx), run: () => ultracodeRun(manager)!, branch: (value: any[]) => { branch = value; }, entries: () => branch, idle: (value: boolean) => { idle = value; }, aborts: () => aborts,
+ return { active: () => active, ctx, sent, notices, questions, emit, command: (text: string) => command.handler(text, ctx), run: () => ultracodeRun(manager)!, branch: (value: any[]) => { branch = value; }, entries: () => branch, idle: (value: boolean) => { idle = value; }, aborts: () => aborts,
   async start(persist = true, normalizedImage = false) { await emit("session_start"); await emit("input", { source: "interactive", text: "ultracode: current goal" }); await emit("before_agent_start", { messageType: "user", prompt: "ultracode: current goal" }); if (persist) { branch.push({ id: `request-${++serial}`, type: "message", message: { role: "user", content: [{ type: "text", text: "ultracode: current goal" + (normalizedImage ? "\n\nImage resized by the runtime." : "") }] } }); await emit("context", { messages: [] }); } },
   consume: (message: any) => emit("before_agent_start", { messageType: "custom", message }),
  };
@@ -133,4 +134,41 @@ test("Ultracode writes each team observation and its counters as one atomic entr
  await f.run().stop(); await f.emit("session_tree");
  assert.equal(f.run().snapshot()?.team?.[0].tools, 1); assert.equal(f.run().snapshot()?.team?.[0].steps[0].status, "completed");
  await f.command("resume"); assert.equal(f.sent.length, 1);
+});
+
+function taskCall(f: ReturnType<typeof fixture>, action: any) {
+ const id = `task-${f.run().snapshot()!.tools}`;
+ assert.equal(f.run().admitTool(id, undefined, "team_tasks"), true);
+ const result = f.run().tasks("lead", action, id); f.run().result(id, !result); return result;
+}
+test("Scheduler commands reconcile explicitly without starting work and reject stale confirmation", async () => {
+ for (const mode of ["retry", "accept", "stale", "cancel"]) {
+  const f = fixture(); await f.start(); taskCall(f, { action: "create", title: "Inspect workspace" }); taskCall(f, { action: "claim", id: "t1" }); await f.run().stop();
+  if (mode === "stale") f.ctx.ui.select = async (_title: string, options: string[]) => { f.branch([...f.entries(), { id: "human-edit", type: "message", message: { role: "user" } }]); return options[0]; };
+  if (mode === "cancel") f.ctx.ui.select = async () => undefined;
+  await f.command(`tasks ${mode === "accept" ? "accept" : "retry"} t1`);
+  assert.equal(f.run().snapshot()!.taskBoard!.tasks[0].status, mode === "retry" ? "pending" : mode === "accept" ? "completed" : "interrupted");
+  assert.equal(f.sent.length, 0); assert.equal(f.run().active, false);
+  if (mode === "retry") { await f.command("resume"); assert.equal(f.sent.length, 1); await f.consume(f.sent[0]); assert.equal(f.run().active, true); }
+  await f.run().stop();
+ }
+});
+test("Scheduler delta persists beside run summary and restores tasks in CLI GUI status", async () => {
+ const f = fixture(); await f.start(); taskCall(f, { action: "create", title: "Durable shared task" }); taskCall(f, { action: "claim", id: "t1" });
+ const entries = structuredClone(f.entries()); const records = entries.filter(e => e.customType === "sepia-ultracode-run-v1");
+ assert.ok(records.some(e => e.data.taskDelta?.length === 1)); assert.equal(records.at(-1).data.taskDelta.length, 0);
+ const resumed = fixture(); resumed.branch(entries); await resumed.emit("session_start"); await resumed.command("tasks");
+ assert.equal(resumed.run().snapshot()!.taskBoard!.tasks[0].status, "interrupted");
+ assert.ok(resumed.notices.some(n => n.includes("Durable shared task"))); assert.equal(resumed.sent.length, 0);
+ await f.run().stop(); await resumed.run().stop();
+});
+
+test("Scheduler removes restored task loadout before ordinary turns", async () => {
+ const f=fixture(["team_tasks", "codemode"]); await f.emit("session_start"); assert.deepEqual(f.active(),["codemode"]);
+ await f.start(); assert.ok(f.active().includes("team_tasks")); await f.emit("before_agent_start",{messageType:"user",prompt:"ordinary"}); assert.deepEqual(f.active(),["codemode"]); await f.run().stop();
+});
+test("Scheduler resumed model context keeps only a bounded board summary", async () => {
+ const f=fixture(); await f.start(); for(let i=0;i<20;i++) taskCall(f,{action:"create",title:`board-only-marker-${i}`}); await f.run().stop(); await f.command("resume"); await f.consume(f.sent[0]);
+ const result=await f.emit("context",{messages:[]}); const checkpoint=result.messages.find((m:any)=>m.customType==="sepia-ultracode-checkpoint").content;
+ assert.ok(checkpoint.includes('"total":20')); assert.ok(!checkpoint.includes("board-only-marker")); assert.ok(checkpoint.includes("team_tasks list")); await f.run().stop();
 });

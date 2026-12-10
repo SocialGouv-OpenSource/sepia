@@ -18,7 +18,7 @@ export const mutations = [
   {
     "name": "Team descendant tool admission",
     "file": "extensions/shared/ultracode-team.ts",
-    "find": "this.managed && !this.run.admitTool(`${this.id}:${value.id}`, this.id)",
+    "find": "this.managed && !this.run.admitTool(`${this.id}:${value.id}`, this.id, value.name)",
     "replace": "false",
     "expect": "serializes sibling",
     "tests": [
@@ -168,7 +168,7 @@ export const mutations = [
   {
     "name": "Team restored active agent inert",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "[\"reserved\", \"running\", \"idle\"].includes(member.status) ? \"interrupted\" : member.status",
+    "find": "interrupted && [\"reserved\", \"running\", \"idle\"].includes(member.status) ? \"interrupted\" : member.status",
     "replace": "member.status",
     "expect": "retains parent provenance",
     "tests": [

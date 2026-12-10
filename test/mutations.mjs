@@ -1,3 +1,4 @@
+import { mutations as schedulerMutations } from "./mutations-ultracode-tasks.mjs";
 import { mutations as teamMutations } from "./mutations-ultracode-team.mjs";
 import { mutations as ultracodeMutations } from "./mutations-ultracode.mjs";
 import {mutations as lspCatalogMutations} from "./mutations-lsp-catalog.mjs";
@@ -90,6 +91,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 export const mutations = [
  ...ultracodeMutations,
  ...teamMutations,
+ ...schedulerMutations,
  ...lspPersistenceMutations,
  ...lspHierarchyMutations,
  ...lspSemanticMutations,

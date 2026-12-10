@@ -1,5 +1,66 @@
 # Sepia / Claude Code gap audit
 
+## Current parity backlog — 10 December 2026
+
+Jo requests that all identified gaps be retained here and revisited after the current
+Ultracode scheduler lot. The target is the best practical behavior of Claude Code and
+Codex, with measurable advantages where possible. This is the known backlog, not a
+claim to exhaust their changing product surfaces. The December 4 audit below is
+historical; its missing-sandbox/LSP statements must not be read as current status.
+
+Installed baseline: signed `7096c66` after `8d46e06`. Sepia now has a separate strict
+Linux launcher with immutable runtime, OS quotas and a provider broker; persistent
+sessions and explicit workflow continuation; confined TS/JS, Python and Go navigation,
+a persistent authorized catalog and call graph; nested agents, messaging, codemode,
+team-wide tool/delegation/time budgets and bounded durable agent observations.
+See [team contract](ultracode-team.md), [navigation contract](confined-lsp.md) and
+[hardening evidence](hardening-evidence.md). These features are not all complete
+product-parity guarantees, and synthetic test counts do not establish superiority.
+
+| ID / priority | Remaining delivery | Acceptance criterion and boundary |
+| --- | --- | --- |
+| UDS / qualified branch | Shared tasks, dependencies, exclusive claims | Persist before positive acknowledgement; concurrent claim has one winner; dependencies gate eligibility; stale owners cannot complete reassigned work; restore never launches effects. Qualified on `codex/ultracode-scheduler`; main and installation still await integration. |
+| UDR / P1 | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. |
+| UDM / P1 | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Existing live messaging remains available. |
+| GIT / P1 | Managed workspace per task | Integrated create/attach/inspect/test/review/apply/merge/cleanup flow, with conflicts and user changes preserved; track ownership and storage so parallel agents do not silently overwrite each other. |
+| UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
+| COST / P1 | Team token and spend budgets | Per-task/agent/provider accounting, pre-request reservation with conservative bounds, reconciliation of actual usage and visible uncertainty; no hidden overspend or refund of ambiguous requests. Existing tool/time budgets remain distinct. |
+| MEM / P1 | Reliable long-task memory | Source-linked decisions, requirements and task evidence survive compaction/restart; provenance, edit/delete and bounded retention; evaluate stale and contradictory memories. Existing instructions/compaction are not a measured memory guarantee. |
+| SAFE / P1 | Everyday strict product workflow | Make strict setup/preflight and diagnostics accessible in CLI/GUI; qualify supported tool, browser, MCP, hook, Git and dependency layouts under the declared boundary, plus real OAuth/profile flows. Keep unsupported routes explicit; no silent fallback. |
+| NAV / P1-P2 | Production monorepo understanding | Add supported compiler aliases, external dependency/type resolution and workspace/build configuration safely; report actual graph coverage. Measure real large repositories, permission costs and cache freshness, not only synthetic name counts. |
+| EDIT / P1-P2 | Safer semantic edits | Preview and revalidate multi-file proposals against concurrent changes, with clear partial outcomes/rollback limits; extend the currently bounded rename/format/code-action surface without executing arbitrary server commands. |
+| LANG / P2 | Broader language coverage | Add languages required by target repositories through a pinned, confined server registry; run native navigation/editing acceptance for each (candidate priorities: Rust, Java, C/C++, C#). Not every advertised upstream LSP capability counts as delivered. |
+| UI / P2 | Operable team dashboard | Show dependency graph, owner, blocked reason, spent budget, results and recoverable interruptions; direct steering, keyboard accessibility and large-session performance. Existing CLI/GUI status is not a full scheduler dashboard. |
+| IDE / P2 | Supported editor adapter | Selection/context handoff, diagnostics, reviewable edits and reconnect to the same owned session; qualify one editor end to end before expanding. |
+| AUTO / P2 | Stable headless API and automation | Versioned events/JSON, cancellation, grants, exit semantics, CI examples and scheduled/event-driven jobs using the same supervisor; durable result inbox and storage cleanup. Separate available pi/RPC primitives from a supported product contract. |
+| EXT / P2 | Extension lifecycle and interoperability | Document supported skills/plugins/hooks/MCP compatibility; explicit trust/capabilities, pinned installation, update/rollback, isolated execution and revocation tests. Inventory inherited features instead of claiming compatibility from their presence. |
+| REMOTE / P3 | Remote/cloud and platform reach | Authenticated reconnect/control and review on a remote environment, bounded data transfer and cancellation; qualify platform support separately from the current strict Linux amd64 product. Avoid pretending local sandbox guarantees cover remote services. |
+| MODEL / continuous | Real provider/model qualification | Supported API/OAuth/account/model matrix, streaming/tool-call/cancellation/compaction behavior, quota/auth failure and model capability handling; live paid-account tests remain separate from fake-provider success. |
+| EVAL / start alongside P1 | Comparative outcomes and operational endurance | Use the 30-task repeated pilot in the hardening plan, comparing both common-model configurations and each product's declared best setup; report success, cost, latency, interventions and uncertainty. Add long-duration crash/reconnect/disk-pressure/reboot qualification. |
+
+Execution order after UDS: reconcile the inventory against the then-current code;
+prioritize UDR/UDM with GIT/UNDO, introduce COST/MEM and practical strict workflows,
+and run EVAL early enough to change priorities. Then expand navigation/editor,
+automation/extensions and remote/platform surfaces according to observed needs.
+Each lot needs a concrete contract, scoped tests, independent review and signed
+commits. This backlog does not start those lots during the active scheduler task.
+R1 stays inactive: no automatic effect replay is authorized by this roadmap.
+No push is authorized. User-requested sudo operations remain manual in desktop.
+
+Reference facts checked on December 10: Claude Code teams have shared tasks and
+dependencies, but remain experimental and do not restore in-process teammates on
+resume; its file checkpoints have documented shell/subagent coverage limits.
+Codex offers integrated worktrees, scheduled workflows, development integrations
+and remote/cloud surfaces. These are documented capabilities, not results from a
+comparative execution benchmark.
+Sources: [Claude teams](https://code.claude.com/docs/en/agent-teams),
+[Claude checkpoints](https://code.claude.com/docs/en/checkpointing),
+[Codex worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees),
+[scheduled tasks](https://learn.chatgpt.com/docs/automations?surface=app),
+[Codex developer workflows](https://learn.chatgpt.com/docs/developers).
+
+## Historical audit — 4 December 2026
+
 Date: 2026-12-04. Status: source audit and proposed roadmap, not a security certification or a completed implementation.
 
 Sepia's delivered UX wave is complete, but Sepia does not yet justify a general claim of Claude Code parity, let alone superiority. The most consequential gaps are system isolation, durable execution state, transcript crash safety, and ownership of descendant processes. More interface features would not close those gaps.

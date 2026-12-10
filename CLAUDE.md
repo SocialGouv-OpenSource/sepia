@@ -3984,6 +3984,32 @@ Compact receipts, hashes, skips and review dispositions are retained in the lot'
 
 No R1 activation, paid-provider call, installation, main advance or push is part of this lot.
 
+## Durable shared-task scheduler — 10 December 2026
+
+An active Ultracode workflow exposes `team_tasks` to its coordinator and managed
+children, including restricted agents and Codemode. The root owns a bounded board
+of immutable task definitions and dependencies; claims are exclusive to the live
+pipe-owned actor. Admission consumes the existing team budget, and each accepted
+change is persisted with the run and agent delta before acknowledgement. Claim
+references are public generations, not credentials or file locks.
+
+Restore is inert: outstanding claims become interrupted. CLI and GUI expose the
+board and explicit operator `retry`/`accept` reconciliation, with task-specific
+confirmation and state revalidation after shutdown. Reconciliation starts no model
+turn; continuation remains a separate decision. Failed persistence or uncertain
+shutdown blocks reuse. Lost acknowledgements require inspection of the board,
+not blind retries. Ordinary sessions do not expose the task tool.
+
+See `docs/ultracode-team.md` for bounds and recovery semantics, and the dated backlog
+in `docs/claude-code-gap-audit.md` for remaining work. Automatic dispatch, delegate
+context recovery, durable messages/results, file locks, cost budgets and R1 replay
+are not delivered by this scheduler lot. Sol's bounded source review is closed.
+Qualification passed types, Go, 3,250 unit cases (13 skips), 364 E2E cases (nine
+launcher-inapplicable skips), 48 samples, all fourteen full families and 466 affected
+mutations. Twelve known nonterminating guarantee cases remain unjudged. The owned
+qualification copy and lock were removed after acknowledged teardown; compact
+receipts remain. See `docs/hardening-evidence.md`. The installation and main are unchanged.
+
 ## Working on it
 
 - Qualification storage is bounded (Jo, 2026-12-08): one disposable source/build/test copy

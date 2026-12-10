@@ -1230,8 +1230,8 @@
 	{
 		"name": "a child of a session started without the project's files gets them",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),",
-		"replace": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir, ctx.cwd),",
+		"find": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd, admission?.managed),",
+		"replace": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir, ctx.cwd, admission?.managed),",
 		"expect": "does not run the project's extensions either, even where the user trusts every project",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2875,8 +2875,8 @@
 	{
 		"name": "what a caller left out of the tools of MCP servers is given to its child",
 		"file": "extensions/subagents/index.ts",
-		"find": "...TEAM_TOOLS, ...reachable])",
-		"replace": "...TEAM_TOOLS])",
+		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\"] : []), ...reachable])",
+		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\"] : [])])",
 		"expect": "does not give an agent a tool the session was started without, by a list of what is left out",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2885,8 +2885,8 @@
 	{
 		"name": "the tools of MCP servers a project hid are its child's",
 		"file": "extensions/subagents/index.ts",
-		"find": "...TEAM_TOOLS, ...reachable])",
-		"replace": "...TEAM_TOOLS])",
+		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\"] : []), ...reachable])",
+		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\"] : [])])",
 		"expect": "does not give an agent a tool the session's project took away: the tool is hidden, the agent in a folder of the project",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -6650,8 +6650,8 @@
 	{
 		"name": "a tool of this package is missing from the ones known to take no address",
 		"file": "extensions/permissions/config.ts",
-		"find": "\"web_search\", \"todo\", \"ask_user\"",
-		"replace": "\"web_search\", \"ask_user\"",
+		"find": "\"web_search\", \"todo\", \"team_tasks\", \"ask_user\"",
+		"replace": "\"web_search\", \"team_tasks\", \"ask_user\"",
 		"expect": "knows which tools of this package have no address in their call",
 		"tests": [
 			"test/dialogs-and-state.test.ts"

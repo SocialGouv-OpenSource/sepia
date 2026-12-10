@@ -30,7 +30,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
   assert.equal(req.headers.authorization,'Bearer SYNTHETIC_STRICT_KEY');
   const body=JSON.parse(raw);requests.push(body);const turn=counts[body.model]=(counts[body.model]??0)+1;
   assert.ok(body.messages.some((m:any)=>m.role==='system'),'system context lost');
-  assert.ok(body.tools.some((x:any)=>x.function.name===(body.model==='grand'||phase==='language'&&body.model==='worker'?'read':'agent')),'tool schemas lost');
+  assert.ok(body.tools.some((x:any)=>x.function.name===(body.model==='grand'||phase==='language'&&body.model==='worker'?'read':phase==='scheduler'&&body.model==='worker'?'team_tasks':'agent')),'tool schemas lost');
   let tool:any,text='';
   if(phase==='language'){
    assert.ok(body.tools.some((x:any)=>x.function.name==='lsp'),'LSP tool missing');
@@ -117,6 +117,17 @@ it('strict public GUI switches profile and delegates nested agents through host 
   }else if(phase==='stop'&&body.model==='alternate'){
    if(++teamStep===1)tool={name:'stop_agent',arguments:{name:'messenger'}};
    else {assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/messenger.*stopped/);text='strict team stopped';}
+   }else if(phase==='scheduler'&&body.model==='alternate'){
+   const step=++teamStep;
+   if(step===1)tool={name:'team_tasks',arguments:{action:'create',title:'strict shared inspection'}};
+   else if(step===2)tool={name:'agent',arguments:{agent:'explore',name:'taskReader',task:'Claim t1 and verify the selected workspace',profile:'Peer'}};
+   else {assert.ok(JSON.stringify(body.messages).includes('strict task complete'));text='strict scheduler result';}
+  }else if(phase==='scheduler'&&body.model==='worker'){
+   const last=[...body.messages].reverse().find((m:any)=>m.role==='tool')?.content;
+   const rawText=typeof last==='string'?last:Array.isArray(last)?last.map((c:any)=>c.text??'').join(''):'';let value:any;try{value=JSON.parse(rawText);}catch{value={};}
+   if(!last)tool={name:'team_tasks',arguments:{action:'claim',id:'t1'}};
+   else if(value.tasks?.[0]?.status==='claimed')tool={name:'team_tasks',arguments:{action:'complete',id:'t1',claim:value.tasks[0].claim,result:'strict inspection verified'}};
+   else {assert.equal(value.tasks?.[0]?.status,'completed');text='strict task complete';}
   }else if(phase==='batch'&&body.model==='alternate'){
    assert.ok(JSON.stringify(body.messages).includes('Ultracode is on'),'ultracode playbook not injected');
    if(++teamStep===1)tool={name:'codemode',arguments:{code:'return await tools.agent({tasks:[{agent:"general",name:"batchOne",task:"strict batch one",profile:"Peer"},{agent:"general",name:"batchTwo",task:"strict batch two",profile:"Peer"}]})'}};
@@ -158,7 +169,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  for(const [name,id] of [['Main','main'],['Alternate','alternate'],['Peer','worker'],['Grand','grand']]){const saved=await post('profiles/save',{fields:{name,provider:'fixture',model:id,thinking:'off'}});assert.equal(saved.status,200,JSON.stringify(saved.body));ids[name!]=saved.body.id;}
  const made=await post('new',{path:project,profileId:ids.Main});assert.equal(made.status,201,JSON.stringify(made.body)+' '+err);let thread=made.body.id;
  const send=async(message:string)=>{const answer=await post('command',{thread,command:{type:'prompt',message,streamingBehavior:'followUp'}});assert.equal(answer.status,200,JSON.stringify(answer.body));};
- const idle=async(expected:string)=>{for(let i=0;i<1200;i++){const state=await post('command',{thread,command:{type:'get_state'}});if(state.body.data?.isStreaming===false){const history=await post('command',{thread,command:{type:'get_messages'}});if(JSON.stringify(history.body).includes(expected))return;}if(errors.length)break;await sleep(50);}const latest=await post('command',{thread,command:{type:'get_messages'}});assert.fail('result missing: '+expected+' '+JSON.stringify({lastMessages:JSON.stringify(latest.body).slice(-10000),errors,counts,stderr:err.slice(-6000),events:events.slice(-15),memory}));};
+ const idle=async(expected:string)=>{for(let i=0;i<1200;i++){const state=await post('command',{thread,command:{type:'get_state'}});if(state.body.data?.isStreaming===false){const history=await post('command',{thread,command:{type:'get_messages'}});if(JSON.stringify(history.body).includes(expected))return;}if(errors.length)break;await sleep(50);}const latest=await post('command',{thread,command:{type:'get_messages'}});assert.fail('result missing: '+expected+' '+JSON.stringify({errors,counts,stderr:err.slice(-2000),events:events.slice(-8),memory,lastMessages:JSON.stringify(latest.body).slice(-6000)}));};
  await send('before switch');await idle('main before switch');
  const changed=await post('profile',{thread,profileId:ids.Alternate});assert.equal(changed.status,200,JSON.stringify(changed.body)+' '+err);
  const current=await post('command',{thread,command:{type:'get_state'}});assert.equal(current.body.data.model.id,'alternate');
@@ -194,6 +205,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
  phase='stop';teamStep=0;await send('stop strict messenger');await idle('strict team stopped');
  // The resumed session has no old child leases. A codemode batch uses the same host grants.
  phase='batch';teamStep=0;await send('ultracode strict batch');await idle('strict codemode batch result');
+ phase='scheduler';teamStep=0;await send('ultracode strict shared tasks');await idle('strict scheduler result');await send('/ultracode tasks');
  phase='language';teamStep=0;await send('strict LSP navigation');await idle('strict LSP root result');
  assert.equal(languageWorker,2);assert.equal(languageBudget,true,'native LSP quota not observed');assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP!).filter(n=>n.startsWith('language-')).length,0,'LSP native scope not collected');
  phase='hierarchy';teamStep=0;await send('strict LSP call hierarchy');await idle('strict call hierarchy result');

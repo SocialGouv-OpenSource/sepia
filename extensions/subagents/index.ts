@@ -489,7 +489,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, asCaller: boolean, callerDir: string): string[] {
+	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, asCaller: boolean, callerDir: string, managed = false): string[] {
 		// In the caller's own directory, when the caller itself runs with the project's files,
 		// pi decides by itself whether the project is trusted, as it did for the caller: this
 		// session never vouches for what the directory holds now. In any other case the
@@ -515,7 +515,7 @@ export default function (pi: ExtensionAPI) {
 		// project defines, which the child does not connect. pi has connected the caller's
 		// servers by now, since the agent tool says it reaches them (`reachesTools`).
 		const reachable = definition.mcp && !inherited.includes("--no-mcp") ? reachableMcpTools(pi.getAllTools(), pi.getActiveTools(), serversAProjectDefines(callerDir, CONFIG_DIR_NAME)) : [];
-		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...reachable])].join(","));
+		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...(managed ? ["team_tasks"] : []), ...reachable])].join(","));
 		if (reachable.length === 0 && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
 		return args;
@@ -697,7 +697,7 @@ export default function (pi: ExtensionAPI) {
 			teamAdmission: admission,
 			process: new AgentProcess({
 				cwd: childDir,
-				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),
+				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd, admission?.managed),
 				env: {
 					...inherited,
 					...(admission?.managed ? { [TEAM_ENV]: "1" } : {}),

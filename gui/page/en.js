@@ -5,6 +5,19 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+	"ultra.reason.tasks": "Shared tasks remain unfinished. Inspect /ultracode tasks before continuing.",
+	"ultra.tasksHeading": "Shared tasks {completed}/{total} · Revision {revision}",
+	"ultra.taskRow": "{id} · {state} · {owner} · {title} · Depends on: {dependencies}",
+	"ultra.task.pending": "pending",
+	"ultra.task.claimed": "claimed",
+	"ultra.task.completed": "completed",
+	"ultra.task.interrupted": "interrupted",
+	"dialog.ultraTaskUnavailable": "Use /ultracode tasks retry <id> or accept <id> for an interrupted task, in an idle interactive session after stopping the workflow. Inspect uncertain effects first. Recording or shutdown failures prevent reconciliation.",
+	"dialog.ultraTaskReview": "Reconcile task {id}?\n\n{title}\n{detail}\n\nAction: {action}. retry makes this task eligible for a new claim; accept records it as completed. First inspect its effects and confirm this disposition. This changes only the task board and starts no agent, tool or model turn.",
+	"dialog.ultraTaskConfirm": "I checked the effects; record this decision",
+	"dialog.ultraTaskReconciled": "Decision saved. Inspect /ultracode tasks; /ultracode resume remains an explicit separate action.",
+	"ultra.taskInvalid": "Invalid team_tasks action or arguments.",
+	"ultra.taskRefused": "Task operation refused or outcome unknown. Read the board before further work: check active workflow, dependencies, owner and claim. Interrupted tasks need explicit operator reconciliation; no automatic retry.",
 	"dialog.ultraTransition": "The session is changing or closing. Wait until it is ready before using Ultracode controls.",
 	"ultra.continuation": "Attempt {attempt} · Continued from {from} · Previous unsettled tools {tools}, unfinished agents {agents}",
 	"ultra.runReference": "Ultracode run reference {id}.",
@@ -29,7 +42,7 @@ export const EN = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Team tools {tools}/{maxTools} · Team delegation attempts {agents}/{maxAgents} · Time {minutes}/{maxMinutes} min",
 	"ultra.pending": "Unsettled tools {tools} · Unfinished delegated work {agents} · Tool errors {failed}",
-	"ultra.controls": "/ultracode status · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode stopped or reached its budget. No new tool or agent was admitted. Inspect /ultracode status before a new request.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "No Ultracode run in this branch.",

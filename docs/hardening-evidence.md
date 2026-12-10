@@ -2076,3 +2076,63 @@ are preserved. `catalog-evidence.json`, the three cleanup receipts and compresse
 logs under `/home/jo/.codex/sepia-recovery/catalog-final/` retain these observations.
 No paid-provider call, installation, main advance or push is part of this lot.
 R1 remains excluded.
+
+
+## Durable shared tasks, dependencies and exclusive assignment — 10 December 2026
+
+Branch `codex/ultracode-scheduler`, base signed `7096c66`. The task board and its
+normal/strict CLI, GUI, delegated and Codemode routes use the existing transcript,
+team admission and owned pipes. No new listener or authority store is introduced.
+The contract and limits are in `ultracode-team.md`.
+
+Sol reviewed the design, sources and bounded corrections. The final source review
+closed four medium findings (restored loadout, cross-attempt cursor, predecessor
+checkpoint and repeated full-board context), with no remaining high/critical
+finding in scope. Sol ran no runtime probes. Review dispositions and four journal
+rounds are retained separately; the parent executed the confined qualification.
+
+Qualification uses one disposable candidate, synthetic HOME/accounts, read-only
+host inputs, private network/PID namespace and an owned cgroup capped at 4 GiB RAM,
+zero swap, two CPUs and 512 tasks. Parent and in-unit watchdogs supervise the
+12 GiB allocated-byte ceiling and 20 GiB free floor. These sampled disk controls
+are not a hard filesystem quota. Six immutable runtime/capsule hashes and 781
+source hashes are checked around controls. Build input copies were retired once
+the retained runtimes and capsules were verified.
+
+Completed qualification:
+
+- Types, 153 unit files: 3,263 cases, 3,250 passes, 13 explicit skips, no failures.
+  Go carrier and desktop packages also pass. The final lost-ack witness passed.
+- 443 existing affected mutations and all 23 new scheduler mutations were killed.
+  A first page-revision witness lacked the run ID and survived; correcting that
+  witness killed the guard independently. This is not a survivor exemption.
+  The active non-R1 census has 6,203 valid anchors.
+- All 29 E2E files completed with the immutable standalone runtime: 373 cases,
+  364 passes and nine launcher-inapplicable skips, no failures/cancellations.
+  This combines the separately retained 15-case Ultracode file and the actual
+  strict GUI/profile/nested-agent/LSP/continuation scenario with the remaining
+  27-file run. The latter passed in 1,217.055 seconds. The restricted-agent fixture
+  initially required the unrestricted `agent` tool; its corrected assertion
+  requires `team_tasks`. The strict replay passed in 96.920 seconds without a
+  product change or relaxed sandbox. Native terminal confirmations also pass.
+
+All three sampled guarantee files passed: 48/48 tests in 2,982.716 seconds. All
+fourteen full families passed: 1,045,904 candidates and 511,806 executions, with no
+observed guarantee violation. There were 194 timeouts, including twelve known
+nonterminating cases in `started` that remain unjudged under the unchanged allowance.
+Passing the family does not turn these twelve cases into proofs.
+
+All required scopes acknowledged teardown, all six runtime hashes remained equal,
+and 201 pinned-launcher decoy logs were empty. The supervised disk peak was
+11,162,648,576 bytes (10.40 GiB); one explicitly degraded disk measurement was
+accepted under the existing bounded-disappearance policy. The owned scopes recorded
+no OOM or OOM kill; memory-limit pressure was handled by the existing cgroup.
+After exporting compact proofs, owner 24493 exited with status zero. Its entire
+disposable root and active lock are verified absent. About 3 MiB of receipts,
+compressed logs and review dispositions remain in
+`/home/jo/.codex/sepia-recovery/ultracode-scheduler-evidence`, including
+`qualification-final.json`. Only prose describing these results and the backlog
+changed after the tested snapshot; product code and tests remained identical.
+
+No paid-provider test, installation, main advance or push is part of this lot.
+R1 remains inactive and excluded. The source worktree is retained for later integration.

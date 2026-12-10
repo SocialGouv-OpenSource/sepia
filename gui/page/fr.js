@@ -4,6 +4,19 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+	"ultra.reason.tasks": "Des tâches partagées restent inachevées. Consultez /ultracode tasks avant de continuer.",
+	"ultra.tasksHeading": "Tâches partagées {completed}/{total} · Révision {revision}",
+	"ultra.taskRow": "{id} · {state} · {owner} · {title} · Dépend de : {dependencies}",
+	"ultra.task.pending": "en attente",
+	"ultra.task.claimed": "attribuée",
+	"ultra.task.completed": "terminée",
+	"ultra.task.interrupted": "interrompue",
+	"dialog.ultraTaskUnavailable": "Utilisez /ultracode tasks retry <id> ou accept <id> pour une tâche interrompue, dans une session interactive inactive après l’arrêt du workflow. Vérifiez d’abord les effets incertains. Un échec de sauvegarde ou d’arrêt empêche la réconciliation.",
+	"dialog.ultraTaskReview": "Réconcilier la tâche {id} ?\n\n{title}\n{detail}\n\nAction : {action}. retry permet une nouvelle attribution ; accept marque la tâche terminée. Vérifiez d’abord ses effets et confirmez cette décision. Seul le tableau change : aucun agent, outil ni tour du modèle ne démarre.",
+	"dialog.ultraTaskConfirm": "J’ai vérifié les effets ; enregistrer cette décision",
+	"dialog.ultraTaskReconciled": "Décision enregistrée. Consultez /ultracode tasks ; /ultracode resume reste une action explicite distincte.",
+	"ultra.taskInvalid": "Action ou arguments team_tasks invalides.",
+	"ultra.taskRefused": "Opération refusée ou résultat inconnu. Relisez le tableau avant de poursuivre : workflow actif, dépendances, propriétaire et attribution. Les tâches interrompues exigent une réconciliation explicite ; aucune relance automatique.",
 	"dialog.ultraTransition": "La session change ou se ferme. Attends qu’elle soit prête avant d’utiliser les commandes Ultracode.",
 	"ultra.continuation": "Tentative {attempt} · Reprise de {from} · Précédents outils non terminés {tools}, agents inachevés {agents}",
 	"ultra.runReference": "Référence de l’exécution Ultracode {id}.",
@@ -28,7 +41,7 @@ export const FR = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Outils de l’équipe {tools}/{maxTools} · Tentatives de délégation de l’équipe {agents}/{maxAgents} · Durée {minutes}/{maxMinutes} min",
 	"ultra.pending": "Outils non terminés {tools} · Travaux délégués non soldés {agents} · Erreurs d’outils {failed}",
-	"ultra.controls": "/ultracode status · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode est arrêté ou a atteint son budget. Aucun nouvel outil ni agent admis. Consultez /ultracode status avant une nouvelle demande.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "Aucune exécution Ultracode dans cette branche.",

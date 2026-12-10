@@ -193,7 +193,26 @@ an explicit operator budget command; at most 64 attempts share a workflow. R1 re
 The durable delegation registry in `/ultracode status` records attempt identity, parent,
 actual agent name, bounded task brief/status/tool counts and up to eight 160-character todo
 observations per agent (24 for the coordinator). These are observations, not proof of effects,
-a complete task history, or a shared task-claim scheduler. A restored active agent is interrupted,
+or a complete task history; shared assignments use `team_tasks`. A restored active agent is interrupted,
 never restarted. Missing subtree-exit confirmation prevents continuation. Unmanaged ordinary
 agents remain outside this workflow. The protocol is part of the trusted harness, not a new OS
 boundary; existing strict resource quotas and provider/profile permissions remain required.
+
+### Shared tasks in Ultracode
+
+Use `team_tasks` to create a shared board before delegating work. Each task can depend
+on up to eight earlier tasks. Give delegates their task IDs: each claims its task
+before work and completes it with its claim reference and a short verified result.
+Only one actor owns a claim. Dependencies must be completed before claiming; file
+permissions and coordination of shared edits still apply. Codemode supports the same
+tool. The board holds at most 128 tasks and lists up to four at a time; subsequent
+pages need `offset`, the returned `revision` and `runId`.
+
+Inspect `/ultracode tasks` in CLI or GUI. If work was interrupted, first stop the
+workflow and check its actual effects. `/ultracode tasks retry t1` makes that task
+available again; `/ultracode tasks accept t1` records your acceptance as completed.
+Both require confirmation and start no work. `/ultracode resume` is a separate
+explicit action. Restarting Sepia never restarts old tasks or agents; unfinished
+claims remain interrupted. These claims are planning assignments, not file locks
+or a guarantee that effects happen exactly once. Task definitions and dependencies
+are immutable in this first version. R1 remains disabled.

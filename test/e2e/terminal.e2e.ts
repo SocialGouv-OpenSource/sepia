@@ -361,3 +361,19 @@ it("Ultracode team registry is readable on the native terminal without internal 
   assert.doesNotMatch(screen, /sepia-ultracode-team-v1/);
  } finally { terminal.close(); }
 });
+
+it("Scheduler reconciliation choices remain visible on the native terminal", async () => {
+ const terminal = await startTerminal({ script: { lead: [{ tool: "team_tasks", args: { action: "create", title: "Inspect claimed work" } }, { tool: "team_tasks", args: { action: "claim", id: "t1" } }, { text: "unfinished" }] }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: coordinate the task"); terminal.keys("Enter");
+  await terminal.until(text => text.includes("interrompue"), "the interrupted shared claim");
+  terminal.type("/ultracode tasks retry t1"); terminal.keys("Enter"); let confirmed = false;
+  for (let page = 1; page <= 20; page++) {
+   const screen = await terminal.until(text => text.includes("Réconcilier la tâche t1") && (page === 1 || text.includes(`page ${page}/`)), "the task reconciliation page");
+   const dialog = dialogOn(screen, "Réconcilier la tâche t1"); assert.ok(dialog, screen);
+   const last = !dialog.choices[0].startsWith("Suite"); if (last) { assert.ok(dialog.choices[0].startsWith("J’ai vérifié")); confirmed = true; }
+   terminal.keys("Enter"); if (last) break;
+  }
+  assert.equal(confirmed, true); await terminal.until(text => text.includes("en attente"), "the explicitly requeued task without a model turn");
+ } finally { terminal.close(); }
+});

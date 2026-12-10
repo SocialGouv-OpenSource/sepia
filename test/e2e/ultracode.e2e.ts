@@ -264,3 +264,38 @@ it("Ultracode foreground parent closes a background descendant and leaves no wai
   await new Promise(resolve => setTimeout(resolve, 3300)); assert.equal(existsSync(join(box.project, "late.txt")), false);
  } finally { await session.close(); }
 });
+
+it("Scheduler codemode shares dependencies with real delegates and persists completion", async () => {
+ const box = createSandbox({ script: {
+  lead: [
+   { tool: "team_tasks", args: { action: "create", title: "delegate inspection" } },
+   { tool: "team_tasks", args: { action: "create", title: "dependent verification", dependsOn: ["t1"] } },
+   { tool: "agent", args: { agent: "general", name: "worker", task: "Claim t1 and complete it" } },
+   { tool: "codemode", args: { code: 'const b = await tools.team_tasks({action:"claim",id:"t2"}); await tools.team_tasks({action:"complete",id:"t2",claim:b.tasks[0].claim,result:"verified after delegate"});' } }, { text: "done" },
+  ],
+  worker: [{ tool: "codemode", args: { code: 'const b = await tools.team_tasks({action:"claim",id:"t1"}); await tools.write({path:"claimed.txt",content:"once"}); await tools.team_tasks({action:"complete",id:"t1",claim:b.tasks[0].claim,result:"inspection verified"});' } }, { text: "done" }],
+ } });
+ const session = new Session(box, () => undefined, ["--permission-mode", "bypass"], { saved: true });
+ try {
+  await session.prompt("ultracode: run the shared task pipeline");
+  assert.equal(readFileSync(join(box.project, "claimed.txt"), "utf8"), "once");
+  assert.match(widget(session), /Tâches partagées 2\/2/); assert.match(widget(session), /terminé/);
+  assert.equal(session.transcript.dialogs.some(d => d.title.includes("sepia-ultracode-team")), false);
+ } finally { await session.close(); }
+ const restored = new Session(box, () => undefined, ["--continue"], { saved: true });
+ try { await restored.prompt("/ultracode tasks"); assert.match(restored.transcript.notifications.at(-1)!, /Tâches partagées 2\/2/); assert.equal(restored.transcript.toolResults.length, 0); }
+ finally { await restored.close(); }
+});
+it("Scheduler real session restart and operator reconciliation do not replay uncertain work", async () => {
+ const box = createSandbox({ script: { lead: [ { tool: "team_tasks", args: { action: "create", title: "uncertain inspection" } }, { tool: "team_tasks", args: { action: "claim", id: "t1" } }, { text: "unfinished" } ] } });
+ const first = new Session(box, () => undefined, [], { saved: true });
+ try { await first.prompt("ultracode: claim work then stop"); assert.match(widget(first), /interrompu/); }
+ finally { await first.close(); }
+ let confirm = false;
+ const resumed = new Session(box, dialog => confirm ? dialog.options?.find(s => s.startsWith("J’ai vérifié") || s.startsWith("Suite (")) : undefined, ["--continue"], { saved: true });
+ try {
+  await resumed.prompt("/ultracode tasks retry t1"); assert.match(widget(resumed), /interrompue/);
+  confirm = true; await resumed.prompt("/ultracode tasks retry t1"); assert.match(widget(resumed), /en attente/);
+  assert.equal(resumed.transcript.toolResults.length, 0); assert.match(resumed.transcript.notifications.at(-1)!, /Décision enregistrée/);
+ } finally { await resumed.close(); }
+});

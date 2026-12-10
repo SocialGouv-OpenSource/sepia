@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { ultracodeRun, UltracodeRun, type TeamRecord } from "./ultracode-run.ts";
+import { validTaskAction, validTaskReply, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
 import { printable } from "./visible.ts";
 import { tr } from "./words.ts";
 
@@ -11,11 +12,11 @@ export const TEAM_ENV = "SEPIA_ULTRACODE_TEAM";
 export const TEAM_COMMAND = "sepia-ultracode-team";
 const MAX_BYTES = 16_384;
 const clean = (value: string) => printable(value.slice(0, 160).replace(/[\r\n]/g, " ")).slice(0, 160);
-type Request = { op: "probe" } | { op: "tool"; id: string } | { op: "result"; id: string; error: boolean; steps?: TeamRecord["steps"] }
+type Request = { op: "probe" } | { op: "tool"; id: string; name?: string } | { op: "tasks"; id: string; action: TaskAction } | { op: "result"; id: string; error: boolean; steps?: TeamRecord["steps"] }
 	| { op: "reserve"; name: string; task: string } | { op: "forward"; id: string; request: Request }
 	| { op: "ended"; sealed: boolean; maySettle: boolean; status: "completed" | "failed" | "stopped" }
 	| { op: "attach"; name?: string } | { op: "activity"; busy: boolean } | { op: "finish"; status: "completed" | "failed" | "stopped" };
-interface Reply { ok: boolean; id?: string }
+interface Reply { ok: boolean; id?: string; tasks?: TaskReply }
 export type Endpoint = (request: Request) => Promise<Reply>;
 const denied = (): Reply => ({ ok: false });
 function valid(value: unknown, depth = 0): value is Request {
@@ -25,7 +26,8 @@ function valid(value: unknown, depth = 0): value is Request {
 	switch (r.op) {
 		case "probe": return true;
 		case "attach": return r.name === undefined || (typeof r.name === "string" && r.name.length <= 160);
-		case "tool": return id(r.id);
+		case "tool": return id(r.id) && (r.name === undefined || (typeof r.name === "string" && r.name.length <= 64));
+		case "tasks": return id(r.id) && validTaskAction(r.action);
 		case "result": return id(r.id) && typeof r.error === "boolean" && (r.steps === undefined || (Array.isArray(r.steps) && r.steps.length <= 8 && r.steps.every(s => s && typeof s.content === "string" && s.content.length <= 160 && ["pending", "in_progress", "completed"].includes(s.status))));
 		case "reserve": return typeof r.name === "string" && r.name.length <= 160 && typeof r.task === "string" && r.task.length <= 160;
 		case "forward": return id(r.id) && valid(r.request, depth + 1);
@@ -90,9 +92,13 @@ export class TeamScope {
 		if (!this.available()) return denied();
 		switch (value.op) {
 			case "probe": return { ok: true };
+			case "tasks": {
+				const tasks = this.managed ? this.run.tasks(this.id, value.action, `${this.id}:${value.id}`) : undefined;
+				return tasks ? { ok: true, tasks } : denied();
+			}
 			case "tool": {
 				if (this.calls.has(value.id) || this.calls.size >= 4096) return denied();
-				if (this.managed && !this.run.admitTool(`${this.id}:${value.id}`, this.id)) return denied();
+				if (this.managed && !this.run.admitTool(`${this.id}:${value.id}`, this.id, value.name)) return denied();
 				this.calls.add(value.id);
 				return { ok: this.available() };
 			}
@@ -195,19 +201,26 @@ export function installTeamClient(pi: ExtensionAPI): void {
 		if (!latest || failed) return denied();
 		try {
 			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal });
-			if (typeof reply !== "string" || reply.length > 256) throw new Error("Unavailable team gate");
+			if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
 			const result = JSON.parse(reply) as Reply;
-			if (typeof result?.ok !== "boolean") throw new Error("Invalid team response");
+			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks))) throw new Error("Invalid team response");
 			return result;
 		} catch { failed = true; latest.abort(); return denied(); }
 	};
 	pi.on("session_start", (_event, ctx) => { latest = ctx; remotes().set(ctx.sessionManager, send); });
 	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) latest?.abort(); });
-	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId })).ok) return { block: true, reason: tr("ultra.blocked") }; });
+	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(event.toolName === "team_tasks" ? { name: "team_tasks" } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
 	pi.on("tool_result", async (event, ctx) => {
 		latest = ctx;
 		const todos = (event.details as { todos?: unknown } | undefined)?.todos;
 		const steps = event.toolName === "todo" && Array.isArray(todos) ? todos.slice(0, 8).flatMap(t => t && typeof t.content === "string" && ["pending", "in_progress", "completed"].includes(t.status) ? [{ content: clean(t.content), status: t.status }] : []) : undefined;
 		await send({ op: "result", id: event.toolCallId, error: event.isError, ...(steps ? { steps } : {}) });
 	});
+}
+
+/** The root and each child use the same tool; the transport supplies the actor identity. */
+export async function requestTeamTasks(session: object, callId: string, action: TaskAction): Promise<TaskReply | undefined> {
+	const remote = remotes().get(session);
+	if (remote) { const result = await remote({ op: "tasks", id: callId, action }); return result.ok ? result.tasks : undefined; }
+	return ultracodeRun(session)?.tasks("lead", action, callId);
 }

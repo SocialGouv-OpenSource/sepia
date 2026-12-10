@@ -3492,3 +3492,22 @@ Changing a strict profile retires implicit delegates tied to the previous choice
 Independently granted delegates survive only while their parent chain stays valid.
 A pending prompt prevents a profile change; a failed profile initialization blocks
 new input. Provider-wide consent explicitly covers that account's models.
+
+### Shared tasks in Ultracode
+
+Use `team_tasks` to create a shared board before delegating work. Each task can depend
+on up to eight earlier tasks. Give delegates their task IDs: each claims its task
+before work and completes it with its claim reference and a short verified result.
+Only one actor owns a claim. Dependencies must be completed before claiming; file
+permissions and coordination of shared edits still apply. Codemode supports the same
+tool. The board holds at most 128 tasks and lists up to four at a time; subsequent
+pages need `offset`, the returned `revision` and `runId`.
+
+Inspect `/ultracode tasks` in CLI or GUI. If work was interrupted, first stop the
+workflow and check its actual effects. `/ultracode tasks retry t1` makes that task
+available again; `/ultracode tasks accept t1` records your acceptance as completed.
+Both require confirmation and start no work. `/ultracode resume` is a separate
+explicit action. Restarting Sepia never restarts old tasks or agents; unfinished
+claims remain interrupted. These claims are planning assignments, not file locks
+or a guarantee that effects happen exactly once. Task definitions and dependencies
+are immutable in this first version. R1 remains disabled.
