@@ -250,3 +250,14 @@ describe("a relative word that is long, and a link the line makes", () => {
 		for (const command of ["ln -s src s", "ln -s deploy/notes.txt n", "ln -s ../project/src s2"]) assert.equal(line("bypass", command, dir, home), "allow", command);
 	});
 });
+
+
+it("stops physical resolution at a missing component while keeping the lexical suffix", () => {
+	const { dir } = project();
+	symlinkSync("deploy", path.join(dir, "alias"));
+	// Existing links are followed, including before a missing leaf.
+	assert.equal(physicalPath(`${dir}/alias/absent/child`), `${dir}/deploy/absent/child`);
+	// Once a component is missing, a later link in the lexical suffix must not be followed.
+	assert.equal(physicalPath(`${dir}/absent/../alias/notes.txt`), `${dir}/alias/notes.txt`);
+	assert.equal(physicalPath(`${dir}/absent/../alias/../README.md`), `${dir}/README.md`);
+});

@@ -42,7 +42,15 @@ it('strict public GUI switches profile and delegates nested agents through host 
    heldProvider=true;res.on('close',()=>{heldClosed=true;});res.writeHead(200,{'content-type':'text/event-stream'});
    res.write('data: '+JSON.stringify({id:'held',object:'chat.completion.chunk',created:1,model:'worker',choices:[{index:0,delta:{role:'assistant'},finish_reason:null}]})+'\n\n');return;
   }
-  if(phase==='semantic'&&body.model==='alternate'){
+  if(phase==='durable'&&body.model==='alternate'){
+   const step=++teamStep;
+   if(step===1)tool={name:'agent',arguments:{agent:'general',name:'durableReader',task:'Send the strict durable finding',profile:'Peer'}};
+   else if(step===2)tool={name:'team_messages',arguments:{}};
+   else {assert.match(JSON.stringify(body.messages),/strict durable finding/);assert.match(JSON.stringify([...body.messages].reverse().find((m:any)=>m.role==='tool')?.content),/received/);text='strict durable messaging result';}
+  }else if(phase==='durable'&&body.model==='worker'){
+   if(!body.messages.some((m:any)=>m.role==='tool'))tool={name:'send_message',arguments:{to:'lead',message:'strict durable finding'}};
+   else text='strict durable sender result';
+  }else if(phase==='semantic'&&body.model==='alternate'){
    const step=++teamStep,content=[...body.messages].reverse().find((m:any)=>m.role==='tool')?.content;
    const rawText=typeof content==='string'?content:Array.isArray(content)?content.map((c:any)=>c.text??'').join(''):'';
    const value=step>1&&![6,7,8,11,15].includes(step)?JSON.parse(rawText):undefined;
@@ -243,6 +251,7 @@ it('strict public GUI switches profile and delegates nested agents through host 
    }
   }
  }})();void editWatch.catch(error=>(errors as string[]).push(String(error)));
+ phase='durable';teamStep=0;await send('ultracode: inspect strict durable messaging');await idle('strict durable messaging result');
  phase='semantic';teamStep=0;await send('strict incremental semantic index and edits');await idle('strict semantic edits result');
  phase='ultra-stop';teamStep=0;await send('ultracode: hold a strict delegate');await idle('strict ultra waiting');
  for(let i=0;i<400&&!heldProvider;i++)await sleep(25);assert.equal(heldProvider,true,'Ultracode background provider never started');

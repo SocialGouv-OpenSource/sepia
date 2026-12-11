@@ -103,8 +103,8 @@ export const mutations = [
   {
     "name": "U5 presentation page does not recognize owned revocation",
     "file": "gui/page/transcript.js",
-    "find": "[\"sepia-agent-result\", \"sepia-team-message\", \"sepia-agent-grant-revoked\"].includes(message.customType)",
-    "replace": "[\"sepia-agent-result\", \"sepia-team-message\"].includes(message.customType)",
+    "find": "[\"sepia-agent-result\", \"sepia-team-message\", \"sepia-durable-team-message-v1\", \"sepia-agent-grant-revoked\"].includes(message.customType)",
+    "replace": "[\"sepia-agent-result\", \"sepia-team-message\", \"sepia-durable-team-message-v1\"].includes(message.customType)",
     "expect": "real grant revocation keeps English model text and owned French live and historical presentation",
     "tests": [
       "test/presentation-dialogs.test.ts"

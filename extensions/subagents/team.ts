@@ -1,3 +1,4 @@
+import { validMessageRef, type MessageRef } from "../shared/ultracode-messages.ts";
 /**
  * Team mailbox: how agents of one session talk to each other.
  *
@@ -26,6 +27,7 @@ export interface TeamMessage {
 	to: string;
 	body: string;
 	sentAt: number;
+ durable?: MessageRef;
 }
 
 export type MemberStatus = "running" | "idle" | "failed" | "stopped";
@@ -206,8 +208,9 @@ function checkedRecipients(teamDir: string, from: string, to: string, expected: 
  * Returns the messages written. Throws when the recipient is not on the team or has ended:
  * nobody would ever read the message.
  */
-export function sendMessage(teamDir: string, from: string, to: string, body: string, expected?: readonly RecipientIdentity[]): TeamMessage[] {
+export function sendMessage(teamDir: string, from: string, to: string, body: string, expected?: readonly RecipientIdentity[], durable?: MessageRef): TeamMessage[] {
 	requireValidName(from);
+ if (durable !== undefined && !validMessageRef(durable)) throw new Error("Invalid durable message reference");
 	let recipients: string[];
 	if (expected !== undefined) {
 		recipients = checkedRecipients(teamDir, from, to, expected);
@@ -231,7 +234,7 @@ export function sendMessage(teamDir: string, from: string, to: string, body: str
 	const bodyBytes = Buffer.byteLength(encodedBody, "utf8");
 	// Keep one copy of the encoded body and validate every envelope before publishing any of them.
 	const records = recipients.map((to) => {
-		const envelope = { id: nextMessageId(), from, to, sentAt };
+		const envelope = { id: nextMessageId(), from, to, sentAt, ...(durable ? { durable } : {}) };
 		const prefix = `${JSON.stringify(envelope).slice(0, -1)},"body":`;
 		requireRecordSize(Buffer.byteLength(prefix, "utf8") + bodyBytes + 1);
 		return { envelope, prefix };
@@ -280,7 +283,7 @@ export function takeMessages(teamDir: string, name: string): TeamMessage[] {
 function isMessage(value: unknown): value is TeamMessage {
 	if (typeof value !== "object" || value === null) return false;
 	const message = value as Record<string, unknown>;
-	return typeof message.id === "string" && typeof message.from === "string" && typeof message.to === "string" && typeof message.body === "string" && typeof message.sentAt === "number";
+	return typeof message.id === "string" && typeof message.from === "string" && typeof message.to === "string" && typeof message.body === "string" && typeof message.sentAt === "number" && (message.durable === undefined || validMessageRef(message.durable));
 }
 
 /**

@@ -246,7 +246,10 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 		}
 		let isLink: boolean;
 		try {
-			isLink = lstatSync(candidate).isSymbolicLink();
+			// Missing rule paths are common: preserve the lexical fallback without creating an exception.
+			const entry = lstatSync(candidate, { throwIfNoEntry: false });
+			if (entry === undefined) return path.join(candidate, ...pending);
+			isLink = entry.isSymbolicLink();
 		} catch {
 			// Nothing here: what follows would be created, or fail, exactly as written.
 			return path.join(candidate, ...pending);

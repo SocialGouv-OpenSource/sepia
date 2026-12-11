@@ -1,3 +1,4 @@
+import { UltracodeRun, DEFAULT_BUDGET, setUltracodeRun } from "../extensions/shared/ultracode-run.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,7 +11,7 @@ import { enterSession } from "../extensions/shared/state.ts";
 import { createTeamDir, takeMessages, writeMember, sendMessage, RecipientsChanged, type TeamMember } from "../extensions/subagents/team.ts";
 
 const member = (name: string, grantLease = randomUUID()): TeamMember => ({ name, grantLease, agent: "review", task: "synthetic", status: "idle", startedAt: 1, updatedAt: 1 });
-async function fixture(t: TestContext, run: (f: {team: string; initial: TeamMember; second: TeamMember; send: (to?: string) => Promise<any>; checked: Promise<void>; resume: () => void; calls: string[]}) => Promise<void>, sender = "lead") {
+async function fixture(t: TestContext, run: (f: {team: string; initial: TeamMember; second: TeamMember; session: object; send: (to?: string, signal?: AbortSignal) => Promise<any>; checked: Promise<void>; resume: () => void; calls: string[]}) => Promise<void>, sender = "lead") {
  const previous = process.env.PI_CODING_AGENT_DIR;
  const agentDir = mkdtempSync(join(tmpdir(), "sepia-mailbox-"));
  process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -33,7 +34,7 @@ async function fixture(t: TestContext, run: (f: {team: string; initial: TeamMemb
  const calls: string[] = [];
  const mock = t.mock.method(AgentGrants.prototype, "destination", async (id: string) => { calls.push(id); if (id === initial.grantLease) { checked(); await hold; } return true; });
  await callbacks.get("session_start")!(event, ctx);
- try { await run({team, initial, second, checked: preflight, resume, calls, send: (to = "*") => tools.get("send_message")!.execute("c", {to, message: "synthetic broadcast"}, undefined, undefined, ctx)}); }
+ try { await run({team, initial, second, session: sessionManager, checked: preflight, resume, calls, send: (to = "*", signal) => tools.get("send_message")!.execute("c", {to, message: "synthetic broadcast"}, signal, undefined, ctx)}); }
  finally { resume(); await callbacks.get("session_shutdown")!({reason: "quit"}, ctx); mock.mock.restore(); if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous; }
 }
 it("holds a broadcast to its exact authorized membership snapshot", async t => fixture(t, async f => {
@@ -113,3 +114,12 @@ it("keeps changed recipient failures in English in a French process", async t =>
  await f.checked; writeMember(f.team, member("initial")); f.resume(); await rejected;
  assert.equal(takeMessages(f.team, "initial").length, 0);
 })));
+
+it("Durable managed send cannot fall back after stop during grant preflight",async t=>fixture(t,async f=>{
+ const run=new UltracodeRun(()=>{},()=>{});setUltracodeRun(f.session,run);await run.begin(DEFAULT_BUDGET);run.admitTool("c",undefined,"send_message");
+ const sending=f.send("initial"), rejected=assert.rejects(sending);await f.checked;await run.release();f.resume();await rejected;
+ assert.equal(takeMessages(f.team,"initial").length,0);assert.equal(run.snapshot()!.messageLedger!.messages.length,0);
+}));
+it("Durable send honors cancellation while the destination grant check is pending",async t=>fixture(t,async f=>{
+ const controller=new AbortController(),sending=f.send("initial",controller.signal),rejected=assert.rejects(sending);await f.checked;controller.abort();f.resume();await rejected;assert.equal(takeMessages(f.team,"initial").length,0);
+}));

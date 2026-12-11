@@ -1,3 +1,4 @@
+import { dropDurableWake } from "../fixtures/durable-messages.ts";
 import "../fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -905,4 +906,36 @@ it("runs the GUI child protocol with real package permission dialogs over pipes"
 		child.dialogs.answer({ type: "extension_ui_response", id: choice.id, cancelled: true }); await modeChange;
 	} finally { await child.stop(); }
 	assert.equal(child.exited, true);
+});
+
+
+it("Durable GUI cancels an unpublished delivery explicitly and restores its journal without a turn",{timeout:120_000},async()=>{
+ const f=await fixture({script:{
+  lead:[{tool:"agent",args:{agent:"general",name:"receiver",task:"wait",background:true}},{tool:"send_message",args:{to:"receiver",message:"GUI durable message"}},{text:"waiting"}],
+  receiver:[{tool:"bash",args:{command:"sleep 30"}},{text:"done"}],
+ }},box=>["--permission-mode","bypass","-e",dropDurableWake(box)]);
+ let second:Awaited<ReturnType<typeof startGui>>|undefined;
+ try{
+  const thread=await f.newThread(),stream=await events(f,thread);let id="";
+  try{
+   await f.command(thread,{type:"prompt",message:"ultracode: preserve a pending delivery"});await stream.until(r=>r.type==="agent_settled");
+   let at=stream.records.length;await f.command(thread,{type:"prompt",message:"/ultracode messages"});
+   const notice=await stream.until(r=>r.type==="extension_ui_request"&&r.method==="notify",at);id=String(notice.message).match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+   at=stream.records.length;const canceling=f.command(thread,{type:"prompt",message:`/ultracode messages cancel ${id}`});
+   void canceling.catch(()=>{});
+   for(let page=0;page<20;page++){
+    const record=await stream.until(r=>questions(r).some(q=>String(q.title).startsWith("Confirmer cancel")),at),question=questions(record).find(q=>String(q.title).startsWith("Confirmer cancel"))!;
+    const options=question.options as string[],value=options.find(s=>s.startsWith("Suite (")||s.startsWith("J’ai vérifié"))!;assert.ok(value);at=stream.records.length;
+    assert.equal((await answer(f,thread,question,{value})).status,200);if(value.startsWith("J’ai vérifié"))break;
+   }
+   await canceling;
+   await stream.until(r=>r.type==="extension_ui_request"&&r.method==="notify"&&String(r.message).startsWith("Action sur le message enregistrée"),at);
+   at=stream.records.length;await f.command(thread,{type:"prompt",message:`/ultracode messages show ${id}`});
+   const result=await stream.until(r=>r.type==="extension_ui_request"&&r.method==="notify",at);assert.equal(JSON.parse(markOf(String(result.message))?.title ?? String(result.message)).state,"canceled");
+  }finally{await stream.close();}
+  await f.gui.close();second=await startGui(f.serving);const page=pageOf(second),[listed]=await page.listed(),resumed=await page.opened(listed.handle),stream2=await page.events(resumed);
+  try{const at=stream2.records.length;assert.equal((await page.api("command",{thread:resumed,command:{type:"prompt",message:`/ultracode messages show ${id}`}})).status,200);
+   const result=await stream2.until(r=>r.type==="extension_ui_request"&&r.method==="notify",at);assert.equal(JSON.parse(markOf(String(result.message))?.title ?? String(result.message)).state,"canceled");assert.equal(stream2.records.slice(at).some(r=>r.type==="agent_start"),false);
+  }finally{await stream2.close();}
+ }finally{await second?.close();await f.gui.close();}
 });

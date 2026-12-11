@@ -3394,3 +3394,20 @@ reste comptée. Restaurer la session ne relance rien ; aucun effet incertain n�
 rejoué automatiquement. Un bref tronqué ou un échec du suivi ou de l’arrêt empêche
 la reprise. Les tâches partagées nécessitent toujours leur décision retry/accept
 distincte. Voir [le contrat complet](docs/ultracode-recovery.md).
+
+
+### Messages d’équipe persistants
+
+Dans Ultracode, `send_message` enregistre un message borné avant sa livraison.
+`team_messages`, également accessible via Codemode, permet de consulter tes messages
+envoyés/reçus ou d’annuler une livraison encore en attente ; le coordinateur peut
+consulter le journal entier. Un reçu signifie que le moteur destinataire a accepté
+le message, pas que le travail est terminé. Jusqu’à 128 livraisons de 4096 octets JSON
+encodés chacune sont conservées lors des reprises explicites. À saturation, les envois
+sont refusés ; les anciens reçus ne sont pas supprimés silencieusement.
+
+CLI et GUI proposent `/ultracode messages`, `messages show <id>` et, pour une session
+au repos, `messages cancel <id>`. Après reprise explicite du workflow ou d’un délégué,
+`messages resend <id> <nom-agent-actuel>` confirme un nouvel envoi avec les permissions
+et budgets actuels. Vérifie d’abord les effets incertains. Aucun renvoi au redémarrage.
+Le [contrat des messages](docs/ultracode-messages.md) précise les limites des reçus.

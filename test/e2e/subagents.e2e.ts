@@ -225,6 +225,8 @@ describe("a subagent", () => {
 				],
 			},
 		});
+		// Keep the full oversized records and multiple stream chunks without hundreds of thousands of faux updates.
+		sandbox.env.SEPIA_FAKE_PIECE = "65536";
 		const session = new Session(sandbox, () => "Autoriser une fois");
 		try {
 			await session.prompt("go");

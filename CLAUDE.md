@@ -4222,3 +4222,29 @@ for evidence and limits. R1 remains inactive and excluded from review.
 Prior-lot parallel E2E timing failures and their successful isolated replay remain
 recorded separately. The historical load-dependent No API key response has no proven
 root cause. Do not equate any of these results with complete Claude Code parity.
+
+
+## Durable Ultracode messaging — 11 December 2026
+
+The managed team records bounded delivery observations before publishing mailbox
+wake-ups. The journal holds bodies; mailboxes carry references. Root-attached actor
+identities and current grants authorize each offer and receipt. No lease is persisted,
+and a managed send never falls back to the ordinary live mailbox after an await.
+Broadcast reservation is atomic across recipients. The cumulative ledger retains at
+most 128 deliveries; one body occupies at most 4096 encoded JSON bytes.
+
+An offer is recorded before its body leaves the root and is single-use. A correlated
+recipient runtime message-end acknowledges receipt, not transcript persistence,
+model processing, completion or exactly-once effects. Interrupted unacknowledged
+offers become unknown observations. Restore starts no delivery or process. Explicit
+resend creates a new coordinator message and ID under current permissions and budgets;
+old uncertain effects must be inspected separately. R1 remains inactive.
+
+The budgeted team_messages tool gives participants their own sent/received view;
+recipient bodies become readable only after receipt. The coordinator and sender can
+inspect previews without creating a receipt. CLI/GUI inspection, confirmed cancellation
+and confirmed resend share the same journal operations. See docs/ultracode-messages.md
+for commands and limits. Branch-navigation races can currently latch the recording
+guard until reload; UDM-NAV must distinguish detachment without clearing genuine
+recording or shutdown failures. This lot is qualified locally on its feature branch, not installed. The full wave
+and focused final corrections are distinguished in docs/hardening-evidence.md.

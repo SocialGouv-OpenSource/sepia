@@ -2203,3 +2203,98 @@ Only prose describing these results changed after the tested source snapshot;
 product code and tests remained identical.
 No paid-provider test, installation, main advance or push is part of this lot.
 R1 remains inactive and excluded. The source branch is retained for later integration.
+
+
+## UDM durable team messages — 11 December 2026
+
+Branch `codex/ultracode-messaging`, base `3e309df`. The delivery contract and its
+limits are in `ultracode-messages.md`; source-review findings are recorded in
+`hardening-cumulative-review.md`. Messages have bounded durable observations,
+current parent-bound authority, explicit cancellation/resend and shared CLI/GUI
+inspection. A receipt means correlated runtime acceptance, not transcript durability,
+completed work or exactly-once effects. No automatic replay is introduced.
+
+Qualification used one disposable source/build/test candidate at a time, synthetic
+HOME/accounts, read-only host inputs, private network/PID namespaces and owned
+cgroups capped at 4 GiB RAM, zero swap, two CPUs and 512 tasks. Parent and independent
+in-unit watchdogs retained the supervised 12 GiB allocated-byte ceiling, 20 GiB
+free-space floor and bounded logs. These are sampled disk controls, not filesystem
+quotas. Two machine reboots required descriptor-based retirement of the exact old
+copies before the next candidate; interrupted builds/families were not credited.
+A third reboot was handled by adopting the same verified candidate and runtime,
+without another copy. The last mutation group had complete 13/13 output and a
+successful service footer but no parent receipt. A distinct reconciled receipt
+retains the unknown parent-client status and records post-reboot source/mode/runtime
+verification and absence of the old units; it is not an interrupted-prefix pass.
+
+The original runtime wave covered 155 unit files and the required carrier/desktop
+Go packages. An extra Go command against the language-server metadata directory
+found no Go packages; it was a qualification-script error, not a product test failure.
+The grep file initially passed 62 cases and exceeded its CPU bound in one case;
+its isolated pass was retained, while later reproduced failures led to the focused
+correction below. Types and targeted native-terminal/CLI/GUI messaging cases passed.
+
+All 29 E2E files completed with the immutable standalone runtime: 375 passes,
+nine launcher-inapplicable skips, no failing final case. The 48 sampled guarantee
+cases passed across five retained original order cases, the corrected real-wrapper
+case and the remaining 42 cases; their receipts are joined by name in the final
+proof index. All fourteen full families also passed. The families covered 1,045,904
+candidates and 511,806 executions, with no observed guarantee violation. Their
+194 timeouts include twelve known nonterminating `started` cases that remain
+unjudged under the unchanged allowance. Those twelve are not positive proofs.
+
+A real timeout/watch wrapper exposed a prior joining assumption. Bash analysis now
+conservatively treats that combination as returning early; the finite wrapper and
+negative case retain their witnesses. The targeted control passed 835 unit cases,
+types, the new mutation, the real wrapper and the then-current 6261 non-R1 anchors.
+The reconstructed runtime, later full families, 42 remaining sample cases and E2E
+use that correction.
+
+The affected mutation union contains 1232 unique kills: 1161 from the initial
+perimeter (including the timeout/watch correction), 28 new durable-message guards,
+42 path-resolution guards for the final cost correction, and the runner guard
+using the oversized background-turn witness. A recovery test now
+checks the abort side effect that its earlier witness missed. No survivor is waived.
+The final census finds all 6262 active non-R1 anchors at exactly one source location.
+The proof aggregator reopens each group receipt and compressed log, checks hashes,
+source snapshots, teardown and exact mutant names, and excludes interrupted runs.
+
+The full families, samples and 29-file E2E wave preceded the final missing-entry
+cost correction in `paths.ts`. They are not represented as executions of the rebuilt
+final binary. The final delta retained the lexical path semantics and was checked
+separately by the complete paths,
+path-resolution, search-path, grep-tool and Bash-analysis unit files, all 42 path
+mutations, the grep-cost mutation, types, and freshly built normal/strict runtimes.
+The rebuilt runtime passed the Ultracode, strict delegation, permissions and
+subagent E2E files. The oversized background fixture keeps its three full records,
+seven turns, eight reports and 20-second mutation deadline while streaming in 64 KiB
+pieces. A same-control diagnostic measured 19.97 seconds with default tiny deltas
+and 8.98 seconds with larger pieces; all eleven consuming mutations were killed. Test-only recovery and bounded-collection witnesses
+were also qualified separately. No threshold, cache lifetime, permission budget or
+sandbox limit was raised to obtain a pass.
+
+The final runtime build exited successfully and emitted all six artifact hashes,
+but its outer monitor refused the control with ENODEV while collecting resources.
+That original receipt remains failed. A separate bounded artifact verification
+checks the six hashes and launcher version; runtime smokes qualify behavior.
+
+Failures and resource stops remain in the evidence. A stopped control once returned
+client status zero; the explicit failure disposition overrides it and credits no
+mutations. Narrowed mutation targets retain the same named baseline and witness,
+explicit test lists, ordering and deadlines; absent targets fall back to the original
+panel. No interrupted mutation prefix was used as success. The original 620 Bash
+mutations completed naturally, including both formerly costly brace cases.
+
+Cleanup is the separate final step after the signed commit and compact proof export.
+Only explicit final retirement and acknowledged teardown authorize descriptor-based
+removal of the adopted root. The shared pinned bubblewrap binary is retained.
+The final root/lock/unit checks and shared-slot release are recorded separately in
+`cleanup-final.json` and the coordination log; a client exit alone does not release
+the slot.
+
+Compact hashes, compressed logs, failure dispositions, source-review records and
+final proof indexes are retained under `/home/jo/.codex/sepia-recovery/` in
+`ultracode-messaging-evidence`, `ultracode-messaging-resume-evidence` and
+`ultracode-messaging-resume2-evidence`. No live paid-provider test, installation,
+main advance or push is part of this lot. R1 remains inactive and excluded. The
+source worktree remains available for later integration; UDM-NAV is separate.

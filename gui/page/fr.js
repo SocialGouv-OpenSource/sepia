@@ -4,6 +4,20 @@
 // sur son `count`. Un texte qui nomme la fenêtre de l’application, `self` ou `frames` écrit une de
 // ses lettres sous forme d’échappement (test/gui-page.test.ts).
 export const FR = Object.freeze({
+ "ultra.messageRefused": "Message indisponible. Consulte /ultracode messages ; les outils gérés nécessitent un workflow actif.",
+ "ultra.reason.messages": "Des messages restent sans reçu confirmé. Consulte /ultracode messages avant une reprise explicite.",
+ "ultra.messagesHeading": "Messages : {received}/{total} reçus par un moteur (ne prouve pas la fin du travail)",
+ "ultra.message.pending": "en attente",
+ "ultra.message.offered": "proposé, reçu attendu",
+ "ultra.message.received": "reçu",
+ "ultra.message.canceled": "annulé avant présentation",
+ "ultra.message.unknown": "réception inconnue",
+ "dialog.ultraMessageUsage": "Utilise /ultracode messages, messages show <id>, messages cancel <id> dans une session au repos, ou messages resend <id> <nom-agent-actuel> pendant un workflow actif au repos. Seuls les messages en attente peuvent être annulés ; ceux en attente ou inconnus peuvent être renvoyés explicitement après vérification des effets. Reprends d’abord le workflow ou un délégué séparément.",
+ "dialog.ultraMessageReview": "Confirmer {action} du message {id} vers {to} ?\n\n{detail}\n\nUn reçu absent ne prouve pas l’absence de travail. Vérifie les effets. Un renvoi crée un nouveau message du coordinateur, consomme une admission d’outil et vérifie les permissions actuelles du destinataire. Aucun ancien agent ni permission n’est restauré.",
+ "dialog.ultraMessageConfirm": "J’ai vérifié les effets ; effectuer cette action sur le message",
+ "dialog.ultraMessageDone": "Action sur le message enregistrée. Consulte /ultracode messages pour le reçu ; le traitement et les effets restent distincts.",
+ "dialog.ultraMessageUncertain": "L’action sur le message n’a pas rendu de résultat confirmé. Consulte le journal avant tout nouvel envoi.",
+
 	"ultra.contextRefused": "Le contexte du délégué est indisponible. Utilise un workflow Ultracode actif ou /ultracode context pour consulter les observations enregistrées.",
 	"dialog.ultraRecoveryUnavailable": "Utilise /ultracode recover <id-agent> pour un délégué interrompu, arrêté ou en échec, dans une session interactive inactive avec un workflow enregistré reprenable et du budget de délégation restant. Le bref enregistré doit être complet. Consulte d’abord /ultracode context.",
 	"dialog.ultraRecoveryReview": "Créer un nouveau délégué à partir de {id} ?\n\n{detail}\n\nCe contexte peut être incomplet ou périmé. Vérifie d’abord les effets incertains. La définition d’agent, le modèle, le profil et les permissions actuels s’appliquent ; les anciennes attributions et autorisations ne sont pas transférées. Le dossier d’origine est revérifié. La consommation précédente reste comptée : {tools} outils, {agents} tentatives de délégation, {minutes} minutes. Aucun ancien appel n’est rejoué.",
@@ -47,7 +61,7 @@ export const FR = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Outils de l’équipe {tools}/{maxTools} · Tentatives de délégation de l’équipe {agents}/{maxAgents} · Durée {minutes}/{maxMinutes} min",
 	"ultra.pending": "Outils non terminés {tools} · Travaux délégués non soldés {agents} · Erreurs d’outils {failed}",
-	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode messages · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets : /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode est arrêté ou a atteint son budget. Aucun nouvel outil ni agent admis. Consultez /ultracode status avant une nouvelle demande.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "Aucune exécution Ultracode dans cette branche.",

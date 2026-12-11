@@ -242,8 +242,8 @@ export const mutations = [
   {
     "name": "Recovery descendant completion ownership",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "!this.completionOwner && this.state?.status === \"waiting\"",
-    "replace": "this.state?.status === \"waiting\"",
+    "find": "!this.completionOwner && !this.pendingDelivery() && this.state?.status === \"waiting\"",
+    "replace": "!this.pendingDelivery() && this.state?.status === \"waiting\"",
     "expect": "completion owner outlives descendant exit",
     "tests": [
       "test/ultracode-recovery.test.ts"

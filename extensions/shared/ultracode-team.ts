@@ -1,3 +1,4 @@
+import { messageAccess, messageBody, validMessageRef, validMessageAction, validMessageView, validMessage, validSendReceipt, type MessageAction, type MessageView, type DurableMessage, type MessageRef, type SendReceipt } from "./ultracode-messages.ts";
 /** Bounded internal RPC over the existing parent/child pipes. No new listener or authority file. */
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
@@ -13,12 +14,13 @@ export const TEAM_ENV = "SEPIA_ULTRACODE_TEAM";
 export const TEAM_COMMAND = "sepia-ultracode-team";
 const MAX_BYTES = 16_384;
 const clean = (value: string) => printable(value.slice(0, 160).replace(/[\r\n]/g, " ")).slice(0, 160);
-type Request = { op: "probe" } | { op: "tool"; id: string; name?: string } | { op: "tasks"; id: string; action: TaskAction } | { op: "result"; id: string; error: boolean; steps?: TeamRecord["steps"] }
+type Request = { op: "message-probe" } | { op: "send"; id: string; targets: { name: string; grantLease?: string }[]; body: string }
+ | { op: "messages"; id: string; action: MessageAction } | { op: "offer" | "ack" | "message-current"; ref: MessageRef } | { op: "probe" } | { op: "tool"; id: string; name?: string } | { op: "tasks"; id: string; action: TaskAction } | { op: "result"; id: string; error: boolean; steps?: TeamRecord["steps"] }
 	| { op: "contexts"; id: string; action: ContextAction } | { op: "turn"; checkpoint: AgentCheckpoint; terminal: boolean }
 	| { op: "reserve"; name: string; task: string; recipe?: AgentRecipe; resumedFrom?: string } | { op: "forward"; id: string; request: Request }
 	| { op: "ended"; sealed: boolean; maySettle: boolean; status: "completed" | "failed" | "stopped" }
-	| { op: "attach"; name?: string } | { op: "activity"; busy: boolean } | { op: "finish"; status: "completed" | "failed" | "stopped" };
-interface Reply { ok: boolean; id?: string; tasks?: TaskReply; contexts?: ContextReply }
+	| { op: "attach"; name?: string; grantLease?: string } | { op: "activity"; busy: boolean } | { op: "finish"; status: "completed" | "failed" | "stopped" };
+interface Reply { ok: boolean; id?: string; tasks?: TaskReply; contexts?: ContextReply; messages?: MessageView; offered?: DurableMessage; sent?: SendReceipt }
 export type Endpoint = (request: Request) => Promise<Reply>;
 const denied = (): Reply => ({ ok: false });
 function valid(value: unknown, depth = 0): value is Request {
@@ -26,8 +28,11 @@ function valid(value: unknown, depth = 0): value is Request {
 	const r = value as Request;
 	const id = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= 256;
 	switch (r.op) {
-		case "probe": return true;
-		case "attach": return r.name === undefined || (typeof r.name === "string" && r.name.length <= 160);
+		case "probe": case "message-probe": return true;
+  case "send": return id(r.id) && messageBody(r.body) && Array.isArray(r.targets) && r.targets.length > 0 && r.targets.length <= 64 && r.targets.every(t => t && typeof t.name === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(t.name) && (t.grantLease === undefined || id(t.grantLease)));
+  case "messages": return id(r.id) && validMessageAction(r.action);
+  case "offer": case "ack": case "message-current": return validMessageRef(r.ref);
+		case "attach": return (r.name === undefined || (typeof r.name === "string" && r.name.length <= 160)) && (r.grantLease === undefined || id(r.grantLease));
 		case "tool": return id(r.id) && (r.name === undefined || (typeof r.name === "string" && r.name.length <= 64));
 		case "tasks": return id(r.id) && validTaskAction(r.action);
 		case "result": return id(r.id) && typeof r.error === "boolean" && (r.steps === undefined || (Array.isArray(r.steps) && r.steps.length <= 8 && r.steps.every(s => s && typeof s.content === "string" && s.content.length <= 160 && ["pending", "in_progress", "completed"].includes(s.status))));
@@ -65,6 +70,7 @@ export class TeamScope {
 	private current(): boolean { return this.generation === this.run.generation && this.epoch === this.run.snapshot()?.id; }
 	private available(): boolean { return !this.closed && this.parentAvailable() && this.current() && (!this.managed || this.run.active) && (this.reservation?.allowed() ?? true); }
 	setStop(stop: () => Promise<unknown>): void { this.stop = stop; }
+ messagesAvailable(): boolean { return this.available() && this.managed && this.run.messageScopeCurrent(); }
 	private shutdown(): Promise<unknown> { return this.stopping ??= Promise.resolve().then(() => this.stop()); }
 	async request(value: Request): Promise<Reply> {
 		if (!valid(value) || !this.current()) return denied();
@@ -96,6 +102,15 @@ export class TeamScope {
 		if (!this.available()) return denied();
 		switch (value.op) {
 			case "probe": return { ok: true };
+   case "message-probe": return { ok: this.messagesAvailable() };
+   case "send": {
+    const sent = this.managed ? this.run.sendMessages(this.id, `${this.id}:${value.id}`, value.targets, value.body) : undefined;
+    return sent ? { ok: true, sent: { runId: this.run.snapshot()!.id, deliveries: sent.map(m => ({ id: m.id, toName: m.toName })) } } : denied();
+   }
+   case "messages": { const messages = this.managed ? this.run.messages(this.id, `${this.id}:${value.id}`, value.action) : undefined; return messages ? { ok: true, messages } : denied(); }
+   case "offer": { const offered = this.managed ? this.run.offerMessage(this.id, value.ref) : undefined; return offered ? { ok: true, offered } : denied(); }
+   case "ack": return { ok: this.managed && this.run.acknowledgeMessage(this.id, value.ref) };
+   case "message-current": return { ok: this.managed && this.run.messageCurrent(this.id, value.ref) };
 			case "contexts": {
     const contexts = this.managed ? this.run.contexts(this.id, value.action, `${this.id}:${value.id}`) : undefined;
     return contexts ? { ok: true, contexts } : denied();
@@ -129,6 +144,7 @@ export class TeamScope {
 			}
 			case "attach":
 				if (!this.reservation || this.activity) return denied();
+    if (value.grantLease && (!value.name || !this.run.bindMailbox(this.id, value.name, value.grantLease))) return denied();
 				this.activity = this.reservation.attach(() => this.shutdown());
 				if (!this.available()) return denied();
 				this.run.observeAgent(this.id, { status: "running", ...(value.name ? { name: clean(value.name) } : {}) });
@@ -158,7 +174,7 @@ export interface TeamAdmission {
 	sealed(): boolean;
 	exited(status: "completed" | "failed" | "stopped", maySettle?: boolean): Promise<void>;
 	allowed(): Promise<boolean>;
-	attach(stop: () => Promise<unknown>, name?: string): Promise<(busy: boolean) => void>;
+	attach(stop: () => Promise<unknown>, name?: string, grantLease?: string, messageAccess?: () => Promise<boolean>): Promise<(busy: boolean) => void>;
 	finish(status: "completed" | "failed" | "stopped"): Promise<void>;
  turn(output: string, outcome: AgentCheckpoint["outcome"], terminal: boolean, incomplete?: boolean): Promise<boolean>;
 	relay(request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined>;
@@ -186,6 +202,7 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 	const response = await endpoint({ op: "reserve", name: clean(name), task: clean(task), ...(recipe ? { recipe } : {}), ...(resumedFrom ? { resumedFrom } : {}) });
 	if (!response.ok || !response.id || !recoveryCurrent()) return;
 	let sealed = false;
+ let allowedMessages: (() => Promise<boolean>) | undefined;
 	const id = response.id, parent = endpoint;
 	let serial: Promise<unknown> = Promise.resolve(), turn = 0;
  const send: Endpoint = r => { const reply = serial.then(() => parent({ op: "forward", id, request: r })); serial = reply.catch(() => {}); return reply; };
@@ -194,9 +211,10 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 		sealed: () => sealed,
 		exited: async (status, maySettle = false) => { await send({ op: "ended", status, sealed, maySettle }); },
 		allowed: async () => recoveryCurrent() && (await send({ op: "probe" })).ok && recoveryCurrent(),
-		attach: async (stop, name) => {
+		attach: async (stop, name, grantLease, messageAccess) => {
+   allowedMessages = messageAccess;
 			root?.child(id)?.setStop(stop);
-			if (!recoveryCurrent() || !(await send({ op: "attach", ...(name ? { name: clean(name) } : {}) })).ok || !recoveryCurrent()) throw new Error(tr("ultra.blocked"));
+			if (!recoveryCurrent() || !(await send({ op: "attach", ...(name ? { name: clean(name) } : {}), ...(grantLease ? { grantLease } : {}) })).ok || !recoveryCurrent()) throw new Error(tr("ultra.blocked"));
 			return busy => { void send({ op: "activity", busy }).then(r => { if (!r.ok) void stop(); }).catch(() => { void stop(); }); };
 		},
 		finish: async status => { await send({ op: "finish", status }); },
@@ -208,7 +226,20 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 			try {
 				if (typeof request.placeholder === "string" && Buffer.byteLength(request.placeholder) <= MAX_BYTES) {
 					const value: unknown = JSON.parse(request.placeholder);
-					if (valid(value) && value.op !== "turn") result = await send(value);
+					if (valid(value) && value.op !== "turn" && value.op !== "attach") {
+      const messageRequest = (v: Request): boolean => v.op === "forward" ? messageRequest(v.request) : ["send", "messages", "offer", "ack", "message-current", "message-probe"].includes(v.op);
+      if (!messageRequest(value) || allowedMessages && await allowedMessages()) {
+       const reply = await send(value);
+       if (!messageRequest(value)) result = reply;
+       else if (allowedMessages && await allowedMessages()) {
+        // The root checks synchronously after the last grant wait. Nested relays finish
+        // with a fresh root authorization; a reply is linearized there, not a lasting lease.
+        const current = root ? root.child(id)?.messagesAvailable() === true
+         : value.op === "message-probe" ? reply.ok : (await send({ op: "message-probe" })).ok;
+        if (current) result = reply;
+       }
+      }
+     }
 				}
 			} catch { /* Missing, malformed and stale channel requests fail closed. */ }
 			return { type: "extension_ui_response", id: request.id, value: JSON.stringify(result) };
@@ -228,12 +259,15 @@ export function installTeamClient(pi: ExtensionAPI): void {
 			if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
 			const result = JSON.parse(reply) as Reply;
 			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks)) || (result.contexts !== undefined && !validContextReply(result.contexts)) || (request.op === "contexts" && result.ok && !validContextReply(result.contexts))) throw new Error("Invalid team response");
+   if (result.messages !== undefined && !validMessageView(result.messages) || request.op === "messages" && result.ok && !validMessageView(result.messages)
+    || result.offered !== undefined && !validMessage(result.offered) || request.op === "offer" && result.ok && !validMessage(result.offered)
+    || result.sent !== undefined && !validSendReceipt(result.sent) || request.op === "send" && result.ok && !validSendReceipt(result.sent)) throw new Error("Invalid delivery response");
 			return result;
 		} catch { failed = true; latest.abort(); return denied(); }
 	};
 	pi.on("session_start", (_event, ctx) => { latest = ctx; remotes().set(ctx.sessionManager, send); });
 	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) latest?.abort(); });
-	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(["team_tasks", "team_context"].includes(event.toolName) ? { name: event.toolName } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
+	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(["team_tasks", "team_context", "team_messages", "send_message"].includes(event.toolName) ? { name: event.toolName } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
 	pi.on("tool_result", async (event, ctx) => {
 		latest = ctx;
 		const todos = (event.details as { todos?: unknown } | undefined)?.todos;
@@ -254,4 +288,39 @@ export async function requestTeamContexts(session: object, id: string, action: C
  const remote = remotes().get(session);
  if (remote) { const result = await remote({ op: "contexts", id, action }); return result.ok ? result.contexts : undefined; }
  return ultracodeRun(session)?.contexts("lead", action, id);
+}
+
+export function hasManagedTeam(session: object): boolean { return remotes().has(session) || ultracodeRun(session)?.active === true; }
+export async function sendTeamMessage(session: object, id: string, targets: { name: string; grantLease?: string }[], body: string, retryOf?: string): Promise<SendReceipt | undefined> {
+ const remote = remotes().get(session);
+ if (remote) { if (retryOf) return; const r = await remote({ op: "send", id, targets, body }); return r.ok ? r.sent : undefined; }
+ const run = ultracodeRun(session), sent = run?.sendMessages("lead", id, targets, body, retryOf);
+ return sent ? { runId: run!.snapshot()!.id, deliveries: sent.map(m => ({ id: m.id, toName: m.toName })) } : undefined;
+}
+export async function receiveTeamMessage(session: object, ref: MessageRef): Promise<DurableMessage | undefined> {
+ if (!validMessageRef(ref) || !await messageAccess(session)) return;
+ const remote = remotes().get(session);
+ if (remote) { const r = await remote({ op: "offer", ref }); return r.ok && await messageAccess(session) && (await remote({ op: "message-probe" })).ok ? r.offered : undefined; }
+ return ultracodeRun(session)?.offerMessage("lead", ref);
+}
+export async function currentTeamMessage(session: object, ref: MessageRef): Promise<boolean> {
+ if (!validMessageRef(ref) || !await messageAccess(session)) return false;
+ const remote = remotes().get(session);
+ return remote ? (await remote({ op: "message-current", ref })).ok : ultracodeRun(session)?.messageCurrent("lead", ref) === true;
+}
+export async function ackTeamMessage(session: object, ref: MessageRef): Promise<boolean> {
+ if (!validMessageRef(ref) || !await messageAccess(session)) return false;
+ const remote = remotes().get(session);
+ return remote ? (await remote({ op: "ack", ref })).ok : ultracodeRun(session)?.acknowledgeMessage("lead", ref) === true;
+}
+export async function requestTeamMessages(session: object, id: string, action: MessageAction): Promise<MessageView | undefined> {
+ if (!validMessageAction(action) || !await messageAccess(session)) return;
+ const remote = remotes().get(session);
+ if (remote) { const r = await remote({ op: "messages", id, action }); return r.ok && await messageAccess(session) && (await remote({ op: "message-probe" })).ok ? r.messages : undefined; }
+ return ultracodeRun(session)?.messages("lead", id, action);
+}
+
+/** A local final check complements the remote reply's root authorization point. */
+export function messageLocallyCurrent(session: object): boolean {
+ const run = ultracodeRun(session); return run ? run.messageScopeCurrent() : remotes().has(session);
 }

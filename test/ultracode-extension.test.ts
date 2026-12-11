@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { setMessageResender } from "../extensions/shared/ultracode-messages.ts";
 import { recipeFor, setRecoveryLauncher } from "../extensions/shared/ultracode-recovery.ts";
 import { reserveTeamAgent } from "../extensions/shared/ultracode-team.ts";
 import assert from "node:assert/strict";
@@ -242,6 +244,53 @@ test("Recovery missing new-attempt anchor refuses without publishing into the so
  const f=await recoverable(),sourceBranch=structuredClone(f.entries());let launched=false;
  setRecoveryLauncher(f.ctx.sessionManager,async()=>{launched=true;return true;});
  const resume=f.run().resume.bind(f.run());f.run().resume=async(...args)=>{const result=await resume(...args);f.branch(structuredClone(sourceBranch));return result;};
+ const aborts=f.aborts();
  await f.command(`recover ${f.member.id}`);await new Promise(setImmediate);assert.equal(launched,false);assert.deepEqual(f.entries(),sourceBranch);
+ assert.equal(f.aborts(),aborts,"a missing new-attempt anchor cannot abort the selected session");
  await f.emit("session_tree");assert.equal(f.run().active,false);
+});
+
+async function messageFixture() {
+ const f=fixture();await f.start();const a=(await reserveTeamAgent(f.ctx.sessionManager,"worker","task"))!,lease=randomUUID();await a.attach(async()=>{},"worker",lease);
+ f.run().admitTool("send",undefined,"send_message");const message=f.run().sendMessages("lead","send",[{name:"worker",grantLease:lease}],"saved finding")![0];f.run().result("send",false);
+ return {...f,message};
+}
+test("Durable operator cancellation is explicit and loses authority on branch change",async()=>{
+ const f=await messageFixture();await f.run().stop();await f.command("messages");assert.match(f.notices.at(-1)!,/saved finding|worker/);
+ await f.command(`messages show ${f.message.id}`);assert.equal(JSON.parse(f.notices.at(-1)!).body,"saved finding");
+ const original=f.entries();f.ctx.ui.select=async(_title:string,options:string[])=>{f.branch([]);return options[0];};await f.command(`messages cancel ${f.message.id}`);
+ assert.equal(f.run().snapshot()!.messageLedger!.messages[0].state,"pending");f.branch(original);
+ f.ctx.ui.select=async(_title:string,options:string[])=>options[1];await f.command(`messages cancel ${f.message.id}`);assert.equal(f.run().snapshot()!.messageLedger!.messages[0].state,"pending");
+ f.ctx.ui.select=async(_title:string,options:string[])=>options[0];await f.command(`messages cancel ${f.message.id}`);assert.equal(f.run().snapshot()!.messageLedger!.messages[0].state,"canceled");assert.equal(f.sent.length,0);
+});
+test("Durable explicit resend binds current branch after confirmation and preserves tool isolation",async()=>{
+ const f=await messageFixture();let calls=0;
+ setMessageResender(f.ctx.sessionManager,async(message,to,_ctx,binding)=>{calls++;assert.ok(binding.authorized());assert.equal(message.id,f.message.id);assert.equal(to,"worker");return {runId:binding.runId,deliveries:[{id:randomUUID(),toName:to}]};});
+ f.ctx.ui.select=async(_title:string,options:string[])=>options[1];await f.command(`messages resend ${f.message.id} worker`);assert.equal(calls,0);
+ f.ctx.ui.select=async(_title:string,options:string[])=>options[0];await f.command(`messages resend ${f.message.id} worker`);assert.equal(calls,1);
+ f.ctx.ui.select=async(_title:string,options:string[])=>{f.branch([]);return options[0];};await f.command(`messages resend ${f.message.id} worker`);assert.equal(calls,1);
+ assert.ok(f.active().includes("team_messages"));await f.emit("before_agent_start",{messageType:"user",prompt:"ordinary"});assert.ok(!f.active().includes("team_messages"));await f.run().stop();
+});
+
+test("Durable latest journal anchor fences same-run forks and delayed send results",async()=>{
+ const f=await messageFixture();const prior=f.entries().slice(0,f.entries().findIndex(e=>e.type==="custom"&&e.customType==="sepia-ultracode-run-v1"&&e.data.messageDelta?.length));
+ f.run().admitTool("read-saved",undefined,"team_messages");
+ const count=prior.length;f.branch(prior);const ref={runId:f.message.runId,id:f.message.id};
+ assert.equal(f.run().messages("lead","read-saved",{id:f.message.id}),undefined,"stale read is refused without relying on a journal write");
+ assert.equal(f.run().offerMessage(f.message.to,ref),undefined);assert.equal(f.run().acknowledgeMessage(f.message.to,ref),false);
+ assert.equal(f.run().admitTool("stale",undefined,"send_message"),false);assert.equal(f.entries().length,count);await f.run().stop();
+ const g=await messageFixture();g.run().admitTool("pending",undefined,"send_message");const without=g.entries().slice(0,-1);const before=without.length;g.branch(without);const pending=g.run().snapshot()!.pendingTools;g.run().result("pending",false);assert.equal(g.run().snapshot()!.pendingTools,pending,"late result cannot mutate detached in-memory accounting");assert.equal(g.run().active,true,"late result is ignored before a publication failure");assert.equal(g.entries().length,before);await g.run().stop();
+});
+test("Durable pending delivery can be canceled while the coordinator waits",async()=>{
+ const f=await messageFixture();f.run().observeAgent(f.message.to,{status:"idle"});
+ const source=f.run().snapshot()!;await f.command(`messages cancel ${f.message.id}`);assert.equal(f.run().snapshot()!.messageLedger!.messages[0].state,"canceled");
+ assert.equal(f.run().snapshot()!.tools,source.tools);assert.equal(f.sent.length,0);await f.run().stop();
+});
+
+test("Durable unrelated observations cannot reanchor an earlier same-run branch",async()=>{
+ for(const action of ["agent","result","stop"]){const f=await messageFixture();f.run().admitTool("ordinary",undefined,"read");
+  const prior=f.entries().slice(0,f.entries().findIndex(e=>e.type==="custom"&&e.customType==="sepia-ultracode-run-v1"&&e.data.messageDelta?.length));const count=prior.length;f.branch(prior);
+  if(action==="agent")f.run().observeAgent(f.message.to,{status:"idle"});else if(action==="result")f.run().result("ordinary",false);else await f.run().stop();
+  assert.equal(f.entries().length,count,action);assert.equal(f.run().offerMessage(f.message.to,{runId:f.message.runId,id:f.message.id}),undefined);await f.run().stop();
+ }
 });

@@ -35,7 +35,7 @@ let LABELS;
 onLanguage(() => { LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") }; });
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
 let CUSTOM;
-onLanguage(() => { CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage") }); });
+onLanguage(() => { CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage"), "sepia-durable-team-message-v1": t("transcript.teamMessage") }); });
 /** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
 const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
@@ -258,7 +258,7 @@ function thoughtCard(text) {
 
 /** New owned messages carry their presentation; historical model text is never parsed to translate it. */
 function messageWords(message) {
-	if (message?.role !== "custom" || !["sepia-agent-result", "sepia-team-message", "sepia-agent-grant-revoked"].includes(message.customType)) return undefined;
+	if (message?.role !== "custom" || !["sepia-agent-result", "sepia-team-message", "sepia-durable-team-message-v1", "sepia-agent-grant-revoked"].includes(message.customType)) return undefined;
 	const value = presentationOf(message.details?.presentation);
 	return value !== undefined && render("en", value) === message.content ? value : undefined;
 }

@@ -1,3 +1,4 @@
+import { dropDurableWake } from "../fixtures/durable-messages.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -465,4 +466,68 @@ it("Recovery keeps next-turn mailbox running while its output is pending", async
   assert.equal(record.checkpoint.turn,1);assert.equal(record.checkpoint.text,"turn one evidence");assert.equal(record.status,"running");
   assert.match(widget(session),/attente des agents/);assert.match(session.transcript.toolResults.find(r=>r.toolName==="list_agents")!.text,/worker \[general, running\]/);await session.prompt("/ultracode stop");
  } finally { await session.close(); }
+});
+
+
+it("Durable messaging records a real child-to-lead receipt and reads it through codemode", async () => {
+ const box=createSandbox({script:{
+  lead:[{tool:"agent",args:{agent:"general",name:"messenger",task:"send your finding"}},
+   {tool:"codemode",args:{code:'return await tools.team_messages({});'}},{text:"done"}],
+  messenger:[{tool:"send_message",args:{to:"lead",message:"durable finding from the child"}},{text:"sent"}],
+ }});
+ const session=new Session(box,()=>undefined,["--permission-mode","plan"],{saved:true});
+ try {
+  await session.prompt("ultracode: share a durable finding");
+  assert.ok(session.customRecords.some(m=>m.customType==="sepia-durable-team-message-v1"&&JSON.stringify(m).includes("durable finding from the child")));
+  const result=session.transcript.toolResults.find(r=>r.toolName==="codemode")!;assert.equal(result.isError,false);assert.match(result.text,/received/);
+  await session.prompt("/ultracode messages");const id=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await session.prompt(`/ultracode messages show ${id}`);const message=JSON.parse(session.transcript.notifications.at(-1)!);assert.equal(message.state,"received");assert.equal(message.to,"lead");assert.equal(message.fromName,"messenger");
+ } finally {await session.close();}
+ const restored=new Session(box,()=>undefined,["--continue"],{saved:true});
+ try {await restored.prompt("/ultracode messages");assert.match(restored.transcript.notifications.at(-1)!,/reçu/);assert.equal(restored.transcript.toolResults.length,0);assert.equal(restored.customRecords.length,0);}
+ finally {await restored.close();}
+});
+
+it("Durable messaging keeps a lost child receipt unknown across cold restart without replay", async () => {
+ const box=createSandbox({script:{
+  lead:[{tool:"agent",args:{agent:"general",name:"receiver",task:"wait for the finding",background:true}},
+   {tool:"send_message",args:{to:"receiver",message:"durable received despite the lost acknowledgement"}},
+   {tool:"bash",args:{command:"sleep 3"}},{error:"stop the coordinator after receipt loss"}],
+  receiver:[{tool:"bash",args:{command:"sleep 1"}},{echo:"receiver evidence: "}],
+ }});
+ const fault=join(box.agentDir,"lost-receipt.mjs"), marker=join(box.project,"lost-receipt.txt");
+ writeFileSync(fault,`import fs from 'node:fs';export default function(pi){pi.on('session_start',(_e,ctx)=>{if(process.env.SEPIA_AGENT_NAME!=='receiver')return;const input=ctx.ui.input.bind(ctx.ui);ctx.ui.input=async(title,placeholder,options)=>{let r;try{r=JSON.parse(placeholder);}catch{}if(title==='sepia-ultracode-team-v1'&&r?.op==='ack'){fs.writeFileSync(${JSON.stringify(marker)},'receipt lost');return JSON.stringify({ok:false});}return input(title,placeholder,options);};});}`);
+ const settingsFile=join(box.agentDir,"settings.json"), settings=JSON.parse(readFileSync(settingsFile,"utf8"));settings.extensions.push(fault);writeFileSync(settingsFile,JSON.stringify(settings));
+ const first=new Session(box,()=>undefined,["--permission-mode","bypass"],{saved:true});let id="";
+ try {
+  await first.prompt("ultracode: deliver and preserve an uncertain acknowledgement");
+  await first.until(()=>existsSync(marker),"the recipient acknowledgement to be lost");
+  await first.prompt("/ultracode stop");await first.prompt("/ultracode messages");id=first.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  await first.prompt(`/ultracode messages show ${id}`);assert.equal(JSON.parse(first.transcript.notifications.at(-1)!).state,"unknown");
+ }finally{await first.close();}
+ writeFileSync(box.env.SEPIA_FAKE_SCRIPT!,JSON.stringify({lead:[{tool:"write",args:{path:"replayed.txt",content:"must not run"}}]}));
+ const second=new Session(box,d=>d.options?.find(s=>s.startsWith("J’ai vérifié")||s.startsWith("Suite (")),["--continue"],{saved:true});
+ try{
+  await second.prompt(`/ultracode messages show ${id}`);const record=JSON.parse(second.transcript.notifications.at(-1)!);assert.equal(record.state,"unknown");assert.equal(record.body,"durable received despite the lost acknowledgement");
+  await second.prompt(`/ultracode messages cancel ${id}`);assert.match(second.transcript.notifications.at(-1)!,/Seuls les messages/);
+  assert.equal(second.transcript.toolResults.length,0);assert.equal(existsSync(join(box.project,"replayed.txt")),false);
+ }finally{await second.close();}
+});
+
+
+it("Durable messaging explicitly resends a pending delivery with a new ID and current permissions",async()=>{
+ const box=createSandbox({script:{
+  lead:[{tool:"agent",args:{agent:"general",name:"receiver",task:"wait for the finding",background:true}},{tool:"send_message",args:{to:"receiver",message:"explicit replacement message"}},{text:"waiting"}],
+  receiver:[{tool:"bash",args:{command:"sleep 1"}},{echo:"receiver: "}],
+ }});
+ const fault=dropDurableWake(box.agentDir);const session=new Session(box,d=>d.options?.find(s=>s.startsWith("Suite (")||s.startsWith("J’ai vérifié")),["--permission-mode","bypass","-e",fault],{saved:true});
+ try{
+  await session.prompt("ultracode: retain a pending message for explicit resend");await session.waitForRuns(1);
+  await session.prompt("/ultracode messages");const id=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];
+  unlinkSync(join(box.agentDir,"durable-wake-blocked"));await session.prompt(`/ultracode messages resend ${id} receiver`);
+  await session.until(()=>/Messages : 1\/2/.test(widget(session)),"the replacement receipt");
+  await session.prompt(`/ultracode messages show ${id}`);assert.equal(JSON.parse(session.transcript.notifications.at(-1)!).state,"canceled");
+  await session.prompt("/ultracode messages");const ids=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g)!;assert.equal(ids.length,2);const fresh=ids.find(x=>x!==id)!;
+  await session.prompt(`/ultracode messages show ${fresh}`);const current=JSON.parse(session.transcript.notifications.at(-1)!);assert.equal(current.state,"received");assert.equal(current.retryOf,id);assert.equal(current.from,"lead");
+ }finally{await session.close();}
 });

@@ -904,7 +904,7 @@ describe("a program that runs the command it is given, against the program itsel
 							seen.beside.add(line.constructs[0]);
 							besideIn.add(line.text);
 						}
-						if (!claims(first.id, second.id)) wrong.push(`${line.text}\n    ${SHELLS[shell]}: ${first.id} started before ${second.id} had ended, which the analysis does not claim`);
+						if (!claims(first.id, second.id)) wrong.push(`${line.text}\n    ${SHELLS[shell]}: ${first.id} started before ${second.id} had ended, which the analysis does not claim; end bound: ${Number.isFinite(ran[index].lastEnd.get(second.id)) ? "finite bound from a recorded start/end" : "inferred from collector deadline"}`);
 					}
 				}
 			}

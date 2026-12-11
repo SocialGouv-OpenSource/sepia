@@ -1,3 +1,4 @@
+import { restoredMessages, validMessageTransition, enqueueMessages, offerMessage, acknowledgeMessage, cancelMessage, interruptMessages, validMessageAction, type MessageLedger, type MessageRef, type DurableMessage } from "./ultracode-messages.ts";
 /** Observations and admission budgets, never an effect journal or a replay queue. */
 import { randomUUID } from "node:crypto";
 import { changeTask, validTaskTransition, interruptTasks, reconcileTask, restoredTaskBoard, type TaskBoard, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
@@ -14,6 +15,7 @@ export interface TeamRecord extends RecoveryFields {
 export interface RunSnapshot {
 	team?: TeamRecord[];
 	taskBoard?: TaskBoard;
+ messageLedger?: MessageLedger;
 	version: 1; id: string; requestId?: string; status: RunStatus; startedAt: number; elapsedMs: number;
 	budget: RunBudget; tools: number; agents: number; failedTools: number; pendingTools: number;
 	activeAgents: number; reason: string; continuation?: { workflowId: string; sourceId: string; attempt: number; unsettledTools: number; unfinishedAgents: number }; steps: { content: string; status: string }[];
@@ -67,12 +69,14 @@ export function restoredRun(value: unknown, interrupted = true): RunSnapshot | u
 	}
 	const taskBoard = v.taskBoard === undefined ? undefined : restoredTaskBoard(v.taskBoard, new Set(["lead", ...(team ?? []).map(m => m.id)]), interrupted);
 	if (v.taskBoard !== undefined && !taskBoard) return;
-	const steps: RunSnapshot["steps"] = [];
+	const messageLedger = v.messageLedger === undefined ? undefined : restoredMessages(v.messageLedger, new Set(["lead", ...(team ?? []).map(m => m.id)]), interrupted);
+ if (v.messageLedger !== undefined && !messageLedger) return;
+ const steps: RunSnapshot["steps"] = [];
 	for (const step of v.steps) {
 		if (!step || typeof step.content !== "string" || !["pending", "in_progress", "completed"].includes(step.status)) return;
 		steps.push({ content: clean(step.content), status: step.status });
 	}
-	return { version: 1, id: v.id, status: interrupted && (v.status === "running" || v.status === "waiting") ? "interrupted" : v.status, startedAt: v.startedAt, elapsedMs: v.elapsedMs, budget: { tools: v.budget.tools, agents: v.budget.agents, minutes: v.budget.minutes }, tools: v.tools, agents: v.agents, failedTools: v.failedTools, pendingTools: v.pendingTools, activeAgents: v.activeAgents, reason: clean(v.reason), steps, ...(team ? { team } : {}), ...(taskBoard ? { taskBoard } : {}), ...(v.requestId ? { requestId: v.requestId } : {}), ...(continuation ? { continuation } : {}) };
+	return { version: 1, id: v.id, status: interrupted && (v.status === "running" || v.status === "waiting") ? "interrupted" : v.status, startedAt: v.startedAt, elapsedMs: v.elapsedMs, budget: { tools: v.budget.tools, agents: v.budget.agents, minutes: v.budget.minutes }, tools: v.tools, agents: v.agents, failedTools: v.failedTools, pendingTools: v.pendingTools, activeAgents: v.activeAgents, reason: clean(v.reason), steps, ...(team ? { team } : {}), ...(taskBoard ? { taskBoard } : {}), ...(messageLedger ? { messageLedger } : {}), ...(v.requestId ? { requestId: v.requestId } : {}), ...(continuation ? { continuation } : {}) };
 }
 
 /** Rebuild bounded observations from atomic summary-and-delta entries, never executable work. */
@@ -80,7 +84,7 @@ export function observedRun(entries: readonly { type: string; customType?: strin
 	let saved: RunSnapshot | undefined, damaged = false;
 	for (const entry of entries) {
 		if (entry.type !== "custom" || entry.customType !== "sepia-ultracode-run-v1") continue;
-		const raw = entry.data as RunSnapshot & { teamCount?: number; teamDelta?: TeamRecord[]; taskRevision?: number; taskCount?: number; taskCheckpoint?: boolean; taskDelta?: TaskBoard["tasks"] };
+		const raw = entry.data as RunSnapshot & { teamCount?: number; teamDelta?: TeamRecord[]; taskRevision?: number; taskCount?: number; taskCheckpoint?: boolean; taskDelta?: TaskBoard["tasks"]; messageRevision?: number; messageCount?: number; messageCheckpoint?: boolean; messageDelta?: DurableMessage[] };
 		const previous = saved;
 		const next = restoredRun(raw, false);
 		if (next?.id !== saved?.id) damaged = false;
@@ -132,6 +136,28 @@ export function observedRun(entries: readonly { type: string; customType?: strin
 			const prior = restoredRun(previous);
 			if (next.continuation.sourceId !== previous.id || JSON.stringify(saved.taskBoard) !== JSON.stringify(prior?.taskBoard)) damaged = true;
 		}
+  if (raw.messageRevision !== undefined) {
+   const prior = previous?.id === next.id ? previous.messageLedger : undefined;
+   const messages = new Map((prior?.messages ?? []).map(m => [m.id, m]));
+   if (!integer(raw.messageRevision, 0, 100_000) || !integer(raw.messageCount, 0, 128) || !Array.isArray(raw.messageDelta) || raw.messageDelta.length > 128
+    || raw.messageCheckpoint !== undefined && raw.messageCheckpoint !== true
+    || prior && (raw.messageRevision < prior.revision || raw.messageRevision > prior.revision + 1 || raw.messageRevision > prior.revision && !raw.messageDelta.length)) damaged = true;
+   else {
+    const changed = new Set<string>();
+    for (const message of raw.messageDelta) {
+     if (!message || typeof message.id !== "string" || changed.has(message.id)
+      || prior && raw.messageRevision === prior.revision && JSON.stringify(messages.get(message.id)) !== JSON.stringify(message)
+      || !validMessageTransition(messages.get(message.id), message, !prior && raw.messageCheckpoint === true)) { damaged = true; break; }
+     changed.add(message.id); messages.set(message.id, message);
+    }
+   }
+   const ledger = restoredMessages({ revision: raw.messageRevision, messages: [...messages.values()] }, new Set(["lead", ...(saved.team ?? []).map(m => m.id)]), false);
+   if (!ledger || messages.size !== raw.messageCount) damaged = true;
+   if (ledger) saved.messageLedger = ledger;
+  } else if (previous?.id === next.id && previous.messageLedger && JSON.stringify(raw.messageLedger) !== JSON.stringify(previous.messageLedger)) { damaged = true; saved.messageLedger = previous.messageLedger; }
+  if (next.id !== previous?.id && next.continuation && previous?.messageLedger) {
+   if (next.continuation.sourceId !== previous.id || JSON.stringify(saved.messageLedger) !== JSON.stringify(restoredRun(previous)?.messageLedger)) damaged = true;
+  }
 		if (damaged) { saved.status = "interrupted"; saved.reason = "recording"; }
 	}
 	return restoredRun(saved);
@@ -153,6 +179,13 @@ export class UltracodeRun {
 	private calls = new Set<string>();
 	private taskCalls = new Set<string>();
  private contextCalls = new Set<string>();
+ private messageCalls = new Map<string, string>();
+ private messageResults = new Set<string>();
+ private messageAuthority: () => boolean = () => true;
+ setMessageAuthority(check: () => boolean): void { this.messageAuthority = check; }
+ messageScopeCurrent(): boolean { return this.active && this.messageAuthorized(); }
+ private messageAuthorized(): boolean { try { return this.messageAuthority(); } catch { return false; } }
+ private mailboxes = new Map<string, { name: string; grantLease?: string }>();
 	private children = new Set<{ busy: boolean; stop: () => Promise<unknown> }>();
 	private stopping: Promise<void> = Promise.resolve();
 	private transition = 0;
@@ -184,7 +217,7 @@ export class UltracodeRun {
 		this.incarnation++;
 		this.state = value ? restoredRun(value) : undefined;
 		this.guarded = this.observerFailed || this.shutdownFailed;
-		this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
+		this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear(); this.messageCalls.clear(); this.messageResults.clear(); this.mailboxes.clear();
 		this.publish();
 	}
 	async begin(budget: RunBudget): Promise<void> {
@@ -194,8 +227,8 @@ export class UltracodeRun {
 		if (this.observerFailed || this.shutdownFailed) throw new Error("Ultracode tracking or shutdown failed; inspect the session before restarting");
 		if (!validBudget(budget)) throw new Error("Invalid Ultracode budget");
 		this.incarnation++;
-		this.start = this.now(); this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
-		this.state = { version: 1, id: randomUUID(), status: "running", startedAt: Date.now(), elapsedMs: 0, budget: { ...budget }, tools: 0, agents: 0, failedTools: 0, pendingTools: 0, activeAgents: 0, reason: "", steps: [], team: [], taskBoard: { revision: 0, tasks: [] } };
+		this.start = this.now(); this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear(); this.messageCalls.clear(); this.messageResults.clear(); this.mailboxes.clear();
+		this.state = { version: 1, id: randomUUID(), status: "running", startedAt: Date.now(), elapsedMs: 0, budget: { ...budget }, tools: 0, agents: 0, failedTools: 0, pendingTools: 0, activeAgents: 0, reason: "", steps: [], team: [], taskBoard: { revision: 0, tasks: [] }, messageLedger: { revision: 0, messages: [] } };
 		const owner = this.state;
 		this.timer = setTimeout(() => { if (this.state === owner) void this.stop("budget", "time"); }, budget.minutes * 60_000); this.timer.unref();
 		this.publish();
@@ -213,7 +246,7 @@ export class UltracodeRun {
 		const saved = restoredRun(source);
 		if (!saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
 		this.incarnation++;
-		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear();
+		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear(); this.messageCalls.clear(); this.messageResults.clear(); this.mailboxes.clear();
 		this.state = { ...saved, id: randomUUID(), status: "running", startedAt: Date.now(), budget: { ...budget }, pendingTools: 0, activeAgents: 0, reason: "",
 			continuation: { workflowId: saved.continuation?.workflowId ?? saved.id, sourceId: saved.id, attempt: (saved.continuation?.attempt ?? 1) + 1, unsettledTools: saved.pendingTools, unfinishedAgents: saved.activeAgents } };
 		const owner = this.state;
@@ -231,18 +264,24 @@ export class UltracodeRun {
 		return true;
 	}
 	admitTool(id: string, actor?: string, name?: string): boolean {
+  if (this.active && (name === "send_message" || name === "team_messages") && !this.messageAuthorized()) return false;
 		if (!this.available()) return false;
 		if (!this.active) return true;
 		if (this.state!.tools >= this.state!.budget.tools) { void this.stop("budget", "tools"); return false; }
 		const member = this.state!.team?.find(m => m.id === actor); if (member) member.tools++;
 		if (name === "team_tasks") this.taskCalls.add(JSON.stringify([actor ?? "lead", id]));
   if (name === "team_context") this.contextCalls.add(JSON.stringify([actor ?? "lead", id]));
+  if (name === "send_message" || name === "team_messages") { this.messageCalls.set(JSON.stringify([actor ?? "lead", id]), name); this.messageResults.add(JSON.stringify([actor ?? "lead", id])); }
 		this.state!.tools++; this.calls.add(JSON.stringify([actor ?? "lead", id])); this.state!.pendingTools = this.calls.size; this.publish(); return this.active;
 	}
 	result(id: string, error: boolean, todos?: unknown, actor?: string): void {
+  const message = JSON.stringify([actor ?? "lead", id]);
+  if (this.messageResults.has(message) && !this.messageAuthorized()) return;
+  this.messageResults.delete(message);
 		if (!this.calls.delete(JSON.stringify([actor ?? "lead", id])) || !this.state) return;
 		this.taskCalls.delete(JSON.stringify([actor ?? "lead", id]));
   this.contextCalls.delete(JSON.stringify([actor ?? "lead", id]));
+  this.messageCalls.delete(JSON.stringify([actor ?? "lead", id]));
 		this.state.pendingTools = this.calls.size;
 		const member = this.state.team?.find(m => m.id === actor);
 		if (error) { this.state.failedTools++; if (member) member.failedTools++; }
@@ -321,8 +360,71 @@ export class UltracodeRun {
   }
   return !this.observerFailed && this.active;
  }
+ /** Bind only the parent-attached live identity; leases never enter persistent observations. */
+ bindMailbox(id: string, name: string, grantLease: string): boolean {
+  if (!this.active || !this.available() || !this.state!.team?.some(m => m.id === id && ["reserved", "running"].includes(m.status))
+   || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(name) || name === "lead" || !uuid(grantLease) || this.mailboxes.has(id)
+   || [...this.mailboxes.values()].some(m => m.name === name)) return false;
+  this.mailboxes.set(id, { name, grantLease }); return true;
+ }
+ private pendingDelivery(): boolean { return !!this.state?.messageLedger?.messages.some(m => m.runId === this.state!.id && ["pending", "offered"].includes(m.state) && this.messageActor(m.to)); }
+ private messageActor(actor: string): boolean { return this.messageAuthorized() && (actor === "lead" || !!this.state?.team?.some(m => m.id === actor && ["running", "idle"].includes(m.status)) && this.mailboxes.has(actor)); }
+ messageCallWasManaged(id: string): boolean { return this.messageResults.has(JSON.stringify(["lead", id])); }
+ private messageAdmission(actor: string, callId: string, tool: string): boolean {
+  const key = JSON.stringify([actor, callId]), admitted = this.messageCalls.get(key) === tool; this.messageCalls.delete(key);
+  return admitted && this.active && this.available() && this.messageActor(actor);
+ }
+ sendMessages(actor: string, callId: string, targets: readonly { name: string; grantLease?: string }[], body: string, retryOf?: string): DurableMessage[] | undefined {
+  if (!this.messageAdmission(actor, callId, "send_message")) return;
+  const live = (id: string) => this.messageActor(id), from = actor === "lead" ? { name: "lead" } : this.mailboxes.get(actor)!;
+  const recipients = targets.map(t => t.name === "lead" && t.grantLease === undefined ? { id: "lead", name: "lead" }
+   : [...this.mailboxes].flatMap(([id, m]) => m.name === t.name && m.grantLease === t.grantLease && live(id) ? [{ id, name: m.name }] : [])[0]);
+  if (recipients.some(t => !t)) return;
+  const ledger = this.state!.messageLedger ??= { revision: 0, messages: [] }, before = structuredClone(ledger);
+  const added = enqueueMessages(ledger, this.state!.id, { id: actor, name: from.name }, recipients, body, retryOf);
+  if (!added) return;
+  this.publish(); if (this.observerFailed) this.state!.messageLedger = before;
+  return this.active && !this.observerFailed ? added : undefined;
+ }
+ offerMessage(actor: string, ref: MessageRef): DurableMessage | undefined {
+  if (!this.active || !this.available() || !this.messageActor(actor) || !this.state!.messageLedger) return;
+  const before = structuredClone(this.state!.messageLedger), offered = offerMessage(this.state!.messageLedger, this.state!.id, actor, ref);
+  if (!offered) return;
+  this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); }
+  return this.active && !this.observerFailed ? offered : undefined;
+ }
+ acknowledgeMessage(actor: string, ref: MessageRef): boolean {
+  if (!this.active || !this.available() || !this.messageActor(actor) || !this.state!.messageLedger) return false;
+  const before = structuredClone(this.state!.messageLedger);
+  if (!acknowledgeMessage(this.state!.messageLedger, this.state!.id, actor, ref)) return false;
+  this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); }
+  const accepted = this.active && !this.observerFailed;
+  this.settleAfterExit(); return accepted;
+ }
+ messageCurrent(actor: string, ref: MessageRef): boolean {
+  return this.active && this.available() && this.messageActor(actor) && ref.runId === this.state!.id
+   && !!this.state!.messageLedger?.messages.some(m => m.id === ref.id && m.runId === ref.runId && m.to === actor && ["offered", "received"].includes(m.state));
+ }
+ messages(actor: string, callId: string, action: { id?: string; offset?: number; cancel?: boolean }): { runId: string; total: number; next?: number; messages: Partial<DurableMessage>[] } | undefined {
+  if (!validMessageAction(action) || !this.messageAdmission(actor, callId, "team_messages")) return;
+  const ledger = this.state!.messageLedger ?? { revision: 0, messages: [] };
+  if (action.cancel) { const before = structuredClone(ledger); if (!action.id || !cancelMessage(ledger, actor, action.id)) return; this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); return; } }
+  const offset = action.offset ?? 0, all = ledger.messages.filter(m => actor === "lead" || m.from === actor || m.to === actor);
+  if (offset > all.length || action.id && !all.some(m => m.id === action.id)) return;
+  return { runId: this.state!.id, total: all.length, ...(!action.id && offset + 8 < all.length ? { next: offset + 8 } : {}),
+   messages: (action.id ? all.filter(m => m.id === action.id) : all.slice(offset, offset + 8)).map(m => action.id && (actor === "lead" || m.from === actor || m.state === "received") ? { ...m } : { id: m.id, from: m.from, to: m.to, fromName: m.fromName, toName: m.toName, state: m.state, retryOf: m.retryOf }) };
+ }
+ async cancelSavedMessage(source: RunSnapshot, id: string, authorize: () => boolean): Promise<boolean> {
+  const ticket = this.transition; await this.stopping;
+  if (ticket !== this.transition || !authorize() || this.observerFailed || this.shutdownFailed
+   || JSON.stringify(source) !== JSON.stringify({ ...this.snapshot(), elapsedMs: source.elapsedMs }) || !this.state?.messageLedger) return false;
+  const before = structuredClone(this.state.messageLedger);
+  if (!cancelMessage(this.state.messageLedger, "lead", id)) return false;
+  this.publish(); if (this.observerFailed) this.state.messageLedger = before;
+  this.settleAfterExit(); return !this.observerFailed;
+ }
 	settleAfterExit(): void {
-		if (!this.completionOwner && this.state?.status === "waiting" && this.state.activeAgents === 0 && this.calls.size === 0 && this.quiescent()) void this.stop("completed");
+		if (!this.completionOwner && !this.pendingDelivery() && this.state?.status === "waiting" && this.state.activeAgents === 0 && this.calls.size === 0 && this.quiescent()) void this.stop("completed");
 	}
 	/** Lost subtree confirmation latches even after a stop already wrote its terminal snapshot. */
 	shutdownUnconfirmed(): void {
@@ -352,7 +454,7 @@ export class UltracodeRun {
 		if (!this.active) return;
 		if (aborted) { void this.stop("stopped"); return; }
 		if (failed) { void this.stop("failed"); return; }
-		if (this.completionOwner || this.state!.activeAgents > 0) { this.state!.status = "waiting"; this.publish(); return; }
+		if (this.completionOwner || this.state!.activeAgents > 0 || this.pendingDelivery()) { this.state!.status = "waiting"; this.publish(); return; }
 		void this.stop("completed");
 	}
 	async stop(status: RunStatus = "stopped", reason = ""): Promise<void> {
@@ -363,9 +465,11 @@ export class UltracodeRun {
   this.completionOwner = undefined;
 		if (this.timer) clearTimeout(this.timer); this.timer = undefined;
 		if (this.active) {
-			if (status === "completed" && this.state!.taskBoard?.tasks.some(t => t.status !== "completed")) { status = "interrupted"; reason = "tasks"; }
+			if (status === "completed" && this.state!.messageLedger?.messages.some(m => m.runId === this.state!.id && ["pending", "offered", "unknown"].includes(m.state))) { status = "interrupted"; reason = "messages"; }
+   if (status === "completed" && this.state!.taskBoard?.tasks.some(t => t.status !== "completed")) { status = "interrupted"; reason = "tasks"; }
 			this.state = { ...this.snapshot()!, status, reason };
 			interruptTasks(this.state.taskBoard);
+   interruptMessages(this.state.messageLedger);
 			const owner = this.state;
 			const children = [...this.children]; this.children.clear();
 			// Install shutdown before invoking observers: storage/UI failures cannot orphan children.

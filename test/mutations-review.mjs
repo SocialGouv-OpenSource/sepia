@@ -57,9 +57,8 @@ export const reviewMutations = [
 	{
 		name: "a link whose target is missing is not followed",
 		file: paths,
-		find: `			// Nothing here: what follows would be created, or fail, exactly as written.
-			return path.join(candidate, ...pending);`,
-		replace: `			return absolute;`,
+		find: `if (entry === undefined) return path.join(candidate, ...pending);`,
+		replace: `if (entry === undefined) return absolute;`,
 		expect: "a link whose target does not exist yet is judged as that target",
 	},
 	{

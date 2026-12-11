@@ -5,6 +5,20 @@
 // window, `self` or `frames` writes one of its letters as an escape: no page module but desktop.js
 // names the window (test/gui-page.test.ts).
 export const EN = Object.freeze({
+ "ultra.messageRefused": "Message unavailable. Inspect /ultracode messages; managed tools require an active workflow.",
+ "ultra.reason.messages": "Messages remain without a confirmed receipt. Inspect /ultracode messages before explicit recovery.",
+ "ultra.messagesHeading": "Messages: {received}/{total} received by a runtime (not proof of completed work)",
+ "ultra.message.pending": "pending",
+ "ultra.message.offered": "offered, receipt pending",
+ "ultra.message.received": "received",
+ "ultra.message.canceled": "canceled before offer",
+ "ultra.message.unknown": "receipt unknown",
+ "dialog.ultraMessageUsage": "Use /ultracode messages, messages show <id>, messages cancel <id> in an idle session, or messages resend <id> <current-agent-name> during an active idle workflow. Only pending deliveries can be canceled; pending/unknown deliveries may be explicitly resent after inspecting effects. Resume the workflow or recover a delegate separately first.",
+ "dialog.ultraMessageReview": "Confirm {action} for message {id} to {to}?\n\n{detail}\n\nA missing receipt does not prove that no work occurred. Inspect effects first. Resending creates a new message as the coordinator, charges a tool admission and checks current recipient grants. It never restores an old agent or permission.",
+ "dialog.ultraMessageConfirm": "I checked the effects; perform this message action",
+ "dialog.ultraMessageDone": "Message action recorded. Inspect /ultracode messages for the delivery receipt; processing and effects remain separate.",
+ "dialog.ultraMessageUncertain": "The message action did not return a confirmed result. Inspect the journal before any new send.",
+
 	"ultra.contextRefused": "Delegate context is unavailable. Use an active Ultracode workflow or /ultracode context to inspect saved observations.",
 	"dialog.ultraRecoveryUnavailable": "Use /ultracode recover <agent-id> for an interrupted, stopped or failed delegate in an idle interactive session with a resumable saved workflow and remaining delegation budget. A complete saved brief is required. Inspect /ultracode context first.",
 	"dialog.ultraRecoveryReview": "Start a new delegate from {id}?\n\n{detail}\n\nThis saved context may be incomplete or stale. Inspect uncertain effects first. The current agent definition, model, profile and permissions apply; old claims and grants are not transferred. The original working directory is checked again. Prior usage remains charged: {tools} tools, {agents} delegation attempts, {minutes} minutes. No old call is replayed.",
@@ -48,7 +62,7 @@ export const EN = Object.freeze({
 	"ultra.heading": "Ultracode {id} · {state}",
 	"ultra.budgets": "Team tools {tools}/{maxTools} · Team delegation attempts {agents}/{maxAgents} · Time {minutes}/{maxMinutes} min",
 	"ultra.pending": "Unsettled tools {tools} · Unfinished delegated work {agents} · Tool errors {failed}",
-	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
+	"ultra.controls": "/ultracode status · /ultracode tasks · /ultracode messages · /ultracode context · /ultracode recover <id> · /ultracode stop · /ultracode resume · Budgets: /ultracode budget tools=256 agents=16 minutes=30",
 	"ultra.blocked": "Ultracode stopped or reached its budget. No new tool or agent was admitted. Inspect /ultracode status before a new request.",
 	"dialog.ultraStatus": "{detail}",
 	"ultra.empty": "No Ultracode run in this branch.",

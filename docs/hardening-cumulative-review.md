@@ -631,3 +631,71 @@ one delegate within the original model turn, requiring no durable late checkpoin
 A separate user prompt was not a valid setup because it releases the workflow;
 that failed witness extension is retained. The corrected source and immutable E2E
 pass and the exact mutation is killed. Product code did not change for this repair.
+
+
+## UDM durable team messages — 11 December 2026
+
+Jo selected Sol (`gpt-6.2-sol`, xhigh) for the design and implementation reviews.
+These were source reviews; the parent executed the confined witnesses. The design
+review required parent-bound actor identities and receipts correlated with runtime
+message-end. The first implementation round found five high and two medium issues:
+participant privacy, pending-body access, fallback to live delivery after a managed
+send loses authority, stale branch authority, revoked grants, inbound-cap handling
+and internal permission tables. The corrected implementation keeps durable sends
+inside their original managed scope, checks current authority and reserves broadcasts
+atomically.
+
+The first bounded correction round found two high issues and one medium issue:
+an ordinary observer could reanchor an older branch, and an asynchronous grant check
+could outlive the branch authorization or leave an old positive reply after throwing.
+Publication now requires the existing latest run anchor. Replies remain provisional
+until the final root authorization; there is no further asynchronous authorization
+between that check and body use. The closing source review reported no high or
+critical finding in these corrections. It retained one medium availability limit:
+a navigation race may latch the observer-failure guard until extension reload.
+UDM-NAV is a separate follow-up; UDM does not claim that limitation is fixed.
+
+The mutation pass also exposed an older missing-anchor recovery witness that did
+not observe an abort side effect. Its strengthened assertion requires an unchanged
+abort count as well as no launch or journal write. Sol reviewed that test correction.
+Two costly brace-analysis mutations eventually failed their CPU assertion after
+minutes of synchronous computation. The same four inputs and 1000 ms CPU assertion
+now run in a child with a 30-second collection deadline. Startup/import errors,
+crashes, inconsistent status/CPU records and a stall after a completed measurement
+are classified as non-execution, never named mutation kills. Sol's two source rounds
+shaped that distinction; the parent owns the calibration and mutation evidence.
+
+A separate grep-cost investigation reproduced the existing 2500 ms CPU threshold
+failure. The narrow `lstatSync(..., { throwIfNoEntry: false })` change avoids creating
+exceptions for missing rule paths while retaining the same lexical suffix fallback.
+An instrumented comparison measured 4407 ms on the original first attempt (3102 ms
+best of three, failing) and 1319 ms on the corrected first attempt (passing). Earlier
+alternating runs were variable, so this is not a universal speedup claim. Sol found
+no material semantic issue and reviewed relocation of the existing missing-target
+mutation to the new undefined-entry branch. Thresholds, cache lifetime and permission
+budgets were not relaxed.
+
+No GLM or live-provider verdict is credited. Review dispositions, comparisons and
+executed qualification receipts are retained separately in the three UDM evidence
+directories named in `hardening-evidence.md`.
+
+
+The third reboot used a separately reviewed in-place recovery of the sole candidate.
+Sol found that the old fresh-copy cleanup pattern would delete adopted data after an
+admission or between-control failure. Retirement is now armed only by explicit final
+`finish`, after successful admission and settled teardown. The owner additionally
+requires the matching boot and held root identity. Preflight binds prior state and
+terminal receipts to the boot/root/source snapshots; the distinct group-17 recovery
+requires all 13 named kills, the successful service footer, unchanged source/modes
+and runtimes, and no budget-refusal marker. The lost parent-client status remains
+unknown. The bounded closing source review reported no further material issue.
+
+Sol also reviewed the local 64 KiB faux-stream setting for the oversized background
+fixture: no high/medium issue, full final records and assertions preserved. An extra
+runner mutation using that witness was added alongside the ten index mutations.
+
+The final fixture-snapshot aggregation review tightened source attribution and required
+the exact non-skipped seven-turn witness plus all 24 subagent cases. The bounded
+closing source review found no material residual issue. The successful build service
+with an ENODEV monitoring refusal keeps its failed receipt; separately verified
+artifacts and successful runtime smokes do not rewrite that historical result.

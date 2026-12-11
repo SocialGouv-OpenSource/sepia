@@ -1,6 +1,6 @@
 const mailbox="test/agent-grant-mailbox.test.ts", models="test/agent-grant-model-scope.test.ts";
 export const mutations = [
- ["snapshot is dropped before publication","extensions/subagents/index.ts",', addressed.map(({ name, grantLease }) => ({ name, grantLease }))','',"holds a broadcast to its exact authorized membership snapshot",mailbox],
+ ["snapshot is dropped before publication","extensions/subagents/index.ts",'sendMessage(teamDir, selfName, params.to, params.message, addressed.map(({ name, grantLease }) => ({ name, grantLease })))','sendMessage(teamDir, selfName, params.to, params.message)',"holds a broadcast to its exact authorized membership snapshot",mailbox],
  ["member lease identity is ignored","extensions/subagents/team.ts",' || member.grantLease !== identity.grantLease','',"refuses a direct recipient retargeted",mailbox],
  ["stopped recipients still receive messages","extensions/subagents/team.ts",' || !isReachable(member)','',"refuses the entire broadcast when a checked recipient changes: stop",mailbox],
  ["missing recipients do not abort the broadcast","extensions/subagents/team.ts",'  if (identity.name === from','  if (!member) continue;\n  if (identity.name === from',"refuses the entire broadcast when a checked recipient changes: remove",mailbox],

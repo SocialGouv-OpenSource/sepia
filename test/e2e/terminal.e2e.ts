@@ -1,3 +1,5 @@
+import { dropDurableWake } from "../fixtures/durable-messages.ts";
+import { readFileSync, writeFileSync } from "node:fs";
 /**
  * What a permission dialog shows on pi's own terminal. Everywhere else the suite drives pi
  * over RPC, where a dialog is a message and has no rows: that a dialog fits the screen, with
@@ -399,4 +401,23 @@ it("Recovery confirmation keeps the exact delegate and final decision visible on
   assert.equal(confirmed, true);
   await terminal.until(text => /Ultracode[^\n]*· terminé/.test(text) && text.includes("Tentative 2"), "the recovered delegate to finish");
  } finally { terminal.close(); }
+});
+
+
+it("Durable cancellation confirmation remains complete on the native terminal",async()=>{
+ const terminal=await startTerminal({script:{
+  lead:[{tool:"agent",args:{agent:"general",name:"receiver",task:"wait",background:true}},{tool:"send_message",args:{to:"receiver",message:"Native durable message"}},{text:"waiting"}],
+  receiver:[{text:"idle receiver"}],
+ },prepare:box=>{const file=path.join(box.agentDir,"settings.json"),settings=JSON.parse(readFileSync(file,"utf8"));settings.extensions.push(dropDurableWake(box.agentDir));writeFileSync(file,JSON.stringify(settings));},columns:80,rows:24});
+ try{
+  terminal.type("ultracode: preserve the pending message");terminal.keys("Enter");await terminal.until(text=>text.includes("Messages : 0/1"),"the pending durable message");
+  terminal.type("/ultracode stop");terminal.keys("Enter");await terminal.until(text=>/Ultracode[^\n]*· arrêté/.test(text),"the stopped sender");
+  terminal.type("/ultracode messages");terminal.keys("Enter");const screen=await terminal.until(text=>/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/.test(text),"the message identifier");
+  const id=screen.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/)![0];terminal.type(`/ultracode messages cancel ${id}`);terminal.keys("Enter");let confirmed=false;
+  for(let page=1;page<=30;page++){
+   const screen=await terminal.until(text=>text.includes("Confirmer cancel")&&(page===1||text.includes(`page ${page}/`)),"the message action review");const dialog=dialogOn(screen,"Confirmer cancel");assert.ok(dialog,screen);
+   const last=!dialog.choices[0].startsWith("Suite");if(last){assert.ok(dialog.choices[0].startsWith("J’ai vérifié"));confirmed=true;}terminal.keys("Enter");if(last)break;
+  }
+  assert.equal(confirmed,true);await terminal.until(text=>text.includes("Action sur le message enregistrée"),"the recorded cancellation");
+ }finally{terminal.close();}
 });

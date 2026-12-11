@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { threadTime } from "./fixtures/thread-time.ts";
 import {
 	analyzeBash,
@@ -630,13 +631,20 @@ describe("the order a line runs its commands in", () => {
 			assert.equal(mayStartBefore(line, "a", "x"), false, line);
 			assert.equal(mayStartBefore(line, "c", "x"), false, line);
 		}
+		// A timeout returning does not establish that watch's repeated descendants have settled.
+		for (const program of ["timeout 4 watch -x a", "env timeout 4 watch -n 0.3 -x a", "timeout -k 1 4 /usr/bin/watch -x a", "timeout 4 env watch -x a"]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+		}
 		// A signal a program behind ignores is no signal for it: `nohup` and a HUP, told either way.
 		for (const program of ["timeout -s HUP 9 nohup a", "timeout -sHUP 9 nohup a", "timeout --signal=HUP 9 nohup a", "timeout --signal HUP 9 xargs nohup a"]) {
 			const line = `x; ${program}; c`;
 			assert.equal(mayStartBefore(line, "c", "a"), true, line);
 		}
 		// A program that starts no other is ended by the time the timeout returns; `find` starts one only where it is told to.
-		for (const program of ["timeout 9 a", "timeout --foreground 9 a", "timeout -k 1 -s KILL 9 a b", "timeout 9 find a -name b", "timeout 9 env a", "timeout --foreground 9 env a", "timeout 4 watch -x a", "timeout -k 1 9 flock lock a", "timeout -s KILL 9 nohup a", "echo timeout env a", "nice a"]) {
+		for (const program of ["timeout 9 a", "timeout --foreground 9 a", "timeout -k 1 -s KILL 9 a b", "timeout 9 find a -name b", "timeout 9 env a", "timeout --foreground 9 env a", "timeout -k 1 9 flock lock a", "timeout -s KILL 9 nohup a", "echo timeout env a", "nice a"]) {
 			const line = `x; ${program}; c`;
 			assert.equal(mayStartBefore(line, "c", "a"), false, line);
 		}
@@ -1155,14 +1163,25 @@ describe("the tokenizer splits where bash splits, and nowhere else", () => {
 		});
 	}
 
-	it("scans a long run of braces in linear time", () => {
-		const started = threadTime();
-		analyzeBash(`echo ${"{".repeat(200_000)}`);
-		analyzeBash(`echo ${"{a".repeat(100_000)}`);
-		// Many words, each as long as one is looked into, and each the worst there is for finding which brace closes which.
-		analyzeBash(Array.from({ length: 2000 }, () => `${"{".repeat(250)}${"}".repeat(250)}`).join(" "));
-		analyzeBash(Array.from({ length: 2000 }, () => `${"{1..".repeat(120)}`).join(" "));
-		const spent = threadTime() - started;
+	it("scans a long run of braces in linear time", (t) => {
+		// A removed work bound must fail this test without blocking the mutation runner.
+		const scan = spawnSync(process.execPath, [fileURLToPath(new URL("./fixtures/brace-cost.ts", import.meta.url))], {
+			encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024,
+		});
+		const started = scan.stdout?.split("\n").includes("SEPIA_BRACE_SCAN_STARTED");
+		const timedOut = scan.error !== undefined && "code" in scan.error && scan.error.code === "ETIMEDOUT" && scan.signal === "SIGKILL";
+		const measured = /^SEPIA_BRACE_SCAN_CPU ([0-9.]+)$/m.exec(scan.stdout ?? "");
+		const spent = measured ? Number(measured[1]) : NaN;
+		const expired = timedOut && measured === null;
+		const completed = !scan.error && scan.signal === null && Number.isFinite(spent) &&
+			(scan.status === 0 && spent < 1000 || scan.status === 1 && spent >= 1000);
+		if (!started || !expired && !completed) {
+			// A failed import/spawn or an unexpected crash is not a killed performance mutant.
+			t.skip(`the isolated CPU witness has no consistent outcome (started=${!!started}, timeout=${timedOut}, measured=${measured !== null})`);
+			process.exitCode = 1;
+			return;
+		}
+		assert.equal(expired, false, "scan exceeded its 30-second collector deadline after starting; CPU duration unavailable");
 		assert.ok(spent < 1000, `${Math.round(spent)} ms`);
 	});
 });

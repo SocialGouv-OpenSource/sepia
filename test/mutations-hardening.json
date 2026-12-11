@@ -2875,8 +2875,8 @@
 	{
 		"name": "what a caller left out of the tools of MCP servers is given to its child",
 		"file": "extensions/subagents/index.ts",
-		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\"] : []), ...reachable])",
-		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\"] : [])])",
+		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\", \"team_messages\"] : []), ...reachable])",
+		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\", \"team_messages\"] : [])])",
 		"expect": "does not give an agent a tool the session was started without, by a list of what is left out",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2885,8 +2885,8 @@
 	{
 		"name": "the tools of MCP servers a project hid are its child's",
 		"file": "extensions/subagents/index.ts",
-		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\"] : []), ...reachable])",
-		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\"] : [])])",
+		"find": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\", \"team_messages\"] : []), ...reachable])",
+		"replace": "...TEAM_TOOLS, ...(managed ? [\"team_tasks\", \"team_context\", \"team_messages\"] : [])])",
 		"expect": "does not give an agent a tool the session's project took away: the tool is hidden, the agent in a folder of the project",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -6650,8 +6650,8 @@
 	{
 		"name": "a tool of this package is missing from the ones known to take no address",
 		"file": "extensions/permissions/config.ts",
-		"find": "\"web_search\", \"todo\", \"team_tasks\", \"team_context\", \"ask_user\"",
-		"replace": "\"web_search\", \"team_tasks\", \"team_context\", \"ask_user\"",
+		"find": "\"web_search\", \"todo\", \"team_tasks\", \"team_context\", \"team_messages\", \"ask_user\"",
+		"replace": "\"web_search\", \"team_tasks\", \"team_context\", \"team_messages\", \"ask_user\"",
 		"expect": "knows which tools of this package have no address in their call",
 		"tests": [
 			"test/dialogs-and-state.test.ts"
@@ -20462,5 +20462,25 @@
 		"find": "asked !== undefined && !goesThroughProc(asked)",
 		"replace": "asked !== \"\" && !goesThroughProc(asked)",
 		"expect": "is the file its name reaches when another file has taken the number of its descriptor by then"
+	},
+	{
+		"name": "timeout group signalling is treated as joining watch descendants",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (parts.command.some((word) => programNamed(word) === \"watch\")) return true;",
+		"replace": "\t\tif (false) return true;",
+		"expect": "takes a timeout over a program that runs another for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a missing path continues physical resolution instead of preserving its lexical suffix",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (entry === undefined) return path.join(candidate, ...pending);",
+		"replace": "if (entry === undefined) { reached = candidate; continue; }",
+		"expect": "stops physical resolution at a missing component while keeping the lexical suffix",
+		"tests": [
+			"test/paths.test.ts"
+		]
 	}
 ]

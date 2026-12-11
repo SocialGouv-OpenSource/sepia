@@ -2595,7 +2595,9 @@ const RETURNS_EARLY: Readonly<Record<string, (words: readonly string[], from: nu
 		if (parts === undefined) return false;
 		// With `--foreground` timeout ends the program it started and no other: one that forked its command leaves it running.
 		if (parts.options.some((option) => longOption(option, "--foreground", 4))) return parts.command.some((word) => FORKS_ITS_COMMAND.has(programNamed(word)));
-		// Without it the whole group is signalled, and only a program that left that group, or that ignores the signal, goes on.
+		// Group signalling is not a join of watch's repeated children. Keep a following command unordered with them.
+		if (parts.command.some((word) => programNamed(word) === "watch")) return true;
+		// Escaped groups and ignored signals can also leave descendants running.
 		if (parts.command.some((word) => programNamed(word) === "setsid")) return true;
 		return /^(?:HUP|SIGHUP|1)$/i.test(signalOfTimeout(parts.options) ?? "") && parts.command.some((word) => programNamed(word) === "nohup");
 	},

@@ -1,3 +1,4 @@
+import { mutations as messageMutations } from "./mutations-ultracode-messages.mjs";
 import { mutations as recoveryMutations } from "./mutations-ultracode-recovery.mjs";
 import { mutations as schedulerMutations } from "./mutations-ultracode-tasks.mjs";
 import { mutations as teamMutations } from "./mutations-ultracode-team.mjs";
@@ -3566,3 +3567,5 @@ mutations.push(...sessionCapsuleMutations);
 mutations.push(...lspCatalogMutations);
 
 mutations.push(...recoveryMutations);
+
+mutations.push(...messageMutations);

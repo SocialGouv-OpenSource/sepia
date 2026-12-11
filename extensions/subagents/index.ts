@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { ultracodeRun } from "../shared/ultracode-run.ts";
+import { DURABLE_MESSAGE_TYPE, setMessageResender, setMessageAccess, type MessageRef, type SendReceipt } from "../shared/ultracode-messages.ts";
+import { hasManagedTeam, messageLocallyCurrent, sendTeamMessage, receiveTeamMessage, currentTeamMessage, ackTeamMessage } from "../shared/ultracode-team.ts";
 import { recipeFor, recoveryPrompt, setRecoveryLauncher, type AgentRecipe, type RecoveryBinding } from "../shared/ultracode-recovery.ts";
 import { reserveTeamAgent, installTeamClient, TEAM_ENV, TEAM_SEAL, TEAM_COMMAND, type TeamAdmission } from "../shared/ultracode-team.ts";
 import { AGENT_STOPPED_PREFIX } from "../shared/agent-lifecycle.ts";
@@ -329,6 +333,7 @@ export default function (pi: ExtensionAPI) {
 	let grants: AgentGrants | undefined;
 	let grantPoll: ReturnType<typeof setInterval> | undefined;
 	let receiving: Promise<void> = Promise.resolve();
+ const durableOffers = new Map<string, { ref: MessageRef; session: object; content: string }>();
 	const grantError = (): string => tr("grants.unavailable", {}, { SEPIA_LANGUAGE: "en" });
 	function refreshGrants(): void {
 		if (!grants) return;
@@ -346,6 +351,21 @@ export default function (pi: ExtensionAPI) {
 		receiving = receiving.then(async () => {
 		for (const message of messages) {
 			if (!grants || !await grants.valid()) { grants?.markRevoked(); continue; }
+   const session = latestCtx?.sessionManager;
+   if (message.durable) {
+    if (!session || !hasManagedTeam(session)) continue;
+    const offered = await receiveTeamMessage(session, message.durable);
+    if (!offered || session !== latestCtx?.sessionManager || !await grants.valid() || !await currentTeamMessage(session, message.durable) || !messageLocallyCurrent(session) || session !== latestCtx?.sessionManager) continue;
+    for (const [id, prior] of durableOffers) if (prior.ref.runId !== offered.runId || prior.session !== session) durableOffers.delete(id);
+    if (durableOffers.size >= 128) continue;
+    const content = `Message from agent "${printable(offered.fromName)}":\n\n${offered.body}`;
+    durableOffers.set(offered.id, { ref: message.durable, session, content });
+    pi.sendMessage({ customType: DURABLE_MESSAGE_TYPE, content, display: true,
+     details: { delivery: message.durable, from: offered.fromName, presentation: presentationOf(p("dialog.teamMessage", { from: printable(offered.fromName), body: offered.body })) } }, { deliverAs: "steer", triggerTurn: true });
+    continue;
+   }
+   // Mixing a live untracked mailbox with a managed workflow must not bypass its journal.
+   if (session && hasManagedTeam(session)) continue;
 			inboundMessages++;
 			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
@@ -516,7 +536,7 @@ export default function (pi: ExtensionAPI) {
 		// project defines, which the child does not connect. pi has connected the caller's
 		// servers by now, since the agent tool says it reaches them (`reachesTools`).
 		const reachable = definition.mcp && !inherited.includes("--no-mcp") ? reachableMcpTools(pi.getAllTools(), pi.getActiveTools(), serversAProjectDefines(callerDir, CONFIG_DIR_NAME)) : [];
-		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...(managed ? ["team_tasks", "team_context"] : []), ...reachable])].join(","));
+		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...(managed ? ["team_tasks", "team_context", "team_messages"] : []), ...reachable])].join(","));
 		if (reachable.length === 0 && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
 		return args;
@@ -827,7 +847,7 @@ export default function (pi: ExtensionAPI) {
 			cancelledByRun = true;
 			await stopAgent(agent, "stopped");
 			if (startedByRun && !agent.process.exited) throw new Error("Ultracode child shutdown was not confirmed");
-		}, run.name); } catch {
+		}, run.name, agent.grantLease.id, async () => !!grants && await grants.destination(agent.grantLease.id)); } catch {
 			updateMember(agent, "failed"); await admission.exited("failed"); fs.unlinkSync(promptFile); fs.rmdirSync(promptDir); return abandon(fail(tr("ultra.blocked")));
 		}
 		if (admission && !await admission.allowed() || !recoveryCurrent() || physicalPath(childDir) !== childDir || cancelledByRun || shuttingDown || signal?.aborted || live.size >= MAX_LIVE_AGENTS || store?.change() !== undefined) {
@@ -1012,6 +1032,49 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
+ async function publishMessage(toolCallId: string, params: { to: string; message: string }, ctx: ExtensionContext, retryOf?: string, authorize = () => true, signal?: AbortSignal) {
+  const session = ctx.sessionManager, owner = ultracodeRun(session), generation = owner?.generation, attempt = owner?.snapshot()?.id;
+  const managed = hasManagedTeam(session) || owner?.messageCallWasManaged(toolCallId) === true;
+  const current = () => !signal?.aborted && authorize() && session === latestCtx?.sessionManager
+   && (managed ? hasManagedTeam(session) && (!owner || owner.active && owner.generation === generation && owner.snapshot()?.id === attempt) : !hasManagedTeam(session));
+  if (!current()) throw new Error("Message authorization changed");
+			grants?.update(ctx);
+			if (!grants || !await grants.valid(ctx) || !current()) throw new Error(grantError());
+			if (!teamDir) throw new Error("No other agent has been started in this session yet. Start one with the agent tool.");
+			if (params.to === selfName) throw new Error("That is your own name. Address another agent.");
+			const addressed = params.to === BROADCAST ? listMembers(teamDir).filter((member) => member.name !== selfName && (member.status === "running" || member.status === "idle")) : listMembers(teamDir).filter((member) => member.name === params.to);
+			// Preflight the whole broadcast before writing any mailbox, never deliver only a hidden subset.
+			for (const member of addressed) {
+				if (member.status !== "running" && member.status !== "idle") throw new Error(`Agent "${member.name}" has ended (${member.status}) and cannot receive messages`);
+				if ((member.name === LEAD_AGENT_NAME ? member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease || !await grants.destination(member.grantLease)) || !current()) throw new Error(grantError());
+			}
+			if (!await grants.valid(ctx)) throw new Error(grantError());
+   if (!current()) throw new Error("Message authorization changed");
+   if (managed) {
+    const receipt = await sendTeamMessage(ctx.sessionManager, toolCallId, addressed.map(({ name, grantLease }) => ({ name, grantLease })), params.message, retryOf);
+    if (!receipt) throw new Error("Durable message refused: inspect /ultracode messages; do not blindly retry a lost response.");
+    const unpublished: string[] = [];
+    for (const delivery of receipt.deliveries) {
+     const expected = addressed.filter(m => m.name === delivery.toName).map(({ name, grantLease }) => ({ name, grantLease }));
+     try { sendMessage(teamDir, selfName, delivery.toName, "", expected, { runId: receipt.runId, id: delivery.id }); }
+     catch { unpublished.push(delivery.id); }
+     const target = live.get(delivery.toName); if (target?.idleTimer) armIdleTimer(target);
+    }
+    return { content: [{ type: "text" as const, text: JSON.stringify({ ...receipt, state: "pending", unpublished, note: "Recorded for delivery. Receipt requires a correlated runtime event; it does not prove processing or completed effects. Inspect team_messages; do not automatically resend." }) }], details: { ...receipt, unpublished } };
+   }
+   if (retryOf) throw new Error("Resending requires the active managed workflow");
+   let sent: TeamMessage[];
+			try { sent = sendMessage(teamDir, selfName, params.to, params.message, addressed.map(({ name, grantLease }) => ({ name, grantLease }))); }
+			catch (error) { if (error instanceof RecipientsChanged) throw new Error(tr("grants.recipientsChanged", {}, { SEPIA_LANGUAGE: "en" })); throw error; }
+			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
+			const recipients = sent.map((message) => message.to);
+			for (const name of recipients) {
+				const target = live.get(name);
+				if (target?.idleTimer) armIdleTimer(target);
+			}
+			return { content: [{ type: "text" as const, text: `Message queued to ${recipients.join(", ")}.` }], details: { recipients } };
+ }
+
 	pi.registerTool({
 		name: "send_message",
 		label: "Send message",
@@ -1024,29 +1087,7 @@ export default function (pi: ExtensionAPI) {
 			to: Type.String({ description: `Name of the recipient, "${LEAD_AGENT_NAME}", or "${BROADCAST}" for everyone` }),
 			message: Type.String({ description: "The message. Write it so that it stands on its own." }),
 		}),
-		async execute(_toolCallId, params, _signal, _update, ctx) {
-			grants?.update(ctx);
-			if (!grants || !await grants.valid(ctx)) throw new Error(grantError());
-			if (!teamDir) throw new Error("No other agent has been started in this session yet. Start one with the agent tool.");
-			if (params.to === selfName) throw new Error("That is your own name. Address another agent.");
-			const addressed = params.to === BROADCAST ? listMembers(teamDir).filter((member) => member.name !== selfName && (member.status === "running" || member.status === "idle")) : listMembers(teamDir).filter((member) => member.name === params.to);
-			// Preflight the whole broadcast before writing any mailbox, never deliver only a hidden subset.
-			for (const member of addressed) {
-				if (member.status !== "running" && member.status !== "idle") throw new Error(`Agent "${member.name}" has ended (${member.status}) and cannot receive messages`);
-				if (member.name === LEAD_AGENT_NAME ? member.grantLease !== undefined || member.agent !== LEAD_AGENT_NAME : !member.grantLease || !await grants.destination(member.grantLease)) throw new Error(grantError());
-			}
-			if (!await grants.valid(ctx)) throw new Error(grantError());
-			let sent: TeamMessage[];
-			try { sent = sendMessage(teamDir, selfName, params.to, params.message, addressed.map(({ name, grantLease }) => ({ name, grantLease }))); }
-			catch (error) { if (error instanceof RecipientsChanged) throw new Error(tr("grants.recipientsChanged", {}, { SEPIA_LANGUAGE: "en" })); throw error; }
-			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
-			const recipients = sent.map((message) => message.to);
-			for (const name of recipients) {
-				const target = live.get(name);
-				if (target?.idleTimer) armIdleTimer(target);
-			}
-			return { content: [{ type: "text", text: `Message delivered to ${recipients.join(", ")}.` }], details: { recipients } };
-		},
+  async execute(toolCallId, params, signal, _update, ctx) { return publishMessage(toolCallId, params, ctx, undefined, undefined, signal); },
 	});
 
 	pi.registerTool({
@@ -1125,6 +1166,7 @@ export default function (pi: ExtensionAPI) {
 		latestCtx = ctx;
 		state = enterSession(event, ctx.sessionManager);
 		grants = new AgentGrants(pi, ctx, state);
+  setMessageAccess(ctx.sessionManager, async () => latestCtx?.sessionManager === ctx.sessionManager && !!grants && await grants.valid());
 		if(grants.strict)await grants.valid(ctx);
 		if (grants.own) state.profileSelection = { profile: grants.own.target.profile, overrides: { model: grants.own.target.model } };
 		if (grantPoll) clearInterval(grantPoll);
@@ -1141,6 +1183,19 @@ export default function (pi: ExtensionAPI) {
    const result = await startAgent({ agent: record.recipe.agent, cwd: record.recipe.cwd, task, background: false, resumedFrom: record.id, recoveryRecipe: record.recipe, recoveryBinding: binding },
     discoverAgents(PACKAGE_ROOT, current.cwd, current.isProjectTrusted()), current, current.signal, () => started());
    return result.status === "completed";
+  });
+  if (!isSubagent()) setMessageResender(ctx.sessionManager, async (message, to, current, binding) => {
+   const run = ultracodeRun(current.sessionManager);
+   const authorized = () => binding.authorized() && !!run?.active && run.generation === binding.generation && run.snapshot()?.id === binding.runId
+    && run.snapshot()?.messageLedger?.messages.some(m => JSON.stringify(m) === JSON.stringify(message)) === true;
+   if (!authorized() || current.sessionManager !== latestCtx?.sessionManager) return;
+   const id = `resend-${randomUUID()}`;
+   if (!run!.admitTool(id, undefined, "send_message")) return;
+   let error = true;
+   try {
+    const result = await publishMessage(id, { to, message: message.body }, current, message.id, authorized, current.signal);
+    error = false; return result.details as SendReceipt;
+   } finally { run!.result(id, error); }
   });
 		// A subagent joins the team it was started in; the lead creates one on first use.
 		if (isSubagent()) watchOwnInbox();
@@ -1166,6 +1221,31 @@ export default function (pi: ExtensionAPI) {
 		grants?.update(ctx);
 		if (isSubagent() && (!grants || !await grants.valid(ctx))) { grants?.markRevoked(); await ctx.abort(); }
 	});
+
+ const offeredHere = (message: any, ctx: ExtensionContext) => {
+  const ref = message?.details?.delivery as MessageRef | undefined;
+  const offer = ref && durableOffers.get(ref.id);
+  return offer && offer.session === ctx.sessionManager && ref.runId === offer.ref.runId && message.content === offer.content ? offer : undefined;
+ };
+ pi.on("before_agent_start", async (event, ctx) => {
+  if (event.messageType !== "custom" || event.message.customType !== DURABLE_MESSAGE_TYPE) return;
+  const offer = offeredHere(event.message, ctx);
+  if (!offer || !await currentTeamMessage(ctx.sessionManager, offer.ref)) await ctx.abort();
+ });
+ pi.on("message_end", async (event, ctx) => {
+  if (event.message.role !== "custom" || event.message.customType !== DURABLE_MESSAGE_TYPE) return;
+  const offer = offeredHere(event.message, ctx);
+  if (offer) await ackTeamMessage(ctx.sessionManager, offer.ref);
+ });
+ pi.on("context", async (event, ctx) => {
+  const messages = [];
+  for (const message of event.messages) {
+   if (message.role !== "custom" || message.customType !== DURABLE_MESSAGE_TYPE) { messages.push(message); continue; }
+   const offer = offeredHere(message, ctx);
+   if (offer && grants && await grants.valid() && await currentTeamMessage(ctx.sessionManager, offer.ref) && messageLocallyCurrent(ctx.sessionManager)) messages.push(message);
+  }
+  return { messages };
+ });
 
 	pi.on("agent_start", (_event, ctx) => {
 		latestCtx = ctx;

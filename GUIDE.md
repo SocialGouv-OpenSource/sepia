@@ -3525,3 +3525,19 @@ records its link to the old one. Earlier usage remains charged. Nothing restarts
 session restore; uncertain effects are never automatically replayed. A truncated
 brief or recording/shutdown failure prevents recovery. Shared tasks still need their
 separate retry/accept decision. See [the complete contract](docs/ultracode-recovery.md).
+
+
+### Durable team messages
+
+In Ultracode, `send_message` records a bounded message before delivery. Use
+`team_messages` (also through Codemode) to inspect your sent/received messages or
+cancel a still-pending delivery; the coordinator can inspect the whole journal.
+A receipt means the recipient runtime accepted the message, not that work finished.
+Up to 128 deliveries with 4096 encoded JSON bytes per body survive explicit workflow
+continuation; full storage refuses sends rather than evicting old receipts.
+
+CLI and GUI expose `/ultracode messages`, `messages show <id>`, and, for an idle
+session, `messages cancel <id>`. After explicitly continuing a workflow or recovering
+a delegate, `messages resend <id> <current-agent-name>` confirms a new send with current
+permissions and budgets. Inspect uncertain effects first. Nothing is resent on restart.
+See [the message contract](docs/ultracode-messages.md) for precise receipt boundaries.

@@ -230,3 +230,17 @@ The operator can inspect `/ultracode context [id]` and explicitly confirm
 current grants and cumulative budgets, not the old process or its pending calls.
 An interrupted shared claim still needs operator retry/accept and a fresh claim.
 Never simulate operator consent or automatically replay uncertain effects.
+
+
+### Durable team delivery
+
+Within Ultracode, `send_message` records a delivery before transport. Use
+`team_messages` to inspect receipts (own sent/received messages for descendants;
+global for the lead), read one body or cancel a pending delivery. Received means
+accepted into the recipient runtime, not completed work. Offered/unknown messages
+may already have caused effects: never automatically retry them. The journal keeps
+128 deliveries, 4096 encoded JSON bytes per body; full capacity refuses new sends.
+The operator can inspect `/ultracode messages`, cancel a pending delivery while
+idle, or explicitly resend to a current recipient after resuming the workflow
+or recovering a delegate. Resend uses a new ID, current grants and a charged tool
+admission. No old permission, process or delivery is replayed.

@@ -8,7 +8,7 @@ Codex, with measurable advantages where possible. This is the known backlog, not
 claim to exhaust their changing product surfaces. The December 4 audit below is
 historical; its missing-sandbox/LSP statements must not be read as current status.
 
-Installed baseline: signed `7096c66` after `8d46e06`. Sepia now has a separate strict
+Installed baseline: signed `3e309df` after `0b6d768` and `7096c66`. Sepia now has a separate strict
 Linux launcher with immutable runtime, OS quotas and a provider broker; persistent
 sessions and explicit workflow continuation; confined TS/JS, Python and Go navigation,
 a persistent authorized catalog and call graph; nested agents, messaging, codemode,
@@ -19,9 +19,10 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 
 | ID / priority | Remaining delivery | Acceptance criterion and boundary |
 | --- | --- | --- |
-| UDS / qualified branch | Shared tasks, dependencies, exclusive claims | Persist before positive acknowledgement; concurrent claim has one winner; dependencies gate eligibility; stale owners cannot complete reassigned work; restore never launches effects. Qualified on `codex/ultracode-scheduler`; main and installation still await integration. |
-| UDR / qualified branch | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Qualified on `codex/ultracode-recovery`; bounded results, current grants and explicit recovery pass CLI/GUI tests. Main and installation still await integration. |
-| UDM / P1 | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Existing live messaging remains available. |
+| UDS / installed | Shared tasks, dependencies, exclusive claims | Persist before positive acknowledgement; concurrent claim has one winner; dependencies gate eligibility; stale owners cannot complete reassigned work; restore never launches effects. Integrated and locally installed at `3e309df`; installed CLI/GUI checks passed. |
+| UDR / installed | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Integrated and locally installed at `3e309df`; bounded results, current grants and explicit recovery pass installed CLI/GUI tests. |
+| UDM / qualified locally | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Qualified on `codex/ultracode-messaging`; not installed, with the navigation limit below. |
+| UDM-NAV / P1 | Recover availability after branch detachment | A navigation racing an agent observation must close the old attempt without latching ordinary tools until extension reload. Keep the durable branch fence and real recording/shutdown failure guards. Sol reports this medium availability limit in the qualified UDM branch; [details](ultracode-messages.md). |
 | GIT / P1 | Managed workspace per task | Integrated create/attach/inspect/test/review/apply/merge/cleanup flow, with conflicts and user changes preserved; track ownership and storage so parallel agents do not silently overwrite each other. |
 | UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
 | COST / P1 | Team token and spend budgets | Per-task/agent/provider accounting, pre-request reservation with conservative bounds, reconciliation of actual usage and visible uncertainty; no hidden overspend or refund of ambiguous requests. Existing tool/time budgets remain distinct. |
