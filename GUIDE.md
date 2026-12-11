@@ -3375,6 +3375,15 @@ agent. It requires a provider's credentials in the environment (`OPENCODE_API_KE
 `opencode-go`); set `REAL_MODEL=provider/model` to choose another model. It consumes some
 quota and is not part of `task check`.
 
+Live runs distinguish `held`, `failed` and `blocked` (authentication or quota). A blocked
+scenario is never a pass: the run exits 0 only when all scenarios hold, 1 for a failure,
+3 when only provider blocks prevent success, and 2 for an unknown scenario. `REAL_RECEIPT`
+selects a JSON receipt file; it contains reason codes, not raw provider errors.
+`node test/real/sessions.ts --plan` lists the scenarios and credential variable names
+without starting a model or reading their values. Synthetic provider-fault tests cover
+three API families and remain separate from live model qualification; see
+[model qualification](docs/model-qualification.md).
+
 `task apply` reads files in `~/.pi/agent` as pi reads them. A `models.json` containing comments
 is not rewritten: missing entries are listed for you to add manually.
 

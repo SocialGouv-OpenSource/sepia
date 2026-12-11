@@ -583,6 +583,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/pi-under-test.ts": 1,
 			// A mutation target and an intentionally refused bootstrap path, never executed.
 			"test/mutations-session-durability.mjs": 1,
+			// Mutation data for the RPC transport: its direct launcher must fail the runtime census.
+			"test/mutations-provider-faults.mjs": 1,
 			"test/session-durability.test.ts": 1,
 			"test/pi-under-test.test.ts": 4,
 			// A program of that name put on a PATH, for the decoy of a run to stand in front of; the files of the decoy, listed.

@@ -47,6 +47,7 @@ describe("the pi a session of the suite starts", () => {
 			"--mode json -p --session /session/current.jsonl --session-dir /session --model fake/main census",
 			...(LAUNCHER_CARRIES_THE_PACKAGE ? ["self path"] : []),
 			"--mode rpc --no-mcp --session /session/current.jsonl --session-dir /session --model fake/main",
+			"--mode rpc --model fake/main --permission-mode bypass --no-session",
 		]);
 	});
 

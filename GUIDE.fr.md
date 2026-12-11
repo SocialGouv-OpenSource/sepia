@@ -3234,6 +3234,16 @@ Il faut les identifiants d'un provider dans l'environnement (`OPENCODE_API_KEY` 
 `opencode-go`) et `REAL_MODEL=provider/modèle` pour en changer ; cela consomme un peu de
 quota, et ne fait pas partie de `task check`.
 
+Les essais réels distinguent `held` (réussi), `failed` (échec) et `blocked` (authentification
+ou quota). Un blocage n’est jamais une réussite : code 0 seulement si tous les scénarios
+réussissent, 1 en cas d’échec, 3 si seuls des blocages fournisseur empêchent la réussite,
+2 pour un scénario inconnu. `REAL_RECEIPT` choisit le fichier du reçu JSON, qui contient
+des codes de raison sans les erreurs brutes du fournisseur.
+`node test/real/sessions.ts --plan` liste les scénarios et les noms des variables
+d’identifiants, sans lancer de modèle ni lire leurs valeurs. Les tests synthétiques de
+pannes couvrent trois familles d’API et restent distincts de la qualification des modèles
+réels ; voir [la qualification des modèles](docs/model-qualification.md).
+
 `task apply` lit les fichiers de `~/.pi/agent` comme pi les lit. Un `models.json` qui
 contient des commentaires n'est pas réécrit : ce qui lui manque est listé, à ajouter à la main.
 

@@ -1,3 +1,4 @@
+import { mutations as providerFaultMutations } from "./mutations-provider-faults.mjs";
 import { mutations as navigationMutations } from "./mutations-ultracode-navigation.mjs";
 import { mutations as messageMutations } from "./mutations-ultracode-messages.mjs";
 import { mutations as recoveryMutations } from "./mutations-ultracode-recovery.mjs";
@@ -3572,3 +3573,5 @@ mutations.push(...recoveryMutations);
 mutations.push(...messageMutations);
 
 mutations.push(...navigationMutations);
+
+mutations.push(...providerFaultMutations);

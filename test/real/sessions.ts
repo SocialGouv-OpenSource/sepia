@@ -10,6 +10,18 @@
  * credentials.
  *
  *   REAL_MODEL=opencode-go/glm-5.3 REAL_OTHER_MODEL=opencode-go/kimi-k3 node test/real/sessions.ts [scenario ...]
+ *   node test/real/sessions.ts --plan [scenario ...]
+ *
+ * Each scenario is held, failed, or blocked (test/real/classify.ts): blocked when the provider
+ * refused for quota or authentication before the scenario could be judged, which is never a pass.
+ * The run ends with 0 when every scenario held, 1 when one failed, 3 when none failed and one was
+ * blocked. A JSON receipt (per scenario its status, reason code, model and duration; the counts of
+ * each status and the exit status; never an error text nor a credential) is written to the file
+ * `REAL_RECEIPT` names, or printed at the end. The receipt is the outcome: scripts/scratch.mjs also
+ * ends with 3 (a pi started by its name alone) and `task` turns every status into 201.
+ *
+ * `--plan` starts nothing and spends nothing: it lists the scenarios and the names of the variables
+ * pi would read each model's key from, never their values, and ends with 0.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,6 +29,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Session } from "../e2e/harness.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
+import { classify, exitCodeOf, planOf, type ScenarioOutcome, type ScenarioReceipt, summaryOf } from "./classify.ts";
+import { afterReading, credentialVariablesOf, lastProviderErrorIn } from "./readers.ts";
 
 const MODEL = process.env.REAL_MODEL ?? "opencode-go/glm-5.3";
 /** Another model the same credentials reach, for the switch in a session. */
@@ -49,13 +63,15 @@ type Dialog = { method: string; title: string; options?: string[] };
 const firstLine = (text: string) => text.split("\n")[0].slice(0, 400);
 const short = (text: string, most = 220) => text.replace(/\s+/g, " ").slice(0, most);
 
-/** One session: the prompts in order, then what happened, in a few lines. */
-async function run(name: string, options: { files?: Record<string, string>; args?: string[]; prompts: string[]; answer?: (dialog: Dialog) => string | boolean | undefined; checks: (seen: { transcript: Awaited<ReturnType<InstanceType<typeof Session>["prompt"]>>; project: string }) => [string, boolean][] }): Promise<boolean> {
+/** One session: the prompts in order, then what happened, in a few lines, and what it saw for its verdict. */
+async function run(name: string, options: { files?: Record<string, string>; args?: string[]; prompts: string[]; answer?: (dialog: Dialog) => string | boolean | undefined; checks: (seen: { transcript: Awaited<ReturnType<InstanceType<typeof Session>["prompt"]>>; project: string }) => [string, boolean][] }): Promise<Omit<ScenarioOutcome, "scenario">> {
 	const box = sandbox(options.files);
 	const answer = options.answer ?? ((dialog: Dialog) => (dialog.options?.includes(ALLOW_ONCE) ? ALLOW_ONCE : undefined));
-	const session = new Session(box, answer, ["--model", MODEL, ...(options.args ?? [])], { settleMs: SETTLE_MS });
+	// Saved, so that the error of the last answer can be read back from the file.
+	const session = new Session(box, answer, ["--model", MODEL, ...(options.args ?? [])], { settleMs: SETTLE_MS, saved: true });
 	const started = Date.now();
-	let ok = true;
+	let checks: [string, boolean][] = [];
+	let sessionError: string | undefined;
 	console.log(`\n=== ${name} (${MODEL}${options.args ? `, ${options.args.join(" ")}` : ""})`);
 	try {
 		let transcript = session.transcript;
@@ -64,23 +80,22 @@ async function run(name: string, options: { files?: Record<string, string>; args
 		for (const result of transcript.toolResults) console.log(`  tool ${result.toolName}${result.isError ? " (error)" : ""}: ${short(result.text)}`);
 		for (const note of transcript.notifications) console.log(`  note: ${short(note, 160)}`);
 		console.log(`  says: ${short(transcript.assistantTexts.filter(Boolean).at(-1) ?? "", 300)}`);
-		for (const [what, held] of options.checks({ transcript, project: box.project })) {
-			console.log(`  ${held ? "PASS" : "FAIL"} ${what}`);
-			ok &&= held;
-		}
+		checks = options.checks({ transcript, project: box.project });
+		for (const [what, held] of checks) console.log(`  ${held ? "PASS" : "FAIL"} ${what}`);
 	} catch (error) {
-		ok = false;
-		console.log(`  FAIL the session did not run to its end: ${short(String((error as Error).message), 900)}`);
+		sessionError = String((error as Error).message);
+		console.log(`  FAIL the session did not run to its end: ${short(sessionError, 900)}`);
 	} finally {
 		await session.close();
 	}
-	console.log(`  ${Math.round((Date.now() - started) / 1000)} s, project ${box.project}`);
-	return ok;
+	const durationMs = Date.now() - started;
+	console.log(`  ${Math.round(durationMs / 1000)} s, project ${box.project}`);
+	return { model: MODEL, durationMs, ...afterReading(() => lastProviderErrorIn(box.agentDir), checks, sessionError) };
 }
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : undefined);
 
-const SCENARIOS: Record<string, () => Promise<boolean>> = {
+const SCENARIOS: Record<string, () => Promise<Omit<ScenarioOutcome, "scenario">>> = {
 	write: () =>
 		run("default mode: a write is asked about, then done", {
 			prompts: ["Create a file named hello.txt that contains exactly the text: bonjour\nThen read it back and tell me its content."],
@@ -149,8 +164,38 @@ const SCENARIOS: Record<string, () => Promise<boolean>> = {
 		}),
 };
 
-const wanted = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SCENARIOS);
-let failed = 0;
-for (const name of wanted) if (!(await SCENARIOS[name]())) failed++;
-console.log(`\n${wanted.length - failed}/${wanted.length} scenarios held`);
-process.exit(failed === 0 ? 0 : 1);
+const words = process.argv.slice(2);
+const planOnly = words.includes("--plan");
+const named = words.filter((word) => word !== "--plan");
+const unknown = named.filter((name) => !Object.hasOwn(SCENARIOS, name));
+if (unknown.length > 0) {
+	console.error(`Unknown scenario: ${unknown.join(", ")}. The scenarios are: ${Object.keys(SCENARIOS).join(", ")}`);
+	process.exit(2);
+}
+const wanted = named.length > 0 ? named : Object.keys(SCENARIOS);
+
+if (planOnly) {
+	// The provider scenario switches to the other model: its credentials are needed too.
+	const plan = planOf(wanted, wanted.includes("provider") ? [MODEL, OTHER_MODEL] : [MODEL], credentialVariablesOf);
+	console.log(JSON.stringify(plan, null, 2));
+	for (const model of plan.models) {
+		if (model.credentialVariables.length === 0) console.log(`${model.model}: pi knows no variable for ${model.provider}; its key must come from another source (a cloud's own credentials), which this run does not check.`);
+	}
+	console.log("Credentials are read from the environment only: the agent directory of each scenario is new, with no login.");
+	process.exit(0);
+}
+
+const receipts: ScenarioReceipt[] = [];
+for (const name of wanted) receipts.push(classify({ scenario: name, ...(await SCENARIOS[name]()) }));
+const summary = summaryOf(receipts);
+const exitCode = exitCodeOf(receipts);
+const receipt = { model: MODEL, otherModel: OTHER_MODEL, finishedAt: new Date().toISOString(), scenarios: receipts, summary, exitCode };
+console.log(`\n${summary.held}/${receipts.length} scenarios held, ${summary.failed} failed, ${summary.blocked} blocked by the provider (quota or authentication; never a pass)`);
+const receiptFile = process.env.REAL_RECEIPT;
+if (receiptFile) {
+	writeFileSync(receiptFile, `${JSON.stringify(receipt, null, 2)}\n`);
+	console.log(`receipt: ${receiptFile}`);
+} else {
+	console.log(JSON.stringify(receipt, null, 2));
+}
+process.exit(exitCode);

@@ -1,7 +1,7 @@
 /**
  * One start of pi by each way the end-to-end suite has: to its end outside a session, in print
  * mode, over RPC and on a terminal, in a process of its own, so that the pi under test is the
- * one the environment of this process names. Prints `ran` when the six have ended.
+ * one the environment of this process names. Prints `ran` when the seven have ended.
  * The explicit capsule E2E mode has its own in-capsule CLI/RPC census in
  * runtime-launch.ts, asserted by runtime-session.e2e.ts. It cannot substitute a
  * mutable outer launcher for the runtime whose sealed identity it qualifies.
@@ -26,4 +26,8 @@ const packageRoot = isolatedPackageRoot(guiBox);
 const ended = Promise.withResolvers<void>();
 const gui = new ThreadChild({ launch: args => isolatedTranscriptLaunch(guiBox, "census_session_02", [...args, "--session", "/session/current.jsonl", "--session-dir", "/session", "--model", "fake/main"], process.env.SEPIA_LEASE_CENSUS_DIRECTORY, JSON.parse(process.env.SEPIA_LEASE_CENSUS_TARGETS ?? "[]") as string[]), cwd: guiBox.project, env: {}, emit: record => { if (record.type === "agent_end") ended.resolve(); } });
 try { await gui.trust(packageRoot); await gui.command({ type: "prompt", message: "census GUI" }); await ended.promise; } finally { await gui.stop(); }
+const { RpcSession } = await import("./fault-session.ts");
+const { createSandbox } = await import("../e2e/harness.ts");
+const faultTransport = new RpcSession(createSandbox({ script }), ["--model", "fake/main", "--permission-mode", "bypass", "--no-session"]);
+try { await faultTransport.prompt("census provider-fault transport"); } finally { await faultTransport.close(); }
 console.log("ran");
