@@ -3441,6 +3441,18 @@ another. Supported OAuth refresh has synthetic coverage; personal subscriptions
 and all provider protocols are not yet qualified. See
 [session authority and limits](docs/strict-session-models.md).
 
+Before a strict launch, run `SEPIA_SANDBOX=required sepia-strict self strict check`.
+It returns a bounded JSON report plus localized explanations, without starting a
+worker, reading credentials or provisioning a scope. Exit 0 means these preliminary
+checks passed; 78 means refusal. Automatic cgroup provisioning is explicitly not
+probed, and the full configuration schema is checked during startup.
+
+Strict `--mode json -p` sessions append a versioned `sepia_result` after pi's events.
+Read the process exit status: 0 completed, 1 model error, 2 approval unavailable,
+3 incomplete output, 130/143 interrupted. Refusals before host startup have no result
+record. This summarizes the stream; it is not a security verdict. See the
+[headless contract](docs/headless.md) and [diagnostic codes](docs/public-sandbox.md).
+
 ## Confined code navigation
 
 In a strict Linux amd64 session, `lsp` provides definitions, references, hover,

@@ -2,13 +2,14 @@ import { ThreadChild } from "../gui/child.ts";
 import { GuiError } from "../gui/protocol.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { mkdtempSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
 import { SessionController, type NativeRequest } from "../supervisor/session-controller.ts";
 import { spawnNativeSession, nativeFailure, SessionFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
 import { startControllerCLI } from "../supervisor/cli-start.ts";
+import { HeadlessTrailer } from "../supervisor/headless-result.ts";
 import { Writable } from "node:stream";
 import { holdSession } from "../gui/sessions.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
@@ -46,11 +47,13 @@ it("native transport clears ambient Node configuration and keeps private data ou
 });
 it("CLI places prompt after the owned tuple and preserves failure and cancellation",async()=>{
  const request=input();const output:string[]=[];let revoked=0;
- const program=helper(`if(r.Operation==='provision')process.stdout.write(${binding});else process.stdout.write(JSON.stringify(r.Args));`);
+ const program=helper(`if(r.Operation==='provision')process.stdout.write(${binding});else process.stdout.write(JSON.stringify({type:'arguments',args:r.Args}));`);
  const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:"/broker",models:{attach(){},revoke(){revoked++;}}})}]);
  const stream=new Writable({write(chunk,_encoding,done){output.push(chunk.toString());done();}});
  const result=await startControllerCLI({controller,project:request.Project,prompt:"--session=/foreign",stdout:stream,stderr:stream});
- assert.equal(result.code,0);const args=JSON.parse(output.join(""));assert.equal(args.at(-2),"--");assert.equal(args.at(-1),"--session=/foreign");assert.equal(args[3],"--session-dir");assert.equal(args[4],"/session");assert.ok(revoked>0);
+ // The helper writes one well-formed record with no line feed after it: a stream cut mid-line.
+ const [written,trailer,end]=output.join("").split("\n");assert.equal(end,"");const record=JSON.parse(trailer!);assert.equal(record.type,"sepia_result");assert.equal(record.status,"incomplete");assert.equal(record.incomplete,"truncated");assert.equal(record.records,1);
+ assert.equal(result.code,3);const args=JSON.parse(written!).args;assert.equal(args.at(-2),"--");assert.equal(args.at(-1),"--session=/foreign");assert.equal(args[3],"--session-dir");assert.equal(args[4],"/session");assert.ok(revoked>0);
  const aborted=new AbortController();aborted.abort();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"cancelled",stdout:stream,stderr:stream,signal:aborted.signal}));
 });
 it("GUI holds only mapped external sessions and keeps their ownership exclusive",async()=>{
@@ -74,8 +77,11 @@ it("CLI rejects a failed native run and aborts even during broker acquisition",a
  const controller=await SessionController.prepare(program,[{request:input(),broker:()=>({directory:"/broker",models:{attach(){},revoke(){revoked++;}}})}]);
  await assert.rejects(startControllerCLI({controller,project:input().Project,prompt:"fails",stdout:stream,stderr:stream}));assert.equal(revoked,1);
  await assert.rejects(startControllerCLI({controller,project:input().Project,prompt:"x".repeat((1<<20)+1),stdout:stream,stderr:stream}));assert.equal(revoked,1);
- const races=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else setTimeout(()=>process.exit(0),1000);`),[{request:input(),broker:()=>{aborted.abort();return {directory:"/broker",models:model()};}}]);
- await assert.rejects(startControllerCLI({controller:races,project:input().Project,prompt:"cancelled",stdout:stream,stderr:stream,signal:aborted.signal}));
+ const marker=join(mkdtempSync(join(tmpdir(),"controller-race-")),"ran");
+ const races=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else setTimeout(()=>{fs.writeFileSync(${JSON.stringify(marker)},'ran');process.exit(0);},1000);`),[{request:input(),broker:()=>{aborted.abort();return {directory:"/broker",models:model()};}}]);
+ const raced=await startControllerCLI({controller:races,project:input().Project,prompt:"cancelled",stdout:stream,stderr:stream,signal:aborted.signal});assert.equal(raced.code,143);
+ // The abort ended the worker: it never reached its own clean exit.
+ assert.equal(existsSync(marker),false);
 });
 
 it("controller preserves UTF-8 catalog bindings across transport chunks",async()=>{
@@ -150,4 +156,69 @@ it("async controller binds the captured session before issuing immutable public 
  assert.equal((captured as any).session,join(paths.sessions,"one.jsonl"));assert.equal((broker as any).selection.overrides.model,"fixture/primary");assert.equal(packet.Settings,"selected");assert.equal(packet.Models,"catalog");assert.equal(packet.Profiles,"profile");
  await assert.rejects(controller.grants(paths.project,"/forged"));assert.equal(grantsFile,undefined);
  await controller.grants(paths.project,join(paths.sessions,"one.jsonl"));assert.equal(grantsFile,join(paths.sessions,"one.jsonl"));
+});
+
+it("CLI forwards the worker's events unchanged and ends with one headless result",async()=>{
+ const line=(o:object)=>JSON.stringify(o)+"\n";
+ const run=(stop:string,extra="")=>[line({type:"session",version:3,id:"x"}),line({type:"agent_start"}),extra,line({type:"message_end",message:{role:"assistant",content:[],stopReason:stop}}),line({type:"agent_settled",aborted:false})].join("");
+ const blocked=line({type:"tool_execution_end",toolCallId:"c",toolName:"bash",result:{content:[{type:"text",text:"Runs a command. This needs the user's approval and no interactive session is attached."}],details:{}},isError:true});
+ const streams:Record<string,string>={complete:run("stop"),error:run("error"),blocked:run("stop",blocked),cut:run("stop").slice(0,-1)};
+ const program=helper(`const streams=${JSON.stringify(streams)};if(r.Operation==='provision')process.stdout.write(${binding});else process.stdout.write(streams[r.Args.at(-1)]);`);
+ const controller=await SessionController.prepare(program,[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
+ for(const [prompt,exit,status] of [["complete",0,"completed"],["error",1,"model_error"],["blocked",2,"blocked"],["cut",3,"incomplete"]] as const){
+  const output:Buffer[]=[];const sink=new Writable({write(chunk,_encoding,done){output.push(Buffer.from(chunk));done();}});
+  const result=await startControllerCLI({controller,project:input().Project,prompt,stdout:sink,stderr:new Writable({write(_c,_e,done){done();}})});
+  const all=Buffer.concat(output).toString("utf8");assert.equal(result.code,exit,all);
+  assert.ok(all.startsWith(streams[prompt]!),"the worker's bytes were not forwarded unchanged");
+  const lines=all.split("\n");assert.equal(lines.at(-1),"");const record=JSON.parse(lines.at(-2)!);
+  assert.equal(record.type,"sepia_result");assert.equal(record.status,status);assert.equal(record.exit,exit);
+  assert.equal(all.split("sepia_result").length,2,"more than one headless result");
+ }
+ // An admission refusal still rejects with its code, after its own trailing record.
+ const busy=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(5,'SEPIA_CONTROLLER_BUSY\\n');process.exitCode=78;}`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
+ const output:string[]=[];const sink=new Writable({write(chunk,_encoding,done){output.push(chunk.toString());done();}});
+ await assert.rejects(startControllerCLI({controller:busy,project:input().Project,prompt:"busy",stdout:sink,stderr:sink}),{message:"SEPIA_CONTROLLER_BUSY"});
+ const record=JSON.parse(output.join("").trim().split("\n").at(-1)!);assert.equal(record.status,"refused");assert.equal(record.exit,80);assert.equal(record.code,"SEPIA_CONTROLLER_BUSY");
+ // An interruption ends with the status of the signal the caller was given.
+ const slow=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else setTimeout(()=>{},30000);`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
+ for(const [signal,exit] of [["SIGINT",130],["SIGTERM",143]] as const){
+  const parts:string[]=[];const into=new Writable({write(chunk,_encoding,done){parts.push(chunk.toString());done();}});const abort=new AbortController();
+  const pending=startControllerCLI({controller:slow,project:input().Project,prompt:"slow",stdout:into,stderr:into,signal:abort.signal});
+  setTimeout(()=>abort.abort(signal),200);const result=await pending;assert.equal(result.code,exit);
+  const last=JSON.parse(parts.join("").trim().split("\n").at(-1)!);assert.equal(last.status,"interrupted");assert.equal("exit" in last,false);
+ }
+});
+
+it("CLI reports an interruption even when the worker then exits cleanly",async()=>{
+ // The worker answers SIGTERM by ending with 0, as a controller that cleans up does.
+ const clean=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{process.on('SIGTERM',()=>process.exit(0));setTimeout(()=>{},30000);}`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
+ for(const [signal,exit] of [["SIGINT",130],["SIGTERM",143]] as const){
+  const parts:string[]=[];const into=new Writable({write(chunk,_encoding,done){parts.push(chunk.toString());done();}});const abort=new AbortController();
+  const pending=startControllerCLI({controller:clean,project:input().Project,prompt:"clean",stdout:into,stderr:into,signal:abort.signal});
+  setTimeout(()=>abort.abort(signal),300);const result=await pending;assert.equal(result.code,exit);
+  const records=parts.join("").split("\n").filter(Boolean).map(l=>JSON.parse(l));assert.equal(records.length,1);
+  assert.equal(records[0].status,"interrupted");assert.equal("exit" in records[0],false);
+ }
+});
+
+it("CLI leaves one record on every failure path before or around its worker",async()=>{
+ const collect=()=>{const parts:string[]=[];return {sink:new Writable({write(chunk,_encoding,done){parts.push(chunk.toString());done();}}),records:()=>parts.join("").split("\n").filter(Boolean).map(l=>JSON.parse(l))};};
+ const controller=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else process.exit(0);`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
+ // An oversized prompt is refused before anything starts.
+ let out=collect();await assert.rejects(startControllerCLI({controller,project:input().Project,prompt:"x".repeat((1<<20)+1),stdout:out.sink,stderr:out.sink}));
+ assert.deepEqual(out.records().map(r=>[r.status,r.exit,r.code]),[["refused",78,"SEPIA_CONTROLLER_REFUSED"]]);
+ // A caller already interrupted: an interrupted record, and the call still rejects.
+ const gone=new AbortController();gone.abort("SIGINT");out=collect();
+ await assert.rejects(startControllerCLI({controller,project:input().Project,prompt:"late",stdout:out.sink,stderr:out.sink,signal:gone.signal}));
+ assert.deepEqual(out.records().map(r=>r.status),["interrupted"]);
+ // A project the controller does not own: refused before a worker.
+ out=collect();await assert.rejects(startControllerCLI({controller,project:"/unknown",prompt:"x",stdout:out.sink,stderr:out.sink}));
+ assert.deepEqual(out.records().map(r=>[r.status,r.code]),[["refused","SEPIA_CONTROLLER_REFUSED"]]);
+ // A broker that cannot be opened: refused before a worker.
+ const broken=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});`),[{request:input(),broker:()=>{throw new Error("synthetic broker failure /private/path");}}]);
+ out=collect();await assert.rejects(startControllerCLI({controller:broken,project:input().Project,prompt:"x",stdout:out.sink,stderr:out.sink}));
+ assert.equal(out.records().length,1);assert.equal(out.records()[0].status,"refused");assert.doesNotMatch(JSON.stringify(out.records()),/private/);
+ // A shared trailer the caller already ended is not written again.
+ out=collect();const trailer=new HeadlessTrailer(out.sink);trailer.failed(new Error("SEPIA_BOOTSTRAP_REFUSED"),undefined);
+ await assert.rejects(startControllerCLI({controller,project:"/unknown",prompt:"x",stdout:out.sink,stderr:out.sink,trailer}));assert.equal(out.records().length,1);
 });

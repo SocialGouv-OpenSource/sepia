@@ -189,14 +189,9 @@ export const mutations = [
       "test/e2e/public-start.e2e.ts"
     ]
   },
-  {
-    "name": "S1 diagnostics bootstrap spurious refusal",
-    "file": "carrier/bootstrap/bootstrap_linux_amd64.go",
-    "find": "if code != 0 && (code < 79 || code > 82) {",
-    "replace": "if code != 0 {",
-    "expect": "authenticated public launcher runs strict CLI, resumes it, and serves its GUI catalog",
-    "tests": [
-      "test/e2e/public-start.e2e.ts"
-    ]
-  }
+  {"name": "S1 diagnostics bootstrap spurious refusal", "file": "carrier/bootstrap/bootstrap_linux_amd64.go", "find": "return code != 0 && (code < 79 || code > 82) && !resultStatus(code)", "replace": "return code != 0 && !resultStatus(code)", "expect": "TestBootstrapPassesOnlyItsHostsStatuses", "runner": "go"},
+  {"name": "A2 bootstrap headless range", "file": "carrier/bootstrap/bootstrap_linux_amd64.go", "find": "func resultStatus(code int) bool { return code >= 83 && code <= 85 }", "replace": "func resultStatus(code int) bool { return code >= 1 && code <= 85 }", "expect": "TestHeadlessExitAdmitsOnlyResultStatuses", "runner": "go"},
+  {"name": "A2 bootstrap init passes headless exit", "file": "carrier/bootstrap/bootstrap_linux_amd64.go", "find": "if code := HeadlessExit(err); code != 0 {", "replace": "if code := HeadlessExit(err); code == 0 {", "expect": "TestBootstrapPassesOnlyItsHostsStatuses", "runner": "go"},
+  {"name": "A2 bootstrap headless exit is no bootstrap failure", "file": "carrier/bootstrap/bootstrap_linux_amd64.go", "find": " && !resultStatus(code)", "replace": "", "expect": "TestBootstrapPassesOnlyItsHostsStatuses", "runner": "go"},
+  {"name": "A2 bootstrap init reads its host's status", "file": "carrier/bootstrap/bootstrap_linux_amd64.go", "find": "return HostStatus(err, ctx.Err() != nil)", "replace": "return HostStatus(err, true)", "expect": "strict CLI ends with one headless result and its exit status", "tests": ["test/e2e/public-start.e2e.ts"]}
 ];

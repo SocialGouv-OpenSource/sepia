@@ -17,6 +17,8 @@ import { LiveModels } from "./live-models.ts";
 import { ProductModels } from "./product-models.ts";
 import { SessionController, type NativeRequest, type SessionAuthority } from "./session-controller.ts";
 import { startControllerCLI } from "./cli-start.ts";
+import { HeadlessTrailer, hostExit } from "./headless-result.ts";
+import type { Writable } from "node:stream";
 import { workerConfiguration } from "./worker-config.ts";
 import { modelLease } from "./model-channel.ts";
 import { startGui } from "../gui/server.ts";
@@ -38,18 +40,47 @@ export function invocation(args:unknown):{mode:"cli";prompt:string;session?:stri
  if(args.length===7&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--session"&&/^[a-f0-9-]{36}\.jsonl$/.test(args[4])&&args[5]==="--"&&Buffer.byteLength(args[6])<=1<<20)return {mode:"cli",session:args[4],prompt:args[6]};
  return refused();
 }
+/** Why the authenticated host refuses a private deployment file. The set is closed; the code
+ * follows SEPIA_BOOTSTRAP_REFUSED on the error output and never carries a path or a value. */
+export const DEPLOYMENT_CODES=["CONFIG_SHAPE","CONFIG_VERSION","CONFIG_CGROUP","CONFIG_PROJECTS","CONFIG_PROVIDER","CONFIG_PROJECT","CONFIG_PROJECT_DUPLICATE","CONFIG_SELECTION","CONFIG_PROJECT_NOT_LISTED"] as const;
+export type DeploymentCode=typeof DEPLOYMENT_CODES[number];
+export class DeploymentRefusal extends Error{
+ readonly code:DeploymentCode;
+ constructor(code:DeploymentCode){super("SEPIA_BOOTSTRAP_REFUSED: "+code);this.code=code;}
+}
+const deny=(code:DeploymentCode):never=>{throw new DeploymentRefusal(code);};
 export function deployment(value:unknown,project:string){
  const c=value as any;
- if(!exact(c,["version","cgroup","projects","provider"])||c.version!==1||!absolute(c.cgroup)||!c.cgroup.startsWith("/sys/fs/cgroup/")||!Array.isArray(c.projects)||c.projects.length>8||!exact(c.provider,["model","credential"])||typeof c.provider.credential!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(c.provider.credential))return refused();
+ if(!exact(c,["version","cgroup","projects","provider"]))return deny("CONFIG_SHAPE");
+ if(c.version!==1)return deny("CONFIG_VERSION");
+ if(!absolute(c.cgroup)||!c.cgroup.startsWith("/sys/fs/cgroup/"))return deny("CONFIG_CGROUP");
+ if(!Array.isArray(c.projects)||c.projects.length>8)return deny("CONFIG_PROJECTS");
+ if(!exact(c.provider,["model","credential"])||typeof c.provider.credential!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(c.provider.credential))return deny("CONFIG_PROVIDER");
  const seen=new Set<string>();
- for(const p of c.projects){if(!exact(p,["path","selection"])||!absolute(p.path)||seen.has(p.path)||!Array.isArray(p.selection)||p.selection.length>4096||p.selection.some((x:unknown)=>typeof x!=="string"||!x||isAbsolute(x)||normalize(x)!==x||x===".."||x.startsWith("../")||/[\x00-\x1f\x7f]/.test(x)))return refused();seen.add(p.path);}
- if(!seen.has(project))return refused();
+ for(const p of c.projects){
+  if(!exact(p,["path","selection"])||!absolute(p.path))return deny("CONFIG_PROJECT");
+  if(seen.has(p.path))return deny("CONFIG_PROJECT_DUPLICATE");
+  if(!Array.isArray(p.selection)||p.selection.length>4096||p.selection.some((x:unknown)=>typeof x!=="string"||!x||isAbsolute(x)||normalize(x)!==x||x===".."||x.startsWith("../")||/[\x00-\x1f\x7f]/.test(x)))return deny("CONFIG_SELECTION");
+  seen.add(p.path);
+ }
+ if(!seen.has(project))return deny("CONFIG_PROJECT_NOT_LISTED");
  const config=workerConfiguration([c.provider.model],c.provider.model?.provider+"/"+c.provider.model?.id);
  return {c,config};
 }
-export async function publicStart(packet:any):Promise<void>{
+/** Starts what the packet asks; a print session resolves with its headless exit status. Once a
+ * print invocation is recognised, every way it ends, a refusal or an interruption before the
+ * worker included, leaves exactly one `sepia_result` record on output. */
+export async function publicStart(packet:any,output:Writable=process.stdout):Promise<number|undefined>{
  if(!absolute(packet.Data)||!absolute(packet.Project)||(packet.Language!=="en"&&packet.Language!=="fr"))return refused();
- const action=invocation(packet.Args);const {c,config}=deployment(packet.Configuration,packet.Project);
+ const action=invocation(packet.Args);
+ const trailer=action.mode==="cli"?new HeadlessTrailer(output):undefined;
+ const abort=new AbortController();const stop=(signal:NodeJS.Signals)=>abort.abort(signal);process.once("SIGTERM",stop);process.once("SIGINT",stop);
+ try{return await started(packet,action,abort.signal,output,trailer);}
+ catch(error){trailer?.failed(error,abort.signal);throw error;}
+ finally{process.off("SIGTERM",stop);process.off("SIGINT",stop);}
+}
+async function started(packet:any,action:ReturnType<typeof invocation>,signal:AbortSignal,output:Writable,trailer:HeadlessTrailer|undefined):Promise<number|undefined>{
+ const {c,config}=deployment(packet.Configuration,packet.Project);
  const policy={Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}};
  const vault=join(packet.Data,"sandbox-v1");
  if(action.mode==="manage"){
@@ -66,7 +97,6 @@ export async function publicStart(packet:any):Promise<void>{
  const semanticCache=new SemanticCache(join(packet.Data,'agent','sepia','semantic-index-v1'));
  const resources:Array<{close:()=>Promise<void>}> = [];
  const authorities:SessionAuthority[]=[];
- const abort=new AbortController();const stop=()=>abort.abort();process.once("SIGTERM",stop);process.once("SIGINT",stop);
  try{
  for(const project of c.projects){
   const request:NativeRequest={Version:1,Vault:vault,ID:createHash("sha256").update(project.path).digest("hex"),Project:project.path,Cgroup:c.cgroup,Policy:policy,Runtime:{Path:"/proc/1/fd/3",SHA256:Buffer.from(packet.Runtime.Digest).toString("hex"),Size:packet.Runtime.Size},RuntimeLimits:packet.Runtime.Limits,Init:{Path:"/mnt/opt/sepia/libexec/session-init",SHA256:packet.InitSHA256,Size:packet.InitSize},Selection:project.selection,Settings:config.settings,Models:config.broker,LimitMS:3_600_000};
@@ -103,14 +133,20 @@ export async function publicStart(packet:any):Promise<void>{
 
  }
   const controller=await SessionController.prepare("/mnt/opt/sepia/libexec/session-controller",authorities);
-  if(abort.signal.aborted)return refused();
-  if(action.mode==="cli")await startControllerCLI({controller,project:packet.Project,prompt:action.prompt,session:action.session?join(controller.paths(packet.Project).sessions,action.session):undefined,language:packet.Language,stdout:process.stdout,stderr:process.stderr,signal:abort.signal});
-  else{const gui=await startGui({controller,cwd:packet.Project,port:action.port,packageRoot:"/mnt/opt/sepia/pkg",env:{HOME:packet.Data,XDG_DATA_HOME:dirname(packet.Data),PI_CODING_AGENT_DIR:join(packet.Data,"agent"),SEPIA_LANGUAGE:packet.Language}});console.log(tr("console.address",{url:gui.url}));try{if(!abort.signal.aborted)await new Promise<void>(yes=>abort.signal.addEventListener("abort",()=>yes(),{once:true}));}finally{await gui.close();}}
- }finally{process.off("SIGTERM",stop);process.off("SIGINT",stop);for(const r of resources)await r.close();}
+  if(signal.aborted)return refused();
+  if(action.mode==="cli")return (await startControllerCLI({controller,project:packet.Project,prompt:action.prompt,session:action.session?join(controller.paths(packet.Project).sessions,action.session):undefined,language:packet.Language,stdout:output,stderr:process.stderr,signal,trailer})).code;
+  else{const gui=await startGui({controller,cwd:packet.Project,port:action.port,packageRoot:"/mnt/opt/sepia/pkg",env:{HOME:packet.Data,XDG_DATA_HOME:dirname(packet.Data),PI_CODING_AGENT_DIR:join(packet.Data,"agent"),SEPIA_LANGUAGE:packet.Language}});console.log(tr("console.address",{url:gui.url}));try{if(!signal.aborted)await new Promise<void>(yes=>signal.addEventListener("abort",()=>yes(),{once:true}));}finally{await gui.close();}}
+ }finally{for(const r of resources)await r.close();}
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const timer=setTimeout(()=>process.exit(78),5000);const chunks:Buffer[]=[];let size=0;
- try{for await(const chunk of createReadStream("",{fd:3,autoClose:true})){size+=(chunk as Buffer).length;if(size>2<<20)returnTooLarge();chunks.push(chunk as Buffer);}clearTimeout(timer);await publicStart(JSON.parse(Buffer.concat(chunks).toString("utf8")));}
- catch(error){clearTimeout(timer);const detail=sessionDiagnostic(error);process.stderr.write(detail?`${(error as Error).message}: ${tr("said."+detail.code)}\n`:"SEPIA_BOOTSTRAP_REFUSED\n");process.exitCode=detail?.exit??78;}
+ try{for await(const chunk of createReadStream("",{fd:3,autoClose:true})){size+=(chunk as Buffer).length;if(size>2<<20)returnTooLarge();chunks.push(chunk as Buffer);}clearTimeout(timer);const code=await publicStart(JSON.parse(Buffer.concat(chunks).toString("utf8")));if(code)process.exitCode=hostExit(code);}
+ catch(error){clearTimeout(timer);const detail=sessionDiagnostic(error);process.stderr.write(refusalText(error));process.exitCode=detail?.exit??78;}
 }
 function returnTooLarge():never{return refused();}
+/** What the host says on its error output when it ends with a refusal: a controller's localized
+ * code, a deployment's closed code, or the bare refusal; never an error's own text otherwise. */
+export function refusalText(error:unknown):string{
+ const detail=sessionDiagnostic(error);
+ return detail?`${(error as Error).message}: ${tr("said."+detail.code)}\n`:error instanceof DeploymentRefusal?error.message+"\n":"SEPIA_BOOTSTRAP_REFUSED\n";
+}

@@ -3303,6 +3303,18 @@ Le refresh OAuth pris en charge est testé avec des comptes synthétiques ; les
 abonnements personnels et tous les protocoles ne sont pas encore qualifiés. Voir
 [les autorisations et limites des sessions](docs/strict-session-models.md).
 
+Avant un lancement strict, utilisez `SEPIA_SANDBOX=required sepia-strict self strict check`.
+La commande renvoie un rapport JSON borné et des explications traduites, sans lancer
+de worker, lire de credentials ni provisionner de scope. Le code 0 signifie que ces
+contrôles préliminaires passent ; 78 indique un refus. Le provisionnement automatique
+du cgroup n’est pas sondé ; le schéma complet de configuration est vérifié au démarrage.
+
+Les sessions strictes `--mode json -p` ajoutent un `sepia_result` versionné après les
+événements de pi. Lisez le code de sortie : 0 terminé, 1 erreur du modèle, 2 approbation
+indisponible, 3 sortie incomplète, 130/143 interruption. Un refus avant le démarrage de
+l’hôte ne produit pas ce résultat. C’est un bilan du flux, pas un verdict de sécurité.
+Voir [le contrat headless](docs/headless.md) et [les codes de diagnostic](docs/public-sandbox.md).
+
 ## Navigation confinée dans le code
 
 Dans une session stricte Linux amd64, `lsp` fournit définitions, références, survol,

@@ -146,6 +146,45 @@ func FailureExit(err error) int {
 	return 0
 }
 
+// resultStatus says whether code is one of the internal statuses the authenticated host ends a
+// headless print session with (hostExit of supervisor/headless-result.ts): 83 a model error, 84 a
+// call blocked for want of an approval, 85 an incomplete or unknown stream. No other program here
+// ends with them; a plain 1–3 (Node failing to load, a Go panic) is no such status.
+func resultStatus(code int) bool { return code >= 83 && code <= 85 }
+
+// HeadlessExit accepts only those internal result statuses, and returns them unchanged: the
+// strict carrier maps them back to 1–3. Every other failure keeps the bootstrap refusal.
+func HeadlessExit(err error) int {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && resultStatus(exit.ExitCode()) {
+		return exit.ExitCode()
+	}
+	return 0
+}
+
+// HostStatus is the status Init ends with once its host has ended with err: an admission or a
+// headless result status passes, unless the start was cancelled; any other end is the refusal.
+func HostStatus(err error, cancelled bool) int {
+	if !cancelled {
+		if code := FailureExit(err); code != 0 {
+			return code
+		}
+		if code := HeadlessExit(err); code != 0 {
+			return code
+		}
+	}
+	if err != nil || cancelled {
+		return 78
+	}
+	return 0
+}
+
+// ReportsStage says whether Init names the stage it failed at for code: every failure but the
+// statuses its host ends with on purpose.
+func ReportsStage(code int) bool {
+	return code != 0 && (code < 79 || code > 82) && !resultStatus(code)
+}
+
 // hostRuntimeBudget includes both extracted pages and the authenticated backing
 // archive kept for session controllers. Two pages per entry bound file rounding
 // and directory overhead; the limit is capacity, not preallocated memory.
@@ -162,7 +201,7 @@ func hostRuntimeBudget(d capsule.Description) (int64, error) {
 func Init() (code int) {
 	stage := "INPUT"
 	defer func() {
-		if code != 0 && (code < 79 || code > 82) {
+		if ReportsStage(code) {
 			os.Stderr.WriteString("SEPIA_BOOTSTRAP_" + stage + "\n")
 		}
 	}()
@@ -322,15 +361,7 @@ func Init() (code int) {
 		cmd.Process.Signal(syscall.SIGTERM)
 		err = <-done
 	}
-	if ctx.Err() == nil {
-		if code := FailureExit(err); code != 0 {
-			return code
-		}
-	}
-	if err != nil || ctx.Err() != nil {
-		return 78
-	}
-	return 0
+	return HostStatus(err, ctx.Err() != nil)
 }
 
 // mergeLibraries constructs only hard links to authenticated runtime files in

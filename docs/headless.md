@@ -1,0 +1,77 @@
+# Headless result of a strict print session
+
+`SEPIA_SANDBOX=required sepia --mode json -p -- '<prompt>'` (and its `--session <uuid>.jsonl`
+form) writes pi's JSON event stream on stdout, every byte as the worker's pi wrote it, then one
+record of the host's own, always the last stdout record:
+
+```json
+{"type":"sepia_result","version":1,"status":"completed","exit":0,"stopReason":"stop","blocked":0,"records":12,"session":"<uuid>.jsonl"}
+```
+
+The process exits with `exit`; an interrupted run's record has no `exit`, see below. No new CLI flag is involved, and the non-strict `bin/pi` path is
+unchanged (pi's own JSON mode exits 0 whatever the model did).
+
+| `status` | `exit` | When |
+| --- | --- | --- |
+| `completed` | 0 | the run settled, its last assistant message stopped normally (`stop`), no call was blocked |
+| `model_error` | 1 | the last assistant message stopped with `error`, `aborted` or `length`, or the attempt settled with `aborted: true` |
+| `blocked` | 2 | at least one tool call needed an approval and no interactive session was attached |
+| `incomplete` | 3 | the stream cannot say how the run ended; `incomplete` names why (below) |
+| `interrupted` | (none) | the run was stopped by a signal; the process exits 130 for SIGINT, 143 for SIGTERM |
+| `refused` | 78–82 | the host or the native controller refused or failed; `code` names why |
+
+`code` of a refused record is closed: a `SEPIA_CONTROLLER_*` code (79–82 for admission, 78
+otherwise), a deployment code (`CONFIG_*`, see [public-sandbox.md](public-sandbox.md)), or
+`SEPIA_BOOTSTRAP_REFUSED`. It never quotes an error's own text.
+
+## When there is a record
+
+Once the authenticated host has recognised a `--mode json -p` invocation, the process ends with
+exactly one `sepia_result` record on stdout, whatever ends it: the run's own end, a deployment
+refusal, a failure to prepare the controller or open the session, a refused prompt, a worker
+that failed or whose output broke, or an interruption before or during the run. The carrier's
+own refusals before its bootstrap starts the host (exit 78 with `SEPIA_SANDBOX_UNAVAILABLE` and a
+typed code on stderr, see [public-sandbox.md](public-sandbox.md)) write no record: nothing has
+recognised the invocation yet. Neither does a command line the host does not accept.
+
+Precedence: `incomplete` before `blocked` before `model_error`. A blocked call outranks a later
+model error: neither run did what it was asked.
+
+`incomplete` is one of `oversized` (a record longer than the shared reader's bound, 4 Mi UTF-16
+characters, passed over unread), `unparsable` (a line that is no JSON object with a string
+`type`), `forged` (a `sepia_result` record inside the worker's own stream), `truncated` (the
+stream did not end on a line feed; the trailing record then starts on a new line), `unsettled`
+(no `agent_settled` after the last `agent_start`), `no_answer` (no assistant message since the last `agent_start`),
+`unfinished` (the last assistant message stopped otherwise, e.g. `toolUse`). An unparsable or
+truncated stream never ends with 0. Record types the host does not know are forwarded and
+ignored.
+
+A call counts as `blocked` when its `tool_execution_end` is an error whose tool never ran (no
+`durationMs`) and whose single text ends with the permission extension's headless reason
+(`… This needs the user's approval and no interactive session is attached.`). A test holds that
+text against `extensions/permissions/index.ts`. Calls refused by a deny rule are the configured
+outcome and do not count.
+
+`session` is the session file's own name, which `--session` takes back; it never carries the
+path of the vault. `stopReason` is one of pi's stop reasons or `unknown`.
+
+## Status through the carrier
+
+The results 1–3 cross the bootstrap under private internal statuses: the host ends with 83, 84
+or 85 (`hostExit`), the bootstrap admits exactly those (`bootstrap.HeadlessExit`, beside the
+admission statuses 79–82 of `FailureExit`), and the carrier maps them back to 1, 2, 3
+(`strictcheck.ResultExit`). No other program of the chain ends with 83–85. A plain 1–3 (Node
+failing to load the host, a Go panic in the bootstrap) stays the generic refusal 78 at every hop,
+with the bootstrap's `SEPIA_BOOTSTRAP_<stage>` line. On a signal the carrier exits 130 (SIGINT)
+or 143 (SIGTERM). The host inside is always told SIGTERM by its init, so an interrupted record
+carries no `exit`: the process status is the one to read.
+
+A controller refusal still prints its localized message on stderr and exits 79–82 (or 78), after
+its `refused` record.
+
+## Limits
+
+The result describes the stream, which processes inside the worker can also write to (pi's own
+stdout is reachable from its namespace). It is an account of the run for automation, not a
+security verdict. A run that ends with a provider retry still pending is `unsettled`; a resumed
+session's earlier messages do not count, only what this invocation's stream holds.

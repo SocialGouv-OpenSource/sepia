@@ -65,3 +65,11 @@ The extra PWD and nested-user-namespace behavior were checked against
 [bubblewrap's implementation](https://github.com/containers/bubblewrap/blob/main/bubblewrap.c),
 in addition to executing the installed tool. These moving upstream references
 explain the design; they are not production dependency pins.
+
+## Not the deployment check
+
+This H0 diagnostic is unrelated to `sepia self strict check` of the public strict
+binary, which runs the strict carrier's own host preflight (data root, project,
+deployment file, embedded receipt, the delegation step's reading of the file) and
+starts no namespace, probe or bootstrap. See
+[Checking a deployment before a launch](public-sandbox.md#checking-a-deployment-before-a-launch).

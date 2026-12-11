@@ -42,6 +42,20 @@ type auxiliary struct {
 func Resolve(ctx context.Context, raw []byte) ([]byte, error) {
 	return resolve(raw, func() (string, error) { return Acquire(ctx) })
 }
+
+// errClassified ends a classification where Resolve would acquire a scope.
+var errClassified = errors.New("classification acquires no scope")
+
+// Classify applies Resolve's own validation and reports whether the file asks for the explicit
+// auto sentinel, without acquiring anything: no bus is contacted and nothing is written.
+func Classify(raw []byte) (auto bool, err error) {
+	_, err = resolve(raw, func() (string, error) { auto = true; return "", errClassified })
+	if auto {
+		return true, nil
+	}
+	return false, err
+}
+
 func resolve(raw []byte, acquire func() (string, error)) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {

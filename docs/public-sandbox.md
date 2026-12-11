@@ -85,12 +85,75 @@ including on legacy binaries (which refuse strict execution). Unset it for ordin
 execution. Canonical project/data roots under `/mnt`, `/proc`, the covered library
 roots or loader metadata paths are refused before those paths can be hidden.
 
+## Checking a deployment before a launch
+
+`SEPIA_SANDBOX=required sepia self strict check` (strict binary only) runs the very
+checks a launch makes before its bootstrap, in the same order, and stops at the first
+refusal as a launch does. It loads no credential, acquires no scope, opens no bus,
+starts no bootstrap, controller or worker and writes nothing. Standard output holds one
+JSON line; the error output reads it in English or French. It exits 0 when every check
+is `ok` or `skip`, 78 otherwise. No path and no content of a file is ever printed. Like every strict
+command it is answered only under `SEPIA_SANDBOX=required`: without it the binary runs as the
+ordinary carrier, which knows no `self strict`.
+
+```json
+{"version":1,"checks":[{"id":"data_root","status":"ok","code":"OK"},…]}
+```
+
+The checks, in order: `data_root`, `project`, `host_paths`, `config` (the host
+preflight), `runtime_receipt` (the embedded receipt describes the embedded runtime),
+`runtime_archive` (skip `RUNTIME_ARCHIVE_AT_LAUNCH`: authenticating the archive is
+the launch's), `config_shape` (the shape the delegation step reads: a JSON object with
+a string `cgroup`, and for `"auto"` exactly the four version-1 keys), `cgroup` (skip:
+`CGROUP_AUTO_NOT_PROBED` for `"auto"`, which a check never asks the systemd manager
+about; `CGROUP_PATH_AT_LAUNCH` for an explicit path), `deployment` (skip
+`DEPLOYMENT_AT_LAUNCH`). After a refusal every later check is skip `NOT_REACHED`.
+
+The full deployment schema has one source of truth, the authenticated host's
+`deployment()` (`supervisor/public-start.ts`); the carrier only reads the shape its
+own delegation step needs, through that step's own code (`delegation.Classify`), so
+neither can drift from the other. A schema refusal at launch is printed by the host as
+`SEPIA_BOOTSTRAP_REFUSED: <code>`, from a closed set: `CONFIG_SHAPE`,
+`CONFIG_VERSION`, `CONFIG_CGROUP`, `CONFIG_PROJECTS`, `CONFIG_PROVIDER`,
+`CONFIG_PROJECT`, `CONFIG_PROJECT_DUPLICATE`, `CONFIG_SELECTION`,
+`CONFIG_PROJECT_NOT_LISTED`.
+
+Every refusal of a launch before its bootstrap ends with 78 and
+`SEPIA_SANDBOX_UNAVAILABLE: … Reason <code>: <explanation>.` (French: `Motif`):
+
+| Code | Refused when |
+| --- | --- |
+| `DATA_ROOT_UNRESOLVED` | the data root cannot be named (relative `XDG_DATA_HOME`, no home) |
+| `DATA_ROOT_MISSING` | the data root does not exist or cannot be resolved |
+| `DATA_ROOT_NOT_PRIVATE` | the data root is not a 0700 folder |
+| `PROJECT_UNRESOLVED`, `PROJECT_MISSING` | the working directory cannot be read or resolved |
+| `DATA_ROOT_HIDDEN`, `PROJECT_HIDDEN` | the path lies where the bootstrap's mounts hide it |
+| `CONFIG_MISSING` | `sandbox.json` is absent |
+| `CONFIG_NOT_PRIVATE` | `sandbox.json` is not a private regular file with one name, or is a link |
+| `CONFIG_UNREADABLE` | `sandbox.json` cannot be read |
+| `CONFIG_TOO_LARGE` | `sandbox.json` is larger than 1 MiB |
+| `RUNTIME_RECEIPT` | the embedded receipt does not describe the embedded runtime |
+| `RUNTIME_ARCHIVE`, `BOOTSTRAP_IMAGE` | the embedded runtime or bootstrap could not be sealed |
+| `CONFIG_SCHEMA` | the file is not the shape the delegation step reads |
+| `CGROUP_DELEGATION` | the automatic scope could not be created and verified |
+| `BOOTSTRAP_FAILED` | the bootstrap or its host refused; its own message precedes |
+
+`sandbox.json` is opened once, without following a final link and without waiting on a
+pipe, judged by its descriptor, and read up to one byte past 1 MiB: the bound holds on what is
+read. A file larger than 1 MiB when it is opened that shrinks below the bound while it is read is
+accepted on what was read, where an earlier version also refused it by its size at open.
+
+A check that passes does not promise that a launch succeeds: the cgroup, the schema,
+the runtime archive, the controller's admission and the provider are judged then.
+
 ## Sessions and persistence
 
 At most eight explicitly configured projects share the private `sandbox-v1` vault.
 A canonical project path maps to one stable SHA-256 slot identity; each slot admits
 one live worker. A refused concurrent attempt does not revoke the active broker.
-The CLI requires `--mode json -p -- <prompt>`. Resume adds `--session <uuid>.jsonl`
+The CLI requires `--mode json -p -- <prompt>`. Its last stdout record is a
+`sepia_result` that says how the run ended, and the CLI exits with its status
+(see [headless result](headless.md)). Resume adds `--session <uuid>.jsonl`
 before `--`; the identifier is mapped inside the owned session directory and cannot
 be replaced by an arbitrary host path. GUI startup accepts `self gui` with an
 optional `--port <0..65535>` and lists/reopens the same durable sessions.
@@ -124,7 +187,8 @@ A capacity refusal does not delete or reclaim reservations. Return to the active
 session for BUSY. Preserve the vault and resolve uncertain state explicitly for
 RECOVERY; no automatic deletion, takeover or repair is performed. Recovery takes
 precedence over quota when both are reported. Unknown, malformed or untrusted
-failures retain the generic refusal (78); carrier cancellation retains 130.
+failures retain the generic refusal (78); a carrier interrupted by SIGINT exits
+130, by SIGTERM 143.
 The GUI status applies to admission requests; a startup preparation refusal still
 terminates the public launcher before an HTTP server is available.
 

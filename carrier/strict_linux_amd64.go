@@ -7,15 +7,15 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
-	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"sepia/carrier/bootstrap"
 	"sepia/carrier/capsule"
 	"sepia/carrier/delegation"
 	"sepia/carrier/immutable"
 	"sepia/carrier/instance"
+	"sepia/carrier/strictcheck"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -54,53 +54,75 @@ func strictSource(body []byte) (*os.File, error) {
 	}
 	return f, nil
 }
-func strictLaunch(args []string) int {
-	refuse := func() int { os.Stderr.WriteString(instance.ProcessText("sandbox.unavailable", nil) + "\n"); return 78 }
-	data, err := instance.DataRoot()
-	if err != nil {
-		return refuse()
-	}
-	data, err = filepath.EvalSymlinks(data)
-	if err != nil || instance.PrivateFolder(data) != nil {
-		return refuse()
-	}
-	project, err := os.Getwd()
-	if err != nil {
-		return refuse()
-	}
-	project, err = filepath.EvalSymlinks(project)
-	if err != nil {
-		return refuse()
-	}
-	// The mount used by the bootstrap must not hide an authority or the project.
-	for _, name := range []string{data, project} {
-		if !bootstrap.HostPathVisible(name) {
-			return refuse()
-		}
-	}
-	config, err := instance.OpenPrivate(filepath.Join(data, "sandbox.json"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK)
-	if err != nil {
-		return refuse()
-	}
-	info, err := config.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-		config.Close()
-		return refuse()
-	}
-	raw, err := io.ReadAll(io.LimitReader(config, 1<<20+1))
-	config.Close()
-	if err != nil || len(raw) > 1<<20 {
-		return refuse()
-	}
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer cancel()
+
+// strictReceiptIdentity reads the embedded receipt, and says whether it describes the embedded
+// runtime: a launch and a check judge it the same way.
+func strictReceiptIdentity() (strictIdentity, bool) {
 	var receipt strictIdentity
 	if json.Unmarshal(strictReceipt, &receipt) != nil || receipt.Size != int64(len(strictRuntime)) {
-		return refuse()
+		return receipt, false
+	}
+	return receipt, true
+}
+
+// strictHost is what the preflight asks of this machine.
+func strictHost() strictcheck.Host {
+	return strictcheck.Host{DataRoot: instance.DataRoot, Getwd: os.Getwd, Visible: bootstrap.HostPathVisible}
+}
+
+// strictCheck is `sepia self strict check`: the preflight of a launch, the receipt and the
+// deployment file's shape, with no credential loaded, no scope acquired, no bus opened, no
+// process started and nothing written. The report goes to standard output, its reading to the
+// error output; it exits 0 when nothing refuses, 78 otherwise.
+func strictCheck() int {
+	report := strictcheck.Inspect(strictHost(), strictcheck.Inspection{
+		Receipt: func() bool { _, ok := strictReceiptIdentity(); return ok },
+		Cgroup:  delegation.Classify,
+	})
+	os.Stdout.Write(report.JSON())
+	os.Stderr.WriteString(report.Lines(instance.ProcessLanguage(os.Environ())))
+	if !report.Passed() {
+		return 78
+	}
+	return 0
+}
+
+func strictLaunch(args []string) int {
+	if strictcheck.CheckCommand(args) {
+		return strictCheck()
+	}
+	refuse := func(code strictcheck.Code) int {
+		os.Stderr.WriteString(strictcheck.Refusal(instance.ProcessLanguage(os.Environ()), code) + "\n")
+		return 78
+	}
+	ready, code := strictcheck.Preflight(strictHost())
+	if code != strictcheck.OK {
+		return refuse(code)
+	}
+	data, project, raw := ready.Data, ready.Project, ready.Config
+	// A signal cancels the start; the carrier then exits as a process ended by it would.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var interrupted atomic.Int32
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(signals)
+	interruptedExit := func() int { return int(interrupted.Load()) }
+	go func() {
+		select {
+		case received := <-signals:
+			interrupted.Store(int32(strictcheck.SignalExit(received)))
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	receipt, ok := strictReceiptIdentity()
+	if !ok {
+		return refuse(strictcheck.RuntimeReceipt)
 	}
 	source, err := strictSource(strictRuntime)
 	if err != nil {
-		return refuse()
+		return refuse(strictcheck.RuntimeArchive)
 	}
 	defer source.Close()
 	archive, err := capsule.Snapshot(source, receipt.SHA256, receipt.Size, receipt.Limits)
@@ -108,36 +130,45 @@ func strictLaunch(args []string) int {
 	// input for the lifetime of every public launcher.
 	source.Close()
 	if err != nil {
-		return refuse()
+		return refuse(strictcheck.RuntimeArchive)
 	}
 	defer archive.Close()
 	executable, err := strictSource(strictBootstrap)
 	if err != nil {
-		return refuse()
+		return refuse(strictcheck.BootstrapImage)
 	}
 	defer executable.Close()
 	image, err := immutable.Seal(executable, sha256.Sum256(strictBootstrap), int64(len(strictBootstrap)))
 	if err != nil {
-		return refuse()
+		return refuse(strictcheck.BootstrapImage)
 	}
 	defer image.Close()
 	lang := "en"
 	if os.Getenv("SEPIA_LANGUAGE") == "fr" {
 		lang = "fr"
 	}
-	raw, err = delegation.Resolve(ctx, raw)
+	resolved, err := delegation.Resolve(ctx, raw)
 	if err != nil {
-		return refuse()
+		if ctx.Err() != nil {
+			return interruptedExit()
+		}
+		if _, shape := delegation.Classify(raw); shape != nil {
+			return refuse(strictcheck.ConfigSchema)
+		}
+		return refuse(strictcheck.CgroupDelegation)
 	}
-	packet := bootstrap.Packet{Data: data, Project: project, Language: lang, Args: args, Configuration: raw, InitSHA256: receipt.InitSHA256, InitSize: receipt.InitSize}
+	packet := bootstrap.Packet{Data: data, Project: project, Language: lang, Args: args, Configuration: resolved, InitSHA256: receipt.InitSHA256, InitSize: receipt.InitSize}
 	if err := bootstrap.Start(ctx, image, archive, packet, os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if ctx.Err() != nil {
-			return 130
+			return interruptedExit()
 		}
 		if code := bootstrap.FailureExit(err); code != 0 {
 			return code
 		}
-		return refuse()
+		if code := strictcheck.ResultExit(bootstrap.HeadlessExit(err)); code != 0 {
+			return code
+		}
+		return refuse(strictcheck.BootstrapFailed)
 	}
 	return 0
 }
