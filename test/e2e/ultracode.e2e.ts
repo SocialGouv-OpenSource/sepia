@@ -1,3 +1,4 @@
+import { navigationFixture } from "../fixtures/ultracode-navigation.ts";
 import { dropDurableWake } from "../fixtures/durable-messages.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
@@ -530,4 +531,57 @@ it("Durable messaging explicitly resends a pending delivery with a new ID and cu
   await session.prompt("/ultracode messages");const ids=session.transcript.notifications.at(-1)!.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/g)!;assert.equal(ids.length,2);const fresh=ids.find(x=>x!==id)!;
   await session.prompt(`/ultracode messages show ${fresh}`);const current=JSON.parse(session.transcript.notifications.at(-1)!);assert.equal(current.state,"received");assert.equal(current.retryOf,id);assert.equal(current.from,"lead");
  }finally{await session.close();}
+});
+
+
+it("Navigation CLI restores ordinary tools after detachment and retains genuine failures", { timeout: 120_000 }, async () => {
+ for (const mode of ["detach", "journal", "shutdown"]) {
+  const box = createSandbox({ files: { "navigation.txt": "CURRENT-BRANCH-DATA" }, script: {
+   lead: [{ tool: "agent", args: { agent: "general", name: "nav-worker", task: "wait", background: true } }, { text: "waiting" }, { tool: "read", args: { path: "navigation.txt" } }, { text: "done" }],
+   "nav-worker": [{ tool: "bash", args: { command: "sleep 30" } }, { text: "old worker completed" }],
+  } });
+  const probe = navigationFixture(box.agentDir);
+  const session = new Session(box, () => undefined, ["--permission-mode", "bypass", "-e", probe.extension], { saved: true });
+  try {
+   await session.prompt("/nav-fixture mark");
+   await session.prompt("ultracode: delegate the waiting task");
+   await session.until(() => /attente des agents/.test(widget(session)), "the real child to belong to the workflow");
+   await session.prompt(`/nav-fixture ${mode}`);
+   const report = JSON.parse(readFileSync(probe.report, "utf8"));
+   assert.equal(report.mode, mode); assert.equal(report.observed, true); assert.equal(report.reaped, true);
+   assert.equal(report.faulted, mode !== "detach");
+   assert.equal(report.selectedTarget, true); assert.equal(report.selectedRunRecords, 0); assert.equal(report.afterActive, false);
+   assert.equal(session.customRecords.some(message => message.customType === "sepia-agent-result"), false);
+   const at = session.transcript.toolResults.length;
+   await session.prompt("Read navigation.txt from the current branch");
+   const read = session.transcript.toolResults.slice(at).find(result => result.toolName === "read");
+   assert.ok(read, mode); assert.equal(read.isError, mode !== "detach", mode);
+   if (mode === "detach") assert.match(read.text, /CURRENT-BRANCH-DATA/);
+   else { assert.doesNotMatch(read.text, /CURRENT-BRANCH-DATA/); assert.match(read.text, /Aucun nouvel outil ni agent admis/); }
+  } finally { await session.close(); }
+ }
+});
+
+
+it("Navigation CLI concurrent input cannot strand the selected branch", { timeout: 90_000 }, async () => {
+ const box = createSandbox({ files: { "navigation.txt": "CURRENT-BRANCH-DATA" }, script: {
+  lead: [{ tool: "agent", args: { agent: "general", name: "nav-worker", task: "wait", background: true } }, { text: "waiting" }, { tool: "read", args: { path: "navigation.txt" } }, { text: "done" }],
+  "nav-worker": [{ tool: "bash", args: { command: "sleep 30" } }, { text: "old worker completed" }],
+ } });
+ const probe = navigationFixture(box.agentDir), session = new Session(box, () => undefined, ["--permission-mode", "bypass", "-e", probe.extension], { saved: true });
+ let navigating: Promise<unknown> | undefined;
+ try {
+  await session.prompt("/nav-fixture mark"); await session.prompt("ultracode: delegate the waiting task");
+  navigating = session.prompt("/nav-fixture drain"); void navigating.catch(() => {});
+  await session.until(() => existsSync(probe.waiting), "the owned stop to be draining");
+  try { await session.prompt("ordinary request during branch restoration"); }
+  finally { writeFileSync(probe.release, "release"); }
+  await navigating;
+  const report = JSON.parse(readFileSync(probe.report, "utf8"));
+  assert.equal(report.reaped, true); assert.equal(report.afterDetached, false, "a concurrent prompt must not strand restoration");
+  const at = session.transcript.toolResults.length; await session.prompt("Read navigation.txt after restoration");
+  const read = session.transcript.toolResults.slice(at).find(r => r.toolName === "read");
+  assert.ok(read); assert.equal(read.isError, false); assert.match(read.text, /CURRENT-BRANCH-DATA/);
+  assert.ok(session.transcript.notifications.some(text => /n.a pas été exécutée|was not run/.test(text)));
+ } finally { writeFileSync(probe.release, "release"); await navigating?.catch(() => {}); await session.close(); }
 });

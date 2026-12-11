@@ -1,3 +1,4 @@
+import { navigationFixture } from "../fixtures/ultracode-navigation.ts";
 import { dropDurableWake } from "../fixtures/durable-messages.ts";
 import "../fixtures/in-french.ts";
 import assert from "node:assert/strict";
@@ -938,4 +939,65 @@ it("Durable GUI cancels an unpublished delivery explicitly and restores its jour
    const result=await stream2.until(r=>r.type==="extension_ui_request"&&r.method==="notify",at);assert.equal(JSON.parse(markOf(String(result.message))?.title ?? String(result.message)).state,"canceled");assert.equal(stream2.records.slice(at).some(r=>r.type==="agent_start"),false);
   }finally{await stream2.close();}
  }finally{await second?.close();await f.gui.close();}
+});
+
+
+it("Navigation GUI child transport restores ordinary tools after detachment and retains genuine failures", { timeout: 120_000 }, async () => {
+ for (const mode of ["detach", "journal", "shutdown", "drain"]) {
+  const sandbox = createSandbox({ files: { "navigation.txt": "CURRENT-BRANCH-DATA" }, script: {
+   lead: [{ tool: "agent", args: { agent: "general", name: "nav-worker", task: "wait", background: true } }, { text: "waiting" }, { tool: "read", args: { path: "navigation.txt" } }, { text: "done" }],
+   "nav-worker": [{ tool: "bash", args: { command: "sleep 30" } }, { text: "old worker completed" }],
+  } });
+  const probe = navigationFixture(sandbox.agentDir), records: RecordData[] = [], env = childEnvironment(sandbox);
+  const child = new ThreadChild({ cwd: sandbox.project, env, commandMs: 10_000, launch: args => {
+   const start = piStart([...args, "--model", "fake/main", "--permission-mode", "bypass", "-e", probe.extension]);
+   return { program: start.program, args: start.args };
+  }, emit: record => records.push(record) });
+  async function until(predicate: (record: RecordData) => boolean, from = 0): Promise<RecordData> {
+   const deadline = Date.now() + 60_000;
+   for (;;) {
+    const found = records.slice(from).find(predicate); if (found) return found;
+    if (child.exited || Date.now() > deadline) throw new Error("GUI navigation witness did not produce its expected event");
+    await setTimeout(20);
+   }
+  }
+  // Inject only the test control below the public slash-command filter. Ordinary
+  // prompts still use command(); this is a runtime transport probe, not GUI navigation UI.
+  const control = (message: string) => child["request"]({ type: "prompt", message });
+  try {
+   await child.trust(packageUnderTest(env));
+   await control("/nav-fixture mark");
+   await child.command({ type: "prompt", message: "ultracode: delegate the waiting task" });
+   await until(record => record.type === "agent_settled");
+   if (mode === "drain") {
+    const navigating = control("/nav-fixture drain"); void navigating.catch(() => {});
+    try {
+     const deadline = Date.now() + 30_000;
+     while (!existsSync(probe.waiting)) { if (child.exited || Date.now() > deadline) throw Error("Missing owned drain"); await setTimeout(20); }
+     const at = records.length;
+     const refused = "ordinary request during branch restoration";
+     const response = await child.command({ type: "prompt", message: refused }) as RecordData;
+     assert.equal(response.disposition, "handled");
+     await until(record => record.type === "extension_ui_request" && record.method === "notify" && /n.a pas été exécutée|was not run/.test(String(record.message)), at);
+     assert.equal(records.slice(at).some(record => record.type === "message_end" && (record.message as RecordData)?.role === "user" && JSON.stringify(record.message).includes(refused)), false);
+    } finally { writeFileSync(probe.release, "release"); }
+    await navigating;
+   } else await control(`/nav-fixture ${mode}`);
+   const report = JSON.parse(readFileSync(probe.report, "utf8"));
+   assert.equal(report.mode, mode); assert.equal(report.observed, true); assert.equal(report.reaped, true);
+   const fault = mode === "journal" || mode === "shutdown";
+   assert.equal(report.faulted, fault); assert.equal(report.afterDetached, false);
+   assert.equal(report.selectedTarget, true); assert.equal(report.selectedRunRecords, 0); assert.equal(report.afterActive, false);
+   assert.equal(records.some(record => record.type === "message_end" && (record.message as RecordData)?.customType === "sepia-agent-result"), false);
+   const at = records.length;
+   await child.command({ type: "prompt", message: "Read navigation.txt from the current branch" });
+   const read = await until(record => record.type === "message_end" && (record.message as RecordData)?.role === "toolResult" && (record.message as RecordData)?.toolName === "read", at);
+   const message = read.message as RecordData;
+   assert.equal(message.isError === true, fault, mode);
+   if (!fault) assert.match(JSON.stringify(message.content), /CURRENT-BRANCH-DATA/);
+   else { assert.doesNotMatch(JSON.stringify(message.content), /CURRENT-BRANCH-DATA/); assert.match(JSON.stringify(message.content), /Aucun nouvel outil ni agent admis/); }
+   await until(record => record.type === "agent_settled", at);
+  } finally { await child.stop(); }
+  assert.equal(child.exited, true);
+ }
 });

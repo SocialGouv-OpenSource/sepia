@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setMessageResender } from "../extensions/shared/ultracode-messages.ts";
 import { recipeFor, setRecoveryLauncher } from "../extensions/shared/ultracode-recovery.ts";
-import { reserveTeamAgent } from "../extensions/shared/ultracode-team.ts";
+import { reserveTeamAgent, TEAM_RPC } from "../extensions/shared/ultracode-team.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import ultracode from "../extensions/ultracode.ts";
@@ -10,16 +10,16 @@ import { UltracodeRun, DEFAULT_BUDGET, ultracodeRun, type RunSnapshot } from "..
 function fixture(restoredTools: string[] = []) {
  let active = [...restoredTools]; const tools = new Map<string, any>();
  const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
- let command: any, branch: any[] = [], serial = 0, idle = true, aborts = 0;
- const sent: any[] = [], notices: string[] = [], questions: string[] = [];
+ let command: any, branch: any[] = [], serial = 0, idle = true, aborts = 0, failAppend = false;
+ const sent: any[] = [], notices: string[] = [], questions: string[] = [], widgets: (string[] | undefined)[] = [];
  const manager = { getBranch: () => branch, buildContextEntries: () => branch, getLeafId: () => branch.at(-1)?.id ?? null };
  const ctx: any = { sessionManager: manager, hasUI: true, mode: "rpc", isIdle: () => idle, abort: () => { aborts++; }, ui: {
-  theme: { fg: (_: string, text: string) => text }, setWidget: () => {}, setStatus: () => {}, notify: (text: string) => notices.push(text),
+  theme: { fg: (_: string, text: string) => text }, setWidget: (_key: string, value: string[] | undefined) => widgets.push(value), setStatus: () => {}, notify: (text: string) => notices.push(text),
   select: async (title: string, options: string[]) => { questions.push(title); return options[0]; },
  } };
- ultracode({ registerTool: (tool: any) => tools.set(tool.name, tool), on: (name: string, fn: any) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return () => {}; }, registerCommand: (_: string, value: any) => { command = value; }, appendEntry: (customType: string, data: any) => branch.push({ id: `entry-${++serial}`, type: "custom", customType, data: structuredClone(data) }), getAllTools: () => [...tools.values()], getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; }, sendMessage: (message: any) => sent.push(message) } as any);
+ ultracode({ registerTool: (tool: any) => tools.set(tool.name, tool), on: (name: string, fn: any) => { handlers.set(name, [...(handlers.get(name) ?? []), fn]); return () => {}; }, registerCommand: (_: string, value: any) => { command = value; }, appendEntry: (customType: string, data: any) => { if (failAppend) throw new Error("journal write failed"); branch.push({ id: `entry-${++serial}`, type: "custom", customType, data: structuredClone(data) }); }, getAllTools: () => [...tools.values()], getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names; }, sendMessage: (message: any) => sent.push(message) } as any);
  const emit = async (name: string, event: any = {}) => { let result: any; for (const fn of handlers.get(name) ?? []) result = await fn(event, ctx) ?? result; return result; };
- return { active: () => active, ctx, sent, notices, questions, emit, command: (text: string) => command.handler(text, ctx), run: () => ultracodeRun(manager)!, branch: (value: any[]) => { branch = value; }, entries: () => branch, idle: (value: boolean) => { idle = value; }, aborts: () => aborts,
+ return { failAppend: (value: boolean) => { failAppend = value; }, active: () => active, ctx, sent, notices, questions, widgets, emit, command: (text: string) => command.handler(text, ctx), run: () => ultracodeRun(manager)!, branch: (value: any[]) => { branch = value; }, entries: () => branch, idle: (value: boolean) => { idle = value; }, aborts: () => aborts,
   async start(persist = true, normalizedImage = false) { await emit("session_start"); await emit("input", { source: "interactive", text: "ultracode: current goal" }); await emit("before_agent_start", { messageType: "user", prompt: "ultracode: current goal" }); if (persist) { branch.push({ id: `request-${++serial}`, type: "message", message: { role: "user", content: [{ type: "text", text: "ultracode: current goal" + (normalizedImage ? "\n\nImage resized by the runtime." : "") }] } }); await emit("context", { messages: [] }); } },
   consume: (message: any) => emit("before_agent_start", { messageType: "custom", message }),
  };
@@ -80,6 +80,9 @@ test("Ultracode binds confirmation to the authoritative checkpoint and branch le
  const f = fixture(); await f.start(); await f.run().stop(); const source = f.run().snapshot()!, entries = f.entries();
  f.branch([...entries.filter(entry => entry.type === "message"), { id: "other-checkpoint", type: "custom", customType: "sepia-ultracode-run-v1", data: { ...source, id: "00000000-0000-0000-0000-000000000001" } }]);
  await f.command("resume"); assert.equal(f.sent.length, 0, "B is already installed while a prior tree hook waits");
+ // The old anchor can still be an ancestor while a different checkpoint is current.
+ f.branch([...entries, { id: "descendant-checkpoint", type: "custom", customType: "sepia-ultracode-run-v1", data: { ...source, id: "00000000-0000-0000-0000-000000000002" } }]);
+ await f.command("resume"); assert.equal(f.sent.length, 0, "anchor membership does not prove checkpoint identity");
  f.branch(entries);
  f.ctx.ui.select = async (_: string, options: string[]) => { if (!options[0].startsWith("Suite") && !options[0].startsWith("Continue (")) f.branch([...entries, { id: "different-leaf", type: "message", message: { role: "assistant", content: [] } }]); return options[0]; };
  await f.command("resume"); assert.equal(f.sent.length, 0, "shared checkpoint but different leaf during confirmation"); await f.run().stop();
@@ -250,10 +253,10 @@ test("Recovery missing new-attempt anchor refuses without publishing into the so
  await f.emit("session_tree");assert.equal(f.run().active,false);
 });
 
-async function messageFixture() {
- const f=fixture();await f.start();const a=(await reserveTeamAgent(f.ctx.sessionManager,"worker","task"))!,lease=randomUUID();await a.attach(async()=>{},"worker",lease);
+async function messageFixture(stop: () => Promise<unknown> = async () => {}) {
+ const f=fixture();await f.start();const a=(await reserveTeamAgent(f.ctx.sessionManager,"worker","task"))!,lease=randomUUID();await a.attach(stop,"worker",lease);
  f.run().admitTool("send",undefined,"send_message");const message=f.run().sendMessages("lead","send",[{name:"worker",grantLease:lease}],"saved finding")![0];f.run().result("send",false);
- return {...f,message};
+ return {...f,message,a};
 }
 test("Durable operator cancellation is explicit and loses authority on branch change",async()=>{
  const f=await messageFixture();await f.run().stop();await f.command("messages");assert.match(f.notices.at(-1)!,/saved finding|worker/);
@@ -293,4 +296,323 @@ test("Durable unrelated observations cannot reanchor an earlier same-run branch"
   if(action==="agent")f.run().observeAgent(f.message.to,{status:"idle"});else if(action==="result")f.run().result("ordinary",false);else await f.run().stop();
   assert.equal(f.entries().length,count,action);assert.equal(f.run().offerMessage(f.message.to,{runId:f.message.runId,id:f.message.id}),undefined);await f.run().stop();
  }
+});
+
+test("Navigation detachment drains children without poisoning the selected branch", async () => {
+ for (const action of ["agent", "result", "stop"]) {
+  const f = await messageFixture();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  f.run().reserveAgent()!.attach(() => held);
+  f.run().admitTool("ordinary", undefined, "read");
+  const prior = structuredClone(f.entries().slice(0, f.entries().findIndex(e => e.data?.messageDelta?.length)));
+  f.branch(structuredClone(prior));
+  let stopped: Promise<void> | undefined;
+  if (action === "agent") f.run().observeAgent(f.message.to, { status: "idle" });
+  else if (action === "result") f.run().result("ordinary", false);
+  else stopped = f.run().stop();
+  assert.deepEqual(f.entries(), prior, action);
+  assert.equal(f.run().admitTool("during-drain"), false, action);
+  const restoration = f.emit("session_tree");
+  await Promise.resolve();
+  // Refused starts must not steal the restoration's transition ticket.
+  const beginning = f.run().begin(DEFAULT_BUDGET).then((value: unknown) => value === false ? "refused" : "began", () => "refused");
+  const resuming = f.run().resume(f.run().snapshot()!, DEFAULT_BUDGET);
+  const ordinary = f.run().release();
+  assert.equal(f.run().admitTool("still-draining"), false);
+  release(); const [, , , began, resumed] = await Promise.all([restoration, stopped, ordinary, beginning, resuming]);
+  assert.equal(began, "refused"); assert.equal(resumed, false);
+  assert.deepEqual(f.entries(), prior, action);
+  assert.equal(f.run().active, false);
+  assert.equal(f.run().admitTool("new-ordinary"), true, action);
+  assert.notEqual(f.run().snapshot()?.reason, "recording", action);
+ }
+});
+
+test("Navigation rejects late old-scope results after restoring the same run UUID", async () => {
+ const f = await messageFixture();
+ assert.equal(f.run().admitTool("old-lead", undefined, "read"), true);
+ const prior = structuredClone(f.entries());
+ const relay = (request: any) => f.a.relay({ type: "extension_ui_request", method: "input", title: TEAM_RPC, id: "rpc", placeholder: JSON.stringify(request) });
+ const admitted = await relay({ op: "tool", id: "old-tool", name: "read" });
+ assert.ok(admitted && "value" in admitted && typeof admitted.value === "string");
+ assert.equal(JSON.parse(admitted.value).ok, true);
+ f.branch(structuredClone(prior));
+ f.run().observeAgent(f.message.to, { status: "idle" });
+ await f.emit("session_tree");
+ const state = f.run().snapshot();
+ assert.equal(state?.id, f.message.runId);
+ await relay({ op: "result", id: "old-tool", error: true, steps: [{ content: "late", status: "completed" }] });
+ await relay({ op: "ended", sealed: true, maySettle: true, status: "failed" });
+ f.run().result("old-lead", true);
+ assert.deepEqual(f.run().snapshot(), state);
+ assert.deepEqual(f.entries(), prior);
+ assert.equal(f.run().admitTool("ordinary-after-old-result"), true);
+});
+
+test("Navigation cannot clear a genuine journal write failure", async () => {
+ const f = await messageFixture(), prior = structuredClone(f.entries());
+ f.failAppend(true);
+ f.run().observeAgent(f.message.to, { status: "idle" });
+ assert.equal(f.run().snapshot()?.reason, "recording");
+ f.failAppend(false); f.branch(structuredClone(prior));
+ await f.emit("session_tree");
+ await f.emit("before_agent_start", { messageType: "user", prompt: "ordinary" });
+ assert.equal(f.run().admitTool("must-remain-blocked"), false);
+ await assert.rejects(f.run().begin(DEFAULT_BUDGET));
+ assert.deepEqual(f.entries(), prior);
+});
+
+test("Navigation retains a rejected child shutdown and never appends into the target", async () => {
+ const f = await messageFixture();
+ f.run().reserveAgent()!.attach(async () => { throw new Error("child shutdown not confirmed"); });
+ const prior = structuredClone(f.entries().slice(0, f.entries().findIndex(e => e.data?.messageDelta?.length)));
+ f.branch(structuredClone(prior));
+ f.run().observeAgent(f.message.to, { status: "idle" });
+ await f.emit("session_tree");
+ await f.run().release();
+ assert.equal(f.run().admitTool("must-remain-blocked"), false);
+ await assert.rejects(f.run().begin(DEFAULT_BUDGET));
+ assert.deepEqual(f.entries(), prior);
+});
+
+test("Navigation revalidates the selected leaf after a deferred drain", async () => {
+ const f = await messageFixture();
+ let release!: () => void;
+ const held = new Promise<void>(resolve => { release = resolve; });
+ f.run().reserveAgent()!.attach(() => held);
+ const generation = f.run().generation;
+ const b = await saved(), c = { ...await saved(), requestId: "request-c" };
+ f.branch(branchOf(b));
+ const first = f.emit("session_tree"); await Promise.resolve();
+ const target = branchOf(c).map(e => ({ ...e, id: e.id === "request-b" ? "request-c" : "saved-c" }));
+ f.branch(structuredClone(target));
+ release(); await first;
+ assert.equal(f.run().generation, generation, "obsolete restore cannot advance incarnation");
+ assert.equal(f.run().admitTool("between-hooks"), false);
+ assert.deepEqual(f.entries(), target);
+ await f.emit("session_tree");
+ assert.equal(f.run().snapshot()?.id, c.id);
+ assert.equal(f.run().admitTool("after-current-hook"), true);
+ assert.deepEqual(f.entries(), target);
+});
+
+test("Navigation refuses terminal reconciliation and cancellation if their publication detaches", async () => {
+ for (const operation of ["task", "message"]) {
+  const f = operation === "message" ? await messageFixture() : fixture();
+  if (operation === "task") { await f.start(); taskCall(f, { action: "create", title: "Inspect workspace" }); taskCall(f, { action: "claim", id: "t1" }); }
+  await f.run().stop();
+  const source = f.run().snapshot()!, target = structuredClone(f.entries().slice(0, -1));
+  f.branch(structuredClone(target));
+  if (operation === "task") {
+   assert.equal(await f.run().reconcileTask(source, "t1", "accept", () => true), false);
+   assert.deepEqual(f.run().snapshot()!.taskBoard, source.taskBoard);
+  } else {
+   assert.equal(await f.run().cancelSavedMessage(source, source.messageLedger!.messages[0].id, () => true), false);
+   assert.deepEqual(f.run().snapshot()!.messageLedger, source.messageLedger);
+  }
+  assert.deepEqual(f.entries(), target);
+  await f.emit("session_tree");
+  assert.equal(f.run().admitTool("ordinary-after-refusal"), true);
+ }
+});
+
+test("Navigation refuses a new run when closing the previous run detects detachment", async () => {
+ const f = await messageFixture(), target = structuredClone(f.entries().slice(0, -1));
+ f.branch(structuredClone(target));
+ assert.equal(await f.run().begin(DEFAULT_BUDGET), false);
+ assert.equal(f.run().active, false);
+ assert.deepEqual(f.entries(), target);
+ await f.emit("session_tree");
+ assert.equal(f.run().admitTool("ordinary-after-restoration"), true);
+});
+
+test("Navigation stale lead continuation cannot steal a tree restoration ticket", async () => {
+ const f = await messageFixture();
+ let release!: () => void;
+ const held = new Promise<void>(resolve => { release = resolve; });
+ f.run().reserveAgent()!.attach(() => held);
+ const stopping = f.run().stop();
+ await f.command("resume"); assert.equal(f.sent.length, 1);
+ const continuation = f.consume(f.sent[0]); await Promise.resolve();
+ const aborts = f.aborts(), generation = f.run().generation, b = await saved(), target = branchOf(b);
+ f.branch(structuredClone(target));
+ const restoring = f.emit("session_tree"); await Promise.resolve();
+ release(); await Promise.all([stopping, continuation, restoring]);
+ assert.equal(f.run().generation, generation + 1);
+ assert.equal(f.run().snapshot()?.id, b.id);
+ assert.equal(f.run().admitTool("ordinary-after-stale-resume"), true);
+ assert.equal(f.aborts(), aborts, "stale continuation cannot abort the selected session");
+ assert.deepEqual(f.entries(), target);
+});
+
+test("Navigation evicted fresh start cannot reintroduce team tools or a playbook", async () => {
+ const f = await messageFixture();
+ let release!: () => void;
+ const held = new Promise<void>(resolve => { release = resolve; });
+ f.run().reserveAgent()!.attach(() => held);
+ await f.emit("input", { source: "interactive", text: "ultracode: second goal" });
+ const starting = f.emit("before_agent_start", { messageType: "user", prompt: "ultracode: second goal" });
+ await Promise.resolve();
+ const b = await saved(), target = branchOf(b); f.branch(structuredClone(target));
+ const restoring = f.emit("session_tree"); await Promise.resolve();
+ release(); const [result] = await Promise.all([starting, restoring]);
+ assert.equal(result?.message, undefined);
+ assert.equal(f.active().some(t => ["team_tasks", "team_context", "team_messages"].includes(t)), false);
+ assert.equal(f.run().snapshot()?.id, b.id);
+ assert.equal(f.run().admitTool("ordinary-after-evicted-start"), true);
+ assert.deepEqual(f.entries(), target);
+});
+
+test("Navigation terminal fresh start revalidates selection before its first publication", async () => {
+ const f = await messageFixture();
+ let release!: () => void;
+ const held = new Promise<void>(resolve => { release = resolve; });
+ f.run().reserveAgent()!.attach(() => held);
+ const stopping = f.run().stop();
+ await f.emit("input", { source: "interactive", text: "ultracode: second goal" });
+ const starting = f.emit("before_agent_start", { messageType: "user", prompt: "ultracode: second goal" });
+ await Promise.resolve();
+ const b = await saved(), target = branchOf(b); f.branch(structuredClone(target));
+ release(); await Promise.all([stopping, starting]);
+ assert.deepEqual(f.entries(), target);
+ assert.equal(f.run().active, false);
+ await f.emit("session_tree");
+ assert.equal(f.run().snapshot()?.id, b.id);
+ assert.equal(f.run().admitTool("ordinary-after-fresh-refusal"), true);
+});
+
+test("Navigation detached commands do not show old message bodies or edit the selected branch", async () => {
+ const f = await messageFixture();
+ const target = structuredClone(f.entries().slice(0, f.entries().findIndex(e => e.data?.messageDelta?.length)));
+ f.branch(structuredClone(target));
+ f.run().observeAgent(f.message.to, { status: "idle" });
+ await f.command(`messages show ${f.message.id}`);
+ assert.equal(f.notices.some(n => n.includes("saved finding")), false);
+ await f.command("budget tools=3 agents=0 minutes=1");
+ assert.deepEqual(f.entries(), target);
+ await f.emit("session_tree");
+ assert.equal(f.run().admitTool("ordinary-after-read-refusal"), true);
+});
+
+test("Navigation accepts old-scope settlement during drain and retains an unsealed subtree failure", async () => {
+ for (const sealed of [false, true]) {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const f = await messageFixture(() => held);
+  const relay = async (request: any) => {
+   const response = await f.a.relay({ type: "extension_ui_request", method: "input", title: TEAM_RPC, id: "rpc", placeholder: JSON.stringify(request) });
+   assert.ok(response && "value" in response && typeof response.value === "string");
+   return JSON.parse(response.value);
+  };
+  const nested = await relay({ op: "reserve", name: "nested", task: "inspect" });
+  assert.equal(nested.ok, true);
+  assert.equal((await relay({ op: "forward", id: nested.id, request: { op: "attach", name: "nested" } })).ok, true);
+  const target = structuredClone(f.entries().slice(0, f.entries().findIndex(e => e.data?.messageDelta?.length)));
+  f.branch(structuredClone(target));
+  f.run().observeAgent(f.message.to, { status: "idle" });
+  const restoration = f.emit("session_tree"); await Promise.resolve();
+  assert.equal((await relay({ op: "ended", status: "stopped", sealed, maySettle: false })).ok, true);
+  release(); await restoration;
+  assert.equal(f.run().admitTool("ordinary-after-settlement"), sealed);
+  assert.equal((await relay({ op: "ended", status: "failed", sealed: false, maySettle: true })).ok, false);
+  assert.deepEqual(f.entries(), target);
+ }
+});
+
+test("Navigation successful lead resume still owns its published branch before injecting tools", async () => {
+ const f = await messageFixture(); await f.run().stop(); await f.emit("session_tree");
+ const source = structuredClone(f.entries()), aborts = f.aborts();
+ await f.command("resume"); assert.equal(f.sent.length, 1);
+ const resume = f.run().resume.bind(f.run());
+ f.run().resume = async (...args) => { const accepted = await resume(...args); assert.equal(accepted, true); f.branch(structuredClone(source)); return accepted; };
+ assert.equal((await f.consume(f.sent[0]))?.message, undefined);
+ assert.equal(f.active().some(t => ["team_tasks", "team_context", "team_messages"].includes(t)), false);
+ assert.deepEqual((await f.emit("context", { messages: [] })).messages, []);
+ assert.equal(f.aborts(), aborts); assert.deepEqual(f.entries(), source);
+ await f.emit("session_tree"); assert.equal(f.run().active, false);
+});
+
+test("Navigation new generic tools and reservations wait for the selected branch restoration", async () => {
+ const f = await messageFixture(); await f.run().stop(); await f.emit("session_tree");
+ assert.equal(f.run().admitTool("ordinary-before-move"), true);
+ const target = branchOf(await saved()); f.branch(structuredClone(target));
+ assert.equal((await f.emit("tool_call", { toolCallId: "stale-read", toolName: "read" }))?.block, true);
+ assert.equal(await reserveTeamAgent(f.ctx.sessionManager, "stale-worker", "must not start"), undefined);
+ assert.deepEqual(f.entries(), target);
+ await f.emit("session_tree");
+ assert.equal(f.run().admitTool("ordinary-after-current-hook"), true);
+ assert.ok(await reserveTeamAgent(f.ctx.sessionManager, "current-worker", "allowed after restore"));
+});
+
+test("Navigation fresh start cannot accept a historical same-run journal suffix", async () => {
+ const f = await messageFixture(); await f.run().stop();
+ const prefix = structuredClone(f.entries());
+ assert.equal(await f.run().cancelSavedMessage(f.run().snapshot()!, f.message.id, () => true), true);
+ const later = structuredClone(f.entries()); assert.ok(later.length > prefix.length);
+ f.branch(structuredClone(prefix)); await f.emit("session_tree");
+ await f.emit("input", { source: "interactive", text: "ultracode: second goal" });
+ const beginning = f.emit("before_agent_start", { messageType: "user", prompt: "ultracode: second goal" });
+ f.branch(structuredClone(later)); await beginning;
+ assert.deepEqual(f.entries(), later); assert.equal(f.run().active, false);
+ await f.emit("session_tree"); assert.equal(f.run().admitTool("ordinary-after-historical-suffix"), true);
+});
+
+test("Navigation clears the prior widget before drain and after obsolete restoration", async () => {
+ for (const trigger of ["restore", "observer"]) {
+  const f = await messageFixture(); assert.ok(f.widgets.at(-1));
+  let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
+  f.run().reserveAgent()!.attach(() => held);
+  const target = branchOf(await saved()); f.branch(structuredClone(target));
+  if (trigger === "observer") { f.run().observeAgent(f.message.to, { status: "idle" }); assert.equal(f.widgets.at(-1), undefined); }
+  const restoring = f.emit("session_tree"); await Promise.resolve();
+  assert.equal(f.widgets.at(-1), undefined);
+  f.branch([]); release(); await restoring;
+  assert.equal(f.widgets.at(-1), undefined);
+  await f.emit("session_tree"); assert.equal(f.run().admitTool("ordinary-after-widget-cleanup"), true);
+ }
+});
+
+test("Navigation display failures cannot turn detachment into a journal failure", async () => {
+ const f = await messageFixture(), target = branchOf(await saved());
+ f.ctx.ui.setWidget = () => { throw new Error("synthetic display failure"); };
+ f.branch(structuredClone(target)); f.run().observeAgent(f.message.to, { status: "idle" });
+ f.ctx.ui.setWidget = () => {};
+ await f.emit("session_tree");
+ assert.equal(f.run().admitTool("ordinary-after-display-failure"), true);
+ assert.deepEqual(f.entries(), target);
+});
+
+
+test("Navigation concurrent input is refused before persistence even when presentation fails", async () => {
+ for (const brokenUI of [false, true]) {
+  const f = await messageFixture(); let release!: () => void;
+  f.run().reserveAgent()!.attach(() => new Promise<void>(resolve => { release = resolve; }));
+  const b = await saved(); f.branch(branchOf(b)); const restoring = f.emit("session_tree");
+  await new Promise(resolve => setImmediate(resolve));
+  const notify = f.ctx.ui.notify; if (brokenUI) f.ctx.ui.notify = () => { throw Error("display unavailable"); };
+  try { assert.equal((await f.emit("input", { source: "rpc", text: "ultracode: do not arm a future turn" })).action, "handled"); }
+  finally { f.ctx.ui.notify = notify; release(); await restoring; }
+  assert.equal((await f.emit("input", { source: "rpc", text: "ordinary request" })).action, "continue");
+  const result = await f.emit("before_agent_start", { messageType: "user", prompt: "ordinary request" });
+  assert.equal(result?.message, undefined); assert.equal(f.run().active, false);
+  assert.equal(f.run().admitTool("ordinary-after-input-refusal"), true); await f.run().stop();
+ }
+});
+
+test("Navigation concurrent custom turns wait for the full selected-branch restoration", async () => {
+ const f = await messageFixture(); let release!: () => void;
+ f.run().reserveAgent()!.attach(() => new Promise<void>(resolve => { release = resolve; }));
+ const b = await saved(), target = branchOf(b); f.branch(target);
+ const restoring = f.emit("session_tree"); await new Promise(resolve => setImmediate(resolve));
+ let appended = false;
+ const prompt = f.emit("before_agent_start", { messageType: "custom", message: { customType: "concurrent-fixture", content: "unrelated custom turn" } }).then(() => {
+  appended = true; f.branch([...f.entries(), { id: "concurrent-entry", type: "custom_message", customType: "concurrent-fixture", content: "unrelated custom turn" }]);
+ });
+ try { await new Promise(resolve => setImmediate(resolve)); assert.equal(appended, false, "initial messages must wait until the tree hook is complete"); }
+ finally { release(); await Promise.all([restoring, prompt]); }
+ assert.equal(f.run().snapshot()?.id, b.id); assert.equal(f.run().branchDetached, false);
+ assert.equal(f.run().admitTool("ordinary-after-concurrent-turn"), true);
+ assert.equal(f.entries().filter(e => e.customType === "sepia-ultracode-run-v1").length, 1);
+ await f.run().stop();
 });

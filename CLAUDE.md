@@ -4244,7 +4244,23 @@ The budgeted team_messages tool gives participants their own sent/received view;
 recipient bodies become readable only after receipt. The coordinator and sender can
 inspect previews without creating a receipt. CLI/GUI inspection, confirmed cancellation
 and confirmed resend share the same journal operations. See docs/ultracode-messages.md
-for commands and limits. Branch-navigation races can currently latch the recording
-guard until reload; UDM-NAV must distinguish detachment without clearing genuine
-recording or shutdown failures. This lot is qualified locally on its feature branch, not installed. The full wave
+for commands and limits. Its branch-navigation availability limitation is addressed by
+the separate UDM-NAV lot below, without clearing genuine recording or shutdown failures. This lot is qualified locally on its feature branch, not installed. The full wave
 and focused final corrections are distinguished in docs/hardening-evidence.md.
+
+## UDM-NAV — 11 December 2026
+
+Conversation-tree detachment drains the outgoing attempt without poisoning the journal
+guard. Only the exact winning selection restores admission; late same-UUID callbacks,
+stale starts/resumes, results and permissions cannot transfer to the new branch.
+Real journal/shutdown failures remain latched. Text input during restoration is refused
+before persistence with a warning; internal custom turns wait for the full tree hook
+before aborting. Restoration starts and replays nothing. R1 remains inactive.
+
+Types, 128 Ultracode units, 10 language tests, eight focused immutable navigation
+scenarios and four complete E2E files (75 passes, one launcher-inapplicable skip) pass.
+All 105 affected mutations are killed; 6,284 non-R1 anchors are unique. Sol reviewed the
+product, corrections and evidence; the proof collector passes 22 calibration cases.
+See docs/ultracode-navigation.md and docs/hardening-evidence.md for exact boundaries.
+This lot is qualified on its feature branch, not integrated or installed. The complete
+standalone wave gate remains due at coordinated integration. No main movement or push.

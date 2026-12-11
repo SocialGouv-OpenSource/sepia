@@ -4,7 +4,7 @@ import { UltracodeRun, DEFAULT_BUDGET, parseBudget, restoredRun, type RunSnapsho
 function fixture() {
 	let time = 0, aborted = 0;
 	const snapshots: RunSnapshot[] = [];
-	const run = new UltracodeRun(s => snapshots.push(s), () => { aborted++; }, () => time);
+	const run = new UltracodeRun(s => { snapshots.push(s); }, () => { aborted++; }, () => time);
 	return { run, snapshots, advance: (ms: number) => { time += ms; }, aborted: () => aborted };
 }
 test("Ultracode budgets admit exact limits including nested tools and retain uncertain effects", async () => {

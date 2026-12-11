@@ -5,6 +5,7 @@ import { changeTask, validTaskTransition, interruptTasks, reconcileTask, restore
 import { printable } from "./visible.ts";
 import { validRecoveryFields, validRecoverySource, recoveryFields, validRecoveryTransition, validCheckpoint, validContextAction, validContextReply, type ContextAction, type ContextReply, type RecoveryFields, type AgentCheckpoint } from "./ultracode-recovery.ts";
 
+type Publication = void | "detached";
 export interface RunBudget { tools: number; agents: number; minutes: number }
 export const DEFAULT_BUDGET: Readonly<RunBudget> = Object.freeze({ tools: 256, agents: 16, minutes: 30 });
 export type RunStatus = "running" | "waiting" | "completed" | "failed" | "stopped" | "budget" | "interrupted";
@@ -181,6 +182,8 @@ export class UltracodeRun {
  private contextCalls = new Set<string>();
  private messageCalls = new Map<string, string>();
  private messageResults = new Set<string>();
+ private admissionAuthority: () => boolean = () => true;
+ setAdmissionAuthority(check: () => boolean): void { this.admissionAuthority = check; }
  private messageAuthority: () => boolean = () => true;
  setMessageAuthority(check: () => boolean): void { this.messageAuthority = check; }
  messageScopeCurrent(): boolean { return this.active && this.messageAuthorized(); }
@@ -193,37 +196,55 @@ export class UltracodeRun {
  private completionOwner?: symbol;
 	get generation(): number { return this.incarnation; }
 	private observerFailed = false;
+	private detached = false;
+	get branchDetached(): boolean { return this.detached; }
 	private shutdownFailed = false;
-	private changed: (snapshot: RunSnapshot) => void;
+	private changed: (snapshot: RunSnapshot) => Publication;
 	private abort: () => void;
 	private now: () => number;
 	private quiescent: () => boolean;
-	constructor(changed: (snapshot: RunSnapshot) => void, abort: () => void, now = () => performance.now(), quiescent = () => false) { this.changed = changed; this.abort = abort; this.now = now; this.quiescent = quiescent; }
+	constructor(changed: (snapshot: RunSnapshot) => Publication, abort: () => void, now = () => performance.now(), quiescent = () => false) { this.changed = changed; this.abort = abort; this.now = now; this.quiescent = quiescent; }
 	snapshot(): RunSnapshot | undefined {
 		if (!this.state) return;
 		return structuredClone({ ...this.state, ...(this.active ? { elapsedMs: Math.max(0, Math.floor(this.now() - this.start)) } : {}) });
 	}
 	get active(): boolean { return this.state?.status === "running" || this.state?.status === "waiting"; }
-	private publish(): void {
+	private publish(): boolean {
 		const value = this.snapshot();
-		if (!value || this.observerFailed) return;
-		try { this.changed(value); }
-		catch { this.observerFailed = true; if (!this.active && this.state) { this.state.status = "interrupted"; this.state.reason = "recording"; } void this.stop("interrupted", "recording"); }
+		if (!value || this.observerFailed || this.detached) return false;
+		try {
+			if (this.changed(value) === "detached") {
+				this.detached = true; this.guarded = true;
+				// Drain without invalidating the restoration that may already own the transition.
+				void this.close("interrupted"); return false;
+			}
+			return true;
+		} catch {
+			this.observerFailed = true;
+			if (!this.active && this.state) { this.state.status = "interrupted"; this.state.reason = "recording"; }
+			void this.stop("interrupted", "recording"); return false;
+		}
 	}
-	async restore(value?: RunSnapshot): Promise<void> {
+	async restore(value?: RunSnapshot, authorize = () => true): Promise<boolean> {
 		const ticket = ++this.transition;
+		this.detached = true; this.guarded = true;
 		await this.close("interrupted");
-		if (ticket !== this.transition) return;
+		if (ticket !== this.transition) return false;
+		try { if (!authorize()) return false; } catch { return false; }
 		this.incarnation++;
 		this.state = value ? restoredRun(value) : undefined;
+		this.detached = false;
 		this.guarded = this.observerFailed || this.shutdownFailed;
 		this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear(); this.messageCalls.clear(); this.messageResults.clear(); this.mailboxes.clear();
 		this.publish();
+		return !this.detached;
 	}
-	async begin(budget: RunBudget): Promise<void> {
+	async begin(budget: RunBudget, authorize = () => true): Promise<boolean> {
+		if (this.detached) return false;
 		const ticket = ++this.transition;
 		await this.close("interrupted");
-		if (ticket !== this.transition) return;
+		if (ticket !== this.transition || this.detached) return false;
+		try { if (!authorize()) return false; } catch { return false; }
 		if (this.observerFailed || this.shutdownFailed) throw new Error("Ultracode tracking or shutdown failed; inspect the session before restarting");
 		if (!validBudget(budget)) throw new Error("Invalid Ultracode budget");
 		this.incarnation++;
@@ -231,7 +252,7 @@ export class UltracodeRun {
 		this.state = { version: 1, id: randomUUID(), status: "running", startedAt: Date.now(), elapsedMs: 0, budget: { ...budget }, tools: 0, agents: 0, failedTools: 0, pendingTools: 0, activeAgents: 0, reason: "", steps: [], team: [], taskBoard: { revision: 0, tasks: [] }, messageLedger: { revision: 0, messages: [] } };
 		const owner = this.state;
 		this.timer = setTimeout(() => { if (this.state === owner) void this.stop("budget", "time"); }, budget.minutes * 60_000); this.timer.unref();
-		this.publish();
+		return this.publish() && this.active;
 	}
 	/** Bind only after the runtime persisted the originating user request. */
 	anchorRequest(id: string): void {
@@ -239,9 +260,10 @@ export class UltracodeRun {
 	}
 	/** The operator approved this exact terminal observation, on this branch. */
 	async resume(source: RunSnapshot, budget: RunBudget, authorize = () => true): Promise<boolean> {
+		if (this.detached) return false;
 		const ticket = ++this.transition;
 		await this.stopping;
-		if (ticket !== this.transition || this.observerFailed || this.shutdownFailed || this.active) return false;
+		if (ticket !== this.transition || this.detached || this.observerFailed || this.shutdownFailed || this.active) return false;
 		try { if (!authorize()) return false; } catch { return false; }
 		const saved = restoredRun(source);
 		if (!saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
@@ -255,9 +277,16 @@ export class UltracodeRun {
 		return this.active && !this.observerFailed;
 	}
 	/** A fresh ordinary user request leaves the previous observation visible, without its gate. */
-	async release(): Promise<void> { const ticket = ++this.transition; await this.close("interrupted"); if (ticket === this.transition && !this.observerFailed && !this.shutdownFailed) this.guarded = false; }
+	async release(authorize = () => true): Promise<boolean> {
+		if (this.detached) return false;
+		const ticket = ++this.transition; await this.close("interrupted");
+		if (ticket !== this.transition || this.detached || this.observerFailed || this.shutdownFailed) return false;
+		try { if (!authorize()) return false; } catch { return false; }
+		this.guarded = false; return true;
+	}
 	private available(): boolean {
-		if (this.observerFailed || this.shutdownFailed) return false;
+  try { if (!this.admissionAuthority()) return false; } catch { return false; }
+		if (this.detached || this.observerFailed || this.shutdownFailed) return false;
 		if (!this.guarded) return true;
 		if (!this.active) return false;
 		if (this.now() - this.start >= this.state!.budget.minutes * 60_000) { void this.stop("budget", "time"); return false; }
@@ -317,21 +346,21 @@ export class UltracodeRun {
 		const before = structuredClone(board);
 		const reply = changeTask(board, actor, action);
 		if (!reply) return;
-		if (action.action !== "list") this.publish();
-		if (this.observerFailed) { this.state!.taskBoard = before; interruptTasks(before); }
-		return this.active && !this.observerFailed ? { ...reply, runId: this.state!.id } : undefined;
+		const published = action.action === "list" || this.publish();
+		if (!published) { this.state!.taskBoard = before; interruptTasks(before); }
+		return this.active && published ? { ...reply, runId: this.state!.id } : undefined;
 	}
 	async reconcileTask(source: RunSnapshot, id: string, action: "retry" | "accept", authorize = () => true): Promise<boolean> {
 		const ticket = this.transition;
 		await this.stopping;
 		if (ticket !== this.transition) return false;
 		try { if (!authorize()) return false; } catch { return false; }
-		if (this.active || this.observerFailed || this.shutdownFailed || !this.state?.taskBoard || ["recording", "shutdown"].includes(this.state.reason) || JSON.stringify(this.snapshot()) !== JSON.stringify(source)) return false;
+		if (this.detached || this.active || this.observerFailed || this.shutdownFailed || !this.state?.taskBoard || ["recording", "shutdown"].includes(this.state.reason) || JSON.stringify(this.snapshot()) !== JSON.stringify(source)) return false;
 		const before = structuredClone(this.state.taskBoard);
 		if (!reconcileTask(this.state.taskBoard, id, action)) return false;
-		this.publish();
-		if (this.observerFailed) this.state.taskBoard = before;
-		return !this.observerFailed;
+		const published = this.publish();
+		if (!published) this.state.taskBoard = before;
+		return published;
 	}
  /** Append-only metadata pages are observations, not a frozen multi-page snapshot. */
  contexts(actor: string, action: ContextAction, callId: string): ContextReply | undefined {
@@ -353,12 +382,12 @@ export class UltracodeRun {
   const before = structuredClone(member);
   member.checkpoint = { ...checkpoint }; member.status = terminal ? checkpoint.outcome : "idle";
   if (terminal) interruptTasks(this.state?.taskBoard, id);
-  this.publish();
-  if (this.observerFailed) {
+  const published = this.publish();
+  if (!published) {
    const current = this.state?.team?.find(m => m.id === id);
    if (current) { current.status = "interrupted"; delete current.checkpoint; if (before.checkpoint) current.checkpoint = before.checkpoint; }
   }
-  return !this.observerFailed && this.active;
+  return published && this.active;
  }
  /** Bind only the parent-attached live identity; leases never enter persistent observations. */
  bindMailbox(id: string, name: string, grantLease: string): boolean {
@@ -383,22 +412,22 @@ export class UltracodeRun {
   const ledger = this.state!.messageLedger ??= { revision: 0, messages: [] }, before = structuredClone(ledger);
   const added = enqueueMessages(ledger, this.state!.id, { id: actor, name: from.name }, recipients, body, retryOf);
   if (!added) return;
-  this.publish(); if (this.observerFailed) this.state!.messageLedger = before;
-  return this.active && !this.observerFailed ? added : undefined;
+  const published = this.publish(); if (!published) this.state!.messageLedger = before;
+  return this.active && published ? added : undefined;
  }
  offerMessage(actor: string, ref: MessageRef): DurableMessage | undefined {
   if (!this.active || !this.available() || !this.messageActor(actor) || !this.state!.messageLedger) return;
   const before = structuredClone(this.state!.messageLedger), offered = offerMessage(this.state!.messageLedger, this.state!.id, actor, ref);
   if (!offered) return;
-  this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); }
-  return this.active && !this.observerFailed ? offered : undefined;
+  const published = this.publish(); if (!published) { this.state!.messageLedger = before; interruptMessages(before); }
+  return this.active && published ? offered : undefined;
  }
  acknowledgeMessage(actor: string, ref: MessageRef): boolean {
   if (!this.active || !this.available() || !this.messageActor(actor) || !this.state!.messageLedger) return false;
   const before = structuredClone(this.state!.messageLedger);
   if (!acknowledgeMessage(this.state!.messageLedger, this.state!.id, actor, ref)) return false;
-  this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); }
-  const accepted = this.active && !this.observerFailed;
+  const published = this.publish(); if (!published) { this.state!.messageLedger = before; interruptMessages(before); }
+  const accepted = this.active && published;
   this.settleAfterExit(); return accepted;
  }
  messageCurrent(actor: string, ref: MessageRef): boolean {
@@ -408,7 +437,7 @@ export class UltracodeRun {
  messages(actor: string, callId: string, action: { id?: string; offset?: number; cancel?: boolean }): { runId: string; total: number; next?: number; messages: Partial<DurableMessage>[] } | undefined {
   if (!validMessageAction(action) || !this.messageAdmission(actor, callId, "team_messages")) return;
   const ledger = this.state!.messageLedger ?? { revision: 0, messages: [] };
-  if (action.cancel) { const before = structuredClone(ledger); if (!action.id || !cancelMessage(ledger, actor, action.id)) return; this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); return; } }
+  if (action.cancel) { const before = structuredClone(ledger); if (!action.id || !cancelMessage(ledger, actor, action.id)) return; if (!this.publish()) { this.state!.messageLedger = before; interruptMessages(before); return; } }
   const offset = action.offset ?? 0, all = ledger.messages.filter(m => actor === "lead" || m.from === actor || m.to === actor);
   if (offset > all.length || action.id && !all.some(m => m.id === action.id)) return;
   return { runId: this.state!.id, total: all.length, ...(!action.id && offset + 8 < all.length ? { next: offset + 8 } : {}),
@@ -416,12 +445,12 @@ export class UltracodeRun {
  }
  async cancelSavedMessage(source: RunSnapshot, id: string, authorize: () => boolean): Promise<boolean> {
   const ticket = this.transition; await this.stopping;
-  if (ticket !== this.transition || !authorize() || this.observerFailed || this.shutdownFailed
+  if (ticket !== this.transition || this.detached || !authorize() || this.observerFailed || this.shutdownFailed
    || JSON.stringify(source) !== JSON.stringify({ ...this.snapshot(), elapsedMs: source.elapsedMs }) || !this.state?.messageLedger) return false;
   const before = structuredClone(this.state.messageLedger);
   if (!cancelMessage(this.state.messageLedger, "lead", id)) return false;
-  this.publish(); if (this.observerFailed) this.state.messageLedger = before;
-  this.settleAfterExit(); return !this.observerFailed;
+  const published = this.publish(); if (!published) this.state.messageLedger = before;
+  this.settleAfterExit(); return published;
  }
 	settleAfterExit(): void {
 		if (!this.completionOwner && !this.pendingDelivery() && this.state?.status === "waiting" && this.state.activeAgents === 0 && this.calls.size === 0 && this.quiescent()) void this.stop("completed");

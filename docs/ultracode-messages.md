@@ -52,9 +52,11 @@ closing with current unacknowledged messages reports an interrupted observation.
 Historical unknown outcomes remain visible across explicit continuation. This is a
 trusted-harness delivery protocol, not a new kernel isolation boundary or R1 replay.
 
-Known availability limitation: if a branch navigation races an agent observation before
-the tree-change hook runs, the recording guard can latch the extension closed. Ordinary
-tools then remain blocked until the extension is reloaded. No message is delivered on
-the detached branch. Inspect the saved journal after reload; this is not an automatic
-retry or permission transfer. Distinguishing branch detachment from a real recording
-failure remains a follow-up.
+UDM-NAV distinguishes branch detachment from a real recording failure. Navigation
+closes and drains the outgoing attempt before the selected branch can regain ordinary
+tool admission. Late observations do not write into the target branch. Real recording
+or unconfirmed-shutdown failures remain blocking across navigation. Text prompts sent
+during restoration are refused before persistence, with a warning; the operator must
+resubmit explicitly afterward. Internal custom-message turns wait for the full selected
+branch hook before aborting. No delivery, old result or permission is replayed or
+transferred. See [navigation contract and qualification](ultracode-navigation.md).

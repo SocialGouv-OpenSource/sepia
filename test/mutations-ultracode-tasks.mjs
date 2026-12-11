@@ -102,7 +102,7 @@ export const mutations = [
   {
     "name": "Scheduler recording acknowledgement",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "this.active && !this.observerFailed ? { ...reply, runId: this.state!.id } : undefined",
+    "find": "this.active && published ? { ...reply, runId: this.state!.id } : undefined",
     "replace": "reply",
     "expect": "publication failure cannot acknowledge",
     "tests": [
@@ -112,7 +112,7 @@ export const mutations = [
   {
     "name": "Scheduler terminal reconciliation rollback",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "if (this.observerFailed) this.state.taskBoard = before;",
+    "find": "if (!published) this.state.taskBoard = before;",
     "replace": "",
     "expect": "publication failure cannot acknowledge",
     "tests": [
@@ -212,8 +212,8 @@ export const mutations = [
   {
     "name": "Scheduler restored loadout",
     "file": "extensions/ultracode.ts",
-    "find": "releaseTaskTool(true);",
-    "replace": "releaseTaskTool();",
+    "find": "releaseTaskTool(true);\n\t\tpublishedRun = undefined;",
+    "replace": "releaseTaskTool();\n\t\tpublishedRun = undefined;",
     "expect": "removes restored task loadout",
     "tests": [
       "test/ultracode-extension.test.ts"

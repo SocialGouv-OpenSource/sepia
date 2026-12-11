@@ -4,7 +4,7 @@ import { TeamScope, reserveTeamAgent, installTeamClient, TEAM_RPC } from "../ext
 import { UltracodeRun, DEFAULT_BUDGET, setUltracodeRun, restoredRun, type RunSnapshot } from "../extensions/shared/ultracode-run.ts";
 async function fixture(tools = 3, agents = 3) {
  const saved: RunSnapshot[] = []; let aborted = 0;
- const run = new UltracodeRun(s => saved.push(s), () => { aborted++; });
+ const run = new UltracodeRun(s => { saved.push(s); }, () => { aborted++; });
  await run.begin({ ...DEFAULT_BUDGET, tools, agents }); run.anchorRequest("request");
  const session = {}; setUltracodeRun(session, run);
  const reserve = (name = "worker") => reserveTeamAgent(session, name, "Explore the shared task");

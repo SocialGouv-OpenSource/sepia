@@ -1730,6 +1730,15 @@ Completed steps remain visible, but their labels are observations, not proof of 
 Inspect unfinished tools and files before explicitly submitting a new request. Such a
 request starts a fresh budget; this increment has no automatic workflow continuation or R1 replay.
 
+When selecting another conversation branch, Ultracode drains the previous attempt's
+owned agents before admitting ordinary tools on the selected branch. A late observation
+from the branch left behind does not become a journal failure or write into the target.
+A real journal-write failure or an unconfirmed child shutdown still blocks new tools;
+changing branches does not clear it. Old agent results, messages and permission grants
+are not replayed or transferred by navigation. A text request submitted while the
+branch is still changing is refused with a warning and is not recorded as a user
+message. Submit it again explicitly once navigation has finished.
+
 `/ultracode status` also shows the durable delegation registry: stable attempt identity,
 parent, actual agent name, bounded task brief, lifecycle status and tool totals. Up to eight
 observed todo steps per agent are retained, with 160-character excerpts; the coordinator

@@ -133,3 +133,21 @@ test("Durable root relay withholds a reply when its branch changes during the fi
   const receiving=ask(child,{op:"offer",ref});await waiting;if(broken==="branch")f.run.setMessageAuthority(()=>false);release();assert.deepEqual(await receiving,{ok:false});await f.run.stop();
  }
 });
+
+
+test("Durable message authorization is rechecked after admitted reads", async () => {
+ const f = await fixture();
+ try {
+  assert.equal(f.run.admitTool("send", undefined, "send_message"), true);
+  const delivery = await sendTeamMessage(f.session, "send", [{ name: "worker", grantLease: f.lease }], "private finding");
+  assert.ok(delivery); f.run.result("send", false);
+  const id = delivery.deliveries[0].id;
+  assert.equal(f.run.admitTool("read", undefined, "team_messages"), true);
+  f.run.setMessageAuthority(() => false);
+  assert.equal(f.run.messages("lead", "read", { id }), undefined);
+  f.run.setMessageAuthority(() => true);
+  assert.equal(f.run.messages("lead", "read", { id }), undefined, "refused admission is consumed");
+  assert.equal(f.run.admitTool("current-read", undefined, "team_messages"), true);
+  assert.equal(f.run.messages("lead", "current-read", { id })?.messages[0].body, "private finding");
+ } finally { await f.run.stop(); }
+});

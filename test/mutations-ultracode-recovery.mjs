@@ -142,7 +142,7 @@ export const mutations = [
   {
     "name": "Recovery checkpoint publication",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "return !this.observerFailed && this.active;",
+    "find": "return published && this.active;",
     "replace": "return this.active || this.observerFailed;",
     "expect": "lost persistence refuses acknowledgement",
     "tests": [

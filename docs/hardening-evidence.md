@@ -2298,3 +2298,62 @@ final proof indexes are retained under `/home/jo/.codex/sepia-recovery/` in
 `ultracode-messaging-resume2-evidence`. No live paid-provider test, installation,
 main advance or push is part of this lot. R1 remains inactive and excluded. The
 source worktree remains available for later integration; UDM-NAV is separate.
+
+## UDM-NAV — 11 December 2026
+
+Qualified from signed UDM `79eb317` in `codex/ultracode-navigation`, under the shared
+heavy lock after Claude's announced controls ended. One candidate, empty environment
+and synthetic HOME/tmp, read-only host/checkout projections, private PID/network
+namespaces and delegated cgroups: children use 4 GiB RAM, no swap, 2 CPUs and 512 tasks; the owner uses 512 MiB,
+2 CPUs and 128 tasks. Children explicitly run nice19. The 12 GiB disk ceiling and 20 GiB free floor
+are monitored, not a hard filesystem quota. Raw logs are capped at 16 MiB per control,
+compact evidence at 64 MiB. Exact missing Nix toolchain inputs were restored from signed
+cache.nixos.org substitutes, without building or changing versions/profiles; that
+network-only preparation is distinct from the subsequent network-isolated controls.
+
+Evidence is under
+`/home/jo/.codex/sepia-recovery/ultracode-navigation-evidence`:
+
+- `historical-red-v1`: nine named assertion-red witnesses against original/v1/v2
+  variants, calibrated to reject wrong errors, skips and unrelated failures.
+- `concurrent-unit-red-v1` and `concurrent-runtime-red-v1`: the two unit cases and
+  real immutable CLI reproduce a prompt advancing the leaf during pending shutdown,
+  leaving the selected branch detached. These expected failed receipts are retained.
+- `concurrent-types-units-v1`: types and 128/128 Ultracode units pass after the fix.
+- `runtime-build-v2`: types, 10/10 language tests and fresh normal/strict binaries,
+  controller and three runtime archives pass. Six exact digests are retained in
+  `final-runtime-hashes.txt`; product source hashes match the final census and checkout.
+- `runtime-navigation-v2`: the two CLI declarations and GUI transport declaration
+  pass, covering eight scenarios. The GUI concurrent case requires handled input,
+  warning and no persisted user prompt. Pinned Pi entries are unreachable.
+- `runtime-touched-suites-v1`: full Ultracode 25/25, GUI 25/26, subagents 24/24 and
+  strict-delegation 1/1 pass. The sole GUI skip requires a child without this package,
+  which the standalone launcher cannot start. No failed, canceled or todo test.
+- `unit-mutations-final-v2` and `runtime-mutations-final-v2`: 101 + 4 unique affected
+  mutations killed on the final product, including 22 NAV guards. Earlier two surviving
+  witnesses were strengthened and rechecked; their failed control remains recorded.
+- `final-anchor-census-v2`: 6,284 unique non-R1 anchors; 43 R1 mutations excluded.
+- `proof-calibration-v1`: 22 cases check owner/phase linkage, named positive TAP,
+  skipped/empty cases, exact artifact digests and required product hashes.
+
+Sol's source reviews and the root's executed proofs are distinguished. The reviews
+found the concurrency defect and two proof-aggregation gaps; the final product review
+reported no material high/critical issue. The aggregator binds each receipt to its
+owner and phase, verifies compressed-log digests, requires the named non-skipped
+navigation tests and positive complete suites, reconciles 105 unique kills, and binds
+six runtime digests to the successful build and exact before/after checks.
+`qualification-final.json` is the compact index, not a replacement for failed receipts.
+
+GUI navigation uses real ThreadChild pipes and public ordinary-prompt dispatch;
+fixture-only slash commands are injected below its filter. This is not a GUI navigation
+UI or HTTP endpoint acceptance. No paid-provider call or desktop visual check. Final
+explanatory documentation may differ from the build snapshot; product source hashes
+are exact across the final unit, build, runtime and mutation phases. The full standalone
+wave gate remains due at coordinated integration; neither this targeted qualification
+nor the previous UDM wave is claimed as that final integrated gate.
+
+After the signed commit, only explicit owner finish and acknowledged settled teardown
+authorize descriptor removal. `cleanup-final.json` records root/admission-lock removal,
+exact unit inactivity, shared launcher preservation and heavy-lock availability before
+Claude receives the release signal. The source worktree remains for later integration.
+No main movement, installation, push or R1 activation belongs to this lot.

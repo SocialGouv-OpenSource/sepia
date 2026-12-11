@@ -182,8 +182,8 @@ export const mutations = [
   {
     "name": "Durable unknown receipt on failed persistence",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "this.publish(); if (this.observerFailed) { this.state!.messageLedger = before; interruptMessages(before); }\n  const accepted",
-    "replace": "this.publish();\n  const accepted",
+    "find": "const published = this.publish(); if (!published) { this.state!.messageLedger = before; interruptMessages(before); }\n  const accepted",
+    "replace": "const published = this.publish();\n  const accepted",
     "expect": "failed receipt persistence",
     "tests": [
       "test/ultracode-messages.test.ts"
@@ -194,9 +194,9 @@ export const mutations = [
     "file": "extensions/shared/ultracode-run.ts",
     "find": "return this.messageAuthorized() && (actor === \"lead\"",
     "replace": "return true && (actor === \"lead\"",
-    "expect": "latest journal anchor",
+    "expect": "message authorization is rechecked after admitted reads",
     "tests": [
-      "test/ultracode-extension.test.ts"
+      "test/ultracode-messages.test.ts"
     ]
   },
   {
@@ -242,8 +242,8 @@ export const mutations = [
   {
     "name": "Durable observer branch continuity",
     "file": "extensions/ultracode.ts",
-    "find": "if (messageAnchor?.runId === snapshot.id && !latest?.sessionManager.getBranch().some(e => e.id === messageAnchor!.entry)) throw new Error(\"Ultracode branch changed before publication\");",
-    "replace": "if (false) throw new Error(\"Ultracode branch changed before publication\");",
+    "find": "if (selectedAnchor && !latest?.sessionManager.getBranch().some(e => e.id === selectedAnchor)) { hideRun(); return \"detached\"; }",
+    "replace": "if (false) { hideRun(); return \"detached\"; }",
     "expect": "unrelated observations cannot reanchor",
     "tests": [
       "test/ultracode-extension.test.ts"

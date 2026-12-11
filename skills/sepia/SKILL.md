@@ -181,6 +181,14 @@ work becomes interrupted and is never replayed. Inspect uncertain effects before
 new explicit request. R1 replay remains disabled. Successful completion closes idle
 helpers owned by the run; stop requests shutdown of its owned direct agents.
 
+Conversation-tree navigation drains the outgoing attempt before ordinary tools become
+available on the selected branch. Do not treat detachment alone as a journal error, and
+do not transfer old results, messages or grants. A real journal failure or unconfirmed
+child shutdown remains a blocking condition across navigation; inspect it rather than
+changing branches to retry work. Text prompts sent while restoration is pending are
+refused before persistence; wait for navigation to finish and ask the operator to
+submit the request again. Never retry a refused prompt automatically.
+
 `/ultracode resume` is an explicit operator command with a checkpoint confirmation in the
 idle CLI/GUI. Continue only the latest eligible workflow on the current branch, retaining
 spent team tools, delegation attempts and elapsed active/waiting time. Stopped time is excluded.

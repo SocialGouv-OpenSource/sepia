@@ -1747,6 +1747,16 @@ interrompu. Aucune action n’est rejouée. Les étapes terminées restent visib
 avant de soumettre explicitement une nouvelle demande. Celle-ci ouvre un nouveau budget ;
 ce lot n’active ni continuation automatique du workflow ni rejeu R1.
 
+Lors d’un changement de branche de conversation, Ultracode attend l’arrêt des agents
+de la tentative précédente avant d’admettre les outils ordinaires sur la branche choisie.
+Une observation tardive de la branche quittée ne devient pas une erreur de journal et
+n’écrit pas dans la branche cible. Un véritable échec d’écriture du journal ou un arrêt
+d’enfant non confirmé bloque toujours les nouveaux outils ; changer de branche ne le
+réinitialise pas. La navigation ne rejoue ni ne transfère les anciens résultats,
+messages ou autorisations des agents. Une demande texte envoyée pendant ce changement
+est refusée avec un avertissement et n’est pas enregistrée comme message utilisateur.
+Renvoie-la explicitement une fois la navigation terminée.
+
 Utilise `/ultracode resume` dans une session CLI interactive ou GUI inactive pour examiner
 le dernier workflow interrompu et confirmer explicitement sa continuation. Le dialogue
 montre le point de reprise et les limites totales. Une nouvelle tentative conserve les étapes

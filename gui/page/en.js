@@ -38,6 +38,7 @@ export const EN = Object.freeze({
 	"dialog.ultraTaskReconciled": "Decision saved. Inspect /ultracode tasks; /ultracode resume remains an explicit separate action.",
 	"ultra.taskInvalid": "Invalid team_tasks action or arguments.",
 	"ultra.taskRefused": "Task operation refused or outcome unknown. Read the board before further work: check active workflow, dependencies, owner and claim. Interrupted tasks need explicit operator reconciliation; no automatic retry.",
+ "dialog.ultraInputRefused": "The session is still changing branches. This request was not run; retry once it is ready.",
 	"dialog.ultraTransition": "The session is changing or closing. Wait until it is ready before using Ultracode controls.",
 	"ultra.continuation": "Attempt {attempt} · Continued from {from} · Previous unsettled tools {tools}, unfinished agents {agents}",
 	"ultra.runReference": "Ultracode run reference {id}.",
