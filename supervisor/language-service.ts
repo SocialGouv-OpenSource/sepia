@@ -4,14 +4,17 @@ import {editResult} from '../extensions/lsp/edit-data.ts';
 import { spawnNativeSession } from './native-session.ts';
 import { actions, LspClient, queryLsp, lspFailure, type LspQuery } from './lsp-client.ts';
 import {languageOf,validModule} from '../extensions/lsp/languages.ts';
+import {validTypescriptPaths,type TypescriptPaths} from '../extensions/lsp/ts-config.ts';
 type Source={path:string;text:string};
-export type LanguageInput={query:LspQuery;sources:Source[];module?:string};
+export type LanguageInput={query:LspQuery;sources:Source[];module?:string;typescriptPaths?:TypescriptPaths};
 const object=(v:any)=>v&&typeof v==='object'&&!Array.isArray(v);
 export function languageInput(value:unknown):LanguageInput {
  const v=value as any;
- if(!object(v)||!['query,sources','module,query,sources'].includes(Object.keys(v).sort().join(','))||!object(v.query)||Object.keys(v.query).some(k=>!['action','path','line','character','query','targets','newName'].includes(k))||!Object.hasOwn(actions,v.query.action)||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>256)throw lspFailure();
+ if(!object(v)||!['query,sources','module,query,sources','query,sources,typescriptPaths'].includes(Object.keys(v).sort().join(','))||!object(v.query)||Object.keys(v.query).some(k=>!['action','path','line','character','query','targets','newName'].includes(k))||!Object.hasOwn(actions,v.query.action)||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>256)throw lspFailure();
  if(typeof v.query.path!=='string')throw lspFailure();
  const language=languageOf(v.query.path);if(!language||v.module!==undefined&&(language!=='go'||!validModule(v.module))||v.query.query!==undefined&&(typeof v.query.query!=='string'||v.query.query.length>200))throw lspFailure();
+ // Aliases reach the native server only for TypeScript, as projection-relative targets.
+ if(v.typescriptPaths!==undefined&&(language!=='typescript'||!validTypescriptPaths(v.typescriptPaths)))throw lspFailure();
  if(v.query.action==='rename'){if(typeof v.query.newName!=='string'||v.query.newName.length>128||!/^[$_\p{ID_Start}][$_\u200c\u200d\p{ID_Continue}]*$/u.test(v.query.newName))throw lspFailure();}else if(v.query.newName!==undefined)throw lspFailure();
  const paths=new Set<string>();let bytes=0;
  for(const source of v.sources){
@@ -48,7 +51,7 @@ export function languageService(owner:{program:string;cgroup:string},persistence
   const input=languageInput(value);if(busy||uncertain||signal.aborted)throw lspFailure();busy=true;
   try{
    const compute=async()=>{
-   const child=spawnNativeSession(native.program,Buffer.from(JSON.stringify({Version:1,Operation:'language',Cgroup:native.cgroup,Sources:input.sources,...(input.module===undefined?{}:{LanguageModule:input.module}),LimitMS:30000})));
+   const child=spawnNativeSession(native.program,Buffer.from(JSON.stringify({Version:1,Operation:'language',Cgroup:native.cgroup,Sources:input.sources,...(input.module===undefined?{}:{LanguageModule:input.module}),...(input.typescriptPaths===undefined?{}:{TypeScriptPaths:input.typescriptPaths.paths}),LimitMS:30000})));
    child.stderr.resume();const stop=()=>child.kill('SIGTERM');
    const settled=new Promise<void>((resolve,reject)=>{child.once('error',()=>{});child.once('close',(code)=>code===0?resolve():reject(lspFailure()));});void settled.catch(()=>{});
    const channel=new LspClient(child.stdin,child.stdout);

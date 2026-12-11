@@ -83,7 +83,7 @@ type runtime struct {
 
 var fixed = runtime{init: "/mnt/opt/sepia/libexec/session-init", launcher: "/mnt/libexec/bwrap", server: "/mnt/opt/sepia/libexec/typescript", node: "/mnt/opt/sepia/node", libraries: "/mnt"}
 
-func Run(ctx context.Context, parent *os.File, sources []Source, input, output *os.File, limit time.Duration, module ...string) error {
+func Run(ctx context.Context, parent *os.File, sources []Source, input, output *os.File, limit time.Duration, options Options) error {
 	image := fixed
 	if len(sources) > 0 {
 		switch family(sources[0].Path) {
@@ -93,22 +93,35 @@ func Run(ctx context.Context, parent *os.File, sources []Source, input, output *
 			image.server = "/mnt/opt/sepia/libexec/gopls"
 		}
 	}
-	return run(ctx, parent, sources, input, output, limit, image, module...)
+	return run(ctx, parent, sources, input, output, limit, image, options)
 }
-func run(ctx context.Context, parent *os.File, sources []Source, input, output *os.File, limit time.Duration, image runtime, module ...string) (result error) {
-	if Validate(sources) != nil || parent == nil || input == nil || output == nil || limit < time.Millisecond || limit > 30*time.Second {
-		return ErrRefused
+
+// checkRequest validates the whole request before anything is created, and gives
+// its language and the module a Go projection is written under.
+func checkRequest(sources []Source, options Options) (string, string, error) {
+	if Validate(sources) != nil {
+		return "", "", ErrRefused
 	}
 	language := family(sources[0].Path)
 	moduleID := "sepia.local/workspace"
-	if len(module) > 1 {
+	if options.Module != "" {
+		if language != "go" || len(options.Module) > 200 || !moduleName.MatchString(options.Module) {
+			return "", "", ErrRefused
+		}
+		moduleID = options.Module
+	}
+	if ValidatePaths(language, options.TypeScriptPaths) != nil {
+		return "", "", ErrRefused
+	}
+	return language, moduleID, nil
+}
+func run(ctx context.Context, parent *os.File, sources []Source, input, output *os.File, limit time.Duration, image runtime, options Options) (result error) {
+	if parent == nil || input == nil || output == nil || limit < time.Millisecond || limit > 30*time.Second {
 		return ErrRefused
 	}
-	if len(module) == 1 && module[0] != "" {
-		if language != "go" || len(module[0]) > 200 || !moduleName.MatchString(module[0]) {
-			return ErrRefused
-		}
-		moduleID = module[0]
+	language, moduleID, err := checkRequest(sources, options)
+	if err != nil {
+		return ErrRefused
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -163,18 +176,22 @@ func run(ctx context.Context, parent *os.File, sources []Source, input, output *
 		}
 	}
 	// An explicit partial source index: never load project plugins, package scripts,
-	// tsconfig extends, type acquisition or an arbitrary compiler executable.
-	config := `{"compilerOptions":{"strict":true,"allowJs":true,"checkJs":true,"noEmit":true,"module":"esnext","moduleResolution":"bundler","types":[]},"include":["**/*"]}`
+	// tsconfig extends, type acquisition or an arbitrary compiler executable. Path
+	// aliases, already validated, are the only project setting it carries.
+	config, err := typescriptConfig(options.TypeScriptPaths)
+	if err != nil {
+		return ErrRefused
+	}
 	configName := "tsconfig.json"
 	if language == "python" {
 		configName = "pyrightconfig.json"
-		config = `{"include":["**/*.py","**/*.pyi"],"exclude":[],"typeCheckingMode":"basic","pythonVersion":"3.12","useLibraryCodeForTypes":false,"stubPath":"/disabled","venvPath":"/disabled"}`
+		config = []byte(`{"include":["**/*.py","**/*.pyi"],"exclude":[],"typeCheckingMode":"basic","pythonVersion":"3.12","useLibraryCodeForTypes":false,"stubPath":"/disabled","venvPath":"/disabled"}`)
 	}
 	if language == "go" {
 		configName = "go.mod"
-		config = "module " + moduleID + "\n\ngo 1.26\n"
+		config = []byte("module " + moduleID + "\n\ngo 1.26\n")
 	}
-	if err = os.WriteFile(filepath.Join(project, configName), []byte(config), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(project, configName), config, 0600); err != nil {
 		return err
 	}
 	source, err := os.Open(project)

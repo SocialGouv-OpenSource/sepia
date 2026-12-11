@@ -579,4 +579,457 @@ export const mutations = [
     "test/lsp.test.ts"
   ]
 }
+,
+{
+  "name": "NAV1 config line comments",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(n===47){i+=2;while(i<text.length&&text.charCodeAt(i)!==10&&text.charCodeAt(i)!==13)i++;continue;}",
+  "replace": "",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config trailing commas",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(text[i]===','){i++;space();if(text[i]==='}'){i++;return result;}continue;}",
+  "replace": "if(text[i]===','){i++;continue;}",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config depth bound",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "depth>JSON_DEPTH||",
+  "replace": "",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config node bound",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "||++nodes>JSON_NODES",
+  "replace": "",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config trailing text",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(i!==text.length)throw malformed();",
+  "replace": "",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config control in string",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(c<32)throw malformed();",
+  "replace": "",
+  "expect": "LSP config reader takes comments, trailing commas and escapes, and refuses the rest",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 denied nearest config stops discovery",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(io.hidden(file)){note('denied');return {config:null,aliases:[],notFollowed};}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 absent config candidate continues",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(!io.permitted(file)){if(io.hidden(file))",
+  "replace": "if(!io.permitted(file)){if(true)",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends cycle",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(seen.has(current)){note('cycle');break;}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends depth",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(chain.length>EXTENDS_DEPTH){note('too-deep');break;}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends package",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(!extended.startsWith('./')&&!extended.startsWith('../'))",
+  "replace": "if(false)",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends outside root",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(!inside(root,named)){note('outside');break;}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends config name",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(!configName(candidate)||",
+  "replace": "if(",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends hidden folder",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "!representablePath(relative(root,candidate))",
+  "replace": "false",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 extends denied",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(!io.permitted(candidate)){if(io.hidden(candidate)){stop='denied';break;}stop='missing';continue;}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 alias target outside root",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(absolute!==root&&!inside(root,absolute)){note('outside');return undefined;}",
+  "replace": "",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 alias target hidden or package folder",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "p!==''&&!p.startsWith('.')&&p!=='node_modules'",
+  "replace": "p!==''",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 native pattern count",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "keys.length>MAX_PATTERNS)return false",
+  "replace": "false)return false",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 native target count",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "targets.length<=MAX_TARGETS",
+  "replace": "true",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 pattern single wildcard",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "stars(pattern)<=1",
+  "replace": "true",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 baseUrl folded into paths",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(baseUrl!==undefined&&!aliases.some(a=>a.pattern==='*')&&aliases.length<MAX_PATTERNS){",
+  "replace": "if(false){",
+  "expect": "LSP aliases follow a relative extends chain and merge baseUrl and paths as tsc does",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 paths relative to baseUrl",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "targetOf(baseUrl??paths!.dir,t as string)",
+  "replace": "targetOf(paths!.dir,t as string)",
+  "expect": "LSP aliases follow a relative extends chain and merge baseUrl and paths as tsc does",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 child config overrides",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "for(const level of [...chain].reverse()){",
+  "replace": "for(const level of chain){",
+  "expect": "LSP aliases follow a relative extends chain and merge baseUrl and paths as tsc does",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 longest prefix pattern",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "head.length>prefix",
+  "replace": "true",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 exact pattern first",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "if(alias.pattern===specifier){best=alias;matched='';break;}",
+  "replace": "",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 matched text is data",
+  "file": "extensions/lsp/ts-config.ts",
+  "find": "t.replace('*',()=>matched)",
+  "replace": "t.replace('*',matched)",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 alias follows only sources of its language",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(alias){if(languageOf(candidate)!==language)continue;",
+  "replace": "if(alias){",
+  "expect": "LSP projection follows aliases to permitted sources of its language and leaves the rest unresolved",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 alias probe budget",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(++probes>ALIAS_PROBES){budgeted=true;return false;}",
+  "replace": "",
+  "expect": "LSP alias resolution is bounded in the candidates it examines",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 aliases for TypeScript projections",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "const aliases=language==='typescript'?typescriptAliases(",
+  "replace": "const aliases=false?typescriptAliases(",
+  "expect": "LSP projection follows aliases to permitted sources of its language and leaves the rest unresolved",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 config candidates are resolutions",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "resolutions.set(file,state);return state;",
+  "replace": "return state;",
+  "expect": "LSP config candidates are recorded as resolutions of the projection",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 batches share their aliases",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "||JSON.stringify(next.snapshot.typescriptPaths)!==JSON.stringify(first.snapshot.typescriptPaths)",
+  "replace": "",
+  "expect": "LSP host catalog follows no alias past a config the worker view withholds",
+  "tests": [
+    "test/lsp-alias-catalog.test.ts"
+  ]
+},
+{
+  "name": "NAV1 host validates aliases",
+  "file": "supervisor/language-service.ts",
+  "find": "if(v.typescriptPaths!==undefined&&(language!=='typescript'||!validTypescriptPaths(v.typescriptPaths)))throw lspFailure();",
+  "replace": "",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 host accepts the alias key",
+  "file": "supervisor/language-service.ts",
+  "find": "'query,sources,typescriptPaths'",
+  "replace": "'query,sources'",
+  "expect": "LSP alias patterns match as tsc does and reach the native server rebased and bounded",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "NAV1 manifest absent config is no denial",
+  "file": "supervisor/catalog-service.ts",
+  "find": "return this.#present.has(p);",
+  "replace": "return true;",
+  "expect": "LSP host catalog follows aliases past absent configs and attests every config by content",
+  "tests": [
+    "test/lsp-alias-catalog.test.ts"
+  ]
+},
+{
+  "name": "NAV1 configs attested by content",
+  "file": "supervisor/catalog-service.ts",
+  "find": "e.path.endsWith('/go.mod')||configName(e.path))",
+  "replace": "e.path.endsWith('/go.mod'))",
+  "expect": "LSP host catalog follows aliases past absent configs and attests every config by content",
+  "tests": [
+    "test/lsp-alias-catalog.test.ts"
+  ]
+},
+{
+  "name": "NAV1 native aliases TypeScript only",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "language != \"typescript\" || ",
+  "replace": "",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native pattern bound",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "len(paths) > MaxPathPatterns",
+  "replace": "false",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native target bound",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "len(targets) > MaxPathTargets",
+  "replace": "false",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native target segments",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "segment == \"\" || segment[0] == '.' || segment == \"node_modules\"",
+  "replace": "segment == \"\"",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native single wildcard",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "strings.Count(text, \"*\") > 1",
+  "replace": "false",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native alias control characters",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "r < 32 || r == 127 || r == '\\\\'",
+  "replace": "r < 0",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native alias length",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "utf8.RuneCountInString(text) > limit",
+  "replace": "false",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native request checks aliases",
+  "file": "carrier/languageowner/owner_linux_amd64.go",
+  "find": "if ValidatePaths(language, options.TypeScriptPaths) != nil {",
+  "replace": "if false {",
+  "expect": "TestTypeScriptPathsRefusedBeforeStarting",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native targets relative to the config",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "\"./\"+target",
+  "replace": "target",
+  "expect": "TestTypeScriptConfigIsMarshalledWithFixedOptions",
+  "runner": "go"
+},
+{
+  "name": "NAV1 native fixed types",
+  "file": "carrier/languageowner/tsconfig_linux_amd64.go",
+  "find": "Types: []string{}",
+  "replace": "Types: nil",
+  "expect": "TestTypeScriptConfigIsMarshalledWithFixedOptions",
+  "runner": "go"
+}
+,
+{
+  "name": "NAV1 shared exclusion of vendor folders",
+  "file": "extensions/lsp/languages.ts",
+  "find": "s==='vendor'",
+  "replace": "false",
+  "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+}
+,
+{
+  "name": "NAV1 candidate through a file is missing",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if((error as NodeJS.ErrnoException).code==='ENOTDIR')return undefined;",
+  "replace": "",
+  "expect": "LSP candidates through a file are missing, for aliases and relative imports alike",
+  "tests": [
+    "test/lsp-aliases.test.ts"
+  ]
+}
 ];

@@ -32,7 +32,7 @@ export default function(pi:ExtensionAPI){
   }
  });
  pi.registerTool({name:'lsp',label:tr("lsp.label"),description:tr("lsp.description"),
-  parameters:Type.Object({action:Type.Union(['call_graph','indexed_incoming_calls','indexed_outgoing_calls','incoming_calls','outgoing_calls','rename','formatting','code_actions','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
+  parameters:Type.Object({action:Type.Union(['call_graph','indexed_incoming_calls','indexed_outgoing_calls','incoming_calls','outgoing_calls','rename','formatting','code_actions','preview','index','indexed_symbols','indexed_references','files','definition','references','hover','symbols','workspace_symbols','diagnostics'].map(v=>Type.Literal(v))),path:Type.Optional(Type.String()),newName:Type.Optional(Type.String({maxLength:128})),offset:Type.Optional(Type.Integer({minimum:0})),generation:Type.Optional(Type.Integer({minimum:0})),query:Type.Optional(Type.String({maxLength:200})),cursor:Type.Optional(Type.String()),proposal:Type.Optional(Type.String({maxLength:64})),include:Type.Optional(Type.Array(Type.String(),{maxItems:64})),line:Type.Optional(Type.Integer({minimum:0})),character:Type.Optional(Type.Integer({minimum:0}))}),
   annotations:{readOnlyHint:true,openWorldHint:false},
   async execute(_id,params,signal,_update,ctx){
    try{
@@ -49,6 +49,13 @@ export default function(pi:ExtensionAPI){
      const result=await edits.prepare(params.action as 'rename'|'formatting'|'code_actions',params,allowed,languageQuery,signal);
      return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};
     }
+    if(params.action==='preview'){
+     // Read-only view of a live proposal under the live read policy; the handle,
+     // its expiry and its store slot are left as they are.
+     if(!params.proposal)throw new Error('SEPIA_LSP_REFUSED');
+     const result=edits.preview(params.proposal,allowed,signal);
+     return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:result.files.length}};
+    }
     if(['index','indexed_symbols','indexed_references'].includes(params.action)){
      const result=params.action==='index'?await resume.refresh(params.cursor,allowed,languageQuery,signal):params.action==='indexed_symbols'?await catalog.search(params.query??'',params.offset??0,allowed,signal,params.generation):await catalog.references(params.path??'',params.line!,params.character!,params.offset??0,allowed,languageQuery,signal,params.generation);
      return {content:[{type:'text',text:JSON.stringify(result)}],details:{action:params.action,files:0}};
@@ -61,10 +68,10 @@ export default function(pi:ExtensionAPI){
     if(!params.path||params.cursor)throw new Error('SEPIA_LSP_REFUSED');
     const snapshot=index.snapshot(params.path,allowed,{include:params.include,signal});
     const query={action:params.action,path:snapshot.path,...(params.line===undefined?{}:{line:params.line}),...(params.character===undefined?{}:{character:params.character}),...(params.query===undefined?{}:{query:params.query})};
-    const result=await strictCall('language',{request:{query,sources:snapshot.sources,...(snapshot.module===undefined?{}:{module:snapshot.module})}},'/run/model.sock',{signal,requestBytes:2<<20});
+    const result=await strictCall('language',{request:{query,sources:snapshot.sources,...(snapshot.module===undefined?{}:{module:snapshot.module}),...(snapshot.typescriptPaths===undefined?{}:{typescriptPaths:snapshot.typescriptPaths})}},'/run/model.sock',{signal,requestBytes:2<<20});
     policy=readPolicy(ctx);snapshot.verify(allowed);if(signal?.aborted)throw new Error('SEPIA_LSP_REFUSED');
     const mapped=projectLocations(result,snapshot.base,new Set(snapshot.sources.map(s=>s.path)));
-    return {content:[{type:'text',text:JSON.stringify({...mapped as object,projection:{files:snapshot.sources.map(s=>(snapshot.base?snapshot.base+'/':'')+s.path),language:snapshot.language,coverage:snapshot.coverage,unresolved:snapshot.unresolved},omitted:snapshot.omitted})}],details:{action:params.action,files:snapshot.sources.length}};
+    return {content:[{type:'text',text:JSON.stringify({...mapped as object,projection:{files:snapshot.sources.map(s=>(snapshot.base?snapshot.base+'/':'')+s.path),language:snapshot.language,coverage:snapshot.coverage,unresolved:snapshot.unresolved,...(snapshot.aliases?{aliases:snapshot.aliases}:{})},omitted:snapshot.omitted})}],details:{action:params.action,files:snapshot.sources.length}};
    }catch{return {content:[{type:'text',text:tr("lsp.refused")}],isError:true,details:{action:params.action,files:0}};}
   }
  });

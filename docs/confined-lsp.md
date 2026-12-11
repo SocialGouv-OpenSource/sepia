@@ -35,8 +35,55 @@ source path depth 24. Exceeding these bounds refuses the operation. Explicit
 includes can bring reverse callers into scope; otherwise references and workspace
 symbols cover only the included files, not every caller in a monorepo. The result
 lists projected files, unresolved import specifiers and coverage. Computed imports,
-compiler aliases, third-party packages and executable project configuration are
-not a full build graph. Use read/grep/find or refine the explicit scope when needed.
+third-party packages and executable project configuration are not a full build
+graph; TypeScript `paths` aliases are followed as described below. Use
+read/grep/find or refine the explicit scope when needed.
+
+### TypeScript path aliases
+
+For a TypeScript/JavaScript target, the nearest `tsconfig.json`, else
+`jsconfig.json`, is looked for from the target's folder up to the workspace root,
+never above it. Each config is read through the same pinned, policy-checked reader
+as sources, as JSON with comments and trailing commas (64 KiB, nesting depth 32,
+16,384 values, linear in its text). A config candidate the read policy withholds
+stops the search: nothing above it stands in for it, and no alias is followed.
+
+`extends` is followed when it is a relative path (`./`, `../`), with `.json` added
+as tsc adds it, for at most four levels, inside the workspace root, to a file named
+`tsconfig*.json` or `jsconfig*.json` outside hidden, `node_modules`, `vendor` and
+`__pycache__` folders: exactly the files the host catalog attests by content, one
+predicate shared by both. A package name, an absolute path, the array form and any
+other name are not followed; a cycle stops at the repeated file.
+`compilerOptions.baseUrl` and `paths` merge as tsc merges them: the child overrides
+each option; `baseUrl` is relative to the config that sets it; `paths` targets are
+relative to `baseUrl`, or else to the config that sets `paths`. A `baseUrl` is
+folded into a `*` pattern (lowest priority), so the server receives `paths` alone.
+This differs from tsc 5 in one case: when a more specific pattern matches and none
+of its targets resolves, tsc 5 still tries `<baseUrl>/<specifier>`; here the `*`
+pattern is not tried, and with an explicit `*` pattern no fold is added. The
+projection and the server follow the same rule, so they never disagree on a file.
+
+An import that is not relative is matched as tsc matches it (an exact pattern, else
+the wildcard pattern with the longest prefix; one `*` per pattern) and each target
+is tried in order, with the extension and index candidates of relative imports.
+Only sources of the projection's language, inside the workspace, representable and
+permitted, are followed; anything else stays `unresolved`. At most 64 patterns, 8
+targets each, and 4,096 alias candidates per projection are examined.
+
+Every config read is a version of the projection and every config name probed is a
+resolution: editing any config of the chain, or creating a nearer one, invalidates
+the projection, a catalog entry and its persisted restore (the host attests
+`tsconfig*.json`/`jsconfig*.json` by content). The server receives the aliases
+rebased to the projection, each target `./`-relative to its synthetic tsconfig; the
+host and the native owner refuse absolute targets, `..`, hidden or `node_modules`
+segments, control characters, more than one `*`, and aliases for other languages.
+The synthetic config keeps its fixed options and is written with `encoding/json`.
+
+`projection.aliases` reports `config`, the path of the followed config relative to
+the workspace root (always inside the workspace, as every path a result carries),
+or `null`; the number of `patterns`; and `notFollowed`, kinds that name no path:
+`denied`, `package`, `unsupported`, `too-deep`, `cycle`, `too-large`, `malformed`,
+`missing`, `unreadable`, `outside` and `budget`.
 
 Every source is authorized before reading, even in bypass mode, and authorization
 is checked again before publishing. Links are not followed. Hidden/dependency
@@ -85,8 +132,8 @@ Pass `next` as `offset` with the returned `generation` for later pages.
 local dependencies to select up to 16 caller roots per page. A real language server
 confirms locations in each bounded projection; selecting an imported use includes
 sibling callers. Continue with `offset`/`generation`; deduplicate locations across
-pages. Oversized dependency closures refuse; aliases, dynamic imports, external
-packages and cross-module workspace configuration remain outside coverage.
+pages. Oversized dependency closures refuse; dynamic imports, external packages, aliases
+not followed and cross-module workspace configuration remain outside coverage.
 
 ## Persistent semantic artifacts and monorepo graph
 
@@ -108,8 +155,8 @@ catalog without manual `include`. Follow `next` with `offset` and `generation`.
 most one symbol per page. Its `items` contain outgoing adjacency and call-site
 ranges; an empty page may still have `next`. Deduplicate repeated edges across
 pages. All pages require a complete, unchanged index and current read permission.
-Coverage follows local literal dependencies, not external packages or compiler
-aliases; oversized individual projections still refuse.
+Coverage follows local literal dependencies and followed TypeScript aliases, not
+external packages; oversized individual projections still refuse.
 
 This artifact store holds successful native answers. The separate catalog store
 below holds only host-produced complete generations, never worker-supplied snapshots. The private host cache is absent from worker mounts; the broker exposes
@@ -154,7 +201,7 @@ the returned item by URI/selectionRange through a fresh authorized projection.
 
 Coverage is the current projection. Use `include` for explicit reverse callers;
 this operation does not automatically traverse the monorepo catalog. External
-packages and compiler aliases remain outside coverage. The operation follows
+packages and aliases not followed remain outside coverage. The operation follows
 [the LSP call-hierarchy protocol](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/callHierarchy.md).
 
 ## Confined edit proposals
@@ -182,6 +229,31 @@ Application is ordered per file, not atomic across files, and adds no cross-proc
 compare-and-swap guarantee. Interruption reports completed, uncertain and remaining
 paths; there is no rollback over another writer. After an attempt, refresh the
 semantic catalog. Closing the session drops proposals and pending work.
+
+Every file is checked before the first write: one stale, missing or read-denied
+file refuses the whole proposal and nothing is dispatched. A failed application
+also returns `reasons`, one `{path, reason}` per file it did not complete, in
+proposal order: `stale` (the file is no longer its stored preimage, or after the
+nested edit it holds neither the preimage nor the proposed image), `denied` (read
+authority or the policy revision was lost), `edit-error` (the nested `edit` threw
+or returned an error) and `interrupted` (cancellation, shutdown, or a file the
+application never reached).
+
+`lsp` with `action: "preview"` and `proposal` shows a live proposal without
+consuming it: the handle, its two-minute expiry and its store slot are left as they
+are, and nothing is written. Each file is reread under the live read policy and
+reported `fresh` (its stored preimage), `stale` (changed, or no longer a readable
+regular UTF-8 file), `missing` or `unauthorized`; `applicable` is true when every
+file is fresh. Fresh files carry a unified diff with three lines of context, built
+from the proposal's own edit ranges in linear time (no alignment over file text),
+with CRLF endings reported per file instead of shown on each line. The diffs of one
+preview share 64 KiB of UTF-8, counted per shown line; every control, format and
+invisible character is spelled out by `printable()`. Past the budget, `diff` says
+`truncated`, and counts the files with no diff shown, the lines left out and the
+line cut at the budget. A proposal prepared under another policy revision, a
+policy change, cancellation or shutdown during the preview, or a store busy with
+another operation refuses. A preview is a snapshot: application still revalidates
+every file.
 
 ## Persistent complete catalogs and restart
 

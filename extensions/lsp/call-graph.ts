@@ -14,7 +14,7 @@ export class CallGraph {
   const candidates=action==='incoming_calls'?await this.catalog.candidateFiles(path,line,character,allowed,query,signal):[];
   if(offset>candidates.length)throw fail();const page=candidates.slice(offset,offset+16);
   const snapshot=this.source.snapshot(path,allowed,{include:page,signal});
-  const answer=await query({query:{action,path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{})},signal);
+  const answer=await query({query:{action,path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
   snapshot.verify(allowed);if(!validHierarchyResult(answer?.result,action))throw fail();
   const paths=new Set(snapshot.sources.map(s=>s.path));
   const mapped=(item:any)=>({...item,uri:paths.has(item.uri)?(snapshot.base?snapshot.base+'/':'')+item.uri:item.uri});

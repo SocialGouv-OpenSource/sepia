@@ -29,6 +29,7 @@ import (
 type ControlRequest struct {
 	Sources                                     []languageowner.Source
 	LanguageModule                              string
+	TypeScriptPaths                             map[string][]string
 	Version                                     int
 	Operation                                   string
 	Action, Revision                            string

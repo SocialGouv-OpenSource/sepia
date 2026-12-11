@@ -69,7 +69,7 @@ it('LSP multi-file application preserves completed files after a later edit refu
  const f=fixture();try{writeFileSync(join(f.root,'a.ts'),"import './b';");writeFileSync(join(f.root,'b.ts'),'b');
   const p=await f.edits.prepare('formatting',{path:'a.ts'},()=>true,async()=>({result:{changes:[{path:'a.ts',edits:[{range:range(0,6),newText:'export'}]},{path:'b.ts',edits:[{range:range(0,1),newText:'c'}]}]}})) as any;
   let count=0;const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{if(++count===2)return {isError:true};writeFileSync(join(f.root,args.path),args.edits[0].newText);return {};});
-  assert.deepEqual(result,{complete:false,completed:['a.ts'],uncertain:[],remaining:['b.ts']});assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'b');assert.match(readFileSync(join(f.root,'a.ts'),'utf8'),/^export/);
+  assert.deepEqual(result,{complete:false,completed:['a.ts'],uncertain:[],remaining:['b.ts'],reasons:[{path:'b.ts',reason:'edit-error'}]});assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'b');assert.match(readFileSync(join(f.root,'a.ts'),'utf8'),/^export/);
  }finally{f.close();}
 });
 
@@ -103,7 +103,8 @@ it('LSP application accepts live write grants but stops on revoked reads or shut
    return {};
   },signal.signal);
   if(mode==='grant'){assert.deepEqual(applied,{complete:true,completed:['a.ts','b.ts'],uncertain:[]});assert.equal(calls,2);}
-  else{assert.equal(calls,1);assert.deepEqual(applied,mode==='next'?{complete:false,completed:['a.ts'],uncertain:[],remaining:['b.ts']}:{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts']});assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'b');}
+  else{assert.equal(calls,1);const first=mode==='close'||mode==='abort'?'interrupted':'denied';
+  assert.deepEqual(applied,mode==='next'?{complete:false,completed:['a.ts'],uncertain:[],remaining:['b.ts'],reasons:[{path:'b.ts',reason:'denied'}]}:{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts'],reasons:[{path:'a.ts',reason:first},{path:'b.ts',reason:'interrupted'}]});assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'b');}
  }finally{f.close();}}
 });
 
@@ -117,4 +118,100 @@ it('LSP rename reloads policy inside the awaited final dependency verification',
   f.index.dependents=async(...args)=>{reached=true;queueMicrotask(()=>f.policy('read revoked during dependency verification'));return original(...args);};
   await assert.rejects(f.edits.prepare('rename',{path:'a.ts',line:0,character:0,newName:'renamed'},()=>true,query));assert.equal(reached,true);assert.equal(readFileSync(join(f.root,'a.ts'),'utf8'),"import './b';");
  }finally{f.close();}
+});
+
+function three(f:ReturnType<typeof fixture>,allowed:(file:string)=>boolean=()=>true){
+ writeFileSync(join(f.root,'a.ts'),"import './b';import './c';");writeFileSync(join(f.root,'b.ts'),'b');writeFileSync(join(f.root,'c.ts'),'c');
+ return f.edits.prepare('formatting',{path:'a.ts'},allowed,async()=>({result:{changes:[{path:'a.ts',edits:[{range:range(0,6),newText:'export'}]},{path:'b.ts',edits:[{range:range(0,1),newText:'B'}]},{path:'c.ts',edits:[{range:range(0,1),newText:'C'}]}]}})) as Promise<any>;
+}
+const states=(view:any)=>view.files.map((x:any)=>[x.path,x.state]);
+it('LSP preview marks only a concurrently edited file stale and apply then refuses before any write',async()=>{
+ const f=fixture();try{const p=await three(f);writeFileSync(join(f.root,'b.ts'),'human');
+  const view=f.edits.preview(p.proposal,()=>true) as any;
+  assert.deepEqual(states(view),[['a.ts','fresh'],['b.ts','stale'],['c.ts','fresh']]);assert.equal(view.applicable,false);assert.equal(view.files[1].diff,undefined);
+  assert.equal(view.files[2].diff,'--- a/c.ts\n+++ b/c.ts\n@@ -1 +1 @@\n-c\n\\ No newline at end of file\n+C\n\\ No newline at end of file');
+  let called=0;const result=await f.edits.apply(p.proposal,()=>true,async()=>{called++;return {};});
+  assert.equal(called,0);
+  assert.deepEqual(result,{complete:false,completed:[],uncertain:[],remaining:['a.ts','b.ts','c.ts'],reasons:[{path:'a.ts',reason:'interrupted'},{path:'b.ts',reason:'stale'},{path:'c.ts',reason:'interrupted'}]});
+  assert.equal(readFileSync(join(f.root,'a.ts'),'utf8'),"import './b';import './c';");assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'human');assert.equal(readFileSync(join(f.root,'c.ts'),'utf8'),'c');
+ }finally{f.close();}
+});
+it('LSP preview neither consumes nor extends a proposal',async t=>{
+ const g=fixture();try{const p=await g.prepare();g.edits.preview(p.proposal,()=>true);g.edits.preview(p.proposal,()=>true);assert.equal(readFileSync(join(g.root,'a.ts'),'utf8'),'a');
+  const result=await g.edits.apply(p.proposal,()=>true,async()=>{writeFileSync(join(g.root,'a.ts'),'b');return {};});assert.deepEqual(result,{complete:true,completed:['a.ts'],uncertain:[]});
+ }finally{g.close();}
+ t.mock.timers.enable({apis:['setTimeout']});const f=fixture();try{
+  const p=await f.prepare();t.mock.timers.tick(60000);
+  const view=f.edits.preview(p.proposal,()=>true) as any;assert.deepEqual(states(view),[['a.ts','fresh']]);assert.ok(view.expiresInSeconds<=120);
+  t.mock.timers.tick(60001);
+  assert.throws(()=>f.edits.preview(p.proposal,()=>true));await assert.rejects(f.edits.apply(p.proposal,()=>true,async()=>({})));
+ }finally{f.close();t.mock.timers.reset();}
+});
+it('LSP preview reports unauthorized and missing files and refuses policy drift, cancellation and a busy store',async()=>{
+ const f=fixture();try{const p=await three(f);rmSync(join(f.root,'c.ts'));
+  const view=f.edits.preview(p.proposal,(file:string)=>!file.endsWith('/b.ts')) as any;
+  assert.deepEqual(states(view),[['a.ts','fresh'],['b.ts','unauthorized'],['c.ts','missing']]);assert.equal(view.files[1].diff,undefined);assert.equal(view.files[2].diff,undefined);
+  f.policy('two');assert.throws(()=>f.edits.preview(p.proposal,()=>true));f.policy('one');
+  assert.throws(()=>f.edits.preview(p.proposal,()=>{f.policy('two');return true;}));f.policy('one');
+  const signal=new AbortController();assert.throws(()=>f.edits.preview(p.proposal,()=>{signal.abort();return true;},signal.signal));
+  assert.deepEqual(states(f.edits.preview(p.proposal,()=>true)),[['a.ts','fresh'],['b.ts','fresh'],['c.ts','missing']]);
+ }finally{f.close();}
+ const g=fixture();try{const first=await g.prepare(),second=await g.prepare();let release!:()=>void;const gate=new Promise<void>(r=>{release=r;});
+  const pending=g.edits.apply(first.proposal,()=>true,async()=>{await gate;writeFileSync(join(g.root,'a.ts'),'b');return {};});
+  assert.throws(()=>g.edits.preview(second.proposal,()=>true));release();assert.equal((await pending).complete,true);
+  assert.deepEqual(states(g.edits.preview(second.proposal,()=>true)),[['a.ts','stale']]);
+ }finally{g.close();}
+});
+it('LSP application names a reason for every file it did not complete',async()=>{
+ const denied=fixture();try{const p=await three(denied);let called=0;
+  const result=await denied.edits.apply(p.proposal,(file:string)=>!file.endsWith('/b.ts'),async()=>{called++;return {};});assert.equal(called,0);
+  assert.deepEqual(result,{complete:false,completed:[],uncertain:[],remaining:['a.ts','b.ts','c.ts'],reasons:[{path:'a.ts',reason:'interrupted'},{path:'b.ts',reason:'denied'},{path:'c.ts',reason:'interrupted'}]});
+ }finally{denied.close();}
+ const thrown=fixture();try{const p=await three(thrown);
+  const result=await thrown.edits.apply(p.proposal,()=>true,async()=>{throw new Error('edit tool failed');});
+  assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'edit-error'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
+ }finally{thrown.close();}
+ const other=fixture();try{const p=await three(other);
+  const result=await other.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{writeFileSync(join(other.root,args.path),'another writer');return {};});
+  assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'stale'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
+ }finally{other.close();}
+});
+async function previewOf(before:string,edits:any[]){
+ const f=fixture();try{writeFileSync(join(f.root,'a.ts'),before);
+  const p=await f.edits.prepare('formatting',{path:'a.ts'},()=>true,async()=>({result:{changes:[{path:'a.ts',edits}]}})) as any;
+  return f.edits.preview(p.proposal,()=>true) as any;
+ }finally{f.close();}
+}
+it('LSP preview diffs show hunks with context and spell out control characters',async()=>{
+ const lines=Array.from({length:20},(_,i)=>`l${i}`).join('\n')+'\n';
+ const two=await previewOf(lines,[{range:range(0,0),newText:''},{range:{start:{line:1,character:0},end:{line:1,character:2}},newText:'L1'},{range:{start:{line:15,character:0},end:{line:15,character:3}},newText:'L15'}]);
+ assert.equal(two.files[0].diff,['--- a/a.ts','+++ b/a.ts','@@ -1,5 +1,5 @@',' l0','-l1','+L1',' l2',' l3',' l4','@@ -13,7 +13,7 @@',' l12',' l13',' l14','-l15','+L15',' l16',' l17',' l18'].join('\n'));
+ assert.equal(two.files[0].truncated,false);assert.equal(two.diff.truncated,false);assert.equal(two.diff.bytes,Buffer.byteLength(two.files[0].diff)+1);
+ const inserted=await previewOf('a\nb\n',[{range:{start:{line:1,character:0},end:{line:1,character:0}},newText:'x\n'}]);
+ assert.equal(inserted.files[0].diff,'--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n a\n+x\n b');
+ const crlf=await previewOf('a\r\nb\r\n',[{range:{start:{line:1,character:0},end:{line:1,character:1}},newText:'c'}]);
+ assert.equal(crlf.files[0].diff,'--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n a\n-b\n+c');assert.equal(crlf.files[0].lineEnding,'crlf');
+ const control=await previewOf('x\u001b[2J\u202ey\n',[{range:{start:{line:0,character:0},end:{line:1,character:0}},newText:'z\u0007\n'}]);
+ assert.equal(control.files[0].diff,'--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-x\\x1b[2J\\u202ey\n+z\\x07');assert.doesNotMatch(control.files[0].diff,/[\u001b\u202e\u0007]/);
+});
+it('LSP preview diffs stay within their budget on 256 files and on large files, and say what they leave out',async()=>{
+ const f=fixture();try{
+  const names=Array.from({length:255},(_,i)=>`f${i}.ts`);writeFileSync(join(f.root,'a.ts'),names.map(n=>`import './${n.slice(0,-3)}';`).join('\n'));for(const n of names)writeFileSync(join(f.root,n),'x'.repeat(400));
+  const p=await f.edits.prepare('formatting',{path:'a.ts'},()=>true,async()=>({result:{changes:[{path:'a.ts',edits:[{range:range(0,0),newText:'// z\n'}]},...names.map(path=>({path,edits:[{range:range(0,400),newText:'y'.repeat(400)}]}))]}})) as any;
+  const view=f.edits.preview(p.proposal,()=>true) as any;
+  assert.equal(view.files.length,256);assert.ok(view.files.every((x:any)=>x.state==='fresh'));
+  assert.equal(view.diff.truncated,true);assert.ok(view.diff.bytes<=64<<10);assert.ok(view.diff.omittedFiles>0);assert.ok(view.diff.omittedLines>0);
+  assert.equal(view.files.reduce((n:number,x:any)=>n+(x.diff?Buffer.byteLength(x.diff)+1:0),0),view.diff.bytes);
+  assert.equal(view.files.filter((x:any)=>!x.diff).length,view.diff.omittedFiles);assert.ok(view.files.at(-1).truncated);
+  assert.ok(Buffer.byteLength(JSON.stringify(view))<(64<<10)+256*400);
+ }finally{f.close();}
+ const many=Array.from({length:200},()=>'x'.repeat(1000)).join('\n')+'\n';
+ const large=await previewOf(many,[{range:{start:{line:0,character:0},end:{line:200,character:0}},newText:Array.from({length:200},()=>'y'.repeat(1000)).join('\n')+'\n'}]);
+ assert.equal(large.diff.truncated,true);assert.equal(large.files[0].truncated,true);assert.ok(large.diff.bytes<=64<<10);assert.ok(large.diff.omittedLines>300);assert.equal(large.diff.bytes,Buffer.byteLength(large.files[0].diff)+1);
+ const wide=await previewOf('x'.repeat(100000),[{range:range(0,100000),newText:'y'.repeat(100000)}]);
+ assert.equal(wide.diff.cutLines,1);assert.ok(wide.diff.bytes<=64<<10);assert.match(wide.files[0].diff,/\n-x+$/);assert.equal(wide.diff.bytes,Buffer.byteLength(wide.files[0].diff)+1);
+});
+it('LSP preview is an action of the lsp tool that takes a proposal handle',async()=>{
+ const {default:registerLsp}=await import('../extensions/lsp/index.ts');const tools:any[]=[];registerLsp({on:()=>{},registerTool:(tool:any)=>tools.push(tool)} as any);
+ const lsp=tools.find(t=>t.name==='lsp');assert.ok(lsp.parameters.properties.action.anyOf.some((v:any)=>v.const==='preview'));assert.equal(lsp.parameters.properties.proposal.maxLength,64);assert.equal(lsp.annotations.readOnlyHint,true);
 });

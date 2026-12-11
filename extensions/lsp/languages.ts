@@ -13,3 +13,8 @@ export function languageOf(path: string): Language | undefined {
 export function validModule(module:unknown):module is string {
  return typeof module==="string" && module.length>0 && module.length<=200 && module.split("/").every(p=>/^[A-Za-z0-9][A-Za-z0-9._~-]*$/.test(p));
 }
+/** A project-relative path the catalog indexes and attests: no hidden segment and no
+ * dependency or cache folder. One predicate for the host catalog and the config chain. */
+export function representablePath(path:string):boolean {
+ return path!=='.'&&!path.split('/').some(s=>s.startsWith('.')||s==='node_modules'||s==='vendor'||s==='__pycache__');
+}

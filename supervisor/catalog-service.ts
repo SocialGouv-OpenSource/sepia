@@ -7,7 +7,8 @@ import {createConnection} from 'node:net';
 import {resolve,relative} from 'node:path';
 import {SourceIndex,directoryRevision,type Policy} from '../extensions/lsp/source-index.ts';
 import {MonorepoIndex,type LanguageQuery} from '../extensions/lsp/monorepo-index.ts';
-import {languageOf} from '../extensions/lsp/languages.ts';
+import {languageOf,representablePath} from '../extensions/lsp/languages.ts';
+import {configName} from '../extensions/lsp/ts-config.ts';
 import type {CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 import {SemanticCatalogStore,type CatalogBinding} from './semantic-catalog.ts';
 const fail=()=>new Error('SEPIA_CATALOG_REFUSED');
@@ -44,15 +45,19 @@ function manifest(value:any):Manifest|undefined {
   bytes+=Buffer.byteLength(e.path)+32;if(bytes>MAX)throw fail();seen.set(e.path,e.directory);return {path:e.path,directory:e.directory};
  });return {available:true,identity:value.identity,entries};
 }
-const representable=(p:string)=>p!=='.'&&!p.split('/').some(s=>s.startsWith('.')||['node_modules','vendor','__pycache__'].includes(s));
+const representable=representablePath;
 class ManifestSource extends SourceIndex {
- #names:string[];#directories:string[];#closed=false;
+ #names:string[];#directories:string[];#present:Set<string>;#closed=false;
  constructor(root:string,entries:Entry[],allowed:Set<string>){
-  super(root);const traversable=(p:string)=>{let at=p;for(;;){if(!allowed.has(at))return false;if(at==='.')return true;at=at.includes('/')?at.slice(0,at.lastIndexOf('/')):'.';}};
+  super(root);this.#present=new Set(entries.map(e=>e.path));const traversable=(p:string)=>{let at=p;for(;;){if(!allowed.has(at))return false;if(at==='.')return true;at=at.includes('/')?at.slice(0,at.lastIndexOf('/')):'.';}};
   this.#names=entries.filter(e=>!e.directory&&representable(e.path)&&traversable(e.path)&&languageOf(e.path)).map(e=>e.path).sort();
   this.#directories=entries.filter(e=>e.directory&&(e.path==='.'||representable(e.path))&&traversable(e.path)).map(e=>e.path);
  }
  override close(){this.#closed=true;super.close();}
+ /** A config candidate the manifest holds but the selected view withholds is denied;
+  * one the manifest does not hold is absent. The live view of a worker denies by
+  * rule, so there a path it does not permit is withheld whether or not it exists. */
+ override configHidden(file:string,_allowed:Policy):boolean{const p=relative(this.root,file);return this.#present.has(p);}
  override retainCursor(cursor:string){if(this.#closed||!/^manifest:[1-9][0-9]{0,5}$/.test(cursor)||Number(cursor.slice(9))>=this.#names.length)throw fail();}
  override async files(options:Parameters<SourceIndex['files']>[0],allowed:Policy,signal?:AbortSignal,observe?:Parameters<SourceIndex['files']>[3]){
   if(this.#closed||signal?.aborted||options.path!==undefined||options.query!==undefined||options.limit!==undefined&&options.limit!==200)throw fail();
@@ -98,7 +103,7 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
     if(state.policy===undefined){
      if(!hex(v.policy)||typeof v.mask!=='string'||v.mask.length>20000)throw fail();const mask=Buffer.from(v.mask,'base64');if(mask.toString('base64')!==v.mask||mask.length!==Math.ceil(state.manifest.entries.length/8)||state.manifest.entries.length%8&&(mask.at(-1)!>>(state.manifest.entries.length%8))!==0)throw fail();
      if([...states.values()].some(s=>s!==state&&s.index)){drop(state);return {available:false};}
-     const selected=new Set<string>(),indices:number[]=[];state.manifest.entries.forEach((e,i)=>{if(mask[i>>3]!&(1<<(i&7))){selected.add(e.path);if(!e.directory&&representable(e.path)&&(languageOf(e.path)||e.path==='go.mod'||e.path.endsWith('/go.mod')))indices.push(i);}});
+     const selected=new Set<string>(),indices:number[]=[];state.manifest.entries.forEach((e,i)=>{if(mask[i>>3]!&(1<<(i&7))){selected.add(e.path);if(!e.directory&&representable(e.path)&&(languageOf(e.path)||e.path==='go.mod'||e.path.endsWith('/go.mod')||configName(e.path)))indices.push(i);}});
      if(!selected.has('.')){drop(state);return {available:false};}
      state.policy=v.policy;state.indices=indices;state.allowed=file=>{const p=relative(options.root,file);return (p===''||!p.startsWith('../')&&p!=='..')&&selected.has(p||'.');};
      state.binding={namespace:hash(options.namespace+'\n'+authority.key),workspace:state.manifest.identity,view:hash(v.policy+'\n'+v.mask),attest:()=>current(state,active)};

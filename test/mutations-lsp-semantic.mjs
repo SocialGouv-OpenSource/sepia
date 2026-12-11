@@ -568,5 +568,285 @@ export const mutations = [
     "tests": [
       "test/lsp-monorepo.test.ts"
     ]
+  },
+  {
+    "name": "EDIT1 preview keeps the handle",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "const kept=this.#proposals.get(id);",
+    "replace": "const kept=this.#proposals.get(id);if(kept)this.#proposals.delete(id);",
+    "expect": "LSP preview neither consumes nor extends",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview keeps the expiry",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "const kept=this.#proposals.get(id);",
+    "replace": "const kept=this.#proposals.get(id);if(kept){clearTimeout(kept.timer);kept.timer=setTimeout(()=>this.#proposals.delete(id),120000);}",
+    "expect": "LSP preview neither consumes nor extends",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview refuses a busy store",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(this.#busy)throw fail();const kept=",
+    "replace": "const kept=",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview stored policy",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "kept.policy!==policy",
+    "replace": "false",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview live policy",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(this.#policy()!==policy)throw fail();",
+    "replace": "",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview cancellation",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "this.#alive(signal);if(this.#policy()!==policy)",
+    "replace": "if(this.#policy()!==policy)",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 unauthorized state",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(!allowed(absolute))return 'unauthorized';",
+    "replace": "",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 missing state",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(!entryAt(absolute))return 'missing';",
+    "replace": "",
+    "expect": "LSP preview reports unauthorized and missing files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 fresh means the stored preimage",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "current.revision===c.revision&&current.text===c.before",
+    "replace": "true",
+    "expect": "LSP preview marks only a concurrently edited file stale",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview diffs fresh files only",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(state!=='fresh')return file;",
+    "replace": "",
+    "expect": "LSP preview marks only a concurrently edited file stale",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply refuses before any write",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(reasons.size)throw fail();",
+    "replace": "",
+    "expect": "LSP preview marks only a concurrently edited file stale",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply denied reason before writing",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "reasons.set(c.path,state==='unauthorized'?'denied':'stale')",
+    "replace": "reasons.set(c.path,'stale')",
+    "expect": "LSP application names a reason",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply edit-error reason on a thrown edit",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "failure='edit-error'",
+    "replace": "failure='stale'",
+    "expect": "LSP application names a reason",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply edit-error reason on an edit error result",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "failure=result.isError?'edit-error':'stale';",
+    "replace": "failure='stale';",
+    "expect": "LSP multi-file application preserves completed files",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply stale reason after another writer",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "failure=result.isError?'edit-error':'stale';",
+    "replace": "failure='edit-error';",
+    "expect": "LSP application names a reason",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply interrupted reason",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(this.#closed||signal?.aborted)return 'interrupted';",
+    "replace": "",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply denied reason on a policy failure",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "try{this.#policy();}catch{return 'denied';}",
+    "replace": "",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 apply denied reason on a revoked read",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "return this.#state(c,allowed)==='unauthorized'?'denied':'stale';",
+    "replace": "return 'stale';",
+    "expect": "LSP application accepts live write grants",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff budget",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "export const DIFF_BYTES=64<<10;",
+    "replace": "export const DIFF_BYTES=64<<20;",
+    "expect": "LSP preview diffs stay within their budget",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff omitted lines counted",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "if(budget.truncated){budget.omittedLines++;return;}",
+    "replace": "if(budget.truncated)return;",
+    "expect": "LSP preview diffs stay within their budget",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff omitted files counted",
+    "file": "extensions/lsp/edit-proposals.ts",
+    "find": "if(shown.lines&&!shown.shown)omittedFiles++;",
+    "replace": "",
+    "expect": "LSP preview diffs stay within their budget",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff cut line counted",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "if(kept.length>prefix.length){shown.push(kept);budget.left-=used+1;budget.cutLines++;}else budget.omittedLines++;",
+    "replace": "budget.omittedLines++;",
+    "expect": "LSP preview diffs stay within their budget",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff spells out control characters",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "const line=prefix+printable(piece)",
+    "replace": "const line=prefix+(piece)",
+    "expect": "LSP preview diffs show hunks",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff separate hunks",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "<=2*CONTEXT_LINES",
+    "replace": "<=Infinity",
+    "expect": "LSP preview diffs show hunks",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff unchanged line ends",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "const whole=atLineStart(b,end)&&atLineStart(a,aEnd);",
+    "replace": "const whole=false;",
+    "expect": "LSP preview diffs show hunks",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 diff CRLF lines",
+    "file": "extensions/lsp/edit-diff.ts",
+    "find": "if(s.crlf&&line.endsWith('\\r'))",
+    "replace": "if(false)",
+    "expect": "LSP preview diffs show hunks",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 preview registered",
+    "file": "extensions/lsp/index.ts",
+    "find": "'code_actions','preview','index'",
+    "replace": "'code_actions','index'",
+    "expect": "LSP preview is an action of the lsp tool",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
+  },
+  {
+    "name": "EDIT1 proposal handle bound",
+    "file": "extensions/lsp/index.ts",
+    "find": "proposal:Type.Optional(Type.String({maxLength:64}))",
+    "replace": "proposal:Type.Optional(Type.String())",
+    "expect": "LSP preview is an action of the lsp tool",
+    "tests": [
+      "test/lsp-edits.test.ts"
+    ]
   }
 ];

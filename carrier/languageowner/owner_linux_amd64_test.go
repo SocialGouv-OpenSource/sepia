@@ -101,7 +101,7 @@ fmt.Println("CONFINED")}`), 0600)
 			done := make(chan error, 1)
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 			go func() {
-				done <- run(ctx, parent, []Source{{sourceName, "safe"}}, input, reader, limit, image)
+				done <- run(ctx, parent, []Source{{sourceName, "safe"}}, input, reader, limit, image, Options{})
 				input.Close()
 				reader.Close()
 			}()
@@ -151,7 +151,7 @@ func TestLanguageNativeTypeScriptProtocol(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- run(ctx, parent, []Source{{"value.ts", "export const answer = 42;\n"}, {"use.ts", "import { answer } from './value';\nconsole.log(answer);\n"}}, input, reader, 7*time.Second, runtime{init: init, launcher: launcher, server: server, diagnostic: os.Stderr})
+		done <- run(ctx, parent, []Source{{"value.ts", "export const answer = 42;\n"}, {"use.ts", "import { answer } from './value';\nconsole.log(answer);\n"}}, input, reader, 7*time.Second, runtime{init: init, launcher: launcher, server: server, diagnostic: os.Stderr}, Options{})
 		input.Close()
 		reader.Close()
 	}()

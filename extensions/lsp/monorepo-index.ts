@@ -97,13 +97,13 @@ export class MonorepoIndex {
     this.#alive(signal);const first=pending.shift()!;const group=[first],sources=new Map(first.snapshot.sources.map(s=>[s.path,s]));
     let bytes=first.snapshot.sources.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
     for(let i=0;i<pending.length;){
-     const next=pending[i]!;if(next.snapshot.base!==first.snapshot.base||next.snapshot.language!==first.snapshot.language||next.snapshot.module!==first.snapshot.module){i++;continue;}
+     const next=pending[i]!;if(next.snapshot.base!==first.snapshot.base||next.snapshot.language!==first.snapshot.language||next.snapshot.module!==first.snapshot.module||JSON.stringify(next.snapshot.typescriptPaths)!==JSON.stringify(first.snapshot.typescriptPaths)){i++;continue;}
      const extra=next.snapshot.sources.filter(s=>!sources.has(s.path)),more=extra.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
      if(sources.size+extra.length>256||bytes+more>1<<20){i++;continue;}
      for(const source of next.snapshot.sources){const old=sources.get(source.path);if(old&&old.text!==source.text)throw fail();sources.set(source.path,source);}bytes+=more;group.push(next);pending.splice(i,1);
     }
     const snapshot=first.snapshot;
-    const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0),...(snapshot.module?{module:snapshot.module}:{})},signal);
+    const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0),...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
     this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion()||!Array.isArray(answer?.result))throw fail();
     for(const item of group){
      item.snapshot.verify(allowed);const found=answer.result.find((v:any)=>v.uri===item.snapshot.path);if(!found)throw fail();
@@ -194,7 +194,7 @@ export class MonorepoIndex {
  async candidateFiles(path:string,line:number,character:number,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
   await this.#verify(allowed,signal);if(!this.#records.has(path))throw fail();const generation=this.#generation;
   const snapshot=this.#source.snapshot(path,allowed,{signal});
-  const answer=await query({query:{action:'definition',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{})},signal);
+  const answer=await query({query:{action:'definition',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
   if(this.#policy!==this.#policyVersion())throw fail();snapshot.verify(allowed);const roots=new Set([path]);
   for(const item of Array.isArray(answer?.result)?answer.result:answer?.result?[answer.result]:[]){const local=item.uri??item.targetUri;if(typeof local!=='string')throw fail();const file=(snapshot.base?snapshot.base+'/':'')+local;if(this.#records.has(file))roots.add(file);}
   const found=new Set<string>(),pending=[...roots];let visited=0;
@@ -207,7 +207,7 @@ export class MonorepoIndex {
   if(offset>candidates.length)throw fail();
   if(offset===0||page.length){
    const snapshot=this.#source.snapshot(path,allowed,{include:page,signal});
-   const answer=await query({query:{action:'references',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{})},signal);
+   const answer=await query({query:{action:'references',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
    snapshot.verify(allowed);if(!Array.isArray(answer?.result)&&answer?.result!==null)throw fail();
    const paths=new Set(snapshot.sources.map(s=>s.path));
    for(const location of answer.result??[]){

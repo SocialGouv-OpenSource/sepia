@@ -3328,16 +3328,23 @@ Utilisez `action: "files"`, avec un dossier `path` et une recherche littérale
 `cursor` seul jusqu'à `complete`. La navigation charge le fichier ciblé, ses imports
 locaux littéraux et les chemins `include` facultatifs. Cette projection reste
 bornée à 256 fichiers et 1 Mio, indépendamment du volume des fichiers sans rapport.
-Références et symboles de la projection couvrent ces seuls fichiers. Réglages,
-plugins et dépendances externes sont exclus : les diagnostics ne décrivent pas
+Références et symboles de la projection couvrent ces seuls fichiers. Configuration
+exécutable, plugins et dépendances externes sont exclus : les diagnostics ne décrivent pas
 nécessairement votre build habituel. Voir [le périmètre et les limites](docs/confined-lsp.md).
+
+TypeScript/JavaScript suit aussi les alias `paths`/`baseUrl` autorisés du tsconfig/jsconfig
+le plus proche, avec `extends` relatif sur quatre niveaux au plus. Modifier cette
+configuration invalide la projection et le catalogue persistant. Les extends de paquets
+et la configuration exécutable restent exclus. Limites : 64 motifs, huit cibles chacun,
+4 096 candidats. Un motif applicable dont aucune cible n’existe ne retombe pas sur
+baseUrl. Voir les limites JSONC et de résolution dans la documentation technique.
 
 Construisez le catalogue sémantique de la session avec `action: "index"`, puis
 répétez avec son `cursor` jusqu’à complete. Actualisez après modification ; les
 projections inchangées réutilisent leurs symboles. `indexed_symbols` recherche
 dans le catalogue ; `indexed_references` confirme les appelants inverses avec les
 vrais serveurs. Les pages suivantes demandent `offset` et `generation`. Le périmètre
-suit les imports locaux littéraux, pas les réglages arbitraires de paquets/alias.
+suit les imports locaux littéraux et les alias TypeScript pris en charge, pas les réglages arbitraires de build.
 L’index reste en mémoire de session, borné à 100 000 fichiers/64 Mio de métadonnées sérialisées.
 
 `index` reconstitue le catalogue autorisé après redémarrage à partir de fragments
@@ -3365,8 +3372,8 @@ catalogue sans `include` manuel. Suivez `next` avec `offset` et `generation`.
 avec au plus un symbole résolu par page. `items` contient les appels sortants et
 leurs positions ; une page vide peut encore avoir un `next`. Dédupliquez les arcs
 répétés entre pages. Le catalogue doit être complet, inchangé et toujours autorisé.
-La couverture suit les dépendances locales littérales, sans paquets externes ni
-alias compilateur ; une projection individuelle trop grande reste refusée.
+La couverture suit les dépendances locales littérales et les alias TypeScript pris en
+charge ; les paquets externes sont exclus et une projection trop grande reste refusée.
 
 `incoming_calls` et `outgoing_calls` prennent un chemin et une position UTF-16 à
 partir de zéro. Ils renvoient les fonctions sélectionnées, les appelants/appelés
@@ -3384,6 +3391,13 @@ partielle : consultez les chemins terminés/incertains/restants puis actualisez
 l’index. Ce n’est pas une transaction atomique multifichier. Les fins de ligne
 mixtes sont refusées ; LF/CRLF uniformes et BOM existants sont conservés. Aucune
 commande serveur ni opération de création/suppression de fichier n’est exécutée.
+
+Avant d’appliquer, appelez `lsp` avec `action: "preview"` et le handle `proposal`.
+Chaque fichier est signalé fresh, stale, missing ou unauthorized ; les fichiers fresh
+ont un diff unifié, borné à 64 Kio au total. L’aperçu n’écrit pas, ne consomme pas le
+handle et ne prolonge pas sa durée. L’application distingue les fichiers stale, denied,
+edit-error ou interrupted ; examinez tout résultat partiel avant une nouvelle action.
+Aucun retour arrière automatique n’est effectué.
 
 Changer de profil strict retire les délégations implicites liées à l'ancien choix.
 Les délégations autorisées séparément restent valides tant que leurs parents le

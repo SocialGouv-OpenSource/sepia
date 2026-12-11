@@ -3465,16 +3465,23 @@ Use `action: "files"` with optional directory `path` and literal `query` to disc
 source paths in pages; continue with `cursor` alone until `complete`. Navigation
 loads the selected file and local literal imports, plus optional `include` paths.
 Its projection is capped at 256 files and 1 MiB regardless of unrelated repository
-size. References and workspace symbols cover that projection only. Project
-settings, plugins and external dependencies are excluded; diagnostics describe
+size. References and workspace symbols cover that projection only. Executable project
+configuration, plugins and external dependencies are excluded; diagnostics describe
 that partial source project, not necessarily your normal build. See
 [scope, cursor limits and remaining work](docs/confined-lsp.md).
+
+TypeScript/JavaScript also follows authorized `paths`/`baseUrl` aliases from the
+nearest tsconfig/jsconfig, with relative `extends` up to four levels. Configuration
+changes invalidate the projection and persisted catalog. Package-based extends and
+executable configuration stay excluded. At most 64 patterns, eight targets each and
+4,096 candidates are examined. A matching pattern with missing targets does not fall
+back to baseUrl. See the documented JSONC and resolution limits.
 
 Build the session semantic catalog with `action: "index"`; repeat with its `cursor`
 until complete. Refresh after source changes; unchanged projections reuse cached
 symbols. `indexed_symbols` searches the catalog; `indexed_references` confirms
 reverse callers using real servers. Later pages require `offset` and `generation`.
-Coverage follows local literal imports, not arbitrary package/alias configuration.
+Coverage follows local literal imports and supported TypeScript aliases, not arbitrary package/build configuration.
 The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
 
 `index` reconstructs the live authorized catalog after restart using persistent
@@ -3500,8 +3507,8 @@ catalog without manual `include`. Follow `next` with `offset` and `generation`.
 most one symbol per page. Its `items` contain outgoing adjacency and call-site
 ranges; an empty page may still have `next`. Deduplicate repeated edges across
 pages. All pages require a complete, unchanged index and current read permission.
-Coverage follows local literal dependencies, not external packages or compiler
-aliases; oversized individual projections still refuse.
+Coverage follows local literal dependencies and supported TypeScript aliases;
+external packages are excluded and oversized individual projections still refuse.
 
 `incoming_calls` and `outgoing_calls` take a path and zero-based UTF-16 position.
 They return the selected functions, callers/callees and exact call-site ranges.
@@ -3517,6 +3524,12 @@ permissions and GUI consent, including in codemode. Applications can be partial;
 inspect completed/uncertain/remaining paths and refresh the index. This is not an
 atomic multi-file transaction. Mixed line endings are refused; uniform LF/CRLF
 and existing BOMs are preserved. No server command or resource operation runs.
+
+Before applying, call `lsp` with `action: "preview"` and the proposal handle.
+It reports each file as fresh, stale, missing or unauthorized, with a bounded unified
+diff for fresh files (64 KiB total). Preview never writes, consumes or extends the
+handle. Apply reports stale, denied, edit-error or interrupted files explicitly;
+inspect partial results before another action. No automatic rollback is performed.
 
 Changing a strict profile retires implicit delegates tied to the previous choice.
 Independently granted delegates survive only while their parent chain stays valid.
