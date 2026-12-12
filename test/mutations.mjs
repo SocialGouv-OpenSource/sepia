@@ -3575,3 +3575,59 @@ mutations.push(...messageMutations);
 mutations.push(...navigationMutations);
 
 mutations.push(...providerFaultMutations);
+
+mutations.push(...[
+  {
+    "name": "guarantee trace retention after completion",
+    "file": "test/guarantee/observe.ts",
+    "find": "unlinkSync(traceFile);",
+    "replace": "void traceFile;",
+    "expect": "releases completed traces after preserving concurrent observations",
+    "tests": [
+      "test/guarantee-trace-lifetime.test.ts"
+    ]
+  },
+  {
+    "name": "guarantee trace cleanup failure swallowed",
+    "file": "test/guarantee/observe.ts",
+    "find": "if ((error as NodeJS.ErrnoException).code !== \"ENOENT\") throw error;",
+    "replace": "void error;",
+    "expect": "rejects an observation whose trace cannot be removed",
+    "tests": [
+      "test/guarantee-trace-lifetime.test.ts"
+    ]
+  },
+  {
+    "name": "guarantee absent trace cleanup fails",
+    "file": "test/guarantee/observe.ts",
+    "find": "if ((error as NodeJS.ErrnoException).code !== \"ENOENT\") throw error;",
+    "replace": "throw error;",
+    "expect": "accepts cleanup when the completed trace is already absent",
+    "tests": [
+      "test/guarantee-trace-lifetime.test.ts"
+    ]
+  }
+]);
+
+mutations.push(...[
+  {
+    "name": "guarantee tools batch retains scratch",
+    "file": "test/guarantee/check.ts",
+    "find": "discardSandbox(scratch);",
+    "replace": "void scratch;",
+    "expect": "releases a real tools batch after its observations have been judged",
+    "tests": [
+      "test/guarantee-tools-lifetime.test.ts"
+    ]
+  },
+  {
+    "name": "guarantee tools batch shares temporary root",
+    "file": "test/guarantee/check.ts",
+    "find": "env: { ...process.env, TMPDIR: scratch }",
+    "replace": "env: { ...process.env }",
+    "expect": "isolates successive tools batches without changing their calls or summaries",
+    "tests": [
+      "test/guarantee-tools-lifetime.test.ts"
+    ]
+  }
+]);

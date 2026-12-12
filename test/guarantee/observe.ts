@@ -4,7 +4,7 @@
  * the witness; nothing here asks the code under test.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readlinkSync, realpathSync, statSync, unlinkSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "./confined.ts";
@@ -681,14 +681,28 @@ export function observe(
 		child.on("error", reject);
 		child.on("close", () => {
 			clearTimeout(timer);
-			let trace = "";
 			try {
-				trace = readFileSync(traceFile, "utf8");
+				let observation: Observation;
+				try {
+					let trace: string;
+					try {
+						trace = readFileSync(traceFile, "utf8");
+					} catch (error) {
+						throw new Error(`strace left no trace for ${JSON.stringify(line)}: ${(error as Error).message}`);
+					}
+					observation = { ...effectsOf(trace, sandbox, { cwd: sandbox.workspace, lookups: given.lookups }), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut };
+				} finally {
+					// The parsed evidence survives; the per-case trace must not accumulate in tmpfs.
+					try {
+						unlinkSync(traceFile);
+					} catch (error) {
+						if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+					}
+				}
+				resolve(observation);
 			} catch (error) {
-				reject(new Error(`strace left no trace for ${JSON.stringify(line)}: ${(error as Error).message}`));
-				return;
+				reject(error);
 			}
-			resolve({ ...effectsOf(trace, sandbox, { cwd: sandbox.workspace, lookups: given.lookups }), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
 		});
 	});
 }

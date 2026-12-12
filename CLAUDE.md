@@ -4052,6 +4052,12 @@ The owned qualification root and lock were removed after compact proof export.
   active run or repeat already successful controls solely because their verbose logs were lost.
   Run large session suites serially with one scratch lifetime per test file, sharing the built
   runtime and recording completed files, so temporary stores do not accumulate across the suite.
+- Guarantee fixtures release their evidence storage after judgment: `observe()` unlinks each
+  completed trace after parsing, including timed-out and rejected reads; a cleanup error other
+  than ENOENT fails the observation. Each existing tools sub-batch has its own private TMPDIR,
+  removed only after the traced child and its oracle finish. The trace and tools lifetime tests
+  hold these boundaries; no trace is truncated and no generated case is omitted. This prevents
+  cumulative tmpfs retention, not the peak size of a single trace or sub-batch.
 - Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
   types, the Go tests of the folders touched and the mutations of the files modified. Before `main`
   moves: the unit suite once and the areas touched (the GUI, the desktop, the package). Once per wave or

@@ -6,7 +6,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chmodSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type Mode } from "../../extensions/permissions/engine.ts";
@@ -341,14 +341,20 @@ async function checkTools(options: FamilyOptions): Promise<Outcome> {
 	for (const [family, inParts] of TOOL_FAMILIES) {
 		if (options.only !== undefined && options.only !== family) continue;
 		for (let from = 0; ; from += 200) {
-			const run = spawnSync(process.execPath, [script, family, "--every", String(every), ...(inParts ? ["--from", String(from), "--count", "200"] : [])], { encoding: "utf8", maxBuffer: 1 << 28 });
-			const summary = /: (\d+) calls, \d+ refused by pi's validation, (\d+) run, (\d+) \(call, mode\) broke the guarantee/.exec(run.stdout);
-			if (run.status === null || run.status > 1 || !summary) throw new Error(`The calls of ${family} could not be run: ${run.stderr.slice(-2000) || run.stdout.slice(-2000)}`);
-			outcome.candidates += Number(summary[1]);
-			outcome.passed += Number(summary[2]);
-			// What follows the summary: the counts by mode, then each kind of finding with examples.
-			if (Number(summary[3]) > 0) outcome.findings.push({ line: `${family}${inParts ? ` from ${from}` : ""}`, violations: run.stdout.split("\n").filter((line) => /^ {2}\d+ x | {6}/.test(line)).slice(0, 12) });
-			if (!inParts || Number(summary[1]) < 200) break;
+			// The child needs its worlds until the trace has been judged, then this batch owns none.
+			const scratch = mkdtempSync("/tmp/sepia-guarantee-");
+			try {
+				const run = spawnSync(process.execPath, [script, family, "--every", String(every), ...(inParts ? ["--from", String(from), "--count", "200"] : [])], { encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, TMPDIR: scratch } });
+				const summary = /: (\d+) calls, \d+ refused by pi's validation, (\d+) run, (\d+) \(call, mode\) broke the guarantee/.exec(run.stdout);
+				if (run.status === null || run.status > 1 || !summary) throw new Error(`The calls of ${family} could not be run: ${run.stderr.slice(-2000) || run.stdout.slice(-2000)}`);
+				outcome.candidates += Number(summary[1]);
+				outcome.passed += Number(summary[2]);
+				// What follows the summary: the counts by mode, then each kind of finding with examples.
+				if (Number(summary[3]) > 0) outcome.findings.push({ line: `${family}${inParts ? ` from ${from}` : ""}`, violations: run.stdout.split("\n").filter((line) => /^ {2}\d+ x | {6}/.test(line)).slice(0, 12) });
+				if (!inParts || Number(summary[1]) < 200) break;
+			} finally {
+				discardSandbox(scratch);
+			}
 		}
 	}
 	return outcome;
