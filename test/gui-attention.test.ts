@@ -19,18 +19,19 @@ import { homeBeside } from "./fixtures/gui-home.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 /**
- * How many runs the child starts and settles at once when it floods its thread: more changes than
- * the cut and every buffer of the loopback hold. Each record it writes is padded to twice what its
- * change weighs, so that a page that reads, in this very process, keeps up with the server.
+ * Total runs exceed the cut and the loopback buffers. The fixture injects bounded batches and
+ * waits for the reading page to receive every transition before the next batch; the paused
+ * page gets no such drain. Padding alone cannot guarantee that a reader keeps up.
  */
 const FLOOD = 100_000;
+const FLOOD_BATCH = 1000;
 const PAD = "x".repeat(300);
 
 /**
  * A child that proves this package and answers every command; the word of a prompt makes it
  * ask a question (`ask`), start a run (`run`), start and settle one (`settle`), end with 3
- * (`exit`), write a run of 500 updates (`stream`), or start and settle FLOOD runs and then ask
- * a question (`flood`); start a compaction and no run (`compact`), settle a run that left an
+ * (`exit`), write a run of 500 updates (`stream`), or start and settle FLOOD_BATCH runs
+ * (`flood`), or ask the final question (`flood-end`); start a compaction and no run (`compact`), settle a run that left an
  * agent at work in the background (`agents`), or leave the prompt unanswered (`hold`).
  */
 const child = () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
@@ -49,7 +50,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 	if (word === 'settle') { send({ type: 'agent_start' }); send({ type: 'agent_settled' }); }
 	if (word === 'exit') process.exit(3);
 	if (word === 'stream') { send({ type: 'agent_start' }); for (let index = 0; index < 500; index++) send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'x' } }); send({ type: 'agent_settled' }); }
-	if (word === 'flood') { process.stdout.write('{"type":"agent_start","pad":"${PAD}"}\\n{"type":"agent_settled","pad":"${PAD}"}\\n'.repeat(${FLOOD})); send({ type: 'extension_ui_request', id: 'MARK', method: 'confirm', title: 'Autoriser ?', message: 'm' }); }
+	if (word === 'flood') { process.stdout.write('{"type":"agent_start","pad":"${PAD}"}\\n{"type":"agent_settled","pad":"${PAD}"}\\n'.repeat(${FLOOD_BATCH})); }
+	if (word === 'flood-end') send({ type: 'extension_ui_request', id: 'MARK', method: 'confirm', title: 'Autoriser ?', message: 'm' });
 });`] });
 
 /** A child that sets a status, as pi's extensions do as they start, then lists no command of this package. */
@@ -307,12 +309,33 @@ describe("the attention stream of the GUI's server", () => {
 			for (const deadline = Date.now() + 5000; !Buffer.concat(received).includes("snapshot"); await new Promise((resolve) => setTimeout(resolve, 20))) if (Date.now() > deadline) assert.fail("no snapshot");
 			slow!.pause();
 			const page = (await g.post("attention")).body!.pipeThrough(new TextDecoderStream()).getReader();
-			let read = "";
+			let buffer = "";
 			let bytes = 0;
-			await g.prompt(id, "flood");
-			// The last change the flood makes is the question it asks at its end.
-			while (!read.includes('"input":true')) { const chunk = await page.read(); if (chunk.done) break; bytes += chunk.value.length; read = (read + chunk.value).slice(-1000); }
-			assert.match(read, /"input":true/);
+			let changes = 0;
+			let input = false;
+			const drainUntil = async (reached: () => boolean) => {
+				while (!reached()) {
+					const chunk = await page.read();
+					assert.equal(chunk.done, false, "the reading page stays connected");
+					bytes += Buffer.byteLength(chunk.value);
+					buffer += chunk.value;
+					for (let end; (end = buffer.indexOf("\n")) >= 0;) {
+						const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
+						if (!line.trim()) continue;
+						const record = JSON.parse(line);
+						if (record.type === "thread" && record.thread.id === id) { changes++; input = record.thread.input; }
+					}
+				}
+			};
+			assert.equal(FLOOD % FLOOD_BATCH, 0);
+			for (let runs = FLOOD_BATCH; runs <= FLOOD; runs += FLOOD_BATCH) {
+				await Promise.all([drainUntil(() => changes >= runs * 2), g.prompt(id, "flood")]);
+				assert.equal(changes, runs * 2, "every start and settle reaches the reading page");
+				assert.equal(input, false);
+			}
+			// Only after every transition has arrived does the child ask its final question.
+			await Promise.all([drainUntil(() => input), g.prompt(id, "flood-end")]);
+			assert.equal(changes, FLOOD * 2 + 1);
 			await page.cancel();
 			slow!.resume();
 			const closed = await Promise.race([ended, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))]);

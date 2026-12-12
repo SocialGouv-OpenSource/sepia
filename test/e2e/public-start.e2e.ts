@@ -175,9 +175,11 @@ it("strict CLI ends with one headless result and its exit status",{timeout:30000
  const start=(prompt:string,cwd=project)=>{const child=spawn(binary!,["--mode","json","-p","--",prompt],{cwd,env:{HOME:root,XDG_DATA_HOME:join(root,"data"),SEPIA_SANDBOX:"required",SEPIA_LANGUAGE:"en",PATH:"/no/ambient/programs"},stdio:["ignore","pipe","pipe"]});let out="",err="";child.stdout!.on("data",b=>out+=b);child.stderr!.on("data",b=>err+=b);const done=once(child,"close");t.after(()=>child.kill("SIGKILL"));return {child,done,out:()=>out,err:()=>err};};
  const last=(out:string)=>{const lines=out.split("\n");assert.equal(lines.at(-1),"",out.slice(-400));assert.equal(out.split('"sepia_result"').length,2,"one trailing result");return JSON.parse(lines.at(-2)!);};
  for(const [prompt,exit,status] of [["model error probe",1,"model_error"],["blocked probe",2,"blocked"]] as const){
-  const run=start(prompt);const [code]=await until(run.done,run.child);assert.equal(code,exit,run.err());
+  const run=start(prompt);const [code]=await until(run.done,run.child);
   const result=last(run.out());assert.equal(result.status,status,JSON.stringify(result));assert.equal(result.exit,exit);
   assert.doesNotMatch(run.err(),/SEPIA_SANDBOX_UNAVAILABLE|SEPIA_BOOTSTRAP_/);
+  // Qualify the application result before its status: a bootstrap refusal is no mutation witness.
+  assert.equal(code,exit,"strict process exit after validated "+status+" result");
  }
  assert.equal(existsSync(join(project,"made.txt")),false,"a blocked write reached the original project");
  // Each interruption in a slot of its own: an interrupted run's slot is not reused here.
