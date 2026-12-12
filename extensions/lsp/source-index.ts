@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { type BigIntStats, closeSync, fstatSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { resolve, relative, dirname, join, extname } from "node:path";
 import { folderReader, holdFolder, readRegularBytes, withNoLeaseWait } from "../shared/regular-file.ts";
-import { languageOf, languages, validModule, type Language } from "./languages.ts";
+import { languageOf, languages, representablePath, validModule, type Language } from "./languages.ts";
 import { literalImports } from "./imports.ts";
 import { ALIAS_PROBES, CONFIG_BYTES, aliasTargets, nativePaths, typescriptAliases, type NotFollowed } from "./ts-config.ts";
 const refused=()=>new Error("SEPIA_LSP_REFUSED");
@@ -15,7 +15,7 @@ export type Policy=(file:string)=>boolean;
 export function sourceRevision(file:string,allowed:Policy):string {
  if(!allowed(file)||realpathSync(file)!==file)throw refused();
  const s=lstatSync(file,{bigint:true});if(!s.isFile())throw refused();
- return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+ return `${s.dev}:${s.ino}:${s.mode}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
 /** The entry at a path, or none. A path through a file names nothing, as an absent
  * name does; any other failure to look is an error. */
@@ -43,7 +43,11 @@ export class SourceIndex {
  constructor(root:string){this.root=resolve(root);}
  close(){for(const id of this.#scans.keys())this.#drop(id);this.#imports.clear();this.#bytes=0;}
  #inside(file:string){const p=relative(this.root,file);return p!==".."&&!p.startsWith("../")&&!p.startsWith("/");}
- #permitted(file:string,allowed:Policy){return this.#inside(file)&&allowed(file);}
+ /** The one admission of a path: inside the root, the root itself or a representable path
+  * of it, and then the read policy. Nothing else is handed to the policy, probed or opened. */
+ #permitted(file:string,allowed:Policy){return this.#inside(file)&&(file===this.root||representablePath(relative(this.root,file)))&&allowed(file);}
+ /** The policy as the index applies it, for callers that check or reread its paths. */
+ admitted(allowed:Policy):Policy{return file=>this.#permitted(file,allowed);}
  #directory(file:string,allowed:Policy):Directory{
   if(!this.#permitted(file,allowed))throw refused();
   const fd=holdFolder(file);
@@ -62,6 +66,7 @@ export class SourceIndex {
   * invalidates its generation; no stale cursor is silently resumed. */
  async files(options:{path?:string;query?:string;cursor?:string;limit?:number},allowed:Policy,signal?:AbortSignal,observe?:(path:string,stamp:string)=>void){
   if(signal?.aborted){if(options.cursor)this.#drop(options.cursor);throw refused();}
+  allowed=this.admitted(allowed);
   const limit=options.limit??200;if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw refused();
   let id=options.cursor;let scan:Scan|undefined;
   if(id){scan=this.#scans.get(id);if(!scan||options.path!==undefined||options.query!==undefined)throw refused();}
@@ -81,7 +86,7 @@ export class SourceIndex {
     const d=scan.stack.at(-1)!;this.#current(d,allowed);const entry=d.reader.next();
     if(!entry){this.#closeDirectory(d);scan.stack.pop();continue;}
     examined++;scan.visited++;const name=entry.name.toString("utf8");
-    if(!Buffer.from(name).equals(entry.name)||name.startsWith(".")||['node_modules','vendor','__pycache__'].includes(name)){scan.omitted++;continue;}
+    if(!Buffer.from(name).equals(entry.name)){scan.omitted++;continue;}
     const file=join(d.path,name);
     if(!this.#permitted(file,allowed)){scan.omitted++;continue;}
     if(entry.isDirectory()){
@@ -111,13 +116,17 @@ export class SourceIndex {
   this.#imports.set(key,{values,bytes});this.#bytes+=bytes;return values;
  }
  snapshot(target:string,allowed:Policy,options:ProjectionOptions={}){
-  const targetFile=resolve(this.root,target);const language=languageOf(targetFile);
+  allowed=this.admitted(allowed);const targetFile=resolve(this.root,target);const language=languageOf(targetFile);
   if(!language||targetFile===this.root||!this.#permitted(targetFile,allowed)||options.include&&options.include.length>64)throw refused();
   let base=this.root,module:string|undefined,omitted=0,bytes=0;const checked:string[]=[],versions=new Map<string,string>(),directoryVersions=new Map<string,string>(),resolutions=new Map<string,string>();
+  // Each folder is observed once per projection: a walk stops at a folder already seen,
+  // whose ancestors were walked then. verify() looks at every recorded folder again.
+  const observed=new Set<string>();
   const observe=(file:string)=>{
    for(let dir=dirname(file);this.#inside(dir);dir=dirname(dir)){
+    if(observed.has(dir))break;observed.add(dir);
     if(this.#permitted(dir,allowed)&&entryAt(dir)?.isDirectory()){
-     const next=directoryRevision(dir,allowed),old=directoryVersions.get(dir);if(old!==undefined&&old!==next)throw refused();directoryVersions.set(dir,next);
+     directoryVersions.set(dir,directoryRevision(dir,allowed));
     }
     if(dir===this.root)break;
    }
@@ -127,6 +136,9 @@ export class SourceIndex {
    observe(file);let before:string|undefined;try{before=sourceRevision(file,allowed);}catch{if(entryAt(file)!==undefined)throw refused();}
    const value=withNoLeaseWait(()=>readRegularBytes(file,limit,{follow:false,authorize:p=>p===file&&this.#permitted(p,allowed)}));
    if('bytes' in value){const after=sourceRevision(file,allowed);if(after!==before)throw refused();versions.set(file,after);}
+   // A file that stands but cannot be read now (too large, unreadable, held) is an input
+   // as well: fixing it in place changes its revision and invalidates the projection.
+   else if(before!==undefined)versions.set(file,before);
    return value;
   };
   if(language==="go"){
@@ -142,16 +154,18 @@ export class SourceIndex {
   }
   const sources:Array<{path:string;text:string}>=[],seen=new Set<string>(),pending=[targetFile,...(options.include??[]).map(p=>resolve(this.root,p))],packages=new Set<string>(),unresolved=new Set<string>();
   const withinBase=(p:string)=>{const r=relative(base,p);return !!r&&r!==".."&&!r.startsWith("../")&&!r.startsWith("/");};
-  const representable=(file:string)=>{const path=relative(base,file);return withinBase(file)&&Buffer.byteLength(path)<=512&&!/[\\\x00-\x1f\x7f]/.test(path)&&path.split('/').length<=24&&!path.split('/').some(p=>!p||p.startsWith('.')||['node_modules','vendor','__pycache__'].includes(p));};
+  const representable=(file:string)=>withinBase(file)&&representablePath(relative(base,file));
+  // A file or a folder that stands but is reached through a link is not followed.
+  const linked=(file:string)=>{try{return realpathSync(file)!==file;}catch{return false;}};
   // An alias candidate is only a source of the projection's language and counts
   // against the alias budget; relative candidates keep their existing reading.
   let probes=0,budgeted=false;
   const find=(candidates:string[],alias=false)=>{
    for(const candidate of candidates){
     if(alias){if(languageOf(candidate)!==language)continue;if(++probes>ALIAS_PROBES){budgeted=true;return false;}}
-    if(!representable(candidate)||!this.#permitted(candidate,allowed))continue;
+    if(!this.#permitted(candidate,allowed))continue;
     observe(candidate);resolutions.set(candidate,candidateRevision(candidate,allowed));let stat;try{stat=lstatSync(candidate);}catch{continue;}
-    if(stat.isFile()){pending.push(candidate);return true;}
+    if(stat.isFile()&&!linked(candidate)){pending.push(candidate);return true;}
    }
    return false;
   };
@@ -162,7 +176,7 @@ export class SourceIndex {
   const aliases=language==='typescript'?typescriptAliases(targetFile,this.root,{
    permitted:file=>this.#permitted(file,allowed),
    hidden:file=>this.configHidden(file,allowed),
-   probe:file=>{observe(file);const state=candidateRevision(file,allowed) as 'missing'|'file'|'other';resolutions.set(file,state);return state;},
+   probe:file=>{if(options.signal?.aborted)throw refused();observe(file);const state=candidateRevision(file,allowed) as 'missing'|'file'|'other';resolutions.set(file,state);return state;},
    read:file=>{
     try{const value=read(file,CONFIG_BYTES);if('bytes' in value){checked.push(file);return value.bytes;}if('missing' in value)return 'missing';return value.problem==='too large'?'too-large':'unreadable';}
     catch{return 'unreadable';}
@@ -201,7 +215,7 @@ export class SourceIndex {
     }else{
      if(!specifier.startsWith(module!+'/')){unresolved.add(specifier);continue;}
      const directory=resolve(base,specifier.slice(module!.length+1));
-     if(!representable(join(directory,'source.go'))||!this.#permitted(directory,allowed)){unresolved.add(specifier);omitted++;continue;}
+     if(!representable(join(directory,'source.go'))||!this.#permitted(directory,allowed)||linked(directory)){unresolved.add(specifier);omitted++;continue;}
      try{packageFiles(directory);}catch{throw refused();}
     }
    }
@@ -209,6 +223,6 @@ export class SourceIndex {
   const prefix=relative(this.root,base);
   const notFollowed:NotFollowed[]=[...(aliases?.notFollowed??[]),...(budgeted?["budget" as const]:[])];
   const typescriptPaths=aliases?nativePaths(aliases.aliases,base):undefined;
-  return {path:relative(base,targetFile),sources,module,language,omitted,base:prefix,versions,directoryVersions,resolutions,unresolved:[...unresolved],aliases:aliases?{config:aliases.config,patterns:aliases.aliases.length,notFollowed}:undefined,typescriptPaths,coverage:'dependency-focused source projection; references and symbols cover the included files only',verify:(policy:Policy)=>{if(options.signal?.aborted||[...resolutions].some(([file,version])=>candidateRevision(file,policy)!==version)||checked.some(file=>!this.#permitted(file,policy))||[...versions].some(([file,version])=>sourceRevision(file,policy)!==version)||[...directoryVersions].some(([file,version])=>directoryRevision(file,policy)!==version))throw refused();}};
+  return {path:relative(base,targetFile),sources,module,language,omitted,base:prefix,versions,directoryVersions,resolutions,unresolved:[...unresolved],aliases:aliases?{config:aliases.config,patterns:aliases.aliases.length,notFollowed}:undefined,typescriptPaths,coverage:'dependency-focused source projection; references and symbols cover the included files only',verify:(raw:Policy)=>{const policy=this.admitted(raw);if(options.signal?.aborted||[...resolutions].some(([file,version])=>candidateRevision(file,policy)!==version)||checked.some(file=>!this.#permitted(file,policy))||[...versions].some(([file,version])=>sourceRevision(file,policy)!==version)||[...directoryVersions].some(([file,version])=>directoryRevision(file,policy)!==version))throw refused();}};
  }
 }

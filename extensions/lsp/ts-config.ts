@@ -115,11 +115,10 @@ export function configName(file:string):boolean {
  const name=basename(file);return name.endsWith('.json')&&(name.startsWith('tsconfig')||name.startsWith('jsconfig'));
 }
 const inside=(root:string,file:string)=>{const p=relative(root,file);return p!==''&&p!=='..'&&!p.startsWith('../')&&!p.startsWith('/');};
-/** A projection-relative alias target: what the native validator accepts as well. */
+/** A projection-relative alias target: a representable path with at most one `*`, which
+ * the native validator accepts as well. */
 export function validTarget(path:string):boolean {
- if(!path||path.length>TARGET_LENGTH||control(path)||stars(path)>1)return false;
- const parts=path.split('/');
- return parts.length<=24&&parts.every(p=>p!==''&&!p.startsWith('.')&&p!=='node_modules');
+ return !!path&&path.length<=TARGET_LENGTH&&!control(path)&&stars(path)<=1&&representablePath(path);
 }
 export function validPattern(pattern:string):boolean {
  return pattern.length>0&&pattern.length<=PATTERN_LENGTH&&!control(pattern)&&stars(pattern)<=1;

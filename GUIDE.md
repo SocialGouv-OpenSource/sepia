@@ -3459,7 +3459,9 @@ In a strict Linux amd64 session, `lsp` provides definitions, references, hover,
 document/workspace symbols and diagnostics for TypeScript/JavaScript, Python and
 Go. Codemode and explorer agents can call it too. Paths are project-relative;
 line and character offsets start at zero and use UTF-16. Read refusals still
-apply in bypass mode.
+apply in bypass mode. Paths deeper than 24 folders, longer than 512 bytes, or whose
+names hold a control character, a backslash or a non-ASCII space are not projected
+or indexed; use read/grep/find for those files.
 
 Use `action: "files"` with optional directory `path` and literal `query` to discover
 source paths in pages; continue with `cursor` alone until `complete`. Navigation

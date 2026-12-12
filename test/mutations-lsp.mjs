@@ -162,8 +162,8 @@ export const mutations = [
   {
     "name": "LSP snapshot source permission",
     "file": "extensions/lsp/source-index.ts",
-    "find": "this.#inside(file)&&allowed(file)",
-    "replace": "this.#inside(file)",
+    "find": "representablePath(relative(this.root,file)))&&allowed(file);}",
+    "replace": "representablePath(relative(this.root,file)));}",
     "expect": "LSP snapshot excludes denied content, links and executable configuration",
     "tests": [
       "test/lsp.test.ts"
@@ -172,8 +172,8 @@ export const mutations = [
   {
     "name": "LSP snapshot recheck",
     "file": "extensions/lsp/source-index.ts",
-    "find": "verify:(policy:Policy)=>{",
-    "replace": "verify:(policy:Policy)=>{policy=()=>true;",
+    "find": "verify:(raw:Policy)=>{const policy=this.admitted(raw);",
+    "replace": "verify:(raw:Policy)=>{const policy=this.admitted(()=>true);",
     "expect": "LSP snapshot excludes denied content, links and executable configuration",
     "tests": [
       "test/lsp.test.ts"
@@ -181,9 +181,9 @@ export const mutations = [
   },
   {
     "name": "LSP snapshot hidden config",
-    "file": "extensions/lsp/source-index.ts",
-    "find": "name.startsWith(\".\")||['node_modules','vendor','__pycache__'].includes(name)",
-    "replace": "false",
+    "file": "extensions/lsp/languages.ts",
+    "find": "!s||s.startsWith('.')||",
+    "replace": "!s||",
     "expect": "LSP discovery pages a bounded cursor",
     "tests": [
       "test/lsp-index.test.ts"

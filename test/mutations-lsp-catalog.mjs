@@ -196,7 +196,7 @@ export const mutations = [
   {
     "name": "LSP7 host closed protocol",
     "file": "supervisor/catalog-service.ts",
-    "find": "if(!object(v)||Object.keys(v).some(k=>!['kind','action','cursor','offset','mask','policy'].includes(k))||",
+    "find": "if(!object(v)||Object.keys(v).some(k=>!['kind','action','cursor','offset','mask','withheld','policy'].includes(k))||",
     "replace": "if(!object(v)||",
     "expect": "catalogue protocol rejects caller checkpoints",
     "tests": [
@@ -226,7 +226,7 @@ export const mutations = [
   {
     "name": "LSP7 host mask canonical length",
     "file": "supervisor/catalog-service.ts",
-    "find": "mask.length!==Math.ceil(state.manifest.entries.length/8)",
+    "find": "set.length!==Math.ceil(count/8)",
     "replace": "false",
     "expect": "catalogue protocol rejects caller checkpoints",
     "tests": [

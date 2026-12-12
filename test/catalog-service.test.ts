@@ -48,7 +48,7 @@ it('catalogue protocol rejects caller checkpoints wrong cursors malformed masks 
   const {service}=f.start(),authority={key:'session/profile',valid:()=>true};
   await assert.rejects(service.run({kind:'catalog',action:'manifest',checkpoint:{}},signal(),authority));
   const page:any=await service.run({kind:'catalog',action:'manifest'},signal(),authority);
-  await assert.rejects(service.run({kind:'catalog',action:'index',cursor:page.cursor,mask:'AQAA',policy:'a'.repeat(64)},signal(),authority));
+  await assert.rejects(service.run({kind:'catalog',action:'index',cursor:page.cursor,mask:'AQAA',withheld:'AAA=',policy:'a'.repeat(64)},signal(),authority));
   await assert.rejects(service.run({kind:'catalog',action:'manifest',cursor:page.cursor,offset:0},signal(),{...authority,key:'other'}));
   await service.run({kind:'catalog',action:'manifest'},signal(),authority);
   await assert.rejects(service.run({kind:'catalog',action:'manifest',cursor:page.cursor,offset:0},signal(),authority));
@@ -77,5 +77,51 @@ it('classic refresh rebuilds imported entries before dropping native attestation
  const f=fixture();try{const {bridge,index}=f.start();await f.refresh(bridge);let calls=0,cursor:string|undefined;
   do{const result=await index.refresh(cursor,()=>true,async input=>{calls++;return {result:input.query.targets!.map(uri=>({uri,symbols:[{name:'rebuilt',kind:13,range:{start:{line:0,character:0},end:{line:0,character:1}}}]}))};},signal());cursor=result.cursor??undefined;}while(cursor);
   assert.ok(calls>0);assert.equal((await index.search('rebuilt',0,()=>true,signal())).total,5);f.changed();assert.equal((await index.search('rebuilt',0,()=>true,signal())).total,5);
+ }finally{f.close();}
+});
+/** A host catalog over files, built and resumed under a worker read policy; the store
+ * folder is shared by every run of one fixture. */
+function configFixture(files:Record<string,string>){
+ const base=mkdtempSync(join(tmpdir(),'sepia-catalog-config-')),root=join(base,'project'),folder=join(base,'catalog');mkdirSync(root);
+ const entries=[{path:'.',directory:true}],folders=new Set<string>();
+ for(const path of Object.keys(files).sort()){for(let at=path;at.includes('/');){at=at.slice(0,at.lastIndexOf('/'));folders.add(at);}mkdirSync(join(root,path,'..'),{recursive:true});writeFileSync(join(root,path),files[path]!);}
+ for(const path of [...folders].sort())entries.push({path,directory:true});for(const path of Object.keys(files).sort())entries.push({path,directory:false});
+ const native=async(request:any)=>request.action==='manifest'?{available:true,identity:'b'.repeat(64),entries}:{available:true,identity:'b'.repeat(64)};
+ const query=async(input:any)=>({result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'answer',kind:13,range:{start:{line:0,character:0},end:{line:0,character:1}}}]}))});
+ const run=async(policy:(file:string)=>boolean)=>{
+  const asked:string[]=[],live=(file:string)=>{asked.push(file);return policy(file);};
+  const service=catalogService({root,namespace:'c'.repeat(64),store:new SemanticCatalogStore(folder),native},query);
+  const source=new SourceIndex(root),index=new MonorepoIndex(source,()=>'a'.repeat(64));
+  const bridge=new CatalogResume(index,(value,s)=>service.run(value,s??signal(),{key:'session/profile',valid:()=>true}),()=>live,()=>'a'.repeat(64));
+  try{let cursor:string|undefined,result:any;do{result=await bridge.refresh(cursor,live,async()=>{throw new Error('unexpected classic scan');},signal());cursor=result.cursor??undefined;}while(cursor);
+   return {deps:await index.dependents('src/value.ts',live),asked};}
+  finally{bridge.close();service.close();index.close();source.close();}
+ };
+ return {run,close:()=>rmSync(base,{recursive:true,force:true})};
+}
+const aliased={'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@app/*':['src/*']}}}),'src/value.ts':'export const answer=42;\n','apps/use.ts':"import {answer} from '@app/value';\nexport const x=answer;\n"};
+it('host catalogue stops the config search at a withheld candidate whether or not it exists',async()=>{
+ const deny=(file:string)=>!file.endsWith('/apps/tsconfig.json');
+ for(const files of [aliased,{...aliased,'apps/tsconfig.json':'{}'}]){const f=configFixture(files);try{assert.deepEqual((await f.run(deny)).deps,[]);}finally{f.close();}}
+ const f=configFixture(aliased);try{assert.deepEqual((await f.run(()=>true)).deps,['apps/use.ts']);}finally{f.close();}
+});
+it('host catalogue binds its persisted generation to the withheld config candidates',async()=>{
+ const f=configFixture(aliased);
+ try{assert.deepEqual((await f.run(file=>!file.endsWith('/apps/tsconfig.json'))).deps,[]);assert.deepEqual((await f.run(()=>true)).deps,['apps/use.ts']);}finally{f.close();}
+});
+it('worker read view hands the policy no path it would judge under another spelling',async()=>{
+ const f=configFixture({...aliased,'odd\u00A0name.ts':'export const y=1;\n','odd\u00A0dir/z.ts':'export const z=1;\n'});
+ try{const {asked}=await f.run(()=>true);assert.ok(asked.length>0);assert.deepEqual(asked.filter(p=>p.includes('\u00A0')),[]);}finally{f.close();}
+});
+it('catalogue protocol bounds the withheld config bits',async()=>{
+ const f=fixture(3);try{
+  const {service}=f.start(),authority={key:'session/profile',valid:()=>true};
+  const index=async(fields:object)=>{const page:any=await service.run({kind:'catalog',action:'manifest'},signal(),authority);return service.run({kind:'catalog',action:'index',cursor:page.cursor,policy:'a'.repeat(64),mask:'Dw==',...fields},signal(),authority);};
+  // Four entries, '.' then three files: two bits each, one byte.
+  assert.equal(((await index({withheld:'Aw=='})) as any).available,true);
+  for(const withheld of [undefined,'','AwA=','Aw','Aw=','BA==','Ax==',12])await assert.rejects(index(withheld===undefined?{}:{withheld}),JSON.stringify(withheld));
+  const page:any=await service.run({kind:'catalog',action:'manifest'},signal(),authority);
+  await assert.rejects(service.run({kind:'catalog',action:'manifest',cursor:page.cursor,offset:0,withheld:'AA=='},signal(),authority));
+  await assert.rejects(service.run({kind:'catalog',action:'manifest',withheld:'AA=='},signal(),authority));
  }finally{f.close();}
 });

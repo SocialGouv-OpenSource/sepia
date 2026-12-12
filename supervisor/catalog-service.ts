@@ -46,18 +46,27 @@ function manifest(value:any):Manifest|undefined {
  });return {available:true,identity:value.identity,entries};
 }
 const representable=representablePath;
+/** A canonical base64 bit set of exactly `count` bits, the unused high bits clear. */
+function bits(value:unknown,count:number):Buffer {
+ if(typeof value!=='string'||value.length>4*Math.ceil(Math.ceil(count/8)/3))throw fail();const set=Buffer.from(value,'base64');
+ if(set.toString('base64')!==value||set.length!==Math.ceil(count/8)||count%8&&(set.at(-1)!>>(count%8))!==0)throw fail();return set;
+}
+const CONFIGS=['tsconfig.json','jsconfig.json'];
 class ManifestSource extends SourceIndex {
- #names:string[];#directories:string[];#present:Set<string>;#closed=false;
- constructor(root:string,entries:Entry[],allowed:Set<string>){
-  super(root);this.#present=new Set(entries.map(e=>e.path));const traversable=(p:string)=>{let at=p;for(;;){if(!allowed.has(at))return false;if(at==='.')return true;at=at.includes('/')?at.slice(0,at.lastIndexOf('/')):'.';}};
+ #names:string[];#directories:string[];#withheld:Set<string>;#closed=false;
+ /** `withheld` names the `tsconfig.json` and `jsconfig.json` of manifest folders the
+  * worker's live policy withholds, whether they exist or not. */
+ constructor(root:string,entries:Entry[],allowed:Set<string>,withheld:Set<string>){
+  super(root);this.#withheld=withheld;const traversable=(p:string)=>{let at=p;for(;;){if(!allowed.has(at))return false;if(at==='.')return true;at=at.includes('/')?at.slice(0,at.lastIndexOf('/')):'.';}};
   this.#names=entries.filter(e=>!e.directory&&representable(e.path)&&traversable(e.path)&&languageOf(e.path)).map(e=>e.path).sort();
   this.#directories=entries.filter(e=>e.directory&&(e.path==='.'||representable(e.path))&&traversable(e.path)).map(e=>e.path);
  }
  override close(){this.#closed=true;super.close();}
- /** A config candidate the manifest holds but the selected view withholds is denied;
-  * one the manifest does not hold is absent. The live view of a worker denies by
-  * rule, so there a path it does not permit is withheld whether or not it exists. */
- override configHidden(file:string,_allowed:Policy):boolean{const p=relative(this.root,file);return this.#present.has(p);}
+ /** The nearest-config search stops at a candidate the worker's live policy withholds,
+  * whether or not it exists: what the manifest holds decides nothing. Every folder the
+  * search passes is a manifest folder, whose candidates the worker judged. An `extends`
+  * candidate the view does not permit ends the chain whether it is withheld or not. */
+ override configHidden(file:string,_allowed:Policy):boolean{return this.#withheld.has(relative(this.root,file));}
  override retainCursor(cursor:string){if(this.#closed||!/^manifest:[1-9][0-9]{0,5}$/.test(cursor)||Number(cursor.slice(9))>=this.#names.length)throw fail();}
  override async files(options:Parameters<SourceIndex['files']>[0],allowed:Policy,signal?:AbortSignal,observe?:Parameters<SourceIndex['files']>[3]){
   if(this.#closed||signal?.aborted||options.path!==undefined||options.query!==undefined||options.limit!==undefined&&options.limit!==200)throw fail();
@@ -86,30 +95,32 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
   async run(value:unknown,incoming:AbortSignal,authority?:CacheAuthority):Promise<unknown>{
    const signal=AbortSignal.any([incoming,stop.signal]);if(closed||signal.aborted)throw fail();
    const v=value as any;if(v?.kind!=='catalog')return query(value,signal,authority);
-   if(!object(v)||Object.keys(v).some(k=>!['kind','action','cursor','offset','mask','policy'].includes(k))||!['manifest','index','read','verify'].includes(v.action)||!authority||typeof authority.key!=='string'||authority.key.length>4096||typeof authority.valid!=='function'||!authority.valid())throw fail();
+   if(!object(v)||Object.keys(v).some(k=>!['kind','action','cursor','offset','mask','withheld','policy'].includes(k))||!['manifest','index','read','verify'].includes(v.action)||!authority||typeof authority.key!=='string'||authority.key.length>4096||typeof authority.valid!=='function'||!authority.valid())throw fail();
    const owner=hash(authority.key);
    if(v.action==='manifest'&&v.cursor===undefined){
-    if(v.offset!==undefined||v.mask!==undefined||v.policy!==undefined)throw fail();
+    if(v.offset!==undefined||v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined)throw fail();
     for(const state of states.values())if(!state.authority.valid())drop(state);const previous=owners.get(owner);if(previous&&!states.get(previous)?.verified)drop(states.get(previous)!);if(states.size>=10)return {available:false};
     const found=manifest(await options.native({action:'manifest'},signal));if(!found)return {available:false};if(signal.aborted||closed||!authority.valid())throw fail();const replaced=owners.get(owner);if(replaced&&!states.get(replaced)?.verified)drop(states.get(replaced)!);const prior=[...states.values()].filter(s=>s.owner===owner);while(prior.length>=2)drop(prior.shift()!);if(states.size>=10)return {available:false};
     const state:State={id:randomUUID(),owner,authority,manifest:found,abort:new AbortController()};states.set(state.id,state);owners.set(owner,state.id);state.timer=setTimeout(()=>drop(state),120000);state.timer.unref();return page(state,0);
    }
    if(typeof v.cursor!=='string')throw fail();const state=states.get(v.cursor);if(!state||state.owner!==owner)throw fail();const active=AbortSignal.any([signal,state.abort.signal]);alive(state,active);state.timer?.refresh();
-   if(v.action==='manifest'){if(v.mask!==undefined||v.policy!==undefined)throw fail();await current(state,active,false);return page(state,v.offset);}
-   if(v.action==='verify'){if(v.offset!==undefined||v.mask!==undefined||v.policy!==undefined||!state.binding||state.files===undefined)throw fail();await current(state,active);state.verified=true;state.text=undefined;clearTimeout(state.timer);state.timer=undefined;return {available:true};}
-   if(v.action==='read'){if(v.mask!==undefined||v.policy!==undefined||typeof state.text!=='string'||!Number.isSafeInteger(v.offset)||v.offset<0||v.offset>=state.text.length)throw fail();await current(state,active);const chunk=state.text.slice(v.offset,v.offset+CHUNK);return {available:true,chunk,next:v.offset+chunk.length<state.text.length?v.offset+chunk.length:null};}
+   if(v.action==='manifest'){if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined)throw fail();await current(state,active,false);return page(state,v.offset);}
+   if(v.action==='verify'){if(v.offset!==undefined||v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||!state.binding||state.files===undefined)throw fail();await current(state,active);state.verified=true;state.text=undefined;clearTimeout(state.timer);state.timer=undefined;return {available:true};}
+   if(v.action==='read'){if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||typeof state.text!=='string'||!Number.isSafeInteger(v.offset)||v.offset<0||v.offset>=state.text.length)throw fail();await current(state,active);const chunk=state.text.slice(v.offset,v.offset+CHUNK);return {available:true,chunk,next:v.offset+chunk.length<state.text.length?v.offset+chunk.length:null};}
    if(v.offset!==undefined||state.busy||state.files!==undefined)throw fail();state.busy=true;
    try{
     if(state.policy===undefined){
-     if(!hex(v.policy)||typeof v.mask!=='string'||v.mask.length>20000)throw fail();const mask=Buffer.from(v.mask,'base64');if(mask.toString('base64')!==v.mask||mask.length!==Math.ceil(state.manifest.entries.length/8)||state.manifest.entries.length%8&&(mask.at(-1)!>>(state.manifest.entries.length%8))!==0)throw fail();
+     if(!hex(v.policy))throw fail();const total=state.manifest.entries.length,mask=bits(v.mask,total),withheld=bits(v.withheld,2*total);
      if([...states.values()].some(s=>s!==state&&s.index)){drop(state);return {available:false};}
-     const selected=new Set<string>(),indices:number[]=[];state.manifest.entries.forEach((e,i)=>{if(mask[i>>3]!&(1<<(i&7))){selected.add(e.path);if(!e.directory&&representable(e.path)&&(languageOf(e.path)||e.path==='go.mod'||e.path.endsWith('/go.mod')||configName(e.path)))indices.push(i);}});
+     const selected=new Set<string>(),hidden=new Set<string>(),indices:number[]=[];state.manifest.entries.forEach((e,i)=>{
+      for(const k of [0,1])if(withheld[(2*i+k)>>3]!&(1<<((2*i+k)&7))){if(!e.directory)throw fail();hidden.add(e.path==='.'?CONFIGS[k]!:e.path+'/'+CONFIGS[k]);}
+      if(mask[i>>3]!&(1<<(i&7))){selected.add(e.path);if(!e.directory&&representable(e.path)&&(languageOf(e.path)||e.path==='go.mod'||e.path.endsWith('/go.mod')||configName(e.path)))indices.push(i);}});
      if(!selected.has('.')){drop(state);return {available:false};}
      state.policy=v.policy;state.indices=indices;state.allowed=file=>{const p=relative(options.root,file);return (p===''||!p.startsWith('../')&&p!=='..')&&selected.has(p||'.');};
-     state.binding={namespace:hash(options.namespace+'\n'+authority.key),workspace:state.manifest.identity,view:hash(v.policy+'\n'+v.mask),attest:()=>current(state,active)};
-     state.source=new ManifestSource(options.root,state.manifest.entries,selected);state.index=new MonorepoIndex(state.source,()=>state.policy!);
+     state.binding={namespace:hash(options.namespace+'\n'+authority.key),workspace:state.manifest.identity,view:hash(v.policy+'\n'+v.mask+'\n'+v.withheld),attest:()=>current(state,active)};
+     state.source=new ManifestSource(options.root,state.manifest.entries,selected,hidden);state.index=new MonorepoIndex(state.source,()=>state.policy!);
      await current(state,active);if(await options.store.restore(state.index,state.binding,state.allowed,active))return await ready(state,active,false);
-    }else if(v.mask!==undefined||v.policy!==undefined)throw fail();
+    }else if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined)throw fail();
     // Each request owns its cancellation signal; persisted header validity must
     // not retain a previous model request's signal after that request ended.
     state.binding!.attest=()=>current(state,active);

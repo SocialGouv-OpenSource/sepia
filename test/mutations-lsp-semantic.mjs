@@ -462,8 +462,8 @@ export const mutations = [
   {
     "name": "LSP3 session write consent continues",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "this.#alive(signal);this.#policy();\n    const after=",
-    "replace": "this.#alive(signal);if(proposal.policy!==this.#policy())throw fail();\n    const after=",
+    "find": "this.#alive(signal);this.#policy();if(result.isError)",
+    "replace": "this.#alive(signal);if(proposal.policy!==this.#policy())throw fail();if(result.isError)",
     "expect": "LSP application accepts live write grants",
     "tests": [
       "test/lsp-edits.test.ts"
@@ -472,8 +472,8 @@ export const mutations = [
   {
     "name": "LSP3 live read reload after edit",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "this.#alive(signal);this.#policy();\n    const after=",
-    "replace": "this.#alive(signal);\n    const after=",
+    "find": "this.#alive(signal);this.#policy();if(result.isError)",
+    "replace": "this.#alive(signal);if(result.isError)",
     "expect": "LSP application accepts live write grants",
     "tests": [
       "test/lsp-edits.test.ts"
@@ -482,8 +482,8 @@ export const mutations = [
   {
     "name": "LSP3 cancellation after edit",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "this.#alive(signal);this.#policy();\n    const after=",
-    "replace": "this.#policy();\n    const after=",
+    "find": "this.#alive(signal);this.#policy();if(result.isError)",
+    "replace": "this.#policy();if(result.isError)",
     "expect": "LSP application accepts live write grants",
     "tests": [
       "test/lsp-edits.test.ts"
@@ -632,7 +632,7 @@ export const mutations = [
   {
     "name": "EDIT1 unauthorized state",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "if(!allowed(absolute))return 'unauthorized';",
+    "find": "if(!this.#source.admitted(allowed)(absolute))return 'unauthorized';",
     "replace": "",
     "expect": "LSP preview reports unauthorized and missing files",
     "tests": [
@@ -692,8 +692,8 @@ export const mutations = [
   {
     "name": "EDIT1 apply edit-error reason on a thrown edit",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "failure='edit-error'",
-    "replace": "failure='stale'",
+    "find": "catch(error){failure='edit-error';throw error;}",
+    "replace": "catch(error){failure='stale';throw error;}",
     "expect": "LSP application names a reason",
     "tests": [
       "test/lsp-edits.test.ts"
@@ -702,8 +702,8 @@ export const mutations = [
   {
     "name": "EDIT1 apply edit-error reason on an edit error result",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "failure=result.isError?'edit-error':'stale';",
-    "replace": "failure='stale';",
+    "find": "if(result.isError)failure='edit-error';",
+    "replace": "",
     "expect": "LSP multi-file application preserves completed files",
     "tests": [
       "test/lsp-edits.test.ts"
@@ -712,8 +712,8 @@ export const mutations = [
   {
     "name": "EDIT1 apply stale reason after another writer",
     "file": "extensions/lsp/edit-proposals.ts",
-    "find": "failure=result.isError?'edit-error':'stale';",
-    "replace": "failure='edit-error';",
+    "find": "failure??='stale';",
+    "replace": "failure??='edit-error';",
     "expect": "LSP application names a reason",
     "tests": [
       "test/lsp-edits.test.ts"

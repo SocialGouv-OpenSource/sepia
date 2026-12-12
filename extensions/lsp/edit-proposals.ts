@@ -51,7 +51,7 @@ export class EditProposals {
  constructor(source:SourceIndex,catalog:MonorepoIndex,policy:()=>string){this.#source=source;this.#catalog=catalog;this.#policy=policy;}
  close(){this.#closed=true;for(const p of this.#proposals.values())clearTimeout(p.timer);this.#proposals.clear();if(this.#rename)clearTimeout(this.#rename.timer);this.#rename=undefined;}
  #alive(signal?:AbortSignal){if(this.#closed||signal?.aborted)throw fail();}
- #read(path:string,allowed:Policy){const absolute=join(this.#source.root,path);const revision=sourceRevision(absolute,allowed);const read=withNoLeaseWait(()=>readRegularBytes(absolute,256<<10,{follow:false,authorize:p=>p===absolute&&allowed(p)}));if(!('bytes' in read)||sourceRevision(absolute,allowed)!==revision)throw fail();return {text:new TextDecoder('utf-8',{fatal:true}).decode(read.bytes),revision};}
+ #read(path:string,raw:Policy){const allowed=this.#source.admitted(raw);const absolute=join(this.#source.root,path);const revision=sourceRevision(absolute,allowed);const read=withNoLeaseWait(()=>readRegularBytes(absolute,256<<10,{follow:false,authorize:p=>p===absolute&&allowed(p)}));if(!('bytes' in read)||sourceRevision(absolute,allowed)!==revision)throw fail();return {text:new TextDecoder('utf-8',{fatal:true}).decode(read.bytes),revision};}
  #changes(edits:FileEdits[],snapshot:ReturnType<SourceIndex['snapshot']>):Change[]{
   if(!Array.isArray(edits)||edits.length>256)throw fail();const seen=new Set<string>();return edits.map(item=>{
    if(seen.has(item.path))throw fail();seen.add(item.path);const source=snapshot.sources.find(s=>s.path===item.path);if(!source)throw fail();
@@ -107,7 +107,7 @@ export class EditProposals {
   * file, a lease, a revision change during the read) is stale: apply would refuse it. */
  #state(c:Change,allowed:Policy):FileState{
   const absolute=join(this.#source.root,c.path);
-  try{if(!allowed(absolute))return 'unauthorized';}catch{return 'unauthorized';}
+  try{if(!this.#source.admitted(allowed)(absolute))return 'unauthorized';}catch{return 'unauthorized';}
   try{if(!entryAt(absolute))return 'missing';const current=this.#read(c.path,allowed);return current.revision===c.revision&&current.text===c.before?'fresh':'stale';}catch{return 'stale';}
  }
  /** The reason a step of application failed when no step named it itself. */
@@ -120,7 +120,7 @@ export class EditProposals {
   * unauthorized now; fresh files carry a unified diff of before and after, within
   * DIFF_BYTES across the proposal, its omissions counted. Nothing is written. */
  preview(id:string,allowed:Policy,signal?:AbortSignal){
-  if(this.#busy)throw fail();const kept=this.#proposals.get(id);const policy=this.#policy();if(!kept||kept.policy!==policy)throw fail();
+  this.#alive(signal);if(this.#busy)throw fail();const kept=this.#proposals.get(id);const policy=this.#policy();if(!kept||kept.policy!==policy)throw fail();
   this.#busy=true;
   try{
    const budget=diffBudget();let omittedFiles=0;
@@ -151,9 +151,9 @@ export class EditProposals {
     attempted=c.path;const result=await (async()=>{try{return await execute('edit',{path:c.path,edits:[{oldText:c.before.replace(/^\uFEFF/,''),newText:c.after.replace(/^\uFEFF/,'')}]});}catch(error){failure='edit-error';throw error;}})();
     // Session edit consent may change write rules. Reload live read authority,
     // while the nested tool independently owns each file's write permission.
-    this.#alive(signal);this.#policy();
+    this.#alive(signal);this.#policy();if(result.isError)failure='edit-error';
     const after=this.#read(c.path,allowed).text;
-    if(result.isError||after!==c.after){failure=result.isError?'edit-error':'stale';if(after!==c.before)uncertain.push(c.path);attempted=undefined;throw fail();}completed.push(c.path);attempted=undefined;at=undefined;
+    if(result.isError||after!==c.after){failure??='stale';if(after!==c.before)uncertain.push(c.path);attempted=undefined;throw fail();}completed.push(c.path);attempted=undefined;at=undefined;
    }
    return {complete:true,completed,uncertain};
   }catch{

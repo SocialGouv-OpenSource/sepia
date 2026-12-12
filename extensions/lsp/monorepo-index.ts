@@ -5,6 +5,7 @@
 import {randomUUID} from 'node:crypto';
 import {resolve,relative} from 'node:path';
 import {SourceIndex,sourceRevision,directoryRevision,candidateRevision,type Policy} from './source-index.ts';
+import {representablePath} from './languages.ts';
 import type {LanguageInput} from '../../supervisor/language-service.ts';
 const fail=()=>new Error('SEPIA_LSP_REFUSED');
 const LIMIT_FILES=100000,LIMIT_BYTES=64<<20,DISCOVERY_BYTES=8<<20;
@@ -144,7 +145,7 @@ export class MonorepoIndex {
    if(!saved||saved.version!==1||typeof saved.root!=='string'||resolve(saved.root)!==saved.root||saved.policy!==policy||!Array.isArray(saved.records)||saved.records.length>LIMIT_FILES||!Array.isArray(saved.directories)||saved.directories.length>LIMIT_FILES||Buffer.byteLength(JSON.stringify(saved))>LIMIT_BYTES)throw fail();
    const path=(value:unknown)=>{
     if(typeof value!=='string')throw fail();const name=relative(saved.root,value);
-    if(!value.startsWith(saved.root+'/')&&value!==saved.root||resolve(saved.root,name)!==value||name==='..'||name.startsWith('../'))throw fail();
+    if(!value.startsWith(saved.root+'/')&&value!==saved.root||resolve(saved.root,name)!==value||name!==''&&!representablePath(name))throw fail();
     return resolve(this.#source.root,name);
    };
    const pairs=(value:unknown):Array<[string,string]>=>{

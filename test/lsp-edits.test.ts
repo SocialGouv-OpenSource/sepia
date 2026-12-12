@@ -215,3 +215,14 @@ it('LSP preview is an action of the lsp tool that takes a proposal handle',async
  const {default:registerLsp}=await import('../extensions/lsp/index.ts');const tools:any[]=[];registerLsp({on:()=>{},registerTool:(tool:any)=>tools.push(tool)} as any);
  const lsp=tools.find(t=>t.name==='lsp');assert.ok(lsp.parameters.properties.action.anyOf.some((v:any)=>v.const==='preview'));assert.equal(lsp.parameters.properties.proposal.maxLength,64);assert.equal(lsp.annotations.readOnlyHint,true);
 });
+it('LSP application reports an edit error when the edit tool fails and its file can no longer be read',async()=>{
+ const f=fixture();try{const p=await three(f);
+  const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{rmSync(join(f.root,args.path));return {isError:true};});
+  assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'edit-error'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
+ }finally{f.close();}
+});
+it('LSP preview of a cancelled request reads nothing',async()=>{
+ const f=fixture();try{const p=await three(f);const cancel=new AbortController();cancel.abort();let asked=0;
+  assert.throws(()=>f.edits.preview(p.proposal,()=>{asked++;return true;},cancel.signal),/SEPIA_LSP_REFUSED/);assert.equal(asked,0);
+ }finally{f.close();}
+});

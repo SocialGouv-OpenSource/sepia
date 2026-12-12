@@ -203,9 +203,9 @@ export const mutations = [
   },
   {
     "name": "LSP2 source representation",
-    "file": "extensions/lsp/source-index.ts",
-    "find": "if(!representable(candidate)||",
-    "replace": "if(false||",
+    "file": "extensions/lsp/languages.ts",
+    "find": "s==='node_modules'||",
+    "replace": "",
     "expect": "LSP projection omits unrepresentable imported paths",
     "tests": [
       "test/lsp-index.test.ts"
@@ -743,8 +743,8 @@ export const mutations = [
 {
   "name": "NAV1 alias target hidden or package folder",
   "file": "extensions/lsp/ts-config.ts",
-  "find": "p!==''&&!p.startsWith('.')&&p!=='node_modules'",
-  "replace": "p!==''",
+  "find": "&&representablePath(path);",
+  "replace": ";",
   "expect": "LSP aliases refuse deep, cyclic, package, denied and escaping chains without reading them",
   "tests": [
     "test/lsp-aliases.test.ts"
@@ -913,7 +913,7 @@ export const mutations = [
 {
   "name": "NAV1 manifest absent config is no denial",
   "file": "supervisor/catalog-service.ts",
-  "find": "return this.#present.has(p);",
+  "find": "return this.#withheld.has(relative(this.root,file));",
   "replace": "return true;",
   "expect": "LSP host catalog follows aliases past absent configs and attests every config by content",
   "tests": [
@@ -1030,6 +1030,196 @@ export const mutations = [
   "expect": "LSP candidates through a file are missing, for aliases and relative imports alike",
   "tests": [
     "test/lsp-aliases.test.ts"
+  ]
+},
+{
+  "name": "RVB1 rewritten spellings are not representable",
+  "file": "extensions/lsp/languages.ts",
+  "find": "||REWRITTEN.test(path))return false;",
+  "replace": ")return false;",
+  "expect": "LSP projection and discovery never hand the policy a path it judges under another spelling",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB1 names rewritten only when absent stay representable",
+  "file": "extensions/lsp/languages.ts",
+  "find": "REWRITTEN.test(path))return false;",
+  "replace": "REWRITTEN.test(path)||path.normalize('NFD')!==path)return false;",
+  "expect": "LSP projects and indexes names whose spelling pi rewrites only when the path is absent",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB5 control characters are not representable",
+  "file": "extensions/lsp/languages.ts",
+  "find": "/[\\\\\\x00-\\x1f\\x7f]/.test(path)||",
+  "replace": "",
+  "expect": "LSP config chain does not follow a name with a control character or a backslash",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB2 representable depth bound",
+  "file": "extensions/lsp/languages.ts",
+  "find": "parts.length<=PATH_DEPTH&&",
+  "replace": "",
+  "expect": "LSP config chain cost does not grow with the depth of an extends target",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB2 representable byte bound",
+  "file": "extensions/lsp/languages.ts",
+  "find": "Buffer.byteLength(path)>PATH_BYTES||",
+  "replace": "",
+  "expect": "LSP paths refuse control characters, backslashes, empty segments and paths past their bounds",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB2 admission is representable",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "&&(file===this.root||representablePath(relative(this.root,file)))",
+  "replace": "",
+  "expect": "LSP refuses a target past the depth bound before it looks for a config",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB2 folders observed once",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(observed.has(dir))break;",
+  "replace": "",
+  "expect": "LSP observes each folder once per projection",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB2 config probe honours cancellation",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "probe:file=>{if(options.signal?.aborted)throw refused();",
+  "replace": "probe:file=>{",
+  "expect": "LSP projection stops looking for a config once it is cancelled",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB7 linked alias folder not followed",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(stat.isFile()&&!linked(candidate))",
+  "replace": "if(stat.isFile())",
+  "expect": "LSP alias candidates and Go packages reached through a linked folder are not followed",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB7 linked Go package not followed",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "||linked(directory)){",
+  "replace": "){",
+  "expect": "LSP alias candidates and Go packages reached through a linked folder are not followed",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB3 unreadable config version recorded",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "else if(before!==undefined)versions.set(file,before);",
+  "replace": "",
+  "expect": "LSP config that stands but cannot be read is an input: fixing it in place invalidates the projection",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB1 restored paths are representable",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "||name!==''&&!representablePath(name))throw fail();",
+  "replace": ")throw fail();",
+  "expect": "LSP catalog restore refuses a path the read policy would judge under another spelling",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "RVB1 worker view asks only representable paths",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "representablePath(path)&&allowed('/project/'+path)",
+  "replace": "allowed('/project/'+path)",
+  "expect": "worker read view hands the policy no path it would judge under another spelling",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "RVB4 worker sends withheld config candidates",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(!permitted(path==='.'?name:path+'/'+name))",
+  "replace": "if(false)",
+  "expect": "host catalogue stops the config search at a withheld candidate whether or not it exists",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "RVB4 host stops at withheld candidates",
+  "file": "supervisor/catalog-service.ts",
+  "find": "return this.#withheld.has(relative(this.root,file));",
+  "replace": "return false;",
+  "expect": "host catalogue stops the config search at a withheld candidate whether or not it exists",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "RVB4 binding covers withheld candidates",
+  "file": "supervisor/catalog-service.ts",
+  "find": "+'\\n'+v.withheld)",
+  "replace": ")",
+  "expect": "host catalogue binds its persisted generation to the withheld config candidates",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "RVB4 withheld bits only on folders",
+  "file": "supervisor/catalog-service.ts",
+  "find": "if(!e.directory)throw fail();",
+  "replace": "",
+  "expect": "catalogue protocol bounds the withheld config bits",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "RVB6 edit error before reread",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "if(result.isError)failure='edit-error';\n    const after=this.#read(c.path,allowed).text;",
+  "replace": "\n    const after=this.#read(c.path,allowed).text;if(result.isError)failure='edit-error';",
+  "expect": "LSP application reports an edit error when the edit tool fails and its file can no longer be read",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "RVB8 preview checks cancellation first",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "this.#alive(signal);if(this.#busy)throw fail();const kept",
+  "replace": "if(this.#busy)throw fail();const kept",
+  "expect": "LSP preview of a cancelled request reads nothing",
+  "tests": [
+    "test/lsp-edits.test.ts"
   ]
 }
 ];

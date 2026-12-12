@@ -3321,7 +3321,10 @@ Dans une session stricte Linux amd64, `lsp` fournit définitions, références, 
 symboles du document/de la projection et diagnostics TypeScript/JavaScript, Python
 et Go. Codemode et les agents d'exploration peuvent aussi l'appeler. Les chemins
 sont relatifs au projet ; ligne et caractère UTF-16 commencent à zéro. Les refus
-de lecture s'appliquent même en mode bypass.
+de lecture s'appliquent même en mode bypass. Les chemins de plus de 24 dossiers ou
+de 512 octets, ou dont un nom contient un caractère de contrôle, une barre oblique
+inverse ou une espace non ASCII, ne sont ni projetés ni indexés : utilisez
+read/grep/find pour ces fichiers.
 
 Utilisez `action: "files"`, avec un dossier `path` et une recherche littérale
 `query` facultatifs, pour découvrir les fichiers par pages ; continuez avec

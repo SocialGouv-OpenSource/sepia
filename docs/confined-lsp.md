@@ -31,7 +31,18 @@ invalidates that cache entry. Unrelated repository volume does not enter the
 navigation budget; a 20,000-file fixture needs only its two relevant files.
 
 Each projection remains limited to 256 files, 256 KiB per file, 1 MiB total and
-source path depth 24. Exceeding these bounds refuses the operation. Explicit
+source path depth 24. Exceeding these bounds refuses the operation.
+
+The LSP decides only on representable paths: relative to the workspace, at most
+512 bytes and 24 segments, with no empty, hidden, `node_modules`, `vendor` or
+`__pycache__` segment, no control character and no backslash. A path holding one
+of pi's fifteen Unicode spaces is not representable either: pi's read tool, and so
+the read policy, always judges it with an ASCII space in its place, while the LSP
+opens it as written. Such a path is never handed to the read policy, probed, opened
+or queued: as a target or include it refuses the operation, as a discovered name,
+alias target, config candidate or `extends` name it is not followed. A plain ASCII
+space, accented letters, Hangul, kana and apostrophes are representable. A target
+past the depth bound is refused before any config is looked for. Explicit
 includes can bring reverse callers into scope; otherwise references and workspace
 symbols cover only the included files, not every caller in a monorepo. The result
 lists projected files, unresolved import specifiers and coverage. Computed imports,
@@ -46,7 +57,11 @@ For a TypeScript/JavaScript target, the nearest `tsconfig.json`, else
 never above it. Each config is read through the same pinned, policy-checked reader
 as sources, as JSON with comments and trailing commas (64 KiB, nesting depth 32,
 16,384 values, linear in its text). A config candidate the read policy withholds
-stops the search: nothing above it stands in for it, and no alias is followed.
+stops the search: nothing above it stands in for it, and no alias is followed. This
+holds whether or not the candidate exists, in a live projection and in the host
+catalog alike: the worker's read view tells the host, for the `tsconfig.json` and
+`jsconfig.json` of every manifest folder, whether its live policy withholds it, and
+the host stops there; what the manifest holds decides nothing.
 
 `extends` is followed when it is a relative path (`./`, `../`), with `.json` added
 as tsc adds it, for at most four levels, inside the workspace root, to a file named
@@ -72,7 +87,10 @@ targets each, and 4,096 alias candidates per projection are examined.
 
 Every config read is a version of the projection and every config name probed is a
 resolution: editing any config of the chain, or creating a nearer one, invalidates
-the projection, a catalog entry and its persisted restore (the host attests
+the projection, a catalog entry and its persisted restore. A config that stands but
+cannot be read (`too-large`, `unreadable`, a held lease) is a version too, and a
+version includes the file's mode: shrinking it in place or making it readable
+invalidates the same way (the host attests
 `tsconfig*.json`/`jsconfig*.json` by content). The server receives the aliases
 rebased to the projection, each target `./`-relative to its synthetic tsconfig; the
 host and the native owner refuse absolute targets, `..`, hidden or `node_modules`
@@ -86,7 +104,9 @@ or `null`; the number of `patterns`; and `notFollowed`, kinds that name no path:
 `missing`, `unreadable`, `outside` and `budget`.
 
 Every source is authorized before reading, even in bypass mode, and authorization
-is checked again before publishing. Links are not followed. Hidden/dependency
+is checked again before publishing. Links are not followed: an alias or import
+candidate, or a Go package folder, reached through a linked folder stays
+`unresolved` and the rest of the projection proceeds. Hidden/dependency
 directories are excluded from discovery. Path permissions do not classify byte
 provenance: authorized copies/hard links are still authorized paths, as with read.
 
@@ -236,7 +256,7 @@ also returns `reasons`, one `{path, reason}` per file it did not complete, in
 proposal order: `stale` (the file is no longer its stored preimage, or after the
 nested edit it holds neither the preimage nor the proposed image), `denied` (read
 authority or the policy revision was lost), `edit-error` (the nested `edit` threw
-or returned an error) and `interrupted` (cancellation, shutdown, or a file the
+or returned an error, whatever the file holds afterwards, readable or not) and `interrupted` (cancellation, shutdown, or a file the
 application never reached).
 
 `lsp` with `action: "preview"` and `proposal` shows a live proposal without
@@ -250,7 +270,8 @@ with CRLF endings reported per file instead of shown on each line. The diffs of 
 preview share 64 KiB of UTF-8, counted per shown line; every control, format and
 invisible character is spelled out by `printable()`. Past the budget, `diff` says
 `truncated`, and counts the files with no diff shown, the lines left out and the
-line cut at the budget. A proposal prepared under another policy revision, a
+line cut at the budget. A cancelled request refuses before any file is read. A
+proposal prepared under another policy revision, a
 policy change, cancellation or shutdown during the preview, or a store busy with
 another operation refuses. A preview is a snapshot: application still revalidates
 every file.
@@ -268,10 +289,12 @@ reap, before potentially slow cleanup. An unusable optional proof disables this
 optimization while preserving ordinary workspace capture.
 
 The host builds symbols and reverse dependencies from its private seed and complete
-native inventory. The worker supplies only a freshly evaluated Read bitmask and
+native inventory. The worker supplies only a freshly evaluated Read bitmask (one bit
+per manifest entry, set only for a representable path its policy permits), the
+withheld bits of each manifest folder's two config candidates, and its
 policy revision, not source paths outside that inventory, saved symbols or cache
 keys. Restoration binds the immutable runtime, project, session/profile or delegate,
-complete workspace identity and exact current Read view. The host checks complete
+complete workspace identity and exact current Read view, withheld bits included. The host checks complete
 namespace freshness and hashes all authorized contributing language sources before
 and after publication. Restored queries retain these checks, including known-file
 content validation for shared-mapping changes that inotify or timestamps can miss.
@@ -366,6 +389,13 @@ Claw's registry and operation vocabulary in Iterion informed this design
 (`pkg/claw/internal/tools/lsp_tool.go`, `internal/lsp/client.go`, `transport.go`).
 Its inspected dispatch path can return a placeholder after transport failure;
 Sepia requires the actual protocol answer. Iterion was read only.
+
+Assumed residual: for a candidate that is absent, pi's read policy judges the first
+variant spelling of it that exists (decomposed accents, a curly apostrophe, a narrow
+no-break space before `AM.`/`PM.`), as pi's read tool would open that variant. A
+deny rule that names the variant's exact spelling and not the candidate's can
+therefore tell, through what the LSP follows, that the variant exists. For a
+candidate that exists, the policy judges the path the LSP opens.
 
 Still open: complete build graphs and package dependency resolution, additional language servers, atomic multi-file
 editing and additional server code actions. Existing subagents, messages, codemode
