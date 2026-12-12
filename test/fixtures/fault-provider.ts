@@ -10,10 +10,17 @@
  * a real one would refuse:
  * - a request that does not present the key the provider was given is refused with 401, whatever
  *   the step: the key is seen to be sent, and what a test asserts of it is not vacuous;
+ * - a request that is no POST of a JSON object holding the family's required fields, and asking for
+ *   a stream, is refused with 400 invalid_request_error, whatever the step: the family's fields are
+ *   `model` and `messages` for openai-completions, `model` and `input` for openai-responses,
+ *   `model`, `messages` and `max_tokens` for anthropic-messages, and `stream: true` for each;
  * - with `requireSessionAffinity`, a request that names no session is refused with 400
- *   MissingSessionID, as OpenCode's gateway refuses one (CLAUDE.md, Pitfalls);
- * - with `minOutputTokens`, an answer step of a request whose output ceiling is below it is cut
- *   at the ceiling (a length stop), as a model that reasons before it answers is.
+ *   MissingSessionID, as OpenCode's gateway refuses one (CLAUDE.md, Pitfalls): a session is named
+ *   by an affinity header of pi's or by `x-opencode-session`, the header pi sends to OpenCode
+ *   (ai/src/utils/identity.ts, ai/src/providers/opencode-headers.ts);
+ * - with `minOutputTokens`, an answer step of a request whose output ceiling is below it, or that
+ *   gives none (the provider's default is then the room it leaves), is cut at the ceiling (a length
+ *   stop), as a model that reasons before it answers is.
  *
  * Nothing of the key is recorded or written: a request says whether it presented the key, never
  * what it presented. A test of leaks gives the provider a key unique to it and looks for that
@@ -81,7 +88,7 @@ export interface FaultRequest {
 	index: number;
 	path: string;
 	/** The step the request was answered with, or the term that refused it. */
-	answeredWith: FaultStep["kind"] | "unauthenticated" | "missing-session" | "length" | "wrong-path" | "script-finished";
+	answeredWith: FaultStep["kind"] | "unauthenticated" | "missing-session" | "invalid-request" | "length" | "wrong-path" | "script-finished";
 	/** Whether the request presented the provider's key, in the family's header. */
 	presentedKey: boolean;
 	/** Whether the request named its session (an affinity header of pi's). */
@@ -136,7 +143,24 @@ function presentsKey(family: FaultFamily, request: IncomingMessage, apiKey: stri
 }
 
 function namesSession(request: IncomingMessage): boolean {
-	return ["x-session-affinity", "x-client-request-id", "session_id", "x-session-id"].some((name) => typeof request.headers[name] === "string" && request.headers[name] !== "");
+	return ["x-session-affinity", "x-client-request-id", "session_id", "x-session-id", "x-opencode-session"].some((name) => typeof request.headers[name] === "string" && request.headers[name] !== "");
+}
+
+/** The fields a request of the family must hold, besides `stream: true`, each with the test of its value. */
+const REQUIRED: Record<FaultFamily, Record<string, (value: unknown) => boolean>> = {
+	"openai-completions": { model: (value) => typeof value === "string", messages: Array.isArray },
+	"openai-responses": { model: (value) => typeof value === "string", input: (value) => Array.isArray(value) || typeof value === "string" },
+	"anthropic-messages": { model: (value) => typeof value === "string", messages: Array.isArray, max_tokens: (value) => typeof value === "number" },
+};
+
+/** Why a request is no request of the family's, or undefined when it is one. */
+function invalidRequest(family: FaultFamily, method: string | undefined, body: unknown): string | undefined {
+	if (method !== "POST") return `method ${method} is not allowed: a request is a POST`;
+	if (typeof body !== "object" || body === null || Array.isArray(body)) return "the body is no JSON object";
+	const fields = body as Record<string, unknown>;
+	for (const [field, holds] of Object.entries(REQUIRED[family])) if (!holds(fields[field])) return `the field ${field} is missing or has the wrong type`;
+	if (fields.stream !== true) return "this provider only streams: stream must be true";
+	return undefined;
 }
 
 function outputCeiling(body: Record<string, unknown>): number | undefined {
@@ -275,12 +299,14 @@ export async function startFaultProvider(options: FaultProviderOptions): Promise
 			if (!response.writableFinished) record.clientLeft = true;
 			open.delete(response);
 		});
-		let body: Record<string, unknown> = {};
+		// Nothing of the body is kept but its output ceiling.
+		let parsed: unknown;
 		try {
-			body = JSON.parse(raw) as Record<string, unknown>;
+			parsed = JSON.parse(raw);
 		} catch {
-			// A body that is no JSON is answered as the step says; nothing of it is kept.
+			parsed = undefined;
 		}
+		const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
 		record.maxOutputTokens = outputCeiling(body);
 		const refuse = (status: number, step: Extract<FaultStep, { kind: "status" }>, as: FaultRequest["answeredWith"]) => {
 			record.answeredWith = as;
@@ -299,6 +325,11 @@ export async function startFaultProvider(options: FaultProviderOptions): Promise
 			refuse(400, { kind: "status", status: 400, message: "a request must name its session", errorType: "MissingSessionID", code: "MissingSessionID" }, "missing-session");
 			return;
 		}
+		const invalid = invalidRequest(family, request.method, parsed);
+		if (invalid !== undefined) {
+			refuse(400, { kind: "status", status: 400, message: invalid, errorType: "invalid_request_error", code: "invalid_request_error" }, "invalid-request");
+			return;
+		}
 		// A request past the script does not use up a step a test queues later.
 		const scripted = cursor < steps.length ? steps[cursor++] : undefined;
 		const step: FaultStep = scripted ?? { kind: "text", text: "(fault script finished)" };
@@ -314,7 +345,7 @@ export async function startFaultProvider(options: FaultProviderOptions): Promise
 			case "text":
 			case "toolCall": {
 				const ceiling = record.maxOutputTokens;
-				const short = options.minOutputTokens !== undefined && ceiling !== undefined && ceiling < options.minOutputTokens;
+				const short = options.minOutputTokens !== undefined && (ceiling === undefined || ceiling < options.minOutputTokens);
 				if (short) record.answeredWith = "length";
 				const call = step.kind === "toolCall" ? step.call : undefined;
 				const text = step.text;

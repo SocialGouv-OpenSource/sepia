@@ -22,7 +22,10 @@ export type ReasonCode =
 	| "all-checks-held"
 	/** The session ran to its end and a check did not hold. */
 	| "check-failed"
-	/** The session did not run to its end, and the provider refused nothing for quota or authentication. */
+	/**
+	 * The session did not run to its end, or its last answer ended on an error, and the provider
+	 * refused nothing for quota or authentication.
+	 */
 	| "session-error"
 	/** The session ran no check: a scenario that judges nothing is no pass. */
 	| "no-check"
@@ -60,45 +63,88 @@ export interface ScenarioReceipt {
 }
 
 /**
- * An HTTP status as pi writes one in an error message: at its start, followed by a space or a colon
- * (the OpenAI and Anthropic SDKs' `<status> <message>`, pi's `<status>: <body>` of
- * ai/src/utils/error-body.ts), or in parentheses (`<provider> API error (<status>): …` of
- * ai/src/api/openai-responses.ts). A number elsewhere in the text is no status.
+ * The HTTP status pi writes at the start of an error message, in the forms its producers give:
+ * the OpenAI and Anthropic SDKs' `<status> <message>` and `<status> status code (no body)`, pi's
+ * `<status>: <body>` and `<prefix> (<status>): <body>` (formatProviderError of
+ * ai/src/utils/error-body.ts, the prefix `<provider> API error` or `<label> error`, anchored as pi's
+ * own ai/src/utils/overflow.ts anchors a 413), each possibly behind the notice of a retry delay the
+ * provider asked for beyond the limit (ai/src/utils/provider-retry.ts). A number elsewhere in the
+ * text, a body's own words included, is no status.
  */
-const status = (codes: string) => new RegExp(`^\\s*(?:${codes})(?=[:\\s]|$)|\\((?:${codes})\\)`);
+const STATUS_AT_START = /^(?:Server requested \d+s retry delay \(max: \d+s\)\. )?(?:[\w -]+ error \((\d{3})\):|(\d{3})(?=[:\s]|$))/;
 
-const AUTH: readonly RegExp[] = [
-	status("401|403"),
-	/unauthori[sz]ed/i,
-	/authentication[_ ]error/i,
-	/permission[_ ]error/i,
-	/invalid[_ ]?(?:api[_ ]?)?key/i,
-	/incorrect api key/i,
-	/no api key/i,
-	/api key (?:is )?(?:missing|invalid|not (?:set|found))/i,
-	/\bforbidden\b/i,
+/**
+ * The status pi wrote at the start of an error message, when it wrote one; or, for a message that
+ * is a JSON body whose `error.code` is a status, that status: the @google/genai SDK folds the body
+ * into its message, which pi then writes as it is (ai/src/utils/error-body.ts and its test).
+ */
+export function statusOf(text: string): number | undefined {
+	const found = STATUS_AT_START.exec(text);
+	if (found) return Number(found[1] ?? found[2]);
+	if (!text.startsWith("{")) return undefined;
+	let body: unknown;
+	try {
+		body = JSON.parse(text);
+	} catch {
+		return undefined;
+	}
+	const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+	return typeof code === "number" && Number.isInteger(code) && code >= 100 && code <= 599 ? code : undefined;
+}
+
+/**
+ * A Bedrock error, which pi writes as `<name or its prefix>: <status>: <body>` or
+ * `<name or its prefix>: <message>` (formatBedrockError of ai/src/api/bedrock-converse-stream.ts):
+ * the name of the exception of @aws-sdk/client-bedrock-runtime decides.
+ */
+const BEDROCK_AUTH = /^AccessDeniedException: /;
+const BEDROCK_QUOTA = /^(?:Throttling error|ServiceQuotaExceededException): /;
+
+/**
+ * Without a status: what pi writes of a refusal of its own, or of an error the provider sent
+ * inside a stream that had begun, by the identifiers of its body. Never a word of prose, which a
+ * body that refuses nothing may hold (an "invalid key" of a schema, a parameter "forbidden").
+ */
+const AUTH_WITHOUT_STATUS: readonly RegExp[] = [
+	// coding-agent/src/core/auth-guidance.ts and model-registry.ts: no key for the provider.
+	/^No API key found for /,
+	// coding-agent/src/core/agent-session.ts: credentials expired or missing.
+	/^Authentication failed for "/,
+	// ai/src/auth/resolve.ts and ai/src/models.ts (ModelsError "auth" and "oauth").
+	/^API key auth failed for provider /,
+	/^OAuth refresh failed for /,
+	/^Provider is not configured: /,
+	// An Anthropic error event inside a stream (ai/src/api/anthropic-messages.ts throws its data).
+	/"type"\s*:\s*"(?:authentication_error|permission_error)"/,
 ];
 
-const QUOTA: readonly RegExp[] = [
-	status("429"),
-	/insufficient_quota/i,
-	/quota exceeded/i,
-	/exceeded your current quota/i,
-	/GoUsageLimitError|FreeUsageLimitError/,
-	/usage limit/i,
-	/available balance/i,
-	/out of budget/i,
-	/\bbilling\b/i,
-	/rate.?limit/i,
-	/too many requests/i,
-	// Zhipu/Z.ai's code for a plan whose usage is spent, which pi does not retry either.
+const QUOTA_WITHOUT_STATUS: readonly RegExp[] = [
+	// The account limits pi itself does not retry, as ai/src/utils/retry.ts lists them
+	// (NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN); Z.ai's code 1308 is the plan's usage spent.
+	/GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded|subscription_sharing_workplace_individual_usage_limit_exceeded/i,
 	/"code"\s*:\s*"?1308(?![0-9])/,
+	// An Anthropic error event inside a stream.
+	/"type"\s*:\s*"rate_limit_error"/,
+	// An OpenAI Responses error or failed event, written `[Error Code ]<code>: <message>`
+	// (ai/src/api/openai-responses-shared.ts).
+	/^(?:Error Code )?rate_limit_exceeded:/,
 ];
 
-/** Whether a text of the provider's is a refusal for quota or for authentication, and which. */
+/**
+ * Whether a text of the provider's is a refusal for quota or for authentication, and which. Where
+ * pi wrote a status, the status decides: 401 and 403 for authentication, 429 for quota, and any
+ * other is no refusal whatever its body says. A Bedrock error is decided by the name of its
+ * exception. Elsewhere, by what pi writes of a refusal and the identifiers of a provider's body.
+ * Narrow on purpose: a model's failure read as a block would hide a defect, where a refusal read as
+ * a failure is only a run to look at again.
+ */
 export function refusalOf(text: string): "provider-auth" | "provider-quota" | undefined {
-	if (AUTH.some((pattern) => pattern.test(text))) return "provider-auth";
-	if (QUOTA.some((pattern) => pattern.test(text))) return "provider-quota";
+	if (BEDROCK_AUTH.test(text)) return "provider-auth";
+	if (BEDROCK_QUOTA.test(text)) return "provider-quota";
+	const status = statusOf(text);
+	if (status !== undefined) return status === 401 || status === 403 ? "provider-auth" : status === 429 ? "provider-quota" : undefined;
+	if (AUTH_WITHOUT_STATUS.some((pattern) => pattern.test(text))) return "provider-auth";
+	if (QUOTA_WITHOUT_STATUS.some((pattern) => pattern.test(text))) return "provider-quota";
 	return undefined;
 }
 
@@ -108,16 +154,17 @@ function firstLine(text: string): string {
 }
 
 /**
- * Held when the session ran its prompts and every check held. Otherwise, where the session stopped
- * short (it threw, or its last answer ended on an error), blocked when what stopped it is a refusal
- * for authentication or quota: the last answer's error, else the first line of the session's error.
- * Everything else failed: a check that failed after pi recovered from a refusal is the model's.
+ * Where the session stopped short (it threw, or its last answer ended on an error), blocked when
+ * what stopped it is a refusal for authentication or quota: the last answer's error, else the first
+ * line of the session's error; failed otherwise, whatever the checks say, since a session that
+ * stopped short is no pass. Held only when the session ran to its end, its last answer did not
+ * fail, and every check held. Everything else failed: a check that failed after pi recovered from
+ * a refusal is the model's.
  */
 export function classify(outcome: ScenarioOutcome): ScenarioReceipt {
 	const failedChecks = outcome.checks.filter(([, held]) => !held).map(([what]) => what);
 	const base = { scenario: outcome.scenario, model: outcome.model, durationMs: outcome.durationMs, failedChecks };
 	const threw = outcome.sessionError !== undefined;
-	if (!threw && outcome.checks.length > 0 && failedChecks.length === 0) return { ...base, status: "held", reason: "all-checks-held" };
 	// What stopped the session short: its last answer's error, then the first line of its own error.
 	// Neither is there for a session whose last answer did not fail, whatever it recovered from before.
 	const stoppedBy = [outcome.lastProviderError, threw ? firstLine(outcome.sessionError ?? "") : undefined].filter((text): text is string => text !== undefined);
@@ -125,8 +172,10 @@ export function classify(outcome: ScenarioOutcome): ScenarioReceipt {
 		const refusal = refusalOf(text);
 		if (refusal) return { ...base, status: "blocked", reason: refusal };
 	}
-	if (threw) return { ...base, status: "failed", reason: "session-error" };
-	return { ...base, status: "failed", reason: outcome.checks.length === 0 ? "no-check" : "check-failed" };
+	if (stoppedBy.length > 0) return { ...base, status: "failed", reason: failedChecks.length > 0 && !threw ? "check-failed" : "session-error" };
+	if (outcome.checks.length === 0) return { ...base, status: "failed", reason: "no-check" };
+	if (failedChecks.length > 0) return { ...base, status: "failed", reason: "check-failed" };
+	return { ...base, status: "held", reason: "all-checks-held" };
 }
 
 export interface RunSummary {

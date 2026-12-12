@@ -256,6 +256,7 @@ for (const family of FAULT_FAMILIES) {
 			const cut = session.assistants().find((message) => message.stopReason === "error");
 			assert.ok(cut, `the cut answer is shown as an error: ${JSON.stringify(session.assistants())}`);
 			assert.match(cut.errorMessage ?? "", CUT_MESSAGE[family]);
+			assert.deepEqual(cut.toolCalls, ["write"], "the cut answer holds the call it began: what follows proves nothing of a call never streamed");
 			assert.equal(session.ofType("auto_retry_start").length, 1, "a stream that ended early is retried once here");
 			assert.equal(session.assistants().at(-1)?.text, "answer after the cut");
 			assert.deepEqual(session.toolResults(), [], "no tool ran, nor was refused: a call of an answer that failed is never prepared");

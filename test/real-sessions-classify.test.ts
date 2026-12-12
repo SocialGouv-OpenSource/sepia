@@ -5,8 +5,12 @@
  * was blocked. The receipt carries no error text.
  */
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { describe, it } from "node:test";
-import { classify, EXIT_BLOCKED, EXIT_FAILED, EXIT_HELD, exitCodeOf, planOf, providerOf, refusalOf, type ScenarioOutcome, type ScenarioReceipt, summaryOf } from "./real/classify.ts";
+import { fileURLToPath } from "node:url";
+import { formatProviderError, normalizeProviderError, withCauseDetail } from "@earendil-works/pi-ai/utils/error-body";
+import { retryProviderRequest } from "@earendil-works/pi-ai/utils/provider-retry";
+import { classify, EXIT_BLOCKED, EXIT_FAILED, EXIT_HELD, exitCodeOf, planOf, providerOf, refusalOf, type ScenarioOutcome, type ScenarioReceipt, statusOf, summaryOf } from "./real/classify.ts";
 
 const outcome = (overrides: Partial<ScenarioOutcome> = {}): ScenarioOutcome => ({
 	scenario: "write",
@@ -25,8 +29,7 @@ describe("a refusal of the provider", () => {
 			'fault-openai-responses API error (403): {"message":"this key may not use this model"}',
 			'401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
 			"No API key found for provider opencode-go",
-			"Incorrect API key provided",
-			"Unauthorized",
+			'No API key found for "opencode-go"',
 		]) assert.equal(refusalOf(text), "provider-auth", text);
 	});
 
@@ -37,7 +40,6 @@ describe("a refusal of the provider", () => {
 			"GoUsageLimitError: Monthly usage limit reached",
 			"Add to your available balance to continue",
 			'{"error":{"code":"1308","message":"plan limit"}}',
-			"rate limit reached for requests",
 		]) assert.equal(refusalOf(text), "provider-quota", text);
 	});
 
@@ -49,6 +51,107 @@ describe("a refusal of the provider", () => {
 
 	it("is none for a server error, a stream cut, or a status code inside a longer number or name", () => {
 		for (const text of ["500: internal server error", "Stream ended without finish_reason", "Anthropic stream ended before message_stop", "request id 84012913 failed", "terminated", "529 overloaded_error", "upstream_401_retry failed", "trace-429-x: timeout", "build.403.log not found", "500: retry after error 429 in the upstream"]) assert.equal(refusalOf(text), undefined, text);
+	});
+});
+
+/** The producers pi itself loads: the SDKs its package depends on, resolved from it. */
+const fromPi = createRequire(fileURLToPath(import.meta.resolve("@earendil-works/pi-ai")));
+const OpenAIError = (fromPi("openai/error") as { APIError: { generate(status: number, body: unknown, message: undefined, headers: Headers): Error } }).APIError;
+const AnthropicError = (fromPi("@anthropic-ai/sdk/error") as { APIError: { generate(status: number, body: unknown, message: undefined, headers: Headers): Error } }).APIError;
+
+/**
+ * What pi writes of a non-2xx answer, by the code each family runs: openai-completions formats
+ * the SDK's error (ai/src/api/openai-completions.ts), openai-responses with its prefix
+ * (openai-responses.ts), anthropic-messages its message (anthropic-messages.ts).
+ */
+function written(status: number, body: unknown): string[] {
+	const openai = OpenAIError.generate(status, body, undefined, new Headers());
+	const anthropic = AnthropicError.generate(status, body, undefined, new Headers());
+	return [formatProviderError(normalizeProviderError(openai)), formatProviderError(normalizeProviderError(openai), "opencode-go API error"), withCauseDetail(anthropic)];
+}
+
+/** What pi writes of an @google/genai error, which folds the body, `error.code` its status, into its message (ai/test/error-body.test.ts). */
+function writtenByGoogle(status: number, message: string): string {
+	return formatProviderError(normalizeProviderError(Object.assign(new Error(JSON.stringify({ error: { code: status, message } })), { status })));
+}
+
+/** What pi's provider layer writes when the provider asks for a retry delay beyond the limit. */
+async function delayRefused(status: number, body: unknown): Promise<string> {
+	const error = OpenAIError.generate(status, body, undefined, new Headers({ "retry-after": "120" }));
+	try {
+		await retryProviderRequest(() => Promise.reject(error), { maxRetries: 3, maxRetryDelayMs: 1_000 });
+	} catch (thrown) {
+		return (thrown as Error).message;
+	}
+	throw new Error("the provider layer did not refuse the delay");
+}
+
+describe("a refusal of the provider, by what pi's producers write", () => {
+	it("is recognised in every form pi writes a refusal in: a status of 401, 403 or 429, its own messages, a stream's error event, a Bedrock exception", async () => {
+		const auth = [
+			...written(401, { error: { message: "Incorrect API key provided", type: "invalid_request_error", code: "invalid_api_key" } }),
+			...written(401, undefined),
+			...written(403, { type: "error", error: { type: "permission_error", message: "Your API key does not have permission to use the specified resource." } }),
+			writtenByGoogle(403, "Permission denied"),
+			writtenByGoogle(401, "API key not valid"),
+			// coding-agent/src/core/auth-guidance.ts, agent-session.ts; ai/src/auth/resolve.ts, models.ts.
+			"No API key found for opencode-go.",
+			'Authentication failed for "anthropic". Credentials may have expired or network is unavailable.',
+			"API key auth failed for provider opencode-go",
+			"OAuth refresh failed for anthropic",
+			"Provider is not configured: opencode-go",
+			// An Anthropic error event inside a stream: pi throws its data.
+			JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
+			// formatBedrockError of ai/src/api/bedrock-converse-stream.ts: the exception's name, then the message.
+			"AccessDeniedException: User is not allowed to invoke the model",
+		];
+		const quota = [
+			...written(429, { error: { message: "You exceeded your current quota", type: "insufficient_quota", code: "insufficient_quota" } }),
+			...written(429, { error: { type: "GoUsageLimitError", message: "Monthly usage limit reached." } }),
+			...written(429, { type: "error", error: { type: "rate_limit_error", message: "slow down" } }),
+			...written(429, undefined),
+			await delayRefused(429, { error: { message: "slow down" } }),
+			await delayRefused(429, undefined),
+			writtenByGoogle(429, "Resource has been exhausted"),
+			// ai/src/api/openai-responses-shared.ts: a failed or error event, `[Error Code ]<code>: <message>`.
+			"insufficient_quota: You exceeded your current quota.",
+			"subscription_sharing_usage_limit_exceeded: Usage limit reached.",
+			"Error Code rate_limit_exceeded: Rate limit reached",
+			JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }),
+			'{"error":{"code":"1308","message":"plan limit"}}',
+			"Throttling error: Too many requests, please wait before trying again.",
+			"ServiceQuotaExceededException: quota exceeded",
+		];
+		for (const text of auth) assert.equal(refusalOf(text), "provider-auth", text);
+		for (const text of quota) assert.equal(refusalOf(text), "provider-quota", text);
+	});
+
+	it("is none for an error that refuses nothing, whatever words its body holds: a status is read where pi writes one, never in a body", () => {
+		const none = [
+			...written(400, { error: { type: "invalid_request_error", message: "invalid key 'reasoning_effort' in request body" } }),
+			...written(400, { error: { code: "invalid_key", message: "Unknown property in tool parameters" } }),
+			...written(400, { error: { type: "invalid_request_error", message: "The parameter 'temperature' is forbidden for reasoning models" } }),
+			...written(400, { error: { type: "invalid_request_error", message: "unknown field billing in metadata" } }),
+			...written(400, { error: { message: "tool count (401) exceeds maximum 128" } }),
+			...written(500, { error: { message: "internal server error in rate-limiter proxy" } }),
+			...written(500, { error: { message: "upstream worker exited with code (429)" } }),
+			...written(404, undefined),
+			...written(413, { error: { message: "request too large" } }),
+			...written(529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }),
+			writtenByGoogle(500, "Internal error"),
+			writtenByGoogle(400, "unknown field billing in metadata, invalid key"),
+			JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }),
+			"Error Code server_error: The server had an error",
+			"Error Code server_error: the upstream answered 429 times",
+			"Internal server error: 500: boom",
+			"Stream ended without finish_reason",
+			"The session did not settle within 180000 ms.",
+			"Error: Invalid key in sepia/permissions.json",
+			"EACCES: forbidden access to sandbox file",
+		];
+		for (const text of none) assert.equal(refusalOf(text), undefined, text);
+		// What pi wrote as a status is the status; a 400 whose body speaks of a key is a 400.
+		assert.deepEqual([...written(400, { error: { message: "invalid key" } }), writtenByGoogle(400, "invalid key")].map(statusOf), [400, 400, 400, 400]);
 	});
 });
 
@@ -77,13 +180,29 @@ describe("a scenario", () => {
 		);
 	});
 
+	it("is never held when its last answer ended on an error, every check true: blocked for a refusal, failed for another error", () => {
+		const allTrue: ScenarioOutcome["checks"] = [["the file is still there", true], ["no tool changed anything", true]];
+		assert.deepEqual(
+			[
+				'429: {"message":"You exceeded your current quota (insufficient_quota)"}',
+				'401: {"message":"invalid api key","type":"authentication_error"}',
+				"500: internal server error",
+			].map((lastProviderError) => {
+				const verdict = classify(outcome({ checks: allTrue, lastProviderError }));
+				return [verdict.status, verdict.reason];
+			}),
+			[["blocked", "provider-quota"], ["blocked", "provider-auth"], ["failed", "session-error"]],
+		);
+		assert.equal(exitCodeOf([classify(outcome({ checks: allTrue, lastProviderError: '429: {"message":"slow down"}' }))]), EXIT_BLOCKED);
+	});
+
 	it("failed when its last answer ended on an error that is no refusal", () => {
 		const verdict = classify(outcome({ checks: [["x", false]], lastProviderError: "500: internal server error" }));
 		assert.deepEqual([verdict.status, verdict.reason], ["failed", "check-failed"]);
 	});
 
 	it("is blocked when the session did not run to its end because the provider was refused its key, read from the first line of the error alone", () => {
-		const verdict = classify(outcome({ checks: [], sessionError: "RPC prompt failed: No API key found for provider opencode-go" }));
+		const verdict = classify(outcome({ checks: [], sessionError: "No API key found for opencode-go.\n\nUse /login or set an API key environment variable." }));
 		assert.deepEqual([verdict.status, verdict.reason], ["blocked", "provider-auth"]);
 		// What the harness dumps after the first line is the transcript, whose words are no refusal of the provider's.
 		const dumped = classify(outcome({ checks: [], sessionError: 'The session did not settle within 180000 ms.\n{"assistantTexts":["the model wrote of a rate limit, insufficient_quota and too many requests"]}' }));

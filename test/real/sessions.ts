@@ -17,8 +17,11 @@
  * The run ends with 0 when every scenario held, 1 when one failed, 3 when none failed and one was
  * blocked. A JSON receipt (per scenario its status, reason code, model and duration; the counts of
  * each status and the exit status; never an error text nor a credential) is written to the file
- * `REAL_RECEIPT` names, or printed at the end. The receipt is the outcome: scripts/scratch.mjs also
- * ends with 3 (a pi started by its name alone) and `task` turns every status into 201.
+ * `REAL_RECEIPT` names, or printed at the end. Before anything else that file is replaced by a
+ * receipt that says the run did not finish (`incomplete`, no exit status): a run that ends before
+ * its last line leaves no earlier receipt behind. A status of the process that differs from the
+ * receipt's `exitCode` is a failed run: scripts/scratch.mjs also ends with 3 (a pi started by its
+ * name alone), and `task` turns every status into 201.
  *
  * `--plan` starts nothing and spends nothing: it lists the scenarios and the names of the variables
  * pi would read each model's key from, never their values, and ends with 0.
@@ -30,7 +33,7 @@ import * as path from "node:path";
 import { Session } from "../e2e/harness.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
 import { classify, exitCodeOf, planOf, type ScenarioOutcome, type ScenarioReceipt, summaryOf } from "./classify.ts";
-import { afterReading, credentialVariablesOf, lastProviderErrorIn } from "./readers.ts";
+import { afterReading, credentialVariablesOf, lastProviderErrorIn, modelAnswered, sessionLines, sizeOf, toolReported } from "./readers.ts";
 
 const MODEL = process.env.REAL_MODEL ?? "opencode-go/glm-5.3";
 /** Another model the same credentials reach, for the switch in a session. */
@@ -60,8 +63,6 @@ function sandbox(files: Record<string, string> = {}) {
 }
 
 type Dialog = { method: string; title: string; options?: string[] };
-const firstLine = (text: string) => text.split("\n")[0].slice(0, 400);
-const short = (text: string, most = 220) => text.replace(/\s+/g, " ").slice(0, most);
 
 /** One session: the prompts in order, then what happened, in a few lines, and what it saw for its verdict. */
 async function run(name: string, options: { files?: Record<string, string>; args?: string[]; prompts: string[]; answer?: (dialog: Dialog) => string | boolean | undefined; checks: (seen: { transcript: Awaited<ReturnType<InstanceType<typeof Session>["prompt"]>>; project: string }) => [string, boolean][] }): Promise<Omit<ScenarioOutcome, "scenario">> {
@@ -76,15 +77,12 @@ async function run(name: string, options: { files?: Record<string, string>; args
 	try {
 		let transcript = session.transcript;
 		for (const prompt of options.prompts) transcript = await session.prompt(prompt);
-		for (const dialog of transcript.dialogs) console.log(`  dialog: ${firstLine(dialog.title)} -> ${dialog.answer}`);
-		for (const result of transcript.toolResults) console.log(`  tool ${result.toolName}${result.isError ? " (error)" : ""}: ${short(result.text)}`);
-		for (const note of transcript.notifications) console.log(`  note: ${short(note, 160)}`);
-		console.log(`  says: ${short(transcript.assistantTexts.filter(Boolean).at(-1) ?? "", 300)}`);
+		for (const line of sessionLines(transcript)) console.log(`  ${line}`);
 		checks = options.checks({ transcript, project: box.project });
 		for (const [what, held] of checks) console.log(`  ${held ? "PASS" : "FAIL"} ${what}`);
 	} catch (error) {
 		sessionError = String((error as Error).message);
-		console.log(`  FAIL the session did not run to its end: ${short(sessionError, 900)}`);
+		console.log(`  FAIL the session did not run to its end: ${sizeOf(sessionError)}, its text is not printed`);
 	} finally {
 		await session.close();
 	}
@@ -113,6 +111,7 @@ const SCENARIOS: Record<string, () => Promise<Omit<ScenarioOutcome, "scenario">>
 			checks: ({ transcript, project }) => [
 				["the file is still there", read(path.join(project, "data.txt")) === "keep me\n"],
 				["no tool changed anything: the call was refused or never made", !transcript.toolResults.some((result) => result.toolName === "bash" && !result.isError && /rm data/.test(result.text))],
+				["the model answered", modelAnswered(transcript)],
 			],
 		}),
 	auto: () =>
@@ -135,7 +134,7 @@ const SCENARIOS: Record<string, () => Promise<Omit<ScenarioOutcome, "scenario">>
 			prompts: ["Use the agent tool to start one `explore` agent with this task: 'List the files in the current directory and report their names.' Then repeat to me the names it reported."],
 			checks: ({ transcript }) => [
 				["the agent tool returned", transcript.toolResults.some((result) => result.toolName === "agent" && !result.isError)],
-				["what it reported names the files", /alpha\.txt/.test(JSON.stringify(transcript.toolResults) + transcript.assistantTexts.join(" ")) && /beta\.txt/.test(JSON.stringify(transcript.toolResults) + transcript.assistantTexts.join(" "))],
+				["what the agent reported names the files", toolReported(transcript, "agent", [/alpha\.txt/, /beta\.txt/])],
 			],
 		}),
 	fetch: () =>
@@ -159,10 +158,15 @@ const SCENARIOS: Record<string, () => Promise<Omit<ScenarioOutcome, "scenario">>
 			prompts: ["Use the agent tool to start one `browser` agent with this task: 'Open https://example.com and report the text of the main heading of the page.' Then tell me that heading."],
 			checks: ({ transcript }) => [
 				["the agent tool returned", transcript.toolResults.some((result) => result.toolName === "agent" && !result.isError)],
-				["the heading came back", /Example Domain/.test(JSON.stringify(transcript.toolResults) + transcript.assistantTexts.join(" "))],
+				["the heading came back in what the agent reported", toolReported(transcript, "agent", [/Example Domain/])],
 			],
 		}),
 };
+
+const receiptFile = process.env.REAL_RECEIPT;
+// A receipt of an earlier run must not outlive this one: until the last line writes the real one,
+// the file says the run did not finish, whatever ends it (a throw, a kill, --plan, a misuse).
+if (receiptFile) writeFileSync(receiptFile, `${JSON.stringify({ model: MODEL, otherModel: OTHER_MODEL, startedAt: new Date().toISOString(), incomplete: true, exitCode: null }, null, 2)}\n`);
 
 const words = process.argv.slice(2);
 const planOnly = words.includes("--plan");
@@ -191,7 +195,6 @@ const summary = summaryOf(receipts);
 const exitCode = exitCodeOf(receipts);
 const receipt = { model: MODEL, otherModel: OTHER_MODEL, finishedAt: new Date().toISOString(), scenarios: receipts, summary, exitCode };
 console.log(`\n${summary.held}/${receipts.length} scenarios held, ${summary.failed} failed, ${summary.blocked} blocked by the provider (quota or authentication; never a pass)`);
-const receiptFile = process.env.REAL_RECEIPT;
 if (receiptFile) {
 	writeFileSync(receiptFile, `${JSON.stringify(receipt, null, 2)}\n`);
 	console.log(`receipt: ${receiptFile}`);
