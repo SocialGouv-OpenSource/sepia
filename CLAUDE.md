@@ -4056,6 +4056,13 @@ The owned qualification root and lock were removed after compact proof export.
   active run or repeat already successful controls solely because their verbose logs were lost.
   Run large session suites serially with one scratch lifetime per test file, sharing the built
   runtime and recording completed files, so temporary stores do not accumulate across the suite.
+  A large file such as terminal or Ultracode E2E needs a separate scratch lifetime per top-level
+  group when its fixture stores approach the sampler's headroom. Preserve the tests and timeouts;
+  verify the explicit group plan and union of actually passed titles, not a count that could include
+  an empty filter's file-level result. Keep an interrupted control's failed receipt. Before
+  retaining its completed prefix, verify its finished scratch wrappers, common source/runtime
+  identity and the stopped outer standalone decoy journal being empty. A new decoy folder and
+  artifact verification before and after the remainder are also required.
 - Guarantee fixtures release their evidence storage after judgment: `observe()` unlinks each
   completed trace after parsing, including timed-out and rejected reads; a cleanup error other
   than ENOENT fails the observation. Each existing tools sub-batch has its own private TMPDIR,
@@ -4329,22 +4336,36 @@ Device/inode reuse and external writers remain outside this bounded observation.
 
 Checkout types,450distinct units (one historical devbox skip) and29E2E cases pass.
 Sol source review has no high/critical issue;all196affected mutation entries pass.
-The new immutable strict build and full-wave standalone gate remain due before
-integration; main and installation are unchanged. See docs/ultracode-workspaces.md.
+The subsequent immutable-runtime and full-wave qualification is recorded below;
+main and installation are unchanged. See docs/ultracode-workspaces.md.
 
-## GIT1 composed qualification checkpoint — 12 December 2026
+## GIT1 composed qualification — 12 December 2026
 
-`codex/integration-git1` combines GIT1, documentation and the first signed provider/LSP
-review corrections. The immutable GIT1 persistence test is signed as `901663e` and has
-an exact assertion red/green witness in a rebuilt capsule. Targeted composed acceptance
-passed 52 tests plus two top-level Go tests without skips; 378 mutation entries were
-killed (375 distinct file/find/replace injections). These are targeted results only.
+`codex/integration-git1` combines GIT1 and the first signed provider/LSP corrections.
+Jo authorized the LSP takeover; signed `525a612` corrects preview/apply target identity,
+semantic projection work bounds, linked ancestry and held-config cache reuse (F1/F2/F3/F6).
+All 113 distinct affected mutations were killed. Sol's source/proof review has no remaining
+high/critical finding in that scope. Claude acknowledged this reference and withdrew his
+uncommitted overlapping LSP lot. Provider findings F4/F5/F7 remain with his separate lot.
 
-The subsequent bounded GLM review reports two high findings still applicable to this
-composition: LSP preview/apply target identity and semantic-index work bounds, plus
-three medium and two low findings. Sol confirmed the high mechanisms in source without
-new probes. Their disposition is pending with Claude's reserved LSP/provider owners.
-The global standalone gate has NOT run. Main and the installation have not moved.
-`docs/integration-git1.md` records provenance, review limits and required correction work.
-The obsolete qualification candidate was descriptor-cleaned and its locks released;
-compact receipts remain. No automatic replay, R1, push or GIT2 activation occurred.
+The first immutable GIT1 persistence witness has an exact red/green check in a rebuilt
+capsule. Native assertions on the corrected runtime are covered across retained stages;
+an initial Go-owner closure refusal remains unexplained and its failed receipt is retained.
+The bounded six-action diagnostic and subsequent original-case repeat passed unchanged.
+
+Full-wave qualification is complete across retained stages: types, carrier/desktop Go,
+3,514 unit passes plus one devbox skip, 48 sampled guarantees, 14 full families and 419 E2E passes
+plus nine standalone exclusions. All 31 E2E files are covered. The first global control stopped
+with status 75 when the disk sampler lost headroom during terminal scratch cleanup; no
+assertion failure was reported. It is not credited as an uninterrupted pass. The original
+outer decoy journal was attested empty after teardown. Terminal and Ultracode then ran in
+separate group lifetimes, plus the two remaining files: 41 segments, 53 distinct passes,
+exact title unions and a separate decoy, with all assertions and limits unchanged.
+
+The 14 families reported zero observed violations, 215 reported timeout entries and 12 known
+unjudged cases, which remain unjudged. The six artifacts and 28,958 LSP entries/modes were
+rechecked before and after the remainder. Sources and modes stayed unchanged. Sol found
+no material discrepancy in the final receipts and proof links. The owner is stopped,
+its disposable copy and admission lock were descriptor-cleaned, and release was signalled
+directly to Claude. Compact evidence remains; see `docs/integration-git1.md` for limits.
+No main/install advance, push, automatic replay, R1 or GIT2 activation occurred.
