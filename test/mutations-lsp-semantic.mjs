@@ -212,8 +212,8 @@ export const mutations = [
   {
     "name": "LSP3 refresh yields cancellation",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "if(++visited%8===0)",
-    "replace": "if(false)",
+    "find": "    await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion()||this.#refresh!==state)throw fail();",
+    "replace": "    this.#alive(signal);if(state.policy!==this.#policyVersion()||this.#refresh!==state)throw fail();",
     "expect": "semantic no-op refresh yields",
     "tests": [
       "test/lsp-monorepo.test.ts"

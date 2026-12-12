@@ -125,3 +125,43 @@ it('catalogue protocol bounds the withheld config bits',async()=>{
   await assert.rejects(service.run({kind:'catalog',action:'manifest',withheld:'AA=='},signal(),authority));
  }finally{f.close();}
 });
+
+/** A protocol fixture isolates worker view work from native source indexing. */
+function viewFixture(total=300,steps=12,change?:'index'|'verify'){
+ let calls=0,indexCalls=0,verifyCalls=0,live=true,published=false,middle=false;const abort=new AbortController();let onPolicy:(()=>void)|undefined;
+ const fake={generation:0,restore:async(_saved:any,attest:(signal?:AbortSignal)=>Promise<void>)=>{await attest(abort.signal);middle=true;await attest(abort.signal);published=true;return {complete:true,files:total};}} as unknown as MonorepoIndex;
+ const bridge=new CatalogResume(fake,async request=>{
+  if(request.action==='manifest'){const offset=request.offset??0,end=Math.min(total,offset+48);return {available:true,cursor:'view',total,items:Array.from({length:end-offset},(_,i)=>['source'+(offset+i)+'.ts',false]),next:end===total?null:end};}
+  if(request.action==='index'){indexCalls++;if(change==='index'&&indexCalls===2)live=false;return {available:true,complete:indexCalls>=steps,files:total,bytes:2};}
+  if(request.action==='read')return {available:true,chunk:'{}',next:null};
+  if(request.action==='verify'){verifyCalls++;if(change==='verify')live=false;return {available:true};}
+  throw Error('unexpected catalog request');
+ },()=>()=>{calls++;onPolicy?.();return live;},()=>'a'.repeat(64));
+ const refresh=async()=>{let cursor:string|undefined;do{const p=await bridge.refresh(cursor,()=>true,async()=>{throw Error('unexpected fallback');},abort.signal);cursor=p.cursor??undefined;}while(cursor);};
+ return {bridge,refresh,calls:()=>calls,indexCalls:()=>indexCalls,published:()=>published,middle:()=>middle,verifyCalls:()=>verifyCalls,onPolicy:(f:()=>void)=>onPolicy=f,abort};
+}
+it('worker catalogue evaluates one initial view and fresh final attestations across continuation steps',async()=>{
+ const f=viewFixture();try{await f.refresh();assert.equal(f.published(),true);assert.equal(f.indexCalls(),12);assert.equal(f.calls(),300*5);}finally{f.bridge.close();}
+});
+it('worker catalogue revalidates live authority before and after host attestation with an unchanged rules revision',async()=>{
+ for(const change of ['index','verify'] as const){const f=viewFixture(300,12,change);try{await assert.rejects(f.refresh(),/SEPIA_LSP_REFUSED/);assert.equal(f.published(),false);assert.equal(f.middle(),false);assert.equal(f.verifyCalls(),change==='index'?0:1);}finally{f.bridge.close();}}
+});
+it('worker catalogue view yields to cancellation before dispatching index work',async()=>{
+ const f=viewFixture();let queued=false;try{f.onPolicy(()=>{if(!queued){queued=true;setImmediate(()=>f.abort.abort());}});await assert.rejects(f.refresh(),/SEPIA_LSP_REFUSED/);assert.equal(f.indexCalls(),0);assert.ok(f.calls()<=128);}finally{f.bridge.close();}
+});
+
+it('host catalogue bounds dense-graph policy work between event-loop turns',{timeout:120000},async()=>{
+ const measurements:unknown[]=[];
+ for(const count of [16,32,64]){
+  const f=fixture(count),original=SourceIndex.prototype.snapshot;let calls=0,maxCalls=0,turnCalls=0,active=true,maxDelay=0,last=performance.now();
+  const tick=()=>{maxCalls=Math.max(maxCalls,turnCalls);turnCalls=0;const now=performance.now();maxDelay=Math.max(maxDelay,now-last);last=now;if(active)setImmediate(tick);};setImmediate(tick);
+  const counted=(allowed:(p:string)=>boolean)=>(path:string)=>{calls++;turnCalls++;assert.ok(turnCalls<=20000,'policy work must yield before accumulating across roots');return allowed(path);};
+  SourceIndex.prototype.snapshot=function(target,allowed,options){const snapshot=original.call(this,target,counted(allowed),options),verify=snapshot.verify;return {...snapshot,verify:policy=>verify(counted(policy))};};
+  try{
+   const imports=Array.from({length:count},(_,i)=>`import './source${i}';`).join('');for(let i=0;i<count;i++)writeFileSync(join(f.root,`source${i}.ts`),imports);
+   const start=performance.now(),{bridge}=f.start();assert.equal((await f.refresh(bridge)).files,count);
+   measurements.push({files:count,policyCalls:calls,maxPolicyCallsPerTurn:Math.max(maxCalls,turnCalls),milliseconds:Math.round(performance.now()-start),maxObservedTurnMilliseconds:Math.round(maxDelay)});
+  }finally{active=false;SourceIndex.prototype.snapshot=original;f.close();}
+ }
+ console.log('Dense catalogue qualification',JSON.stringify(measurements));
+});

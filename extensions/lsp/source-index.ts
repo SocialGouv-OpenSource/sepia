@@ -26,7 +26,7 @@ export function entryAt(file:string){
  * and creating a higher-priority or previously missing source changes resolution. */
 export function candidateRevision(file:string,allowed:Policy):string {
  if(!allowed(file))throw refused();const s=entryAt(file);
- return !s?'missing':s.isFile()?'file':'other';
+ return !s?'missing':s.isSymbolicLink()?'link':s.isFile()?'file':'other';
 }
 type Directory={path:string;fd:number;stamp:string;reader:ReturnType<typeof folderReader>};
 type Scan={stack:Directory[];scope:string;query:string;visited:number;omitted:number;timer:ReturnType<typeof setTimeout>;busy:boolean};
@@ -35,7 +35,8 @@ export function directoryRevision(file:string,allowed:Policy):string {
  if(!allowed(file)||realpathSync(file)!==file)throw refused();const s=lstatSync(file,{bigint:true});
  if(!s.isDirectory())throw refused();return stamp(s);
 }
-export type ProjectionOptions={include?:readonly string[];signal?:AbortSignal};
+export type ProjectionOptions={include?:readonly string[];signal?:AbortSignal;work?:()=>void};
+const RESOLUTION_PROBES=4096,PROJECTION_WORK=16384;
 export class SourceIndex {
  readonly root:string;
  #scans=new Map<string,Scan>();
@@ -138,7 +139,7 @@ export class SourceIndex {
    if('bytes' in value){const after=sourceRevision(file,allowed);if(after!==before)throw refused();versions.set(file,after);}
    // A file that stands but cannot be read now (too large, unreadable, held) is an input
    // as well: fixing it in place changes its revision and invalidates the projection.
-   else if(before!==undefined)versions.set(file,before);
+   else if(before!==undefined)versions.set(file,'problem' in value&&value.problem==='held'?'held':before);
    return value;
   };
   if(language==="go"){
@@ -152,20 +153,45 @@ export class SourceIndex {
     if(dir===this.root)break;
    }
   }
-  const sources:Array<{path:string;text:string}>=[],seen=new Set<string>(),pending=[targetFile,...(options.include??[]).map(p=>resolve(this.root,p))],packages=new Set<string>(),unresolved=new Set<string>();
+  const sources:Array<{path:string;text:string}>=[],seen=new Set<string>(),pending=[...new Set([targetFile,...(options.include??[]).map(p=>resolve(this.root,p))])],packages=new Set<string>(),unresolved=new Set<string>();
   const withinBase=(p:string)=>{const r=relative(base,p);return !!r&&r!==".."&&!r.startsWith("../")&&!r.startsWith("/");};
   const representable=(file:string)=>withinBase(file)&&representablePath(relative(base,file));
-  // A file or a folder that stands but is reached through a link is not followed.
-  const linked=(file:string)=>{try{return realpathSync(file)!==file;}catch{return false;}};
+  const queued=new Set(pending);
+  const queue=(file:string)=>{if(!queued.has(file)){queued.add(file);pending.push(file);if(pending.length>1024)throw refused();}};
+  // Check each existing prefix before observing descendants: even a missing leaf
+  // below a linked folder must not cause a traversal or a directory observation.
+  // This memo lives only for this synchronous projection, never across requests.
+  const prefixes=new Map<string,boolean>();
+  const linked=(file:string)=>{
+   let at=this.root;
+   for(const part of relative(this.root,file).split('/')){
+    if(options.signal?.aborted)throw refused();at=join(at,part);
+    let link=prefixes.get(at);
+    if(link===undefined){
+     if(!this.#permitted(at,allowed))return true;
+     let entry;try{entry=entryAt(at);}catch(error){if((error as NodeJS.ErrnoException).code!=='ELOOP')throw error;return true;}
+     link=entry?.isSymbolicLink()??false;prefixes.set(at,link);
+     if(link){observe(at);resolutions.set(at,'link');}
+    }
+    if(link)return true;
+   }
+   return false;
+  };
   // An alias candidate is only a source of the projection's language and counts
-  // against the alias budget; relative candidates keep their existing reading.
-  let probes=0,budgeted=false;
+  // against the alias budget. All distinct candidates also share one work bound.
+  let probes=0,work=0,effort=0,budgeted=false;const found=new Map<string,boolean>(),goStates=new Map<string,boolean>();
+  const charge=()=>{options.work?.();if(++effort>PROJECTION_WORK)throw refused();};
   const find=(candidates:string[],alias=false)=>{
    for(const candidate of candidates){
+    if(options.signal?.aborted)throw refused();
+    charge();
     if(alias){if(languageOf(candidate)!==language)continue;if(++probes>ALIAS_PROBES){budgeted=true;return false;}}
-    if(!this.#permitted(candidate,allowed))continue;
-    observe(candidate);resolutions.set(candidate,candidateRevision(candidate,allowed));let stat;try{stat=lstatSync(candidate);}catch{continue;}
-    if(stat.isFile()&&!linked(candidate)){pending.push(candidate);return true;}
+    const cached=found.get(candidate);if(cached!==undefined){if(cached)return true;continue;}
+    if(++work>RESOLUTION_PROBES)throw refused();
+    found.set(candidate,false);
+    if(!this.#permitted(candidate,allowed)||linked(candidate))continue;
+    observe(candidate);const state=candidateRevision(candidate,allowed);resolutions.set(candidate,state);
+    if(state==='file'){found.set(candidate,true);queue(candidate);return true;}
    }
    return false;
   };
@@ -176,7 +202,7 @@ export class SourceIndex {
   const aliases=language==='typescript'?typescriptAliases(targetFile,this.root,{
    permitted:file=>this.#permitted(file,allowed),
    hidden:file=>this.configHidden(file,allowed),
-   probe:file=>{if(options.signal?.aborted)throw refused();observe(file);const state=candidateRevision(file,allowed) as 'missing'|'file'|'other';resolutions.set(file,state);return state;},
+   probe:file=>{if(linked(file))return 'other';observe(file);const state=candidateRevision(file,allowed) as 'missing'|'file'|'other';resolutions.set(file,state);return state;},
    read:file=>{
     try{const value=read(file,CONFIG_BYTES);if('bytes' in value){checked.push(file);return value.bytes;}if('missing' in value)return 'missing';return value.problem==='too large'?'too-large':'unreadable';}
     catch{return 'unreadable';}
@@ -184,8 +210,8 @@ export class SourceIndex {
   }):undefined;
   const packageFiles=(directory:string)=>{
    if(packages.has(directory))return;packages.add(directory);const d=this.#directory(directory,allowed);let entries=0;
-   try{for(;;){if(options.signal?.aborted)throw refused();const entry=d.reader.next();if(!entry)break;if(++entries>8192)throw refused();const name=entry.name.toString('utf8');if(!Buffer.from(name).equals(entry.name)||name.startsWith('.'))continue;
-    const file=join(directory,name);if(entry.isFile()&&name.endsWith('.go')&&representable(file)&&this.#permitted(file,allowed)){pending.push(file);if(pending.length>1024)throw refused();}
+   try{for(;;){if(options.signal?.aborted)throw refused();const entry=d.reader.next();if(!entry)break;charge();if(++entries>8192)throw refused();const name=entry.name.toString('utf8');if(!Buffer.from(name).equals(entry.name)||name.startsWith('.'))continue;
+    const file=join(directory,name);if(entry.isFile()&&name.endsWith('.go')&&representable(file)&&this.#permitted(file,allowed)){queue(file);}
    }this.#current(d,allowed);}finally{this.#closeDirectory(d);}
   };
   while(pending.length){
@@ -215,8 +241,14 @@ export class SourceIndex {
     }else{
      if(!specifier.startsWith(module!+'/')){unresolved.add(specifier);continue;}
      const directory=resolve(base,specifier.slice(module!.length+1));
-     if(!representable(join(directory,'source.go'))||!this.#permitted(directory,allowed)||linked(directory)){unresolved.add(specifier);omitted++;continue;}
-     try{packageFiles(directory);}catch{throw refused();}
+     charge();let available=goStates.get(directory);
+     if(available===undefined){
+      available=representable(join(directory,'source.go'))&&this.#permitted(directory,allowed)&&!linked(directory);
+      if(available){observe(directory);const state=candidateRevision(directory,allowed);resolutions.set(directory,state);available=state!=='missing';}
+      goStates.set(directory,available);
+     }
+     if(!available){unresolved.add(specifier);omitted++;continue;}
+     packageFiles(directory);
     }
    }
   }

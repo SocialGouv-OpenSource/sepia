@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {it} from 'node:test';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync,chmodSync,truncateSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync,unlinkSync,chmodSync,truncateSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {representablePath} from '../extensions/lsp/languages.ts';
 import {SourceIndex,type Policy} from '../extensions/lsp/source-index.ts';
 import {MonorepoIndex} from '../extensions/lsp/monorepo-index.ts';
+import {leased,LEASES} from './fixtures/lease-holder.ts';
+import {setTimeout as delay} from 'node:timers/promises';
 import {CONFIG_BYTES} from '../extensions/lsp/ts-config.ts';
 import {decidePresented} from '../extensions/permissions/engine.ts';
 import {parseRule} from '../extensions/permissions/rules.ts';
@@ -88,8 +90,9 @@ it('LSP observes each folder once per projection',()=>{
   try{const c=counted();assert.equal(index.snapshot(`${dir}/use.ts`,c.policy).sources.length,41);return c.asked.length;}finally{index.close();rmSync(root,{recursive:true,force:true});}
  };
  const shallow=asked(2),deep=asked(20);
- // Eighteen more folders are each observed once, not once per imported file.
- assert.ok(deep-shallow<18*8,`${shallow} ${deep}`);
+ // Eighteen more folders are observed and checked for linked ancestry once,
+ // not once per imported file; the extra prefix check has a fixed linear cost.
+ assert.ok(deep-shallow<18*12,`${shallow} ${deep}`);
 });
 it('LSP projection stops looking for a config once it is cancelled',()=>{
  const root=project({'a/b/c/use.ts':'export const x=1;\n','tsconfig.json':'{}'});const index=new SourceIndex(root);
@@ -144,4 +147,69 @@ it('LSP projects and indexes names whose spelling pi rewrites only when the path
   let page=await index.files({},policy);const listed=[...page.files];while(page.cursor){page=await index.files({cursor:page.cursor},policy);listed.push(...page.files);}
   assert.deepEqual(listed.sort(),['use.ts',...names].sort());
  }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP repeated dependency resolution has linear policy cost per projection',()=>{
+ const calls=(count:number)=>{
+  const imports=Array.from({length:count},(_,i)=>`import './m${i}';`).join('');
+  const root=project(Object.fromEntries(Array.from({length:count},(_,i)=>[`m${i}.ts`,imports]))),index=new SourceIndex(root);let calls=0;
+  try{const projection=index.snapshot('m0.ts',()=>{calls++;return true;});assert.equal(projection.sources.length,count);return calls;}
+  finally{index.close();rmSync(root,{recursive:true,force:true});}
+ };
+ const small=calls(24),large=calls(72);assert.ok(large<small*4,`${small} -> ${large}`);assert.ok(large<72*100,`policy calls ${large}`);
+});
+it('LSP relative dependency resolution stops at a shared projection budget',()=>{
+ const files:Record<string,string>={};
+ for(let i=0;i<32;i++)files[`m${i}.ts`]=`import './m${(i+1)%32}';`+Array.from({length:230},(_,j)=>`import './missing${i}_${j}';`).join('');
+ const root=project(files),index=new SourceIndex(root);
+ try{const asked=new Set<string>();assert.throws(()=>index.snapshot('m0.ts',p=>{asked.add(p);return true;}),/SEPIA_LSP_REFUSED/,'over-budget relative graphs must not publish incomplete dependencies');assert.ok(asked.size<=4100,`distinct policy paths ${asked.size}`);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP relative candidate probing honors cancellation before additional work',()=>{
+ const root=project({'a.ts':"import './missing';import './b';",'b.ts':'export const b=1;'}),index=new SourceIndex(root),abort=new AbortController();let after=0;
+ try{assert.throws(()=>index.snapshot('a.ts',file=>{if(abort.signal.aborted)after++;if(file.endsWith('/missing'))abort.abort();return true;},{signal:abort.signal}),/SEPIA_LSP_REFUSED/);assert.ok(after<=1,`policy calls after cancellation: ${after}`);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP ignores linked dependency ancestors before observing nested or missing descendants',()=>{
+ const root=project({'real/sub/value.ts':'export const value=1;','fallback/value.ts':'export const value=2;',
+  'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@x/*':['link/sub/*','fallback/*']}}}),
+  'use.ts':"import '@x/value';import './link/sub/missing';import './loop/value';import './self/real/sub/value';",
+  'py.py':'from link.sub import mod','real/sub/mod.py':'value=1',
+  'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/link/missing"\n',
+  'child/tsconfig.json':JSON.stringify({extends:'../link/sub/tsconfig.base.json'}),'child/use.ts':'export const x=1;','real/sub/tsconfig.base.json':'{}'});
+ symlinkSync('real',join(root,'link'));symlinkSync('loop',join(root,'loop'));symlinkSync('.',join(root,'self'));const index=new SourceIndex(root);
+ try{
+  const p=index.snapshot('use.ts',()=>true);assert.deepEqual(p.sources.map(s=>s.path),['use.ts','fallback/value.ts']);p.verify(()=>true);
+  assert.deepEqual(index.snapshot('py.py',()=>true).sources.map(s=>s.path),['py.py']);
+  assert.deepEqual(index.snapshot('main.go',()=>true).sources.map(s=>s.path),['main.go']);
+  assert.deepEqual(index.snapshot('child/use.ts',()=>true).aliases?.notFollowed,['unreadable']);
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP transiently leased configs never produce a reusable projection',{skip:!LEASES,timeout:10000},async()=>{
+ const root=project({'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@x/*':['src/*']}}}),'use.ts':"import '@x/value';",'src/value.ts':'export const value=1;'}),index=new SourceIndex(root);
+ const holder=await leased(join(root,'tsconfig.json'),0.05);
+ try{
+  const p=index.snapshot('use.ts',()=>true);assert.ok(p.aliases?.notFollowed.includes('unreadable'));
+  await delay(100);assert.throws(()=>p.verify(()=>true),/SEPIA_LSP_REFUSED/);
+  assert.deepEqual(index.snapshot('use.ts',()=>true).sources.map(s=>s.path),['use.ts','src/value.ts']);
+ }finally{holder.end();index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP replacement of an omitted linked ancestor invalidates the semantic generation',async()=>{
+ const root=project({'use.ts':"import './link/sub/value';",'target/sub/value.ts':'export const value=1;'});symlinkSync('target',join(root,'link'));
+ const source=new SourceIndex(root),index=new MonorepoIndex(source);const query:any=async(input:any)=>({result:input.query.targets.map((uri:string)=>({uri,symbols:[]}))});
+ const refresh=async()=>{let cursor:string|undefined;do{const p=await index.refresh(cursor,()=>true,query);cursor=p.cursor??undefined;}while(cursor);};
+ try{await refresh();await index.search('',0,()=>true);unlinkSync(join(root,'link'));mkdirSync(join(root,'link/sub'),{recursive:true});writeFileSync(join(root,'link/sub/value.ts'),'export const value=2;');await assert.rejects(index.search('',0,()=>true));await refresh();assert.deepEqual(await index.dependents('link/sub/value.ts',()=>true),['use.ts']);}
+ finally{index.close();source.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP missing Go subpackages stay unresolved without aborting unrelated sources',()=>{
+ const root=project({'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/missing/sub"\n'}),index=new SourceIndex(root);
+ try{const p=index.snapshot('main.go',()=>true);assert.deepEqual(p.sources.map(s=>s.path),['main.go']);assert.deepEqual(p.unresolved,['example.com/m/missing/sub']);p.verify(()=>true);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP Go package probing shares the finite projection work budget',()=>{
+ const files:Record<string,string>={'go.mod':'module example.com/m\n'};
+ for(let i=0;i<80;i++)files[`m${i}.go`]='package main\n'+Array.from({length:220},(_,j)=>`import _ "example.com/m/missing${i}_${j}"`).join('\n');
+ const root=project(files),index=new SourceIndex(root);try{assert.throws(()=>index.snapshot('m0.go',()=>true),/SEPIA_LSP_REFUSED/);}finally{index.close();rmSync(root,{recursive:true,force:true});}
 });

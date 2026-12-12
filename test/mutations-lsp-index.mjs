@@ -883,7 +883,7 @@ export const mutations = [
 {
   "name": "NAV1 batches share their aliases",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": "||JSON.stringify(next.snapshot.typescriptPaths)!==JSON.stringify(first.snapshot.typescriptPaths)",
+  "find": "||JSON.stringify(snapshot.typescriptPaths)!==JSON.stringify(first.typescriptPaths)",
   "replace": "",
   "expect": "LSP host catalog follows no alias past a config the worker view withholds",
   "tests": [
@@ -1105,8 +1105,8 @@ export const mutations = [
 {
   "name": "RVB2 config probe honours cancellation",
   "file": "extensions/lsp/source-index.ts",
-  "find": "probe:file=>{if(options.signal?.aborted)throw refused();",
-  "replace": "probe:file=>{",
+  "find": "    if(options.signal?.aborted)throw refused();at=join(at,part);",
+  "replace": "    if(false)throw refused();at=join(at,part);",
   "expect": "LSP projection stops looking for a config once it is cancelled",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1115,8 +1115,8 @@ export const mutations = [
 {
   "name": "RVB7 linked alias folder not followed",
   "file": "extensions/lsp/source-index.ts",
-  "find": "if(stat.isFile()&&!linked(candidate))",
-  "replace": "if(stat.isFile())",
+  "find": "||linked(candidate))continue;",
+  "replace": ")continue;",
   "expect": "LSP alias candidates and Go packages reached through a linked folder are not followed",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1125,8 +1125,8 @@ export const mutations = [
 {
   "name": "RVB7 linked Go package not followed",
   "file": "extensions/lsp/source-index.ts",
-  "find": "||linked(directory)){",
-  "replace": "){",
+  "find": "&&this.#permitted(directory,allowed)&&!linked(directory)",
+  "replace": "&&this.#permitted(directory,allowed)",
   "expect": "LSP alias candidates and Go packages reached through a linked folder are not followed",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1135,7 +1135,7 @@ export const mutations = [
 {
   "name": "RVB3 unreadable config version recorded",
   "file": "extensions/lsp/source-index.ts",
-  "find": "else if(before!==undefined)versions.set(file,before);",
+  "find": "else if(before!==undefined)versions.set(file,'problem' in value&&value.problem==='held'?'held':before);",
   "replace": "",
   "expect": "LSP config that stands but cannot be read is an input: fixing it in place invalidates the projection",
   "tests": [
@@ -1220,6 +1220,156 @@ export const mutations = [
   "expect": "LSP preview of a cancelled request reads nothing",
   "tests": [
     "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "GLM2 exact edit dispatch target",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "path:join(this.#source.root,c.path),edits:",
+  "replace": "path:c.path,edits:",
+  "expect": "LSP dispatch preserves the exact preview target",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "GLM2 candidate resolution memo",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "const cached=found.get(candidate);",
+  "replace": "const cached=undefined;",
+  "expect": "LSP repeated dependency resolution has linear policy cost",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 global distinct probe ceiling",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(++work>RESOLUTION_PROBES)throw refused();",
+  "replace": "if(false)throw refused();",
+  "expect": "LSP relative dependency resolution stops at a shared projection budget",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 projection work ceiling",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(++effort>PROJECTION_WORK)throw refused();",
+  "replace": "if(false)throw refused();",
+  "expect": "LSP Go package probing shares the finite projection work budget",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 leased config cannot be reused",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "'problem' in value&&value.problem==='held'?'held':before",
+  "replace": "before",
+  "expect": "LSP transiently leased configs never produce a reusable projection",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 linked prefix identity",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "s.isSymbolicLink()?'link':",
+  "replace": "",
+  "expect": "LSP ignores linked dependency ancestors",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 finite native shards",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(planned.length>=2)return false;",
+  "replace": "if(planned.length>=3)return false;",
+  "expect": "semantic refresh projects only the two dispatched shards",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM2 deferred roots retained",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "state.queue=deferred;",
+  "replace": "state.queue=[];",
+  "expect": "semantic refresh projects only the two dispatched shards",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM2 cumulative catalog work ceiling",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(++work>32768)throw stepBudget;",
+  "replace": "if(false)throw stepBudget;",
+  "expect": "semantic refresh defers roots at its cumulative work budget",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM2 initial view reused across steps",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(state.view===undefined){const view=",
+  "replace": "if(true){const view=",
+  "expect": "worker catalogue evaluates one initial view",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "GLM2 live view before attestation",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(!await this.#same(state,currentSignal))throw fail();",
+  "replace": "if(false)throw fail();",
+  "expect": "worker catalogue revalidates live authority",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "GLM2 live view after attestation",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "||!await this.#same(state,currentSignal))throw fail();",
+  "replace": ")throw fail();",
+  "expect": "worker catalogue revalidates live authority",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "GLM2 worker view yields cancellation",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(i>0&&i%128===0){",
+  "replace": "if(false){",
+  "expect": "worker catalogue view yields to cancellation",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "GLM2 linked-prefix memo cost",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "let link=prefixes.get(at);",
+  "replace": "let link=undefined;",
+  "expect": "LSP observes each folder once per projection",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM2 shard validation yields",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "     await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();",
+  "replace": "     this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();",
+  "expect": "semantic shard result verification yields between members",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
   ]
 }
 ];

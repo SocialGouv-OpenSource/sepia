@@ -190,3 +190,44 @@ it('semantic discovery revalidates completed directories before native analysis'
   await assert.rejects(refresh(f));assert.equal(f.calls(),0,'stale discovery must not start native work');
  }finally{f.close();}
 });
+
+it('semantic refresh yields between every source projection',async()=>{
+ const f=fixture();let projections=0,turns=0;const original=f.source.snapshot.bind(f.source);
+ try{
+  for(let i=0;i<20;i++)f.write(`m${i}.ts`);
+  f.source.snapshot=((...args:Parameters<SourceIndex['snapshot']>)=>{assert.equal(turns,projections,'each projection starts on a new event-loop turn');projections++;setImmediate(()=>turns++);return original(...args);}) as SourceIndex['snapshot'];
+  await refresh(f);assert.equal(projections,20);
+ }finally{f.close();}
+});
+
+it('semantic refresh projects only the two dispatched shards and one deferred root',async()=>{
+ const f=fixture();let projections=0;const original=f.source.snapshot.bind(f.source);
+ try{
+  for(const name of ['a.ts','b.py','c.go','d.ts','e.py','f.go','g.ts','h.py','i.go'])f.write(name,name.endsWith('.go')?'package main':name.endsWith('.py')?'value=1':'export const value=1;');
+  f.source.snapshot=((...args:Parameters<SourceIndex['snapshot']>)=>{projections++;return original(...args);}) as SourceIndex['snapshot'];
+  let p=await f.index.refresh(undefined,()=>true,f.query);assert.equal(p.complete,false);assert.equal(projections,3);assert.equal(f.calls(),2);
+  while(p.cursor)p=await f.index.refresh(p.cursor,()=>true,f.query);
+  assert.equal(p.files,9);assert.equal(p.indexed,9);assert.equal((await f.index.search('',0,()=>true)).total,9);assert.ok(projections<=13);
+ }finally{f.close();}
+});
+
+it('semantic refresh defers roots at its cumulative work budget without losing them',{timeout:120000},async()=>{
+ const f=fixture();try{
+  for(let i=0;i<20;i++)f.write(`m${i}.ts`,Array.from({length:200},(_,j)=>`import './absent_${i}_${j}';`).join(''));
+  let p=await f.index.refresh(undefined,()=>true,f.query);assert.equal(p.complete,false);assert.ok(p.files>0&&p.files<20);
+  while(p.cursor)p=await f.index.refresh(p.cursor,()=>true,f.query);
+  assert.equal(p.files,20);assert.equal((await f.index.search('',0,()=>true)).total,20);
+ }finally{f.close();}
+});
+
+it('semantic shard result verification yields between members before publication',async()=>{
+ const f=fixture();let verifications=0,turns=0;const original=f.source.snapshot.bind(f.source);
+ try{
+  for(let i=0;i<20;i++)f.write(`m${i}.ts`);
+  f.source.snapshot=((...args:Parameters<SourceIndex['snapshot']>)=>{
+   const snapshot=original(...args),verify=snapshot.verify;
+   return {...snapshot,verify:(policy:(file:string)=>boolean)=>{assert.equal(turns,verifications,'post-query checks must yield between members');verifications++;setImmediate(()=>turns++);verify(policy);}};
+  }) as SourceIndex['snapshot'];
+  await refresh(f);assert.equal(verifications,20);
+ }finally{f.close();}
+});

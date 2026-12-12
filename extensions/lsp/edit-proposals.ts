@@ -148,7 +148,7 @@ export class EditProposals {
     at=c;this.#alive(signal);this.#policy();const current=this.#read(c.path,allowed);if(current.revision!==c.revision||current.text!==c.before)throw fail();
     // The full old image must match the ordinary edit tool. The nested call owns
     // its approval dialog, mode checks, execution events and file mutation queue.
-    attempted=c.path;const result=await (async()=>{try{return await execute('edit',{path:c.path,edits:[{oldText:c.before.replace(/^\uFEFF/,''),newText:c.after.replace(/^\uFEFF/,'')}]});}catch(error){failure='edit-error';throw error;}})();
+    attempted=c.path;const result=await (async()=>{try{return await execute('edit',{path:join(this.#source.root,c.path),edits:[{oldText:c.before.replace(/^\uFEFF/,''),newText:c.after.replace(/^\uFEFF/,'')}]});}catch(error){failure='edit-error';throw error;}})();
     // Session edit consent may change write rules. Reload live read authority,
     // while the nested tool independently owns each file's write permission.
     this.#alive(signal);this.#policy();if(result.isError)failure='edit-error';

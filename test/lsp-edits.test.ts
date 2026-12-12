@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {it} from 'node:test';
-import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve,dirname} from 'node:path';
 import {validLspResult} from '../supervisor/lsp-client.ts';
 import {workspaceEdits,editResult,validTextEdits} from '../extensions/lsp/edit-data.ts';
 import {applyTextEdits,EditProposals} from '../extensions/lsp/edit-proposals.ts';
@@ -26,7 +26,7 @@ function fixture(revision?:(policy:string)=>string){const root=mkdtempSync(join(
 }
 it('LSP proposal preparation writes nothing and application uses only the nested edit tool',async()=>{
  const f=fixture();try{const p=await f.prepare();assert.equal(readFileSync(join(f.root,'a.ts'),'utf8'),'a');let called=0;
-  const result=await f.edits.apply(p.proposal,()=>true,async(name,args:any)=>{assert.equal(name,'edit');assert.deepEqual(args,{path:'a.ts',edits:[{oldText:'a',newText:'b'}]});called++;writeFileSync(join(f.root,'a.ts'),'b');return {};});
+  const result=await f.edits.apply(p.proposal,()=>true,async(name,args:any)=>{assert.equal(name,'edit');assert.deepEqual(args,{path:join(f.root,'a.ts'),edits:[{oldText:'a',newText:'b'}]});called++;writeFileSync(join(f.root,'a.ts'),'b');return {};});
   assert.deepEqual(result,{complete:true,completed:['a.ts'],uncertain:[]});assert.equal(called,1);await assert.rejects(f.edits.apply(p.proposal,()=>true,async()=>({})));
  }finally{f.close();}
 });
@@ -68,7 +68,7 @@ it('LSP unrelated refused formatting preserves an active rename continuation',as
 it('LSP multi-file application preserves completed files after a later edit refusal',async()=>{
  const f=fixture();try{writeFileSync(join(f.root,'a.ts'),"import './b';");writeFileSync(join(f.root,'b.ts'),'b');
   const p=await f.edits.prepare('formatting',{path:'a.ts'},()=>true,async()=>({result:{changes:[{path:'a.ts',edits:[{range:range(0,6),newText:'export'}]},{path:'b.ts',edits:[{range:range(0,1),newText:'c'}]}]}})) as any;
-  let count=0;const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{if(++count===2)return {isError:true};writeFileSync(join(f.root,args.path),args.edits[0].newText);return {};});
+  let count=0;const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{if(++count===2)return {isError:true};writeFileSync(resolve(f.root,args.path),args.edits[0].newText);return {};});
   assert.deepEqual(result,{complete:false,completed:['a.ts'],uncertain:[],remaining:['b.ts'],reasons:[{path:'b.ts',reason:'edit-error'}]});assert.equal(readFileSync(join(f.root,'b.ts'),'utf8'),'b');assert.match(readFileSync(join(f.root,'a.ts'),'utf8'),/^export/);
  }finally{f.close();}
 });
@@ -98,7 +98,7 @@ it('LSP application accepts live write grants but stops on revoked reads or shut
   const allowed=(file:string)=>!file.endsWith('/'+revoked);
   const p=await f.edits.prepare('formatting',{path:'a.ts'},allowed,async()=>({result:{changes:[{path:'a.ts',edits:[{range:range(0,6),newText:'export'}]},{path:'b.ts',edits:[{range:range(0,1),newText:'c'}]}]}})) as any;
   let calls=0;const applied=await f.edits.apply(p.proposal,allowed,async(_name,args:any)=>{
-   calls++;writeFileSync(join(f.root,args.path),args.edits[0].newText);
+   calls++;writeFileSync(resolve(f.root,args.path),args.edits[0].newText);
    if(calls===1){f.policy('session write grant');if(mode==='current')pending='a.ts';if(mode==='next')pending='b.ts';if(mode==='lockdown')pending='lockdown';if(mode==='close')f.edits.close();if(mode==='abort')signal.abort();}
    return {};
   },signal.signal);
@@ -172,7 +172,7 @@ it('LSP application names a reason for every file it did not complete',async()=>
   assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'edit-error'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
  }finally{thrown.close();}
  const other=fixture();try{const p=await three(other);
-  const result=await other.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{writeFileSync(join(other.root,args.path),'another writer');return {};});
+  const result=await other.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{writeFileSync(resolve(other.root,args.path),'another writer');return {};});
   assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'stale'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
  }finally{other.close();}
 });
@@ -217,12 +217,30 @@ it('LSP preview is an action of the lsp tool that takes a proposal handle',async
 });
 it('LSP application reports an edit error when the edit tool fails and its file can no longer be read',async()=>{
  const f=fixture();try{const p=await three(f);
-  const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{rmSync(join(f.root,args.path));return {isError:true};});
+  const result=await f.edits.apply(p.proposal,()=>true,async(_name,args:any)=>{rmSync(resolve(f.root,args.path));return {isError:true};});
   assert.deepEqual(result,{complete:false,completed:[],uncertain:['a.ts'],remaining:['b.ts','c.ts'],reasons:[{path:'a.ts',reason:'edit-error'},{path:'b.ts',reason:'interrupted'},{path:'c.ts',reason:'interrupted'}]});
  }finally{f.close();}
 });
 it('LSP preview of a cancelled request reads nothing',async()=>{
  const f=fixture();try{const p=await three(f);const cancel=new AbortController();cancel.abort();let asked=0;
   assert.throws(()=>f.edits.preview(p.proposal,()=>{asked++;return true;},cancel.signal),/SEPIA_LSP_REFUSED/);assert.equal(asked,0);
+ }finally{f.close();}
+});
+
+it('LSP dispatch preserves the exact preview target for scoped and literal home-like folders',async()=>{
+ const {createEditTool}=await import('@earendil-works/pi-coding-agent');
+ const f=fixture();try{
+  const tool=createEditTool(f.root);
+  for(const path of ['@scope/pkg/value.ts','~/value.ts']){
+   const absolute=join(f.root,path);mkdirSync(dirname(absolute),{recursive:true});writeFileSync(absolute,'a');
+   const proposal=await f.edits.prepare('formatting',{path},()=>true,async()=>({result:{changes:[{path,edits:[{range:range(0,1),newText:'b'}]}]}})) as any;
+   assert.equal((f.edits.preview(proposal.proposal,()=>true) as any).files[0].path,path);
+   let calls=0;
+   const result=await f.edits.apply(proposal.proposal,()=>true,async(name,args:any)=>{
+    calls++;assert.equal(name,'edit');assert.equal(args.path,absolute,'dispatch must use the exact qualified absolute target');
+    return tool.execute('lsp-exact-target',args);
+   });
+   assert.deepEqual(result,{complete:true,completed:[path],uncertain:[]});assert.equal(calls,1);assert.equal(readFileSync(absolute,'utf8'),'b');
+  }
  }finally{f.close();}
 });

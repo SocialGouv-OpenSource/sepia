@@ -401,3 +401,36 @@ Still open: complete build graphs and package dependency resolution, additional 
 editing and additional server code actions. Existing subagents, messages, codemode
 and ultracode can use the strict broker route; write operations retain their
 ordinary mode and permission checks.
+
+### Bounded-review corrections (December 2026)
+
+Applying a proposal dispatches the same absolute target used to qualify its preimage
+through the ordinary edit tool. Display paths remain relative; read revalidation,
+write permission, consent and post-write verification still use the ordinary pipeline.
+A project folder with a literal leading `@` or `~` is not an edit-tool shortcut.
+
+A projection memoizes candidate results and linked-prefix checks only during its
+synchronous calculation. It preserves missing candidates and distinguishes symbolic
+prefixes from ordinary directories so replacement invalidates the generation. Linked
+ancestors are omitted before any descendant observation; missing Go subpackages remain
+unresolved. A configuration temporarily held by a write lease cannot produce a reusable
+projection: verification refuses it, and an explicit later refresh reads it again.
+
+In addition to existing source and byte bounds, a projection refuses above 4,096 distinct
+TypeScript/Python source candidates or 16,384 resolution/directory-entry work units
+(the latter bound also covers Go imports and directory entries). Exhaustion of these
+new limits never publishes a partial relative-dependency graph. The separate historical
+alias budget retains its explicitly reported `notFollowed: budget` behavior.
+A catalogue step shares 32,768 work units, dispatches at most two bounded native shards
+and resumes at its first deferred root. It opens at most one native-work lookahead root beyond the selected shards; warm
+refreshes may also reproject roots whose symbols can be reused without a native call.
+It retains no source projection between requests. It yields between
+roots and between post-query verifications. These are operation bounds, not a hard
+wall-clock latency guarantee; dense closures may require more steps or be refused.
+
+The worker computes the selected read view once during continuation. That value is not
+reusable authority: the live mask and withheld-config bits are recomputed before and
+after host attestation, even when the configured-rule revision is unchanged. Mask
+calculation yields every 128 entries and observes cancellation. Native host content and
+authority attestations remain in place. Qualification status is recorded separately in
+`integration-git1.md`; these corrections do not enable automatic replay or R1.

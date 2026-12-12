@@ -80,33 +80,44 @@ export class MonorepoIndex {
    if(state.policy!==this.#policyVersion())throw fail();
    const files=state.queue.length?state.queue:state.files.slice(state.offset,state.offset+32);
    if(!state.queue.length)state.offset+=files.length;state.queue=[];
-   const pending:Array<{file:string;snapshot:ReturnType<SourceIndex['snapshot']>}>=[];
+   type Snapshot=ReturnType<SourceIndex['snapshot']>;
+   type Member={file:string;snapshot:Snapshot};
+   const planned:Array<{snapshot:Snapshot;sources:Map<string,{path:string;text:string}>;bytes:number;members:Member[]}>=[];
+   const stepBudget={};let work=0;let deferred:string[]=[];let consumed=0;
+   const reserve=(file:string,snapshot:Snapshot)=>{
+    for(const batch of planned){
+     const first=batch.snapshot;
+     if(snapshot.base!==first.base||snapshot.language!==first.language||snapshot.module!==first.module||JSON.stringify(snapshot.typescriptPaths)!==JSON.stringify(first.typescriptPaths))continue;
+     const extra=snapshot.sources.filter(source=>!batch.sources.has(source.path)),more=extra.reduce((n,source)=>n+Buffer.byteLength(source.text)+Buffer.byteLength(source.path),0);
+     if(batch.sources.size+extra.length>256||batch.bytes+more>1<<20)continue;
+     for(const source of snapshot.sources){const old=batch.sources.get(source.path);if(old&&old.text!==source.text)throw fail();batch.sources.set(source.path,source);}batch.bytes+=more;batch.members.push({file,snapshot});return true;
+    }
+    if(planned.length>=2)return false;
+    planned.push({snapshot,members:[{file,snapshot}],sources:new Map(snapshot.sources.map(source=>[source.path,source])),bytes:snapshot.sources.reduce((n,source)=>n+Buffer.byteLength(source.text)+Buffer.byteLength(source.path),0)});return true;
+   };
    const save=(file:string,entry:Entry)=>{const bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],resolutions:[...entry.resolutions],dependencies:entry.dependencies,symbols:entry.symbols}))+256;if(state.records.has(file)||state.records.size>=LIMIT_FILES||state.bytes+bytes>LIMIT_BYTES)throw fail();state.records.set(file,{...entry,bytes});state.bytes+=bytes;};
-   let visited=0;
-   for(const file of files){
-    if(++visited%8===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion())throw fail();}if(this.#refresh!==state)throw fail();
+   for(const [position,file] of files.entries()){
+    // Yield before every root, including reuse, so cancellation is not delayed by a shard.
+    await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(state.policy!==this.#policyVersion()||this.#refresh!==state)throw fail();
     const old=this.#attest?undefined:this.#records.get(file);
-    if(old&&state.policy===this.#policy&&this.#current(old,allowed)){save(file,old);state.reused++;continue;}
-    const snapshot=this.#source.snapshot(file,allowed,{signal});
+    if(old&&state.policy===this.#policy&&this.#current(old,allowed)){save(file,old);state.reused++;consumed++;continue;}
+    let snapshot:Snapshot;
+    try{snapshot=this.#source.snapshot(file,allowed,{signal,work:()=>{if(++work>32768)throw stepBudget;}});}
+    catch(error){if(error!==stepBudget||consumed===0)throw error;deferred=files.slice(position);break;}
     // Re-resolve imports even when the root is unchanged: a new file or a newly
     // permitted module can change an earlier unresolved dependency.
-    if(old&&old.versions.size===snapshot.versions.size&&[...snapshot.versions].every(([p,v])=>old.versions.get(p)===v)){save(file,{...old,directories:new Map(snapshot.language==='go'?snapshot.directoryVersions:[]),resolutions:new Map(snapshot.resolutions)});state.reused++;}
-    else pending.push({file,snapshot});
-   }
-   let batches=0;
-   while(pending.length&&batches++<2){
-    this.#alive(signal);const first=pending.shift()!;const group=[first],sources=new Map(first.snapshot.sources.map(s=>[s.path,s]));
-    let bytes=first.snapshot.sources.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
-    for(let i=0;i<pending.length;){
-     const next=pending[i]!;if(next.snapshot.base!==first.snapshot.base||next.snapshot.language!==first.snapshot.language||next.snapshot.module!==first.snapshot.module||JSON.stringify(next.snapshot.typescriptPaths)!==JSON.stringify(first.snapshot.typescriptPaths)){i++;continue;}
-     const extra=next.snapshot.sources.filter(s=>!sources.has(s.path)),more=extra.reduce((n,s)=>n+Buffer.byteLength(s.text)+Buffer.byteLength(s.path),0);
-     if(sources.size+extra.length>256||bytes+more>1<<20){i++;continue;}
-     for(const source of next.snapshot.sources){const old=sources.get(source.path);if(old&&old.text!==source.text)throw fail();sources.set(source.path,source);}bytes+=more;group.push(next);pending.splice(i,1);
+    if(old&&old.versions.size===snapshot.versions.size&&[...snapshot.versions].every(([p,v])=>old.versions.get(p)===v)){save(file,{...old,directories:new Map(snapshot.language==='go'?snapshot.directoryVersions:[]),resolutions:new Map(snapshot.resolutions)});state.reused++;consumed++;}
+    else{
+     // A single lookahead may be deferred; later roots have not been opened.
+     if(!reserve(file,snapshot)){deferred=files.slice(position);break;}consumed++;
     }
-    const snapshot=first.snapshot;
+   }
+   for(const batch of planned){
+    this.#alive(signal);const group=batch.members,sources=batch.sources,snapshot=batch.snapshot;
     const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0),...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
     this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion()||!Array.isArray(answer?.result))throw fail();
     for(const item of group){
+     await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
      item.snapshot.verify(allowed);const found=answer.result.find((v:any)=>v.uri===item.snapshot.path);if(!found)throw fail();
      const records=symbols(found.symbols,item.snapshot.path).map(v=>({...v,uri:item.file}));
      const dependencies=item.snapshot.sources.map(s=>(item.snapshot.base?item.snapshot.base+'/':'')+s.path).filter(p=>p!==item.file);
@@ -114,7 +125,7 @@ export class MonorepoIndex {
      entry.bytes=Buffer.byteLength(JSON.stringify({versions:[...entry.versions],directories:[...entry.directories],dependencies,symbols:records}))+256;save(item.file,entry);state.indexed++;
     }
    }
-   state.queue=pending.map(v=>v.file);
+   state.queue=deferred;
    const complete=state.offset===state.files.length&&state.queue.length===0;
    if(state.policy!==this.#policyVersion())throw fail();
    if(complete){
