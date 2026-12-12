@@ -1,8 +1,9 @@
 # UDM-NAV: restore branch availability without reviving an old attempt
 
-This feature branch starts from signed UDM `79eb317`. It does not move main, install,
-push, activate R1 or automatically replay a workflow. Qualification uses one disposable
-copy under the shared heavy lock; Claude's A/B/C/EVAL lots remain separate.
+This lot builds on signed UDM `79eb317` and is included in the coordinated integration
+with Claude's validated A/B/C lots. EVAL remains outside this wave. R1 is inactive and
+no workflow is automatically replayed. Qualification uses one disposable copy under
+the shared heavy lock; see the [integration record](integration-udm-wave.md).
 
 A publication can explicitly report branch detachment. The old attempt then closes and
 drains its owned agents without latching a journal failure. Only the winning tree hook,
@@ -53,8 +54,8 @@ launcher-inapplicable skip. All 105 affected mutations are killed on the final p
 product and bounded corrections; the final review found no material product high or
 critical issue. The proof collector additionally passes 22 calibration cases.
 
-This is qualified locally on `codex/ultracode-navigation`, not integrated or installed.
-The full standalone wave gate remains due at coordinated integration; no targeted run
-or prior UDM result is represented as that gate. See `docs/hardening-evidence.md` for
-receipt names, provenance and limitations. The source worktree is retained for review;
-the owned qualification copy is removed separately after the signed commit.
+The coordinated full standalone gate now passes on the integrated product. Its
+[record](integration-udm-wave.md) distinguishes that gate from these earlier targeted
+controls and records local-installation acceptance separately. See
+`docs/hardening-evidence.md` for historical receipt names and limitations. Only completed
+owned worktrees and acknowledged, stopped qualification scratch are retired.

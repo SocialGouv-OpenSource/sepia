@@ -4251,8 +4251,9 @@ recipient bodies become readable only after receipt. The coordinator and sender 
 inspect previews without creating a receipt. CLI/GUI inspection, confirmed cancellation
 and confirmed resend share the same journal operations. See docs/ultracode-messages.md
 for commands and limits. Its branch-navigation availability limitation is addressed by
-the separate UDM-NAV lot below, without clearing genuine recording or shutdown failures. This lot is qualified locally on its feature branch, not installed. The full wave
-and focused final corrections are distinguished in docs/hardening-evidence.md.
+the separate UDM-NAV lot below, without clearing genuine recording or shutdown failures. This lot is included in the coordinated integration wave. The complete standalone
+gate and focused corrections are distinguished in docs/integration-udm-wave.md and
+docs/hardening-evidence.md; installed acceptance is recorded separately.
 
 ## UDM-NAV — 11 December 2026
 
@@ -4268,5 +4269,6 @@ scenarios and four complete E2E files (75 passes, one launcher-inapplicable skip
 All 105 affected mutations are killed; 6,284 non-R1 anchors are unique. Sol reviewed the
 product, corrections and evidence; the proof collector passes 22 calibration cases.
 See docs/ultracode-navigation.md and docs/hardening-evidence.md for exact boundaries.
-This lot is qualified on its feature branch, not integrated or installed. The complete
-standalone wave gate remains due at coordinated integration. No main movement or push.
+This lot is integrated with the provider, strict CLI and LSP lots. The complete
+standalone wave gate passes; docs/integration-udm-wave.md records the provenance,
+limits and separate local-installation acceptance. Nothing is pushed; R1 remains inactive.

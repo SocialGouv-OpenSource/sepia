@@ -1,7 +1,8 @@
 # Durable Ultracode messages
 
-Qualified locally on `codex/ultracode-messaging`; not yet installed. See
-[qualification evidence](hardening-evidence.md) for checks and remaining limits.
+Included in the coordinated UDM/NAV integration wave. See the
+[integration qualification](integration-udm-wave.md) and
+[earlier qualification evidence](hardening-evidence.md) for checks and limits.
 
 During a managed workflow, `send_message` records a bounded delivery per recipient
 before publishing a transient wake-up reference. The body comes from the root journal,

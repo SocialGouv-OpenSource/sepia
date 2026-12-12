@@ -2357,3 +2357,16 @@ authorize descriptor removal. `cleanup-final.json` records root/admission-lock r
 exact unit inactivity, shared launcher preservation and heavy-lock availability before
 Claude receives the release signal. The source worktree remains for later integration.
 No main movement, installation, push or R1 activation belongs to this lot.
+
+
+## Coordinated UDM/NAV and A/B/C integration
+
+The integrated product at signed `4782c78` passes the complete standalone gate:
+3,446 unit tests, 48 sampled guarantees, all 14 full families and 414 E2E tests
+across all 31 E2E files. Ten launcher-inapplicable skips and twelve known unjudged
+nonterminating cases are not credited as passes. The package's 34 selected checks
+and native desktop's 26 scenarios/326 facts pass separately. See
+[integration provenance, failures and limits](integration-udm-wave.md) for exact
+receipts, hashes, review scope and the separate installed-acceptance boundary.
+The earlier feature-lot entries above are historical; they are not substitutes
+for the completed integrated gate. EVAL stays outside this wave; no push or R1.
