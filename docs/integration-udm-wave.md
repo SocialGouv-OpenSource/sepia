@@ -30,6 +30,8 @@ event was observed in that control. Sampling is not a filesystem quota.
 | Added lifetime guards | Five distinct guards killed; repeated tools runs count once |
 | Debian package | 34 selected tests passed |
 | Native desktop | 26 scenarios, 326 facts passed |
+| Installed CLI/GUI/strict/LSP acceptance | 47 passed; no failure, skip, cancellation or todo |
+| Installed desktop startup | Scenario 1, 44 facts passed using an exact copy of the installed binary |
 
 The full standalone gate `standalone-global-v7` completed in 16,037.631 seconds.
 Its unit and E2E skips cover behavior that cannot occur when the launcher carries
@@ -65,9 +67,14 @@ The earlier C/A prefix evidence remains in `integration-udm-wave-evidence`.
   from the owner's executed controls.
 - `desktop-package-build-v1`, `package-validation-v1` and `native-desktop-v1`
   have separate successful receipts with unchanged sources and stopped scopes.
-- `delivery-preinstall.json` records main's fast-forward and the validated export.
-  The installed user strict entry has its own acceptance receipt. System-package
-  acceptance and final cleanup receipts remain to be produced.
+- `delivery-preinstall.json` records main's fast-forward and the validated export;
+  its pending-installation fields are historical. The installed user strict entry
+  also has its earlier separate acceptance receipt.
+- `installed-integration-v1-receipt.json` and its summary establish the completed
+  system-package acceptance, stopped scope and unchanged sources. The three
+  installed binary hashes match the qualified artifacts before and after the run.
+  `cleanup-final.json` and `worktree-export-cleanup.json` establish the later
+  cleanup separately from this acceptance.
 
 The runtime build source manifest is
 `8d1509418f5a1cb51fadcde012d96104ea434acfdd5d24ba8ed2e3e1861fc370`;
@@ -116,14 +123,31 @@ public-launcher acceptance tests pass: CLI/GUI and session resume, semantic
 catalogue resume, pre-bootstrap diagnostics, and headless status. The separate
 `installed-strict-v1` receipt records those checks.
 
-The system package still awaits the user's manual dpkg operation. Checks of the
-actual `/usr/bin/sepia` and `/usr/bin/sepia-desktop` installation are not yet
-credited; they follow that operation under synthetic HOME/data.
+The user completed the manual dpkg installation. Acceptance of the installed
+binaries completed in 599.91 seconds under synthetic HOME/data and the existing
+confinement: 25 Ultracode tests, six selected terminal tests, 11 GUI tests,
+four strict public-launcher tests and one strict LSP alias test passed. The
+terminal selection was `Ultracode|Scheduler|Recovery|Durable|Navigation`; this is
+not a claim that the full terminal suite was repeated after installation.
 
-The final cleanup receipt remains to be produced. It must establish settled owned
-scopes, descriptor-based scratch removal, lock release, preservation of shared
-immutable inputs and retirement of completed owned worktrees. Claude's coordination
-slot is still held; it is released only after those checks.
+The CLI/GUI checks use `/usr/bin/sepia`; the strict checks use the installed
+`~/.local/bin/sepia-strict`. The desktop smoke test executes an exact copy of
+`/usr/bin/sepia-desktop` in its private display environment, with the smoke
+wrapper delegating to `/usr/bin/sepia`. Only scenario 1 (44 facts) was repeated
+after installation; the earlier 26-scenario qualification remains separate.
+All three installed binary hashes were checked again after acceptance and
+still match the qualified artifacts. No user session or personal data store
+was used for these tests.
+
+Cleanup is complete. `cleanup-final.json` records settled owned scopes, the
+successful inactive owner unit, descriptor-based removal of the candidate and
+its admission lock, and preservation of the shared Node/bubblewrap inputs.
+`worktree-export-cleanup.json` records removal of the three clean, integrated
+UDM/NAV/integration worktrees and this delivery's disposable package export;
+branch references, Claude's worktrees and user files were retained. The owner's
+heavy lock was released and the coordination file explicitly notified Claude.
+The retained evidence for this resumed integration occupies about 6.72 MiB;
+no disposable source/build/test candidate remains.
 
 No paid-provider request or new host-bus `cgroup:auto` acceptance is claimed by
 this wave. The existing dedicated systemd qualification is separate. EVAL,
