@@ -1,9 +1,11 @@
 import { restoredMessages, validMessageTransition, enqueueMessages, offerMessage, acknowledgeMessage, cancelMessage, interruptMessages, validMessageAction, type MessageLedger, type MessageRef, type DurableMessage } from "./ultracode-messages.ts";
 /** Observations and admission budgets, never an effect journal or a replay queue. */
 import { randomUUID } from "node:crypto";
-import { changeTask, validTaskTransition, interruptTasks, reconcileTask, restoredTaskBoard, type TaskBoard, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
+import { bindTaskWorkspace, changeTask, validTaskTransition, interruptTasks, reconcileTask, restoredTaskBoard, type TaskBoard, type TaskAction, type TaskReply } from "./ultracode-tasks.ts";
 import { printable } from "./visible.ts";
 import { validRecoveryFields, validRecoverySource, recoveryFields, validRecoveryTransition, validCheckpoint, validContextAction, validContextReply, type ContextAction, type ContextReply, type RecoveryFields, type AgentCheckpoint } from "./ultracode-recovery.ts";
+
+import type { TaskWorkspace } from "./ultracode-workspaces.ts";
 
 type Publication = void | "detached";
 export interface RunBudget { tools: number; agents: number; minutes: number }
@@ -125,6 +127,7 @@ export function observedRun(entries: readonly { type: string; customType?: strin
 				const changed = new Set<string>();
 				for (const task of raw.taskDelta) {
 					if (!task || typeof task.id !== "string" || changed.has(task.id) || (prior && raw.taskRevision === prior.revision && JSON.stringify(tasks.get(task.id)) !== JSON.stringify(task))) { damaged = true; break; }
+					if (prior && task.workspace !== undefined && tasks.get(task.id)?.workspace === undefined && raw.taskDelta.length !== 1) { damaged = true; break; }
 					if (prior && !validTaskTransition(tasks.get(task.id), task, raw.taskCheckpoint === true)) { damaged = true; break; }
 					changed.add(task.id); tasks.set(task.id, task);
 				}
@@ -350,6 +353,18 @@ export class UltracodeRun {
 		if (!published) { this.state!.taskBoard = before; interruptTasks(before); }
 		return this.active && published ? { ...reply, runId: this.state!.id } : undefined;
 	}
+ async attachWorkspace(source: RunSnapshot, id: string, workspace: TaskWorkspace, authorize: () => boolean): Promise<boolean> {
+  const ticket = this.transition;
+  await this.stopping;
+  if (ticket !== this.transition) return false;
+  try { if (!authorize()) return false; } catch { return false; }
+  if (this.detached || this.active || this.observerFailed || this.shutdownFailed || !this.state?.taskBoard || ["recording", "shutdown"].includes(this.state.reason) || JSON.stringify(this.snapshot()) !== JSON.stringify(source)) return false;
+  const before = structuredClone(this.state.taskBoard);
+  if (!bindTaskWorkspace(this.state.taskBoard, id, workspace)) return false;
+  const published = this.publish();
+  if (!published) this.state.taskBoard = before;
+  return published;
+ }
 	async reconcileTask(source: RunSnapshot, id: string, action: "retry" | "accept", authorize = () => true): Promise<boolean> {
 		const ticket = this.transition;
 		await this.stopping;

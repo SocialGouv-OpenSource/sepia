@@ -1,7 +1,7 @@
 import { navigationFixture } from "../fixtures/ultracode-navigation.ts";
 import { dropDurableWake } from "../fixtures/durable-messages.ts";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, unlinkSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 import { createSandbox, Session } from "./harness.ts";
@@ -584,4 +584,55 @@ it("Navigation CLI concurrent input cannot strand the selected branch", { timeou
   assert.ok(read); assert.equal(read.isError, false); assert.match(read.text, /CURRENT-BRANCH-DATA/);
   assert.ok(session.transcript.notifications.some(text => /n.a pas été exécutée|was not run/.test(text)));
  } finally { writeFileSync(probe.release, "release"); await navigating?.catch(() => {}); await session.close(); }
+});
+
+
+it("Workspaces CLI records a confirmed directory and inspects it after cold resume without a turn", async () => {
+ const box = createSandbox({ files: { "selected/canary.txt": "human edits" }, script: { lead: [
+  { tool: "team_tasks", args: { action: "create", title: "Inspect selected source" } }, { text: "unfinished" },
+ ] } });
+ const first = new Session(box, ({ options }) => options?.find(s => s.startsWith("Suite (") || s.startsWith("Enregistrer le répertoire choisi")), [], { saved: true });
+ try {
+  await first.prompt("ultracode: prepare the source task"); await first.prompt("/ultracode stop");
+  const turns = first.transcript.assistantTexts.length;
+  await first.prompt("/ultracode workspace attach t1 selected");
+  assert.ok(first.transcript.dialogs.some(d => d.title.includes("Attacher un répertoire à la tâche t1")));
+  assert.ok(first.transcript.notifications.some(n => n.includes("Répertoire enregistré pour la tâche")));
+  assert.equal(first.transcript.assistantTexts.length, turns);
+ } finally { await first.close(); }
+ const second = new Session(box, () => undefined, ["--continue"], { saved: true });
+ try {
+  await second.prompt("/ultracode workspace");
+  assert.match(second.transcript.notifications.at(-1)!, /t1 · selected/);
+  await second.prompt("/ultracode workspace inspect t1");
+  assert.match(second.transcript.notifications.at(-1)!, /Les identités de la racine et du répertoire sont inchangées/);
+  renameSync(join(box.project, "selected"), join(box.project, "original")); mkdirSync(join(box.project, "selected"));
+  await second.prompt("/ultracode workspace inspect t1");
+  assert.match(second.transcript.notifications.at(-1)!, /L’identité de la racine ou du répertoire a changé/);
+  assert.equal(second.transcript.toolResults.length, 0); assert.equal(second.transcript.assistantTexts.length, 0);
+  assert.equal(readFileSync(join(box.project, "original/canary.txt"), "utf8"), "human edits");
+ } finally { await second.close(); }
+});
+
+it("Workspaces CLI refuses a directory replaced while the operator confirms", async () => {
+ const box = createSandbox({ files: { "selected/canary.txt": "human edits" }, script: { lead: [
+  { tool: "team_tasks", args: { action: "create", title: "Review selected source" } }, { text: "unfinished" },
+ ] } });
+ let replaced = false;
+ const session = new Session(box, ({ options }) => {
+  const choice = options?.find(s => s.startsWith("Suite (") || s.startsWith("Enregistrer le répertoire choisi"));
+  if (choice?.startsWith("Enregistrer")) {
+   renameSync(join(box.project, "selected"), join(box.project, "original")); mkdirSync(join(box.project, "selected")); replaced = true;
+  }
+  return choice;
+ }, [], { saved: true });
+ try {
+  await session.prompt("ultracode: prepare the source task"); await session.prompt("/ultracode stop");
+  const turns = session.transcript.assistantTexts.length;
+  await session.prompt("/ultracode workspace attach t1 selected"); assert.ok(replaced);
+  assert.match(session.transcript.notifications.at(-1)!, /L’attachement est refusé/);
+  await session.prompt("/ultracode workspace"); assert.doesNotMatch(session.transcript.notifications.at(-1)!, /t1 · selected/);
+  assert.equal(session.transcript.assistantTexts.length, turns);
+  assert.equal(readFileSync(join(box.project, "original/canary.txt"), "utf8"), "human edits");
+ } finally { await session.close(); }
 });

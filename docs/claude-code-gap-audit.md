@@ -1,6 +1,6 @@
 # Sepia / Claude Code gap audit
 
-## Current parity backlog — 11 December 2026
+## Current parity backlog — 12 December 2026
 
 Jo requests that all identified gaps be retained here and revisited after the current
 Ultracode scheduler lot. The target is the best practical behavior of Claude Code and
@@ -8,7 +8,8 @@ Codex, with measurable advantages where possible. This is the known backlog, not
 claim to exhaust their changing product surfaces. The December 4 audit below is
 historical; its missing-sandbox/LSP statements must not be read as current status.
 
-Installed baseline: signed `3e309df` after `0b6d768` and `7096c66`. Sepia now has a separate strict
+Installed baseline: product `4782c78`, documented on signed main `f8e75ed` after
+the UDM/NAV and C/A/B integration wave. [Installed acceptance and cleanup](integration-udm-wave.md). Sepia now has a separate strict
 Linux launcher with immutable runtime, OS quotas and a provider broker; persistent
 sessions and explicit workflow continuation; confined TS/JS, Python and Go navigation,
 a persistent authorized catalog and call graph; nested agents, messaging, codemode,
@@ -21,9 +22,9 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 | --- | --- | --- |
 | UDS / installed | Shared tasks, dependencies, exclusive claims | Persist before positive acknowledgement; concurrent claim has one winner; dependencies gate eligibility; stale owners cannot complete reassigned work; restore never launches effects. Integrated and locally installed at `3e309df`; installed CLI/GUI checks passed. |
 | UDR / installed | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Integrated and locally installed at `3e309df`; bounded results, current grants and explicit recovery pass installed CLI/GUI tests. |
-| UDM / qualified locally | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Qualified on `codex/ultracode-messaging`; not installed. UDM-NAV resolves its branch-detachment availability limit separately. |
-| UDM-NAV / qualified locally | Recover availability after branch detachment | The outgoing attempt drains before current-branch tools recover; real recording/shutdown failures remain blocking. Concurrent text prompts are explicitly refused before persistence. Qualified on `codex/ultracode-navigation`, not integrated or installed; no replay/R1. The full wave gate remains due at integration. [Contract and boundaries](ultracode-navigation.md). |
-| GIT / P1 | Managed workspace per task | Integrated create/attach/inspect/test/review/apply/merge/cleanup flow, with conflicts and user changes preserved; track ownership and storage so parallel agents do not silently overwrite each other. |
+| UDM / installed | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Integrated and locally installed in the UDM/NAV wave; installed CLI/GUI acceptance passed. |
+| UDM-NAV / installed | Recover availability after branch detachment | The outgoing attempt drains before current-branch tools recover; real recording/shutdown failures remain blocking. Concurrent text prompts are explicitly refused before persistence. Integrated and locally installed after the full standalone gate and installed acceptance; no replay/R1. [Contract and boundaries](ultracode-navigation.md). |
+| GIT / P1, GIT1 qualified on branch | Managed workspace per task | GIT1 adds explicit attachment/inspection of existing directories, with bounded historical metadata; qualified in the checkout on `codex/ultracode-workspaces`, not integrated or installed. It does not isolate writers or create Git worktrees. Still due: trusted-owner provisioning, delegation binding, test/review/apply/merge/cleanup, conflict preservation and storage ownership. [Contract](ultracode-workspaces.md). |
 | UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
 | COST / P1 | Team token and spend budgets | Per-task/agent/provider accounting, pre-request reservation with conservative bounds, reconciliation of actual usage and visible uncertainty; no hidden overspend or refund of ambiguous requests. Existing tool/time budgets remain distinct. |
 | MEM / P1 | Reliable long-task memory | Source-linked decisions, requirements and task evidence survive compaction/restart; provenance, edit/delete and bounded retention; evaluate stale and contradictory memories. Existing instructions/compaction are not a measured memory guarantee. |

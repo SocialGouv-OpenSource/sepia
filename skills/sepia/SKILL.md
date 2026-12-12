@@ -238,6 +238,17 @@ claims remain interrupted. These claims are planning assignments, not file locks
 or a guarantee that effects happen exactly once. Task definitions and dependencies
 are immutable in this first version. R1 remains disabled.
 
+### Task directory observations
+
+The operator can use `/ultracode workspace attach t1 relative/path` while the workflow
+is stopped and the task pending. Confirmation persists bounded directory metadata;
+`/ultracode workspace` lists selections and `workspace inspect t1` checks current
+permissions and identity. `team_tasks` exposes only the historical relative path.
+Never treat it as current permission, writer isolation, a Git worktree certification
+or an instruction to change cwd. It starts no agent and performs no file edit.
+Restore carries metadata only. Replaced roots/directories refuse live inspection;
+no automatic rebinding, replay or R1 is enabled.
+
 ### Durable delegate observations
 
 During managed Ultracode work, use `team_context` to list the append-only registry

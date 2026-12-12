@@ -1,3 +1,6 @@
+import { workspaceCommand } from "./shared/ultracode-workspaces.ts";
+import { inspectWorkspace } from "./shared/workspace-directory.ts";
+import { readPolicy } from "./shared/read-policy.ts";
 import { installMessageTool } from "./shared/ultracode-message-tool.ts";
 import { messageResender } from "./shared/ultracode-messages.ts";
 import { installContextTool } from "./shared/ultracode-context-tool.ts";
@@ -317,6 +320,40 @@ export default function (pi: ExtensionAPI) {
        notify(ctx, p(receipt ? "dialog.ultraMessageDone" : "dialog.ultraResumeChanged"), receipt ? "info" : "warning");
       } catch { notify(ctx, p("dialog.ultraMessageUncertain"), "warning"); }
      }
+    } finally { choosingResume = false; }
+    return;
+   }
+   if (/^workspace(?:\s|$)/.test(request)) {
+    const command = workspaceCommand(request), source = run.snapshot();
+    const task = command && command.action !== "list" ? source?.taskBoard?.tasks.find(t => t.id === command.id) : undefined;
+    if (command?.action === "list") {
+     const detail = source?.taskBoard?.tasks.filter(t => t.workspace).map(t => `${t.id} · ${t.workspace!.path}`).join("\n");
+     notify(ctx, p("dialog.ultraWorkspaceList", { detail: detail || tr("ultra.empty") }), "info"); return;
+    }
+    if (command?.action === "inspect" && task?.workspace) {
+     let state: "current" | "denied" | "unavailable" | "changed" = "denied";
+     try { state = inspectWorkspace(ctx.cwd, task.workspace.path, readPolicy(ctx), task.workspace).state; } catch { /* Missing live policy grants nothing. */ }
+     notify(ctx, p("dialog.ultraWorkspaceInspection", { id: task.id, path: task.workspace.path, state: ({ current: () => tr("ultra.workspace.current"), changed: () => tr("ultra.workspace.changed"), denied: () => tr("ultra.workspace.denied"), unavailable: () => tr("ultra.workspace.unavailable") })[state]() }), state === "current" ? "info" : "warning"); return;
+    }
+    const leaf = ctx.sessionManager.getLeafId(), generation = run.generation, epoch = resumeEpoch;
+    if (command?.action !== "attach" || !source || !task || task.status !== "pending" || task.workspace || run.active || !ctx.hasUI || !ctx.isIdle()
+     || choosingResume || pendingResume || !requestInBranch(source, ctx) || ["recording", "shutdown"].includes(source.reason)) {
+     notify(ctx, p("dialog.ultraWorkspaceUsage"), "warning"); return;
+    }
+    const inspect = () => { try { return inspectWorkspace(ctx.cwd, command.path, readPolicy(ctx)); } catch { return { state: "denied" as const }; } };
+    const before = inspect();
+    if (before.state !== "current") { notify(ctx, p("dialog.ultraWorkspaceRefused"), "warning"); return; }
+    choosingResume = true;
+    try {
+     const choice = await ask(ctx, ui => ui.choose(p("dialog.ultraWorkspaceReview", { id: task.id, title: task.title, path: command.path }), [p("dialog.ultraWorkspaceConfirm"), p("dialog.cancel")]));
+     if (choice !== 0) return;
+     const authorized = () => {
+      if (restoring || closing || epoch !== resumeEpoch || generation !== run.generation || leaf !== ctx.sessionManager.getLeafId()
+       || !ctx.isIdle() || !requestInBranch(source, ctx)) return false;
+      try { return inspectWorkspace(ctx.cwd, command.path, readPolicy(ctx), before.workspace).state === "current"; } catch { return false; }
+     };
+     const ok = await run.attachWorkspace(source, task.id, before.workspace, authorized);
+     notify(ctx, p(ok ? "dialog.ultraWorkspaceAttached" : "dialog.ultraWorkspaceRefused"), ok ? "info" : "warning");
     } finally { choosingResume = false; }
     return;
    }

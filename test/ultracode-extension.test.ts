@@ -1,3 +1,8 @@
+import { mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { publishReadPolicy } from "../extensions/shared/read-policy.ts";
+import { observedRun } from "../extensions/shared/ultracode-run.ts";
 import { randomUUID } from "node:crypto";
 import { setMessageResender } from "../extensions/shared/ultracode-messages.ts";
 import { recipeFor, setRecoveryLauncher } from "../extensions/shared/ultracode-recovery.ts";
@@ -615,4 +620,52 @@ test("Navigation concurrent custom turns wait for the full selected-branch resto
  assert.equal(f.run().admitTool("ordinary-after-concurrent-turn"), true);
  assert.equal(f.entries().filter(e => e.customType === "sepia-ultracode-run-v1").length, 1);
  await f.run().stop();
+});
+
+
+test("Workspaces operator consent attaches once and restores only the saved directory observation", async () => {
+ const root = mkdtempSync(join(tmpdir(), "workspace-consent-")); mkdirSync(join(root, "selected")); writeFileSync(join(root, "selected/canary"), "human text");
+ const f = fixture(); f.ctx.cwd = root; publishReadPolicy(() => () => true);
+ try {
+  await f.start(); taskCall(f, { action: "create", title: "inspect source" }); await f.run().stop();
+  await f.command("workspace attach t1 selected");
+  assert.equal(f.questions.length, 1); assert.ok(f.questions[0].includes("selected")); assert.ok(f.questions[0].includes("inspect source"));
+  const saved = f.run().snapshot()!; assert.equal(saved.taskBoard!.tasks[0].workspace!.path, "selected");
+  assert.equal(observedRun(f.entries())!.taskBoard!.tasks[0].workspace!.path, "selected");
+  await f.command("workspace attach t1 selected"); assert.equal(f.questions.length, 1);
+  await f.emit("session_tree"); assert.equal(f.sent.length, 0); assert.equal(f.run().active, false);
+  assert.deepEqual(f.run().snapshot()!.taskBoard!.tasks[0].workspace, saved.taskBoard!.tasks[0].workspace);
+  await f.command("workspace"); assert.ok(f.notices.at(-1)!.includes("selected"));
+  await f.command("workspace inspect t1"); assert.ok(f.notices.at(-1)!.includes("selected"));
+  assert.equal(readFileSync(join(root, "selected/canary"), "utf8"), "human text");
+ } finally { await f.run().stop(); publishReadPolicy(() => () => false); rmSync(root, { recursive: true, force: true }); }
+});
+test("Workspaces confirmation revalidates branch permission directory identity and cancellation", async () => {
+ for (const change of ["cancel", "permission", "directory", "branch", "busy", "recording"] as const) {
+  const root = mkdtempSync(join(tmpdir(), "workspace-stale-consent-")); mkdirSync(join(root, "selected"));
+  const f = fixture(); f.ctx.cwd = root; let allowed = true; publishReadPolicy(() => () => allowed);
+  try {
+   await f.start(); taskCall(f, { action: "create", title: "pending" }); await f.run().stop();
+   const originalRun = f.run().snapshot()!.id;
+   f.ctx.ui.select = async (_title: string, options: string[]) => {
+    if (change === "permission") allowed = false;
+    if (change === "directory") { renameSync(join(root, "selected"), join(root, "old")); mkdirSync(join(root, "selected")); }
+    if (change === "branch") { f.branch(branchOf(await saved())); await f.emit("session_tree"); }
+    if (change === "busy") f.idle(false);
+    if (change === "recording") f.failAppend(true);
+    return options[change === "cancel" ? 1 : 0];
+   };
+   await f.command("workspace attach t1 selected");
+   assert.equal(f.run().snapshot()!.taskBoard?.tasks[0]?.workspace, undefined, change);
+   assert.equal(f.entries().filter(e => e.customType === "sepia-ultracode-run-v1" && e.data.id === originalRun).some(e => e.data.taskDelta?.some((t: any) => t.workspace)), false, change);
+   assert.equal(f.sent.length, 0, change);
+  } finally { f.failAppend(false); await f.run().stop(); publishReadPolicy(() => () => false); rmSync(root, { recursive: true, force: true }); }
+ }
+});
+
+test("Workspaces invalid operator separator never falls through to a model request", async () => {
+ const f = fixture(); const prompts: string[] = []; f.ctx.sendUserMessage = async (text: string) => { prompts.push(text); };
+ await f.start(); await f.run().stop(); const before = f.entries().length;
+ for (const separator of ["\t", "\n", "\u00a0"]) await f.command(`workspace${separator}attach t1 selected`);
+ assert.deepEqual(prompts, []); assert.equal(f.sent.length, 0); assert.equal(f.entries().length, before);
 });

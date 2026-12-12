@@ -106,3 +106,11 @@ reordering, automatic agent restart, durable result archive or durable mailbox.
 Token/cost reservations, worktree isolation and complete result histories remain in
 [the parity backlog](claude-code-gap-audit.md). Normal transcript durability applies;
 `--no-session` remains ephemeral. This lot is qualified independently of installation.
+
+## Task directory observations
+
+GIT1 adds an operator-confirmed historical directory selection to a pending task.
+The shared tool view carries only its relative path; the coordinator journal retains
+bounded device/inode observations. Neither changes agent authority or cwd. Restore
+starts no effect and current inspection rechecks read permissions. See
+[the GIT1 contract and remaining GIT/UNDO work](ultracode-workspaces.md).

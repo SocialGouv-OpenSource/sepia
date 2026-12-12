@@ -421,3 +421,26 @@ it("Durable cancellation confirmation remains complete on the native terminal",a
   assert.equal(confirmed,true);await terminal.until(text=>text.includes("Action sur le message enregistrée"),"the recorded cancellation");
  }finally{terminal.close();}
 });
+
+
+it("Workspaces confirmation and its directory remain visible on the native terminal", async () => {
+ const terminal = await startTerminal({ files: { "selected/canary.txt": "human edits" }, script: { lead: [
+  { tool: "team_tasks", args: { action: "create", title: "Inspect selected source" } }, { text: "unfinished" },
+ ] }, columns: 80, rows: 24 });
+ try {
+  terminal.type("ultracode: prepare the directory task"); terminal.keys("Enter");
+  await terminal.until(text => /Ultracode[^\n]*· interrompu/.test(text) && text.includes("en attente"), "the interrupted workflow with a pending directory task");
+  terminal.type("/ultracode workspace attach t1 selected"); terminal.keys("Enter");
+  let confirmed = false; const pages: string[] = [];
+  for (let page = 1; page <= 20; page++) {
+   const screen = await terminal.until(text => text.includes("Attacher un répertoire à la tâche t1") && (page === 1 || text.includes(`page ${page}/`)), "the directory confirmation page");
+   const dialog = dialogOn(screen, "Attacher un répertoire à la tâche t1"); assert.ok(dialog, screen); pages.push(screen);
+   const last = !dialog.choices[0].startsWith("Suite");
+   if (last) { assert.ok(dialog.choices[0].startsWith("Enregistrer le répertoire choisi")); confirmed = true; }
+   terminal.keys("Enter"); if (last) break;
+  }
+  assert.ok(confirmed); assert.match(pages.join("\n"), /selected/);
+  await terminal.until(text => text.includes("Répertoire enregistré pour la tâche"), "the persisted directory observation");
+  assert.equal(readFileSync(path.join(terminal.sandbox.project, "selected/canary.txt"), "utf8"), "human edits");
+ } finally { terminal.close(); }
+});

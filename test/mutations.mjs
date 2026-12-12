@@ -1,3 +1,4 @@
+import { mutations as workspaceMutations } from "./mutations-ultracode-workspaces.mjs";
 import { mutations as providerFaultMutations } from "./mutations-provider-faults.mjs";
 import { mutations as navigationMutations } from "./mutations-ultracode-navigation.mjs";
 import { mutations as messageMutations } from "./mutations-ultracode-messages.mjs";
@@ -3631,3 +3632,5 @@ mutations.push(...[
     ]
   }
 ]);
+
+mutations.push(...workspaceMutations);

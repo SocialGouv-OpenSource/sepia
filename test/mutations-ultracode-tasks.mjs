@@ -112,8 +112,8 @@ export const mutations = [
   {
     "name": "Scheduler terminal reconciliation rollback",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "if (!published) this.state.taskBoard = before;",
-    "replace": "",
+    "find": "if (!reconcileTask(this.state.taskBoard, id, action)) return false;\n\t\tconst published = this.publish();\n\t\tif (!published) this.state.taskBoard = before;",
+    "replace": "if (!reconcileTask(this.state.taskBoard, id, action)) return false;\n\t\tconst published = this.publish();\n\t\t",
     "expect": "publication failure cannot acknowledge",
     "tests": [
       "test/ultracode-tasks.test.ts"

@@ -1,3 +1,4 @@
+import { workspaceCommand } from "../extensions/shared/ultracode-workspaces.ts";
 import { parseBudget } from "../extensions/shared/ultracode-run.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { type Code, consoleText, type ParamsArg, type Said, said } from "./said.ts";
@@ -126,6 +127,7 @@ const modelName = (value: unknown): value is string => typeof value === "string"
 
 /** Only explicit operator controls; free-form Ultracode requests remain ordinary prompts. */
 function ultracodeControl(value: unknown): boolean {
+ if (typeof value === "string" && value.startsWith("/ultracode ") && workspaceCommand(value.slice(11))) return true;
  if (value === "/ultracode messages") return true;
  if (typeof value === "string" && /^\/ultracode messages (?:show|cancel) [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)) return true;
  if (typeof value === "string" && /^\/ultracode messages resend [a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12} [A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(value)) return true;

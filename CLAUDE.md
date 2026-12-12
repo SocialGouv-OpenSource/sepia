@@ -13,6 +13,7 @@ get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 |---|---|
 | `extensions/permissions/` | modes, rules, bash analysis, decision engine, classifier |
 | `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox: reads and writes at most 1 MiB of UTF-8 JSON per message or member record, including the envelope; validates the full broadcast before depositing messages; archives oversized inbox records without delivering them |
+| `extensions/shared/ultracode-workspaces.ts`, `workspace-directory.ts` | GIT1 bounded task-directory observations and current read-policy/device-inode inspection; operator attach/inspect in `extensions/ultracode.ts`, historical path-only `team_tasks` replies; no Git creation, delegate cwd change, writer isolation or undo |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, `web_fetch`, `web_search` |
 | `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it: the pi under test started on a terminal, then bare over RPC, each start under strace and behind a proxy of its own that lets nothing out; counted are what reached that proxy and every connect, sendto, sendmsg and sendmmsg to an IPv4 or IPv6 address beside it, credited to the start that made it, which is over when every process it left has ended; without a strace that traces a program the check ends with status 2; a pi that did not come up ends the check with status 3 and what it wrote, never with a count |
 | `scripts/egress-trace.mjs`, `test/egress-trace.test.ts` | how strace is started for a start of the egress check, and what its trace holds beside the proxy; the reader held on calls strace wrote of real programs |
@@ -4272,3 +4273,19 @@ See docs/ultracode-navigation.md and docs/hardening-evidence.md for exact bounda
 This lot is integrated with the provider, strict CLI and LSP lots. The complete
 standalone wave gate passes; docs/integration-udm-wave.md records the provenance,
 limits and separate local-installation acceptance. Nothing is pushed; R1 remains inactive.
+
+
+## Task directory observations (GIT1) — 12 December 2026
+
+The operator can attach an existing project-relative directory to a pending task
+while the workflow is stopped, then inspect its metadata after restart. Confirmation
+rechecks branch/run/permission/directory state; the journal precedes acknowledgement.
+At most16 selections, no overlapping declared paths, no symlink traversal. The team
+sees a historical path only; root/target device-inode observations stay in the journal.
+No automatic rebind, Git creation, file edit, delegate cwd/authority change or R1.
+Device/inode reuse and external writers remain outside this bounded observation.
+
+Checkout types,450distinct units (one historical devbox skip) and29E2E cases pass.
+Sol source review has no high/critical issue;all196affected mutation entries pass.
+The new immutable strict build and full-wave standalone gate remain due before
+integration; main and installation are unchanged. See docs/ultracode-workspaces.md.

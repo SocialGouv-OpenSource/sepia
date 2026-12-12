@@ -8,7 +8,7 @@ import { validTaskAction } from "./ultracode-tasks.ts";
 export function installTaskTool(pi: ExtensionAPI): void {
 	pi.registerTool({
 		name: "team_tasks", label: "Team tasks", defaultActive: false,
-		description: "Ultracode shared task board. Create tasks with immutable dependencies on earlier task IDs. List in pages of four (next is the next offset; pass the returned revision and runId on subsequent pages; restart listing if refused). Claim a ready task exclusively as yourself before work; complete with the claim reference and a short result. Claims fence bookkeeping, not file writes. An interrupted claim requires operator reconciliation with /ultracode tasks retry|accept; never retry uncertain effects automatically. Only available in an active managed Ultracode workflow.",
+		description: "Ultracode shared task board. Create tasks with immutable dependencies on earlier task IDs. List in pages of four (next is the next offset; pass the returned revision and runId on subsequent pages; restart listing if refused). Claim a ready task exclusively as yourself before work; complete with the claim reference and a short result. Claims fence bookkeeping, not file writes. An optional workspace path is a historical operator selection, not current permission, isolation or an instruction to change cwd. An interrupted claim requires operator reconciliation with /ultracode tasks retry|accept; never retry uncertain effects automatically. Only available in an active managed Ultracode workflow.",
 		promptSnippet: "Share tasks and dependencies; claim before work, complete after verification",
 		parameters: Type.Object({
 			action: StringEnum(["list", "create", "claim", "complete"]),
@@ -22,6 +22,7 @@ export function installTaskTool(pi: ExtensionAPI): void {
 		outputSchema: Type.Object({ runId: Type.String(), revision: Type.Integer(), total: Type.Integer(), next: Type.Optional(Type.Integer()), tasks: Type.Array(Type.Object({
 			id: Type.String(), title: Type.String(), detail: Type.String(), dependsOn: Type.Array(Type.String()), status: Type.String(),
 			owner: Type.Optional(Type.String()), claim: Type.Optional(Type.String()), result: Type.Optional(Type.String()),
+			workspace: Type.Optional(Type.Object({ path: Type.String({ maxLength: 1024 }) }, { additionalProperties: false })),
 		})) }),
 		executionMode: "sequential",
 		async execute(id, params, _signal, _update, ctx) {

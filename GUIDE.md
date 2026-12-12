@@ -3555,6 +3555,19 @@ claims remain interrupted. These claims are planning assignments, not file locks
 or a guarantee that effects happen exactly once. Task definitions and dependencies
 are immutable in this first version. R1 remains disabled.
 
+### Attach an existing task directory
+
+After stopping the workflow, use `/ultracode workspace attach t1 tasks/one`
+to record an existing project directory for a pending task. Confirm the displayed
+selection. `/ultracode workspace` lists saved paths; `/ultracode workspace inspect t1`
+checks the current read permission and directory metadata, including after restart.
+These commands work in CLI and GUI. The team sees the historical relative path.
+
+This observation creates no Git worktree, changes no agent directory or permission,
+and provides no file lock or writer isolation. Up to 16 nonoverlapping selections
+are retained per workflow. Replaced directories or roots require reconciliation;
+Sepia does not silently rebind them. See [the contract](docs/ultracode-workspaces.md).
+
 ### Inspect and recover a delegate
 
 Use `/ultracode context` to list saved delegate IDs, then `/ultracode context <id>`

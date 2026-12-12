@@ -1001,3 +1001,42 @@ it("Navigation GUI child transport restores ordinary tools after detachment and 
   assert.equal(child.exited, true);
  }
 });
+
+
+it("Workspaces GUI confirms a directory and restores its observation without starting a turn", { timeout: 120_000 }, async () => {
+ const f = await fixture({ files: { "selected/canary.txt": "human edits" }, script: { lead: [
+  { tool: "team_tasks", args: { action: "create", title: "Review selected GUI source" } }, { text: "unfinished" },
+ ] } });
+ let second: Awaited<ReturnType<typeof startGui>> | undefined;
+ try {
+  const thread = await f.newThread(), stream = await events(f, thread);
+  try {
+   await f.command(thread, { type: "prompt", message: "ultracode: prepare the GUI task" });
+   await stream.until(r => r.type === "agent_settled");
+   await f.command(thread, { type: "prompt", message: "/ultracode stop" });
+   let at = stream.records.length; const from = at;
+   const attaching = f.command(thread, { type: "prompt", message: "/ultracode workspace attach t1 selected" });
+   void attaching.catch(() => {}); let confirmed = false;
+   for (let page = 0; page < 20; page++) {
+    const record = await stream.until(r => questions(r).some(q => String(q.title).startsWith("Attacher un répertoire à la tâche t1")), at);
+    const question = questions(record).find(q => String(q.title).startsWith("Attacher un répertoire à la tâche t1"))!;
+    const value = (question.options as string[]).find(s => s.startsWith("Suite (") || s.startsWith("Enregistrer le répertoire choisi")); assert.ok(value);
+    at = stream.records.length; assert.equal((await answer(f, thread, question, { value })).status, 200);
+    if (value.startsWith("Enregistrer")) { confirmed = true; break; }
+   }
+   assert.ok(confirmed); await attaching;
+   await stream.until(r => r.type === "extension_ui_request" && r.method === "notify" && String(r.message).includes("Répertoire enregistré pour la tâche"), at);
+   assert.equal(stream.records.slice(from).some(r => r.type === "agent_start"), false);
+  } finally { await stream.close(); }
+  await f.gui.close(); second = await startGui(f.serving);
+  const page = pageOf(second), [listed] = await page.listed(), resumed = await page.opened(listed.handle), replay = await page.events(resumed);
+  try {
+   const at = replay.records.length;
+   assert.equal((await page.api("command", { thread: resumed, command: { type: "prompt", message: "/ultracode workspace inspect t1" } })).status, 200);
+   const result = await replay.until(r => r.type === "extension_ui_request" && r.method === "notify", at);
+   assert.match(String(result.message), /Les identités de la racine et du répertoire sont inchangées/);
+   assert.match(String(result.message), /selected/); assert.equal(replay.records.slice(at).some(r => r.type === "agent_start"), false);
+   assert.equal(readFileSync(path.join(f.sandbox.project, "selected/canary.txt"), "utf8"), "human edits");
+  } finally { await replay.close(); }
+ } finally { await second?.close(); await f.gui.close(); }
+});

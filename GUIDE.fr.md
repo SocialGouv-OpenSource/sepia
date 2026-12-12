@@ -3425,6 +3425,20 @@ ni ancien agent : les attributions inachevées restent interrompues. Il s’agit
 attribution de travail, pas d’un verrou de fichier ni d’une garantie d’effet unique.
 Les définitions et dépendances sont immuables dans cette version. R1 reste désactivé.
 
+### Rattacher un répertoire existant à une tâche
+
+Après avoir arrêté le workflow, `/ultracode workspace attach t1 tasks/one`
+enregistre un répertoire existant du projet pour une tâche en attente, après
+confirmation. `/ultracode workspace` liste les chemins enregistrés ;
+`/ultracode workspace inspect t1` vérifie les permissions de lecture et les
+métadonnées actuelles du répertoire, y compris après un redémarrage. Ces commandes
+fonctionnent en CLI et GUI. L’équipe voit le chemin relatif historique.
+
+Cette observation ne crée aucun worktree Git, ne change ni le répertoire des agents
+ni leurs permissions, et ne verrouille ni n’isole les écritures. Au plus 16 sélections
+sans recouvrement sont conservées par workflow. Un répertoire ou une racine remplacés
+ne sont jamais réattachés silencieusement. Voir [le contrat](docs/ultracode-workspaces.md).
+
 ### Consulter et reprendre un délégué
 
 `/ultracode context` liste les identifiants des délégués enregistrés ;
