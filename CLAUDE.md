@@ -4331,3 +4331,20 @@ Checkout types,450distinct units (one historical devbox skip) and29E2E cases pas
 Sol source review has no high/critical issue;all196affected mutation entries pass.
 The new immutable strict build and full-wave standalone gate remain due before
 integration; main and installation are unchanged. See docs/ultracode-workspaces.md.
+
+## GIT1 composed qualification checkpoint — 12 December 2026
+
+`codex/integration-git1` combines GIT1, documentation and the first signed provider/LSP
+review corrections. The immutable GIT1 persistence test is signed as `901663e` and has
+an exact assertion red/green witness in a rebuilt capsule. Targeted composed acceptance
+passed 52 tests plus two top-level Go tests without skips; 378 mutation entries were
+killed (375 distinct file/find/replace injections). These are targeted results only.
+
+The subsequent bounded GLM review reports two high findings still applicable to this
+composition: LSP preview/apply target identity and semantic-index work bounds, plus
+three medium and two low findings. Sol confirmed the high mechanisms in source without
+new probes. Their disposition is pending with Claude's reserved LSP/provider owners.
+The global standalone gate has NOT run. Main and the installation have not moved.
+`docs/integration-git1.md` records provenance, review limits and required correction work.
+The obsolete qualification candidate was descriptor-cleaned and its locks released;
+compact receipts remain. No automatic replay, R1, push or GIT2 activation occurred.
