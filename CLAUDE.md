@@ -85,6 +85,9 @@ get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 | `extensions/permissions/started-by-itself.ts`, `test/started-by-itself.test.ts` | the names git and ripgrep start with no word of a line to show them: the user's configuration read as git reads it (a port of git's own reader, held against `git config --list --show-origin -z` on the generated texts of `test/fixtures/git-configurations.ts`), each value read the two ways git starts a program, ripgrep's file by ripgrep's grammar, with the folder of hooks that configuration names and the words of a script of git's own a key makes it run, held against `git --exec-path`, `git rev-parse --show-toplevel`, both bash, and decoys the real git and rg are seen to start; the files that tell git, ripgrep and bash what to start, there or not (`configurationCandidates`); what a decision on a git line costs, counted in looks at the disk in a process of its own (`test/fixtures/git-decisions.ts`) |
 | `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, what git starts by itself, the running pi and what starts it: the real extension loaded by a pi that records, the configuration git and ripgrep read besides a repository's and the file bash reads before each line included, where they lie in the workspace, and nine sessions end to end (a write and a start, the filter of Git LFS in plan and in default mode, a folder of the PATH made after the first decision, the user's configuration of git in the project, the file `BASH_ENV` names, pi's own grep, an agent under a relative entry, the rule a question offers, a hook of the user's folder of hooks on a git line that only reads) |
 | `test/own-credentials.test.ts` | pi's own credentials refused by their names, wherever the session works |
+| `carrier/strictcheck/`, `supervisor/headless-result.ts`, `test/strict-check.test.ts`, `test/headless-result.test.ts`, `docs/headless.md` | the strict carrier's preflight (`Preflight`: the data root, the project, the private `sandbox.json`), called in the same order by a launch and by `sepia self strict check`, every refusal a code of a closed set (`Codes`) with its EN/FR text under `sandbox.code.<code>`, none quoting a path or a file; the check prints `{version:1,checks:[…]}` on stdout, writes, starts, probes and loads nothing (`cgroup: "auto"` is a `skip`, `CGROUP_AUTO_NOT_PROBED`) and exits 0 or 78; and the host-appended `sepia_result` trailer for recognized strict print invocations (`HeadlessTrailer`), its `exit` 0 completed, 1 model error, 2 blocked for want of an approval, 3 incomplete, 78–82 refused, none for an interruption (130, 143), carried through the bootstrap as the internal statuses 83–85 (`HeadlessExit`), a bare 1–3 of a worker being a refusal |
+| `extensions/lsp/ts-config.ts`, `extensions/lsp/edit-diff.ts`, `carrier/languageowner/tsconfig_linux_amd64.go`, `test/lsp-aliases.test.ts`, `test/lsp-alias-catalog.test.ts`, `test/lsp-edits.test.ts`, `test/e2e/lsp-alias.e2e.ts` | the TypeScript `paths` of the nearest tsconfig.json or jsconfig.json, read as bounded JSONC (64 KiB, depth 32, 16 384 nodes) through the live read policy, with a chain of at most 4 relative `extends` (a package, a cycle or a path outside the root not followed, each said by a kind that carries no path), `baseUrl` folded into a `*` pattern without TypeScript's own fallback; every config a versioned input of the catalog; handed to the native owner as the request key `typescriptPaths` alone, which writes it into its synthetic tsconfig with `encoding/json`; and the `preview` action of `lsp`: each file of a proposal read again and said `fresh`, `stale`, `missing` or `unauthorized`, with a unified diff made from the proposal's own splices (64 KiB in all, every line through `printable()`, what is left out counted), the handle neither spent nor extended, nothing written; `lsp_apply` says per file `stale`, `denied`, `edit-error` or `interrupted`, and rolls nothing back |
+| `test/fixtures/fault-provider.ts`, `test/fixtures/fault-session.ts`, `test/e2e/provider-faults.e2e.ts`, `test/real/classify.ts`, `test/real/readers.ts`, `test/real-sessions-classify.test.ts`, `docs/model-qualification.md` | a provider of the loopback that fails on purpose in pi's openai-completions, openai-responses and anthropic-messages families (401, 403, 429 with or without Retry-After, 500, 529, a stream cut or reset, tool arguments that are not whole JSON, a stream that never ends), refusing a request without its key, driven over RPC (`RpcSession`, a start of the launcher census) by real pi sessions that hold the error shown, no tool run on partial arguments, the retries, a bounded abort, the session going on and no key in what pi wrote; and what a run against a real model says: each scenario `held`, `failed` or `blocked` (stopped short on a refusal for quota or authentication, never counted as held), the run 0, 1, or 3 with a blocked scenario, a JSON receipt with no error text nor credential, `--plan` naming the credential variables and starting nothing |
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
@@ -4273,6 +4276,45 @@ See docs/ultracode-navigation.md and docs/hardening-evidence.md for exact bounda
 This lot is integrated with the provider, strict CLI and LSP lots. The complete
 standalone wave gate passes; docs/integration-udm-wave.md records the provenance,
 limits and separate local-installation acceptance. Nothing is pushed; R1 remains inactive.
+
+## Strict diagnostics, headless results, TypeScript aliases, edit previews, provider faults — 11–12 December 2026
+
+Three lots written by Claude in work trees of their own while Codex qualified UDM, then
+integrated by Codex over UDM/NAV (`09e5bd4` provider faults, `2cfe6c6` strict CLI,
+`59a83c1` LSP) and qualified in the wave gate of docs/integration-udm-wave.md. Their files
+are in the layout above; the contracts users meet are in both guides, docs/headless.md,
+docs/public-sandbox.md, docs/confined-lsp.md and docs/model-qualification.md.
+
+- SAFE-1: a strict launch and `sepia self strict check` share the same preflight
+  refusals; a preflight refusal stays status 78 and names its code.
+  The check decides nothing a launch alone decides (the runtime archive's authentication, a
+  cgroup, the deployment's full schema): those are skips, not passes.
+- AUTO-1: the authenticated host appends one `sepia_result` trailer to recognized
+  strict print invocations. A worker can already have emitted a same-named record,
+  which is treated as forged/incomplete; a pre-bootstrap refusal can precede any trailer.
+  The result describes a worker-writable stream, not a security verdict. SIGTERM ends
+  such a session with 143. The integration review found
+  two defects of the lot, each red on the imported code before its fix: an answer of an
+  earlier attempt carried into a later attempt with none, and an attempt settled as aborted
+  reported as completed.
+- EDIT-1 and NAV-1: a preview revalidates under the live read policy and writes nothing;
+  apply stays non-atomic, with no rollback (that is UNDO). Aliases resolve inside the
+  workspace only: no package, no `node_modules`, no type resolution from dependencies. A
+  relative import through a file was an `ENOTDIR` thrown from the index on main before this
+  lot; such a candidate is now missing.
+- MODEL-1: the synthetic faults qualify pi's handling of a provider, not a model; no live
+  provider run is claimed by this wave. A blocked scenario says nothing of the model, and a
+  run that holds one is no pass.
+
+Per lot, before integration: C 17 mutations killed and its E2E 33/33; A 75 mutations killed
+on the checkout's sources, plus eight strict-binary mutations run and killed among
+the wave's 16 runtime entries (confirmed by the retained public-go-runtime and host-runtime
+receipts); B 75 mutations killed. Their native, strict-binary and gate checks are the wave's.
+
+This records the delivered wave, not a clean bill for later reviews. The subsequent GLM
+review found LSP policy/search-cost issues and provider-result qualification issues;
+Claude owns the follow-up fixes on claude/fix-lsp and claude/fix-provider. They still
+require their own review and the next coordinated integration gate.
 
 
 ## Task directory observations (GIT1) — 12 December 2026
