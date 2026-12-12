@@ -267,3 +267,107 @@ for (const ending of ["owner loss","deadline"]) it(`native controller ${ending} 
  assert.equal(existsSync(path.join(f.box.vault,"slots",f.id,"control/active")),false,errors);
  assert.equal(readFileSync(path.join(f.box.vault,"slots",f.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"1");
 });
+
+
+it("immutable GIT1 records and restores task directory observations without replay", { timeout: 180_000 }, async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
+ const key = "SYNTHETIC_GIT1_KEY", failures: string[] = []; let calls = 0;
+ const http = createHTTPServer((request, response) => {
+  let raw = ""; request.on("data", bytes => { raw += bytes; });
+  request.on("end", () => {
+   try {
+    assert.equal(request.headers.authorization, "Bearer " + key);
+    const body = JSON.parse(raw); assert.equal(body.model, "main"); assert.ok(Array.isArray(body.messages));
+    const step = calls++;
+    assert.ok(step < 3, "inspection or restore unexpectedly invoked the provider");
+    const call = step === 0 ? { name: "write", arguments: { path: "selected/canary.txt", content: "private task file" } }
+     : step === 1 ? { name: "team_tasks", arguments: { action: "create", title: "Inspect the strict task directory" } } : undefined;
+    const delta = call ? { role: "assistant", tool_calls: [{ index: 0, id: `git1_${step}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) } }] }
+     : { role: "assistant", content: "The task remains pending." };
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    for (const [part, finish] of [[delta, null], [{}, call ? "tool_calls" : "stop"]]) response.write("data: " + JSON.stringify({ id: "local", object: "chat.completion.chunk", created: 1, model: "main", choices: [{ index: 0, delta: part, finish_reason: finish }] }) + "\n\n");
+    response.end("data: [DONE]\n\n");
+   } catch (error) { failures.push(String(error)); response.writeHead(500); response.end("synthetic GIT1 provider refused"); }
+  });
+ });
+ http.listen(0, "127.0.0.1"); await once(http, "listening");
+ t.after(async () => { http.closeAllConnections(); await new Promise<void>(yes => http.close(() => yes())); });
+ const model = { provider: "fixture", id: "main", name: "Fixture", api: "openai-completions", baseUrl: `http://127.0.0.1:${(http.address() as { port: number }).port}/v1`, reasoning: false, input: ["text"] as ("text")[], contextWindow: 8192, maxTokens: 128, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+ const box = newBox(workerConfiguration([model], "fixture/main"));
+ writeFileSync(path.join(box.project, "host-canary.txt"), "preserve host edits");
+ const adapter = providerAdapter({ model, apiKey: key });
+ const environment = { ...env(), SEPIA_TEST_WORKER_CONFIG: box.workerConfig };
+ async function waitFor<T>(read: () => T | undefined): Promise<T> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) { const result = read(); if (result !== undefined) return result; await new Promise<void>(yes => setTimeout(yes, 20)); }
+  throw new Error("strict GIT1 observation deadline");
+ }
+ type Record = { [name: string]: any };
+ function recordedBindings(file: string) {
+  return readFileSync(file, "utf8").trim().split("\n").map(line => JSON.parse(line))
+   .filter(entry => entry.type === "custom" && entry.customType === "sepia-ultracode-run-v1")
+   .flatMap(entry => entry.data?.taskDelta ?? []).filter(task => task.id === "t1" && task.workspace)
+   .map(task => task.workspace);
+ }
+ const first = await fixture(t, false, box, adapter); const records: Record[] = []; let errors = "";
+ let acknowledged: { bindings?: unknown[]; error?: unknown } | undefined;
+ const child = new ThreadChild({ launch: words => first.launch([...words, ...args, "--permission-mode", "bypass"]), cwd: box.project, env: environment, emit: record => {
+  // Capture storage synchronously at the first processing of the success notification.
+  // Reading after awaiting the command could conceal a delayed append.
+  if (!acknowledged && record.type === "extension_ui_request" && record.method === "notify" && String(record.message).includes("Directory selection recorded for the task")) {
+   try { acknowledged = { bindings: recordedBindings(path.join(first.paths.sessions, "current.jsonl")) }; }
+   catch (error) { acknowledged = { error }; }
+  }
+  records.push(record);
+ }, log: line => { errors += line; }, requestMs: 30_000 });
+ t.after(async () => { await child.stop(); });
+ let saved: unknown;
+ try {
+  await child.trust("/opt/sepia/pkg");
+  await child.command({ type: "prompt", message: "ultracode: create a private file and a pending task for its directory" });
+  await waitFor(() => records.find(record => record.type === "agent_settled"));
+  assert.deepEqual(failures, [], errors); assert.equal(calls, 3);
+  await child.command({ type: "prompt", message: "/ultracode stop" });
+  const from = records.length;
+  const attaching = child.command({ type: "prompt", message: "/ultracode workspace attach t1 selected" });
+  let commandError: unknown; void attaching.catch(error => { commandError = error; });
+  let confirmed = false;
+  for (let page = 0; page < 20; page++) {
+   const question = await waitFor(() => { if (commandError) throw commandError; return child.dialogs.replay().find(q => String(q.title).startsWith("Attach directory to task t1")); });
+   const value = (question.options as string[]).find(option => option.startsWith("Continue (") || option === "Record directory selection");
+   assert.ok(value, JSON.stringify(question));
+   child.dialogs.answer({ type: "extension_ui_response", id: question.id, value });
+   if (value === "Record directory selection") { confirmed = true; break; }
+  }
+  assert.ok(confirmed); await attaching;
+  await waitFor(() => records.slice(from).find(record => record.type === "extension_ui_request" && record.method === "notify" && String(record.message).includes("Directory selection recorded for the task")));
+  assert.ok(acknowledged, "success notification was not captured");
+  if (acknowledged.error) throw acknowledged.error;
+  const current = acknowledged.bindings!;
+  assert.equal(current.length, 1, "attachment must be in storage when the acknowledgement is processed"); saved = current[0];
+  assert.equal((saved as { path: string }).path, "selected");
+  const at = records.length; await child.command({ type: "prompt", message: "/ultracode workspace inspect t1" });
+  const inspection = await waitFor(() => records.slice(at).find(record => record.type === "extension_ui_request" && record.method === "notify"));
+  assert.match(String(inspection.message), /The same root and directory identities are present/);
+  assert.equal(records.slice(from).some(record => record.type === "agent_start"), false); assert.equal(calls, 3);
+ } finally { await child.stop(); }
+ assert.equal(readFileSync(path.join(box.project, "host-canary.txt"), "utf8"), "preserve host edits");
+ assert.equal(existsSync(path.join(box.project, "selected")), false, "private workspace copied changes into host project");
+ assert.equal(readFileSync(path.join(box.vault, "slots", first.id, "control/workspace/current/selected/canary.txt"), "utf8"), "private task file");
+ const second = await fixture(t, false, box, adapter); const replay: Record[] = [];
+ const resumed = new ThreadChild({ launch: words => second.launch([...words, ...args, "--permission-mode", "bypass"]), cwd: box.project, env: environment, emit: record => replay.push(record), requestMs: 30_000 });
+ t.after(async () => { await resumed.stop(); });
+ try {
+  await resumed.trust("/opt/sepia/pkg");
+  await resumed.command({ type: "prompt", message: "/ultracode workspace" });
+  await waitFor(() => replay.find(record => record.type === "extension_ui_request" && record.method === "notify" && String(record.message).includes("t1 · selected")));
+  const at = replay.length; await resumed.command({ type: "prompt", message: "/ultracode workspace inspect t1" });
+  const inspection = await waitFor(() => replay.slice(at).find(record => record.type === "extension_ui_request" && record.method === "notify"));
+  // A new tmpfs can have different metadata; device/inode reuse is not continuous identity.
+  assert.match(String(inspection.message), /The same root and directory identities are present|The root or directory identity changed/);
+  assert.deepEqual(recordedBindings(path.join(second.paths.sessions, "current.jsonl")), [saved], "restore or inspection silently rebound the historical selection");
+  assert.equal(replay.some(record => record.type === "agent_start"), false); assert.equal(calls, 3); assert.deepEqual(failures, []);
+ } finally { await resumed.stop(); }
+ assert.equal(existsSync(path.join(box.vault, "slots", first.id, "control/active")), false);
+ assert.equal(existsSync(path.join(box.project, "selected")), false); assert.doesNotMatch(errors, /SYNTHETIC_GIT1_KEY/);
+});
