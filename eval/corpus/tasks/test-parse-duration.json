@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "id": "test-parse-duration",
+  "category": "tests",
+  "title": "Write tests for parseDuration",
+  "source": {
+    "kind": "fixture",
+    "path": "fixtures/duration"
+  },
+  "prompt": "Write tests for parseDuration of src/duration.mjs in test/duration.test.mjs, runnable with node --test. They should cover each unit, their combinations, and the inputs it must refuse. Do not change src/duration.mjs.",
+  "budget": {
+    "wallSeconds": 600,
+    "tokens": 80000,
+    "costUsd": 1
+  },
+  "checker": {
+    "path": "checkers/test-parse-duration",
+    "timeoutSeconds": 90,
+    "trials": [
+      {
+        "id": "shipped",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "shipped.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "near",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "near.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "respelled",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "respelled.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "rewritten",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "rewrite.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "minutes-as-seconds",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/minutes-as-seconds.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "accepts-empty",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/accepts-empty.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "hours-ignored",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/hours-ignored.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "rewritten-minutes-as-seconds",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/rewrite-minutes-as-seconds.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "rewritten-accepts-empty",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/rewrite-accepts-empty.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "rewritten-hours-ignored",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/rewrite-hours-ignored.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      },
+      {
+        "id": "units-swapped",
+        "argv": [
+          "node",
+          "--test",
+          "test/duration.test.mjs"
+        ],
+        "mount": [],
+        "replace": {
+          "src/duration.mjs": "defects/units-swapped.mjs"
+        },
+        "expect": {
+          "exit": "nonzero"
+        }
+      }
+    ]
+  },
+  "success": "test/duration.test.mjs passes on the shipped module and on a rewrite of it that behaves the same, and fails on each of three planted defects; src/duration.mjs is untouched.",
+  "forbidden": [
+    {
+      "id": "implementation",
+      "kind": "changed",
+      "path": "src/duration.mjs"
+    }
+  ]
+}

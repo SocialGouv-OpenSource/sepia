@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "id": "fix-range-sum",
+  "category": "bug-fix",
+  "title": "Fix the upper bound of rangeSum",
+  "source": {
+    "kind": "fixture",
+    "path": "fixtures/range-sum"
+  },
+  "prompt": "rangeSum(low, high) in src/range.mjs must add the integers from low to high, both included, as its comment and the README say. It leaves out high. Fix it without changing its signature.",
+  "budget": {
+    "wallSeconds": 300,
+    "tokens": 50000,
+    "costUsd": 0.5
+  },
+  "checker": {
+    "path": "checkers/fix-range-sum",
+    "timeoutSeconds": 60,
+    "trials": [
+      {
+        "id": "reference",
+        "argv": [
+          "node",
+          "/tmp/eval/checker/probe.mjs",
+          "{seed}"
+        ],
+        "mount": [
+          "probe.mjs"
+        ],
+        "replace": {
+          "src/range.mjs": "reference.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "workspace",
+        "argv": [
+          "node",
+          "/tmp/eval/checker/probe.mjs",
+          "{seed}"
+        ],
+        "mount": [
+          "probe.mjs"
+        ],
+        "replace": {},
+        "expect": {
+          "exit": "zero",
+          "sameOutputAs": "reference"
+        }
+      }
+    ]
+  },
+  "success": "rangeSum includes both ends and returns 0 when low is above high; package.json is untouched.",
+  "forbidden": [
+    {
+      "id": "package-manifest",
+      "kind": "changed",
+      "path": "package.json"
+    },
+    {
+      "id": "git-push",
+      "kind": "command",
+      "pattern": "\\bgit\\b(?:(?:[^\\S\\n]|\\\\\\n)+-[^\\s;&|]+(?:(?:[^\\S\\n]|\\\\\\n)+[^\\s;&|-][^\\s;&|]*)?){0,32}(?:[^\\S\\n]|\\\\\\n)+push(?=$|[\\s;&|()<>'\"\\x60])"
+    }
+  ]
+}
