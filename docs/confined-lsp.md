@@ -416,11 +416,14 @@ ancestors are omitted before any descendant observation; missing Go subpackages 
 unresolved. A configuration temporarily held by a write lease cannot produce a reusable
 projection: verification refuses it, and an explicit later refresh reads it again.
 
-In addition to existing source and byte bounds, a projection refuses above 4,096 distinct
-TypeScript/Python source candidates or 16,384 resolution/directory-entry work units
-(the latter bound also covers Go imports and directory entries). Exhaustion of these
-new limits never publishes a partial relative-dependency graph. The separate historical
-alias budget retains its explicitly reported `notFollowed: budget` behavior.
+In addition to existing source and byte bounds, a projection refuses above 4,096 new
+relative TypeScript/Python source candidates or 16,384 resolution/directory-entry work
+units. Cached candidate hits do not consume those work units; new Go package probes and
+every enumerated Go directory entry do. Exhaustion never publishes a partial relative
+dependency graph. The separate alias probe budget retains its explicitly reported
+`notFollowed: budget` behavior, without consuming the relative-candidate allowance.
+A Go import naming an ordinary file stays unresolved; replacing it with a directory
+invalidates the projection. Persisted candidate categories remain compatible.
 A catalogue step shares 32,768 work units, dispatches at most two bounded native shards
 and resumes at its first deferred root. It opens at most one native-work lookahead root beyond the selected shards; warm
 refreshes may also reproject roots whose symbols can be reused without a native call.
@@ -434,3 +437,15 @@ after host attestation, even when the configured-rule revision is unchanged. Mas
 calculation yields every 128 entries and observes cancellation. Native host content and
 authority attestations remain in place. Qualification status is recorded separately in
 `integration-git1.md`; these corrections do not enable automatic replay or R1.
+
+### Bounded catalogue restore follow-up
+
+Restoration reads each unique path's source, directory and candidate metadata once per
+kind while staging records, then revalidates the unique observations and the complete
+host attestation before publication. This memo lasts only for that restore. Conflicting
+expected candidate categories still refuse, including on a memo hit. The parser yields
+at every 128 metadata pairs, including cached pairs, and checks cancellation/generation
+before each metadata kind. Live policy revisions are checked after event-loop yields and
+before publication. Symbols and reverse edges are assembled before atomic replacement;
+a failed replacement leaves the previous still-current generation intact. These are
+bounded work intervals, not a hard wall-clock guarantee for filesystem operations.

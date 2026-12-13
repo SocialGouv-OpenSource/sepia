@@ -159,28 +159,42 @@ export class MonorepoIndex {
     if(!value.startsWith(saved.root+'/')&&value!==saved.root||resolve(saved.root,name)!==value||name!==''&&!representablePath(name))throw fail();
     return resolve(this.#source.root,name);
    };
-   const pairs=(value:unknown):Array<[string,string]>=>{
+   function* pairs(value:unknown):Generator<[string,string]>{
     if(!Array.isArray(value)||value.length>LIMIT_FILES)throw fail();const seen=new Set<string>();
-    return value.map<[string,string]>(v=>{if(!Array.isArray(v)||v.length!==2||typeof v[0]!=='string'||typeof v[1]!=='string'||seen.has(v[0]))throw fail();seen.add(v[0]);return [v[0],v[1]];});
+    for(const v of value){if(!Array.isArray(v)||v.length!==2||typeof v[0]!=='string'||typeof v[1]!=='string'||seen.has(v[0]))throw fail();seen.add(v[0]);yield [v[0],v[1]];}
+   }
+   // Repeated paths cost one metadata read per kind in this restore only. A memo
+   // is not authority: every unique observation is checked live again below.
+   const checkedSources=new Map<string,string>(),checkedDirectories=new Map<string,string>(),checkedCandidates=new Map<string,string>();let examined=0;
+   const current=(checkPolicy=false)=>{this.#alive(signal);if(generation!==this.#generation||checkPolicy&&policy!==this.#policyVersion())throw fail();};
+   const remap=async(value:unknown,revision:(p:string,policy:Policy)=>string,memo:Map<string,string>,expected=false)=>{
+    current();const result=new Map<string,string>();
+    for(const [p,v] of pairs(value)){
+     const next=path(p);let stamp=memo.get(next);if(stamp===undefined){stamp=revision(next,allowed);memo.set(next,stamp);}
+     if(expected&&stamp!==v)throw fail();result.set(next,stamp);
+     // Count memo hits too: repeated in-memory edges must yield to cancellation.
+     if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));current(true);}
+    }
+    return result;
    };
-   const remap=(value:unknown,revision:(p:string,policy:Policy)=>string)=>new Map(pairs(value).map(([p])=>{const next=path(p);return [next,revision(next,allowed)];}));
-   const records=new Map<string,Entry>(),versions=new Map<string,string>(),resolutions=new Map<string,string>();let bytes=0;
-   const directories=remap(saved.directories,directoryRevision);
+   const records=new Map<string,Entry>(),versions=new Map<string,string>(),resolutions=new Map<string,string>(),restoredSymbols:SymbolRecord[]=[],reverse=new Map<string,Set<string>>();let bytes=0;
+   const directories=await remap(saved.directories,directoryRevision,checkedDirectories);
    const merge=(target:Map<string,string>,values:Map<string,string>)=>{for(const [p,v] of values){const old=target.get(p);if(old!==undefined&&old!==v)throw fail();target.set(p,v);}};
    for(const item of saved.records){
-    this.#alive(signal);
+    current();
     if(!Array.isArray(item)||item.length!==2||typeof item[0]!=='string'||!item[0]||relative(saved.root,resolve(saved.root,item[0]))!==item[0]||item[0].startsWith('../')||records.has(item[0]))throw fail();
     const [file,e]=item;if(!e||!Array.isArray(e.dependencies)||!Array.isArray(e.symbols)||e.dependencies.length>256||e.symbols.length>2048||e.dependencies.some((p:unknown)=>typeof p!=='string'||!p||relative(saved.root,resolve(saved.root,p))!==p||p.startsWith('../'))||e.symbols.some((v:any)=>v?.uri!==file||typeof v.name!=='string'||v.name.length>512||!Number.isInteger(v.kind)))throw fail();
-    const entry:Entry={versions:remap(e.versions,sourceRevision),directories:remap(e.directories,directoryRevision),resolutions:new Map(pairs(e.resolutions).map(([p,v])=>{const next=path(p);if(candidateRevision(next,allowed)!==v)throw fail();return [next,v];})),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols),bytes:0};
+    const entry:Entry={versions:await remap(e.versions,sourceRevision,checkedSources),directories:await remap(e.directories,directoryRevision,checkedDirectories),resolutions:await remap(e.resolutions,candidateRevision,checkedCandidates,true),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols),bytes:0};
     if(!entry.versions.has(resolve(this.#source.root,file)))throw fail();
     entry.bytes=Buffer.byteLength(JSON.stringify(e))+256;bytes+=entry.bytes;if(bytes>LIMIT_BYTES)throw fail();
     records.set(file,entry);merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);
-    if(records.size%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}
+    for(const symbol of entry.symbols)restoredSymbols.push(symbol);
+    for(const dependency of entry.dependencies){let users=reverse.get(dependency);if(!users)reverse.set(dependency,users=new Set());users.add(file);}
+    if(records.size%128===0){await new Promise<void>(r=>setImmediate(r));current(true);}
    }
    await this.#validate(versions,directories,allowed,signal,resolutions);await attest(signal);this.#alive(signal);
    if(generation!==this.#generation||policy!==this.#policyVersion())throw fail();
-   this.#records=records;this.#directories=directories;this.#versions=versions;this.#resolutions=resolutions;this.#symbols=[];this.#reverse=new Map();
-   for(const [file,e] of records){for(const symbol of e.symbols)this.#symbols.push(symbol);for(const dependency of e.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}}
+   this.#records=records;this.#directories=directories;this.#versions=versions;this.#resolutions=resolutions;this.#symbols=restoredSymbols;this.#reverse=reverse;
    this.#policy=policy;this.#attest=attest;this.#ready=true;this.#generation++;
    return {complete:true,files:records.size,generation:this.#generation};
   }finally{this.#busy=false;}

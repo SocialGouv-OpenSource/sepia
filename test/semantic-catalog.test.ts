@@ -63,6 +63,7 @@ it('host catalog cancellation invalidation and final attestation prevent publica
   const aborted=new AbortController();aborted.abort();await assert.rejects(f.store().restore(resumed,f.binding,allowed,aborted.signal));
   let calls=0;await assert.rejects(resumed.restore(saved,async()=>{if(++calls===2)throw new Error('native view changed');},allowed));await assert.rejects(resumed.search('',0,allowed));
   await assert.rejects(resumed.restore(saved,async()=>{resumed.invalidate();},allowed));await assert.rejects(resumed.search('',0,allowed));
+  calls=0;await assert.rejects(resumed.restore(saved,async()=>{if(++calls===2)resumed.invalidate();},allowed));await assert.rejects(resumed.search('',0,allowed));
   assert.equal(await f.store().restore(resumed,f.binding,allowed,signal()),true);resumed.close();
  }finally{f.close();}
 });

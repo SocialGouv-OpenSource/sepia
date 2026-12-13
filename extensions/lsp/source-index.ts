@@ -51,7 +51,7 @@ export class SourceIndex {
  admitted(allowed:Policy):Policy{return file=>this.#permitted(file,allowed);}
  #directory(file:string,allowed:Policy):Directory{
   if(!this.#permitted(file,allowed))throw refused();
-  const fd=holdFolder(file);
+  let fd:number;try{fd=holdFolder(file);}catch{throw refused();}
   try{
    if(readlinkSync(`/proc/self/fd/${fd}`)!==file)throw refused();
    const reader=folderReader(`/proc/self/fd/${fd}`);
@@ -178,16 +178,16 @@ export class SourceIndex {
    return false;
   };
   // An alias candidate is only a source of the projection's language and counts
-  // against the alias budget. All distinct candidates also share one work bound.
+  // against the alias budget. Relative candidates have their own hard limit;
+  // all cache misses and enumerated Go entries share the projection work bound.
   let probes=0,work=0,effort=0,budgeted=false;const found=new Map<string,boolean>(),goStates=new Map<string,boolean>();
   const charge=()=>{options.work?.();if(++effort>PROJECTION_WORK)throw refused();};
   const find=(candidates:string[],alias=false)=>{
    for(const candidate of candidates){
     if(options.signal?.aborted)throw refused();
-    charge();
     if(alias){if(languageOf(candidate)!==language)continue;if(++probes>ALIAS_PROBES){budgeted=true;return false;}}
     const cached=found.get(candidate);if(cached!==undefined){if(cached)return true;continue;}
-    if(++work>RESOLUTION_PROBES)throw refused();
+    charge();if(!alias&&++work>RESOLUTION_PROBES)throw refused();
     found.set(candidate,false);
     if(!this.#permitted(candidate,allowed)||linked(candidate))continue;
     observe(candidate);const state=candidateRevision(candidate,allowed);resolutions.set(candidate,state);
@@ -241,10 +241,11 @@ export class SourceIndex {
     }else{
      if(!specifier.startsWith(module!+'/')){unresolved.add(specifier);continue;}
      const directory=resolve(base,specifier.slice(module!.length+1));
-     charge();let available=goStates.get(directory);
+     let available=goStates.get(directory);
      if(available===undefined){
+      charge();
       available=representable(join(directory,'source.go'))&&this.#permitted(directory,allowed)&&!linked(directory);
-      if(available){observe(directory);const state=candidateRevision(directory,allowed);resolutions.set(directory,state);available=state!=='missing';}
+      if(available){observe(directory);const state=candidateRevision(directory,allowed);resolutions.set(directory,state);available=state==='other'&&entryAt(directory)?.isDirectory()===true;}
       goStates.set(directory,available);
      }
      if(!available){unresolved.add(specifier);omitted++;continue;}

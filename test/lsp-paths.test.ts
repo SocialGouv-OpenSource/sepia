@@ -105,12 +105,12 @@ it('LSP projection stops looking for a config once it is cancelled',()=>{
 it('LSP alias candidates and Go packages reached through a linked folder are not followed',()=>{
  const root=project({
   'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@x/*':['linkdir/*','fallback/*']}}}),'real/a.ts':'export const a=1;\n','fallback/a.ts':'export const a=2;\n',
-  'use.ts':"import {a} from '@x/a';\n",'go.mod':'module example.com/m\n','cmd/main.go':'package main\nimport _ "example.com/m/golink"\nfunc main(){}\n','gopkg/p.go':'package gopkg\n',
+  'use.ts':"import {a} from '@x/a';\n",'go.mod':'module example.com/m\n','cmd/main.go':'package main\nimport _ "example.com/m/golink"\nimport _ "example.com/m/golink/sub"\nfunc main(){}\n','gopkg/p.go':'package gopkg\n','gopkg/sub/p.go':'package sub\n',
  });
  symlinkSync('real',join(root,'linkdir'));symlinkSync('gopkg',join(root,'golink'));const index=new SourceIndex(root);
  try{
   assert.deepEqual(index.snapshot('use.ts',()=>true).sources.map(s=>s.path),['use.ts','fallback/a.ts']);
-  const go=index.snapshot('cmd/main.go',()=>true);assert.deepEqual(go.sources.map(s=>s.path),['cmd/main.go']);assert.deepEqual(go.unresolved,['example.com/m/golink']);
+  const go=index.snapshot('cmd/main.go',()=>true);assert.deepEqual(go.sources.map(s=>s.path),['cmd/main.go']);assert.deepEqual(go.unresolved,['example.com/m/golink','example.com/m/golink/sub']);
  }finally{index.close();rmSync(root,{recursive:true,force:true});}
 });
 it('LSP config that stands but cannot be read is an input: fixing it in place invalidates the projection',()=>{
@@ -212,4 +212,54 @@ it('LSP Go package probing shares the finite projection work budget',()=>{
  const files:Record<string,string>={'go.mod':'module example.com/m\n'};
  for(let i=0;i<80;i++)files[`m${i}.go`]='package main\n'+Array.from({length:220},(_,j)=>`import _ "example.com/m/missing${i}_${j}"`).join('\n');
  const root=project(files),index=new SourceIndex(root);try{assert.throws(()=>index.snapshot('m0.go',()=>true),/SEPIA_LSP_REFUSED/);}finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+
+it('LSP cached barrel candidates do not consume the distinct projection work budget',()=>{
+ const files:Record<string,string>={};
+ for(let i=0;i<256;i++)files[`c${i}/index.tsx`]=Array.from({length:6},(_,j)=>`import '../c${(i+j+1)%256}';`).join('');
+ const root=project(files),index=new SourceIndex(root);let work=0;
+ try{const p=index.snapshot('c0/index.tsx',()=>true,{work:()=>{work++;}});assert.equal(p.sources.length,256);assert.ok(work<4096,`distinct work ${work}`);p.verify(()=>true);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP relative probes do not steal the documented soft alias budget',()=>{
+ const root=project({'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@x/*':['first/*','second/*']}}}),
+  'use.ts':"import './local';"+Array.from({length:200},(_,i)=>`import '@x/m${i}';`).join(''),'local.ts':'export const value=1;'}),index=new SourceIndex(root);
+ try{const p=index.snapshot('use.ts',()=>true);assert.deepEqual(p.sources.map(s=>s.path),['use.ts','local.ts']);assert.ok(p.aliases?.notFollowed.includes('budget'));p.verify(()=>true);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+it('LSP Go imports naming a regular file remain unresolved',()=>{
+ const root=project({'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/plain"\n','plain':'not a directory'}),index=new SourceIndex(root);
+ try{const p=index.snapshot('main.go',()=>true);assert.deepEqual(p.sources.map(s=>s.path),['main.go']);assert.deepEqual(p.unresolved,['example.com/m/plain']);p.verify(()=>true);}
+ finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP replacing an unresolved Go file with a package invalidates the snapshot',()=>{
+ const root=project({'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/plain"\n','plain':'not a directory'}),index=new SourceIndex(root);
+ try{
+  const before=index.snapshot('main.go',()=>true);unlinkSync(join(root,'plain'));mkdirSync(join(root,'plain'));writeFileSync(join(root,'plain/value.go'),'package plain\n');
+  assert.throws(()=>before.verify(()=>true),/SEPIA_LSP_REFUSED/);
+  const after=index.snapshot('main.go',()=>true);assert.deepEqual(after.sources.map(s=>s.path),['main.go','plain/value.go']);after.verify(()=>true);
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP repeated Go package imports charge only distinct work',()=>{
+ const files:Record<string,string>={'go.mod':'module example.com/m\n'};
+ const imports=Array.from({length:220},(_,j)=>`import _ "example.com/m/p${j}"`).join('\n');
+ for(let i=0;i<80;i++)files[`m${i}.go`]='package main\n'+imports;
+ const root=project(files),index=new SourceIndex(root);let work=0;
+ try{
+  for(let i=0;i<220;i++)mkdirSync(join(root,`p${i}`));
+  const p=index.snapshot('m0.go',()=>true,{work:()=>{work++;}});assert.equal(p.sources.length,80);assert.ok(work<2000,`distinct work ${work}`);p.verify(()=>true);
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP Go package replacement before opening returns a bounded refusal',async()=>{
+ const {default:fs}=await import('node:fs');const {syncBuiltinESMExports}=await import('node:module');
+ const root=project({'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/plain"\n','plain/value.go':'package plain\n'}),index=new SourceIndex(root);
+ const original=fs.openSync;let replaced=false;
+ try{
+  fs.openSync=((...args:any[])=>{if(args[0]===join(root,'plain')&&!replaced){replaced=true;fs.renameSync(join(root,'plain'),join(root,'previous'));fs.writeFileSync(join(root,'plain'),'ordinary file');}return (original as any)(...args);}) as typeof fs.openSync;syncBuiltinESMExports();
+  assert.throws(()=>index.snapshot('main.go',()=>true),{message:'SEPIA_LSP_REFUSED'});assert.equal(replaced,true);
+ }finally{fs.openSync=original;syncBuiltinESMExports();index.close();rmSync(root,{recursive:true,force:true});}
 });

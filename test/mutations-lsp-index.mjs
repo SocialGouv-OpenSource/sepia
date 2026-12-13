@@ -1245,7 +1245,7 @@ export const mutations = [
 {
   "name": "GLM2 global distinct probe ceiling",
   "file": "extensions/lsp/source-index.ts",
-  "find": "if(++work>RESOLUTION_PROBES)throw refused();",
+  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw refused();",
   "replace": "if(false)throw refused();",
   "expect": "LSP relative dependency resolution stops at a shared projection budget",
   "tests": [
@@ -1370,6 +1370,116 @@ export const mutations = [
   "expect": "semantic shard result verification yields between members",
   "tests": [
     "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 memo hits do not charge projection work",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "const cached=found.get(candidate);",
+  "replace": "charge();const cached=found.get(candidate);",
+  "expect": "LSP cached barrel candidates do not consume",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM3 relative budget independent of alias budget",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw refused();",
+  "replace": "if(++work>RESOLUTION_PROBES)throw refused();",
+  "expect": "LSP relative probes do not steal",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM3 Go candidates must be directories",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "available=state==='other'&&entryAt(directory)?.isDirectory()===true;",
+  "replace": "available=state!=='missing';",
+  "expect": "LSP Go imports naming a regular file",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore memoizes each metadata kind",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "let stamp=memo.get(next);",
+  "replace": "let stamp=undefined;",
+  "expect": "semantic restore checks shared metadata once",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore checks cached expected resolution",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(expected&&stamp!==v)throw fail();",
+  "replace": "if(false)throw fail();",
+  "expect": "semantic restore rejects conflicting expected resolutions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore yields within dependency record",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));current(true);}",
+  "replace": "if(++examined%128===0){current();}",
+  "expect": "semantic restore yields within one dependency record",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore observes policy after yields",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(generation!==this.#generation||checkPolicy&&policy!==this.#policyVersion())throw fail();};",
+  "replace": "if(generation!==this.#generation)throw fail();};",
+  "expect": "semantic restore observes revoked policy during remapping",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore revalidates memoized metadata",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "await this.#validate(versions,directories,allowed,signal,resolutions);await attest(signal);",
+  "replace": "await attest(signal);",
+  "expect": "semantic restore revalidates memoized candidates after yielding",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 Go memo hits do not charge projection work",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "let available=goStates.get(directory);",
+  "replace": "charge();let available=goStates.get(directory);",
+  "expect": "LSP repeated Go package imports charge only distinct work",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM3 restore checks cancellation between metadata kinds",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "current();const result=new Map<string,string>();",
+  "replace": "const result=new Map<string,string>();",
+  "expect": "semantic restore checks cancellation between metadata kinds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "GLM3 directory open failure is a bounded refusal",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "let fd:number;try{fd=holdFolder(file);}catch{throw refused();}",
+  "replace": "const fd=holdFolder(file);",
+  "expect": "LSP Go package replacement before opening returns a bounded refusal",
+  "tests": [
+    "test/lsp-paths.test.ts"
   ]
 }
 ];

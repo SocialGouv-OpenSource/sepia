@@ -231,3 +231,63 @@ it('semantic shard result verification yields between members before publication
   await refresh(f);assert.equal(verifications,20);
  }finally{f.close();}
 });
+
+
+it('semantic restore checks shared metadata once per kind before final live validation',async()=>{
+ const f=fixture();try{
+  const roots=Array.from({length:16},(_,i)=>`r${i}.ts`),shared=Array.from({length:96},(_,i)=>`s${i}.ts`);
+  for(const name of [...roots,...shared])f.write(name);
+  const saved={version:1,root:'/project',policy:'',directories:[['/project','']],records:roots.map(file=>[file,{
+   versions:[file,...shared].map(p=>['/project/'+p,'']),directories:[['/project','']],resolutions:shared.map(p=>['/project/'+p,'file']),dependencies:shared,symbols:[],
+  }])};let calls=0;
+  await f.index.restore(saved,async()=>{},()=>{calls++;return true;});assert.ok(calls<900,`policy checks ${calls}`);
+  assert.equal((await f.index.search('',0,()=>true)).total,0);
+ }finally{f.close();}
+});
+it('semantic restore yields within one dependency record and observes cancellation',async()=>{
+ const f=fixture();try{
+  f.write('root.ts');const saved={version:1,root:'/project',policy:'',directories:[],records:[['root.ts',{
+   versions:[['/project/root.ts','']],directories:[],resolutions:Array.from({length:1000},(_,i)=>[`/project/missing${i}.ts`,'missing']),dependencies:[],symbols:[],
+  }]]};const abort=new AbortController();let calls=0;
+  await assert.rejects(f.index.restore(saved,async()=>{},()=>{if(++calls===10)setImmediate(()=>abort.abort());return true;},abort.signal),/SEPIA_LSP_REFUSED/);
+  assert.ok(calls<=256,`checks before cancellation ${calls}`);await assert.rejects(f.index.search('',0,()=>true));
+ }finally{f.close();}
+});
+it('semantic restore rejects conflicting expected resolutions even after memoization',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('b.ts');const saved={version:1,root:'/project',policy:'',directories:[],records:['a.ts','b.ts'].map((file,i)=>[file,{
+   versions:[['/project/'+file,'']],directories:[],resolutions:[['/project/a.ts',i?'missing':'file']],dependencies:[],symbols:[],
+  }])};await assert.rejects(f.index.restore(saved,async()=>{},()=>true),/SEPIA_LSP_REFUSED/);
+ }finally{f.close();}
+});
+
+it('semantic restore revalidates memoized candidates after yielding',async()=>{
+ const f=fixture();try{
+  f.write('root.ts');const saved={version:1,root:'/project',policy:'',directories:[],records:[['root.ts',{
+   versions:[['/project/root.ts','']],directories:[],resolutions:Array.from({length:300},(_,i)=>[`/project/missing${i}.ts`,'missing']),dependencies:[],symbols:[],
+  }]]};let calls=0;
+  await assert.rejects(f.index.restore(saved,async()=>{},()=>{if(++calls===10)setImmediate(()=>f.write('missing0.ts'));return true;}),/SEPIA_LSP_REFUSED/);
+  assert.equal(f.index.generation,0);await assert.rejects(f.index.search('',0,()=>true));
+ }finally{f.close();}
+});
+it('semantic restore observes revoked policy during remapping and preserves the published generation',async()=>{
+ const f=fixture();let policy='one';const index=new MonorepoIndex(f.source,()=>policy);
+ try{
+  f.write('root.ts');await index.refresh(undefined,()=>true,f.query);const generation=index.generation;
+  const saved=await index.checkpoint(()=>true);const entry=saved.records[0]![1] as any;
+  entry.resolutions=Array.from({length:1000},(_,i)=>[`/project/missing${i}.ts`,'missing']);let calls=0;
+  await assert.rejects(index.restore(saved,async()=>{},()=>{if(++calls===10)setImmediate(()=>{policy='two';});return true;},undefined,true),/SEPIA_LSP_REFUSED/);
+  assert.ok(calls<=256,`checks after revocation ${calls}`);assert.equal(index.generation,generation);
+  policy='one';const result=await index.search('',0,()=>true);assert.equal(result.generation,generation);assert.equal(result.total,1);
+ }finally{index.close();f.close();}
+});
+
+it('semantic restore checks cancellation between metadata kinds',async()=>{
+ const f=fixture();try{
+  f.write('root.ts');const saved={version:1,root:'/project',policy:'',directories:[],records:[['root.ts',{
+   versions:[['/project/root.ts','']],directories:[],resolutions:Array.from({length:300},(_,i)=>[`/project/missing${i}.ts`,'missing']),dependencies:[],symbols:[],
+  }]]};const abort=new AbortController();let calls=0;
+  await assert.rejects(f.index.restore(saved,async()=>{},()=>{if(++calls===1)queueMicrotask(()=>abort.abort());return true;},abort.signal),/SEPIA_LSP_REFUSED/);
+  assert.equal(calls,1);assert.equal(f.index.generation,0);
+ }finally{f.close();}
+});
