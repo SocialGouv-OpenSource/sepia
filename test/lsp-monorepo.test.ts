@@ -532,3 +532,13 @@ it('semantic catalog leaves out a root whose native symbols pass their bounds, a
   await assert.rejects(async()=>{let p:any=await f.index.refresh(undefined,()=>true,broken);while(p.cursor)p=await f.index.refresh(p.cursor,()=>true,broken);},/SEPIA_LSP_REFUSED/);
  }finally{f.close();}
 });
+it('semantic notIndexed admits the queried path as any indexed query does',{skip:asRoot},async()=>{
+ const f=counted();const locked=join(f.root,'locked');try{
+  f.write('a.ts');f.write('locked/x.ts');chmodSync(locked,0o000);await f.run();
+  const ask=(path:string,policy:(p:string)=>boolean=()=>true)=>f.index.references(path,0,0,0,policy,async()=>({result:[]}));
+  assert.deepEqual(((await ask('locked/x.ts')) as any).notIndexed,{path:'locked/x.ts',reason:'unreadable'});
+  for(const path of ['locked/.env','locked/node_modules/a.ts','locked//x.ts','../x.ts',''])await assert.rejects(ask(path),/SEPIA_LSP_REFUSED/,path);
+  await assert.rejects(ask('locked/secret.ts',p=>!p.endsWith('/locked/secret.ts')),/SEPIA_LSP_REFUSED/);
+  await assert.rejects(f.index.notIndexed('locked/secret.ts',p=>!p.endsWith('/locked/secret.ts')),/SEPIA_LSP_REFUSED/);
+ }finally{try{chmodSync(locked,0o755);}catch{}f.close();}
+});

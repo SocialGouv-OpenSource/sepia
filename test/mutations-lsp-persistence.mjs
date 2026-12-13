@@ -618,5 +618,45 @@ export const mutations = [
   "tests": [
     "test/lsp-callgraph.test.ts"
   ]
+},
+{
+  "name": "OMIT4 a lease omission is never persisted",
+  "file": "supervisor/semantic-catalog.ts",
+  "find": "  if(catalog.holdsTransient())return false;\n",
+  "replace": "",
+  "expect": "catalog service never persists an omission a write lease caused",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT4 a catalog sees its lease omissions",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "holdsTransient(){for(const entry of this.#records.values())if(entry.transient)return true;return false;}",
+  "replace": "holdsTransient(){return false;}",
+  "expect": "catalog service never persists an omission a write lease caused",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT4 notIndexed refuses a path that is not representable",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!representablePath(file)||!this.#source.admitted(allowed)",
+  "replace": "if(!this.#source.admitted(allowed)",
+  "expect": "semantic notIndexed admits the queried path",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT4 notIndexed refuses a path the live policy denies",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!representablePath(file)||!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();",
+  "replace": "if(!representablePath(file))throw fail();",
+  "expect": "semantic notIndexed admits the queried path",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
 }
 ];

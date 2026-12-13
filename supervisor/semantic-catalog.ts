@@ -18,7 +18,11 @@ export class SemanticCatalogStore {
   return digest(JSON.stringify(['sepia-catalog-v2',binding.namespace,binding.workspace,binding.view]));
  }
  async save(catalog:MonorepoIndex,binding:CatalogBinding,allowed:Policy,signal:AbortSignal){
-  const key=this.#key(binding);if(signal.aborted)throw fail();await binding.attest();
+  const key=this.#key(binding);if(signal.aborted)throw fail();
+  // A catalog with an omission a write lease caused is never stored: after the lease, a
+  // restart would restore that omission where a fresh refresh indexes the file.
+  if(catalog.holdsTransient())return false;
+  await binding.attest();
   const checkpoint=await catalog.checkpoint(allowed,signal);
   if(Buffer.byteLength(JSON.stringify(checkpoint))>MAX)return false;
   await binding.attest();if(signal.aborted)throw fail();let stored=false;

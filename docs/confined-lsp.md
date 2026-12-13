@@ -498,7 +498,9 @@ strict session's is, its steps carry no count, and only the completed reply does
 `indexed_incoming_calls`, `indexed_outgoing_calls` and `call_graph` carry `partial` and
 `omitted` as well. A query that names an omitted root, or a file below an omitted
 folder, answers `notIndexed: {path, reason}` with no result instead of an empty answer;
-no native query is made for it.
+no native query is made for it. The queried path is admitted first, as for any other
+indexed query: a path that is not representable, or that the live read policy does not
+permit, is refused, whether or not it lies below an omitted folder.
 
 An omission is retried when what it observed changes. It keeps, as an indexed root
 does, the revisions of every file, folder and candidate its projection had looked at
@@ -511,7 +513,10 @@ change of its rights makes the published catalogue stale until the next refresh.
 A file held under another process's write lease leaves its root out as `unreadable`.
 The end of a lease changes no revision, so such an omission keeps the file's own
 revision and is never reused: every refresh projects the root again, and the first one
-after the lease ended indexes it. A native answer that is malformed (a symbol without a
+after the lease ended indexes it. A catalogue that holds such an omission is not stored
+for a later session: a restart after the lease builds the catalogue again instead of
+restoring an omission that no longer holds. While a lease is held at the time a
+catalogue completes, that catalogue is therefore never persisted. A native answer that is malformed (a symbol without a
 string name or an integer kind, a location of another file) stays fatal.
 
 What stays fatal, and refuses the whole refresh: cancellation; a change of the policy

@@ -71,10 +71,17 @@ export class MonorepoIndex {
  #partial(){return this.#declared(this.#records,this.#folders);}
  /** Whether `file` was left out of the current, verified catalog, and why. */
  async notIndexed(file:string,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
+  // The queried path is admitted as any other indexed query's: representable and permitted
+  // by the live read policy. An omitted folder says nothing of a path below it otherwise.
+  if(!representablePath(file)||!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();
   await this.#verify(allowed,signal);if(expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();
   const reason=this.#omission(file);
   return reason?{generation:this.#generation,notIndexed:{path:file,reason},...this.#partial()}:undefined;
  }
+ /** Whether the published catalog holds an omission caused by a write lease. Such a
+  * catalog is not persisted: the end of a lease changes no revision, so a restore could
+  * not tell that the omission no longer holds. */
+ holdsTransient(){for(const entry of this.#records.values())if(entry.transient)return true;return false;}
  /** Omissions of the published catalog, as `index` declares them. */
  omissions(){return {...this.#partial(),omissions:this.#listed(this.#records,this.#folders)};}
  async #verify(allowed:Policy,signal?:AbortSignal){

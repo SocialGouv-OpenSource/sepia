@@ -11,6 +11,8 @@ import {SemanticCatalogStore} from '../supervisor/semantic-catalog.ts';
 import {MonorepoIndex} from '../extensions/lsp/monorepo-index.ts';
 import {SourceIndex} from '../extensions/lsp/source-index.ts';
 import {CatalogResume} from '../extensions/lsp/catalog-resume.ts';
+import {leased,LEASES} from './fixtures/lease-holder.ts';
+import {setTimeout as delay} from 'node:timers/promises';
 const signal=()=>new AbortController().signal;
 function fixture(count=5){
  const base=mkdtempSync(join(tmpdir(),'sepia-catalog-service-')),root=join(base,'project'),folder=join(base,'catalog');mkdirSync(root);
@@ -193,4 +195,31 @@ it('worker catalogue refuses a host count of omissions that is missing, out of b
   try{await assert.rejects(async()=>{let cursor:string|undefined;do{const p=await bridge.refresh(cursor,()=>true,async()=>{throw Error('unexpected fallback');});cursor=p.cursor??undefined;}while(cursor);},/SEPIA_LSP_REFUSED/,String(omitted));
    assert.equal(restored,omitted===2,String(omitted));}finally{bridge.close();}
  }
+});
+it('catalog service never persists an omission a write lease caused: a restart after the lease indexes the file',{skip:!LEASES,timeout:20000},async()=>{
+ const f=fixture(3);try{
+  writeFileSync(join(f.root,'leased.ts'),'export const leased=1;');f.entries.push({path:'leased.ts',directory:false});
+  const holder=await leased(join(f.root,'leased.ts'),0.05);
+  try{
+   const first=f.start();const during=await f.refresh(first.bridge);assert.deepEqual(during.omissions,[{path:'leased.ts',reason:'unreadable',kind:'root'}]);
+   assert.equal(first.index.holdsTransient(),false,'the worker restores no transient mark: it never reuses a restored catalog');
+  }finally{holder.end();}
+  await delay(200);
+  // The restart: a new host service and worker, the same store and workspace identity, the file untouched.
+  const second=f.start();const after=await f.refresh(second.bridge);assert.equal(after.omitted,0);assert.equal((await second.index.search('',0,()=>true)).total,4);
+  const answer:any=await second.index.references('leased.ts',0,0,0,()=>true,async()=>({result:[]}));assert.equal(answer.notIndexed,undefined);
+ }finally{f.close();}
+});
+it('host catalog store refuses to save a catalog holding a lease omission',{skip:!LEASES,timeout:20000},async()=>{
+ const base=mkdtempSync(join(tmpdir(),'sepia-transient-store-')),root=join(base,'p');mkdirSync(root);
+ const source=new SourceIndex(root),index=new MonorepoIndex(source);
+ try{
+  writeFileSync(join(root,'a.ts'),'export const a=1;');writeFileSync(join(root,'leased.ts'),'export const b=1;');
+  const query=async(input:any)=>({result:input.query.targets.map((uri:string)=>({uri,symbols:[]}))});
+  const holder=await leased(join(root,'leased.ts'),0.05);
+  try{let p:any=await index.refresh(undefined,()=>true,query);while(p.cursor)p=await index.refresh(p.cursor,()=>true,query);assert.equal(p.omitted,1);}finally{holder.end();}
+  assert.equal(index.holdsTransient(),true);
+  const binding={namespace:'a'.repeat(64),workspace:'b'.repeat(64),view:'c'.repeat(64),attest:async()=>{}};
+  assert.equal(await new SemanticCatalogStore(join(base,'store')).save(index,binding,()=>true,signal()),false);
+ }finally{index.close();source.close();rmSync(base,{recursive:true,force:true});}
 });
