@@ -60,7 +60,12 @@ func Run(ctx context.Context, spec Spec) error {
 
 // The controller may hold admission before copying the runtime. Only this package
 // supplies that lease, acquired from the exact Vault and ID used by Spec.
-func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLease) (result error) {
+func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLease) error {
+	return runWithResources(ctx, spec, lease, nil, "")
+}
+
+// Only the task owner supplies a pre-admitted leaf and task-mode binding.
+func runWithResources(ctx context.Context, spec Spec, lease *sessiond.TranscriptLease, budget *resource.Group, task string) (result error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -77,21 +82,27 @@ func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLeas
 	}
 	spec.Args = append([]string{}, spec.Args...)
 	spec.Selection = append([]string{}, spec.Selection...)
-	budget, err := resource.New(spec.Parent, "product-"+spec.ID, resource.Limits{MemoryBytes: 2 << 30, Pids: 256, CPUQuotaMicros: 200000})
+	if budget == nil {
+		budget, err = resource.New(spec.Parent, "product-"+spec.ID, resource.Limits{MemoryBytes: 2 << 30, Pids: 256, CPUQuotaMicros: 200000})
+	}
 	if err != nil {
 		if budget != nil {
 			err = errors.Join(err, budget.Close())
 		}
 		return err
 	}
-	defer func() { result = errors.Join(result, budget.Close()) }()
+	if task == "" {
+		defer func() { result = errors.Join(result, budget.Close()) }()
+	}
 	if lease == nil {
 		lease, err = spec.Vault.Acquire(spec.ID)
 		if err != nil {
 			return err
 		}
 	}
-	defer func() { result = errors.Join(result, lease.Close()) }()
+	if task == "" {
+		defer func() { result = errors.Join(result, lease.Close()) }()
+	}
 	data, err := lease.Data()
 	if err != nil {
 		return err
@@ -125,7 +136,12 @@ func runWithLease(ctx context.Context, spec Spec, lease *sessiond.TranscriptLeas
 	if err = write.Close(); err != nil {
 		return err
 	}
-	working, err := lease.PrepareWorkspace(spec.Source, spec.Selection)
+	var working *sessiond.WorkspaceRun
+	if task == "" {
+		working, err = lease.PrepareWorkspace(spec.Source, spec.Selection)
+	} else {
+		working, err = lease.PrepareTaskWorkspace(spec.Source, spec.Selection, task)
+	}
 	if err != nil {
 		return err
 	}

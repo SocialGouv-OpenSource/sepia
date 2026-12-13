@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -156,30 +157,48 @@ func (v *Vault) inventory(slots *os.Root) ([]string, error) {
 }
 
 func (v *Vault) Acquire(id string) (*TranscriptLease, error) {
+	if strings.HasPrefix(id, "task-") {
+		return nil, ErrUnsafe
+	}
+	lease, _, err := v.acquire(id, false)
+	return lease, err
+}
+
+// AcquireFresh reserves a new identity under the same global admission lock.
+// A task attempt never adopts an existing slot, including an empty failed one.
+func (v *Vault) AcquireFresh(id string) (*TranscriptLease, bool, error) {
+	if !validTaskID(id) {
+		return nil, false, ErrUnsafe
+	}
+	return v.acquire(id, true)
+}
+
+func (v *Vault) acquire(id string, fresh bool) (*TranscriptLease, bool, error) {
+	created := false
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.root == nil {
-		return nil, ErrClosed
+		return nil, created, ErrClosed
 	}
 	if !validID(id) {
-		return nil, ErrUnsafe
+		return nil, created, ErrUnsafe
 	}
 	lock, err := lockFile(v.root)
 	if err != nil {
-		return nil, err
+		return nil, created, err
 	}
 	defer lock.Close()
 	if err = v.admit(false); err != nil {
-		return nil, err
+		return nil, created, err
 	}
 	slots, err := v.root.OpenRoot("slots")
 	if err != nil {
-		return nil, err
+		return nil, created, err
 	}
 	defer slots.Close()
 	names, err := v.inventory(slots)
 	if err != nil {
-		return nil, err
+		return nil, created, err
 	}
 	exists := false
 	for _, name := range names {
@@ -187,19 +206,34 @@ func (v *Vault) Acquire(id string) (*TranscriptLease, error) {
 			exists = true
 		}
 	}
+	if fresh && exists {
+		return nil, created, ErrBusy
+	}
 	if !exists {
 		archives, err := v.archiveNames()
 		if err != nil {
-			return nil, err
+			return nil, created, err
+		}
+		if fresh {
+			for _, archive := range archives {
+				if strings.HasPrefix(archive, id+".") {
+					return nil, created, ErrBusy
+				}
+			}
 		}
 		count := len(names) + 1
 		charged := count + len(archives)
 		if count > v.limits.Slots || int64(charged)*v.limits.peakBytes() > v.limits.Bytes || charged*v.limits.peakEntries() > v.limits.Entries {
-			return nil, ErrCapacity
+			return nil, created, ErrCapacity
 		}
-		slot, err := directory(slots, id)
+		slot, made, err := directoryWithCreation(slots, id)
+		created = made // The new slot is charged even if normalization/open/fsync failed.
 		if err != nil {
-			return nil, err
+			return nil, created, err
+		}
+		if fresh && !made {
+			slot.Close()
+			return nil, false, ErrBusy
 		}
 		slot.Close()
 		// directory fsync above durably charges capacity before any session data.
@@ -207,8 +241,16 @@ func (v *Vault) Acquire(id string) (*TranscriptLease, error) {
 	lease, err := OpenTranscript(filepath.Join(v.path, "slots"), id)
 	if err == nil {
 		lease.provision = &v.limits
+		if fresh {
+			lease.task = id
+		}
 	}
-	return lease, err
+	return lease, created, err
+}
+
+// Task identities have a reserved namespace, including incomplete reservations.
+func validTaskID(id string) bool {
+	return len(id) == 64 && strings.HasPrefix(id, "task-") && strings.IndexFunc(id[5:], func(c rune) bool { return !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') }) < 0
 }
 
 func (v *Vault) Close() error {

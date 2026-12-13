@@ -7,6 +7,28 @@ orchestration, provider switching, Playwright over MCP.
 Commands live in `Taskfile.yml`; run `task` to list them. `devbox install && task` is enough to
 get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
+## GIT2-A native task workspaces — 2026-12-13
+
+`carrier/product/tasks_linux_amd64.go` adds a host-only owner for fresh task attempts;
+`resource.Pool` supplies aggregate native quotas and `sessiond` binds fresh leases to
+their exact task mode. Each writer has a private bounded projection without Git
+metadata. Admission and failed cleanup remain charged; release/archive deletion
+are explicit and revision-bound. See `docs/task-workspaces.md` for the contract.
+GIT2-B still needs authenticated host transport, endpoint-scoped provider authority,
+durable Ultracode task/claim mapping and CLI/GUI activation. No replay or R1.
+
+Qualified: 102 top-level Go passes (one direct namespace helper skip exercised by
+its parent), typecheck, 10 existing-runtime CLI/GUI regressions, and 113 selected
+mutation cases detected (98 retained plus 15 corrected/remaining). All 6,695 mutation
+entries have one matching source occurrence. Native tests use synthetic writers;
+CLI/GUI regressions use scripted providers. Sol reviewed sources and execution
+proofs without a high/critical finding. The two superseded failing receipts remain.
+One disposable copy peaked at 2,207,858,688 allocated bytes; its owner completed
+explicit finish and descriptor cleanup. Compact evidence: `git2a1-evidence` under
+`~/.codex/sepia-recovery/`. Main/install unchanged, feature worktree retained,
+Claude notified after release. No global gate, live-provider call, package/install,
+push, host copy-back or automatic replay in this native-only lot.
+
 ## Layout
 
 | Path | Role |

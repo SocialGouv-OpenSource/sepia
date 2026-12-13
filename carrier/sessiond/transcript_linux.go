@@ -35,6 +35,7 @@ type TranscriptLease struct {
 	control   *os.Root
 	running   bool
 	provision *ProvisionLimits
+	task      string
 	workspace *WorkspaceRun
 }
 
@@ -135,42 +136,48 @@ func private(info os.FileInfo, dir bool) bool {
 }
 
 func directory(parent *os.Root, name string) (*os.Root, error) {
+	child, _, err := directoryWithCreation(parent, name)
+	return child, err
+}
+
+func directoryWithCreation(parent *os.Root, name string) (*os.Root, bool, error) {
 	err := parent.Mkdir(name, 0700)
+	created := err == nil
 	if err == nil {
 		// Only entries this call created may be normalized. O_PATH works even if
 		// umask removed every owner bit; chmod addresses that held inode, not a path.
 		held, e := parent.OpenFile(name, pathOnly|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
 		if e != nil {
-			return nil, unsafe(e)
+			return nil, created, unsafe(e)
 		}
 		e = os.Chmod(fmt.Sprintf("/proc/self/fd/%d", held.Fd()), 0700)
 		held.Close()
 		if e != nil {
-			return nil, unsafe(e)
+			return nil, created, unsafe(e)
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, unsafe(err)
+		return nil, created, unsafe(err)
 	}
 	before, err := parent.Lstat(name)
 	if err != nil || !private(before, true) {
-		return nil, unsafe(err)
+		return nil, created, unsafe(err)
 	}
 	child, err := parent.OpenRoot(name)
 	if err != nil {
-		return nil, unsafe(err)
+		return nil, created, unsafe(err)
 	}
 	after, err := child.Stat(".")
 	if err != nil || !private(after, true) || !os.SameFile(before, after) {
 		child.Close()
-		return nil, unsafe(err)
+		return nil, created, unsafe(err)
 	}
 	// Sync even an existing entry: another cooperative opener may have created it.
 	if err := syncDirectory(parent); err != nil {
 		child.Close()
-		return nil, unsafe(err)
+		return nil, created, unsafe(err)
 	}
-	return child, nil
+	return child, created, nil
 }
 func syncDirectory(root *os.Root) error {
 	f, err := root.Open(".")

@@ -12,6 +12,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -56,12 +57,32 @@ func (l *TranscriptLease) OpenStorage() (*transcriptstore.Store, error) {
 // selection. Later runs resume its private snapshot, preserving edits/deletions;
 // they never silently re-import the original project. No copy-back is performed.
 func (l *TranscriptLease) PrepareWorkspace(source *os.File, selection []string) (*WorkspaceRun, error) {
+	return l.prepareWorkspace(source, selection, "")
+}
+
+// PrepareTaskWorkspace binds a task attempt to a separate workspace mode.
+// Ordinary sessions cannot reopen this binding. The key is host generated.
+func (l *TranscriptLease) PrepareTaskWorkspace(source *os.File, selection []string, key string) (*WorkspaceRun, error) {
+	if !validTaskID(key) {
+		return nil, ErrUnsafe
+	}
+	for _, name := range selection {
+		for _, component := range strings.Split(name, "/") {
+			if component == ".git" {
+				return nil, ErrUnsafe
+			}
+		}
+	}
+	return l.prepareWorkspace(source, selection, key)
+}
+
+func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, task string) (*WorkspaceRun, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.data == nil {
 		return nil, ErrClosed
 	}
-	if l.running || l.workspace != nil || l.provision == nil || source == nil {
+	if l.running || l.workspace != nil || l.provision == nil || source == nil || task != l.task {
 		return nil, ErrUnsafe
 	}
 	info, err := source.Stat()
@@ -75,7 +96,8 @@ func (l *TranscriptLease) PrepareWorkspace(source *os.File, selection []string) 
 		Device, Inode uint64
 		Files         []string
 		Limits        sandbox.Limits
-	}{uint64(stat.Dev), stat.Ino, names, l.provision.Workspace})
+		Task          string `json:"Task,omitempty"`
+	}{uint64(stat.Dev), stat.Ino, names, l.provision.Workspace, task})
 	if err != nil || len(binding) > 8192 {
 		return nil, ErrUnsafe
 	}

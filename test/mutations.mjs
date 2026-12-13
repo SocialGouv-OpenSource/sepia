@@ -1,3 +1,4 @@
+import { mutations as taskWorkspaceMutations } from "./mutations-task-workspaces.mjs";
 import { mutations as workspaceMutations } from "./mutations-ultracode-workspaces.mjs";
 import { mutations as providerFaultMutations } from "./mutations-provider-faults.mjs";
 import { mutations as navigationMutations } from "./mutations-ultracode-navigation.mjs";
@@ -113,6 +114,7 @@ export const mutations = [
 	...mountedRuntimeMutations,
 	...capsuleMutations,
 	...runtimeClosureMutations,
+ ...taskWorkspaceMutations,
 	...sessionBindingMutations,
 	...productSandboxMutations,
 	...sessionLifecycleMutations,
