@@ -4369,3 +4369,36 @@ no material discrepancy in the final receipts and proof links. The owner is stop
 its disposable copy and admission lock were descriptor-cleaned, and release was signalled
 directly to Claude. Compact evidence remains; see `docs/integration-git1.md` for limits.
 No main/install advance, push, automatic replay, R1 or GIT2 activation occurred.
+
+## Coordinated provider/LSP follow-up — 13 December 2026
+
+Signed `e8f4212` integrates Claude's F4/F5/F7 corrections with the subsequent reviewed fixes:
+bind verdicts to a unique completed saved session and its canonical project, use recorded
+API provenance for refusal classification, and validate each synthetic provider envelope.
+A canonical Codex raw error phrase can still label failed as blocked, never held; no live
+provider call is claimed. Claude's bounded review stopped at its announced deadline, and
+its unfinished strict-broker experiment remains an open qualification question.
+
+Signed `99c01ed` bounds distinct LSP probes and persisted restore work. Signed `8467991`
+keeps existing CSS/JSON assets outside source admission while preserving source fallbacks,
+relative budgets and live permissions. Oversized roots still refuse the complete catalogue;
+latency contracts and internal filesystem-error normalization remain deferred.
+
+Focused provider mutations kill 106 named entries for 105 distinct injections; LSP affected
+mutations cover 77 distinct entries across 75+2 and 41 across 40+1 retained stages. Earlier
+failed witnesses remain recorded. The fresh immutable runtime passes native LSP and strict
+public CLI/GUI acceptance, including CLI semantic-catalogue persistence, plus all 33
+provider-fault E2E cases without skips.
+
+The final standalone gate passes uninterrupted: types/Go, 3,557 unit passes and one Devbox
+skip, 48 sampled guarantees, 14 full families and 419 E2E passes with nine known exclusions.
+Its 218 reported timeout entries include 12 known unjudged cases, which remain unjudged.
+All 39 terminal/Ultracode groups have their exact expected title unions. Six artifacts and
+28,958 LSP entries/modes match before/after; source bytes and modes remain unchanged.
+Sol independently checked the receipts, logs, binding and resource evidence without probes.
+
+The owner has stopped successfully; its candidate was cleaned through held descriptors
+and its admission lock removed. Release was signalled directly to Claude. Compact evidence remains. See
+`docs/integration-git1.md` for limits, the initial export-path correction and cleanup proofs.
+The integration branch remains unmerged; main and installation did not advance. No push,
+automatic replay, R1 or GIT2 activation occurred.

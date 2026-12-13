@@ -1,6 +1,7 @@
 # GIT1 integration qualification
 
-Status: qualification complete across retained stages, 12 December 2026; original disk-guard stop retained.
+Status: coordinated provider/LSP follow-up qualified in one uninterrupted standalone gate, 13 December 2026.
+Earlier staged qualification and its original disk-guard stop are retained below as history.
 Main and the installed product have not moved.
 This branch combines GIT1 with Claude's reviewed provider and LSP fixes. GIT2 remains
 outside this wave; automatic replay and R1 remain disabled.
@@ -247,7 +248,7 @@ control output stayed within the 16 MiB ceiling. See `cleanup-confirmed.json` an
 matching control directory's `owner-cleanup.json`; the removed candidate paths are
 historical provenance, not live files.
 
-## Current cleanup and continuation
+## Qual2 cleanup and continuation — 12 December 2026
 
 The qual2 owner is inactive with a successful exit. Its explicit finish produced the
 separate descriptor-cleanup receipt; `run-pSy1HS` and the admission lock are absent.
@@ -268,3 +269,170 @@ provider/GLM work remains Claude's separate next lot, not part of this qualifica
 No live-provider test or credential access is part of these synthetic controls. Main and
 the installation remain unchanged; no push, automatic replay or R1 activation is allowed.
 GIT2 stays deferred until this integration work is finished.
+
+## Coordinated provider and LSP follow-up — 13 December 2026
+
+The provider corrections are integrated as signed `e8f4212`, combining Claude's signed
+`f64d769`, `40df8f1`, `ebfb5ff` and `977a78b` without changing their ten final files.
+F5 binds each scenario to its explicit session id and canonical project, requires a
+unique valid saved journal and rejects unfinished final answers before judging checks.
+F4 carries the saved API provenance and reads only refusal forms supported by that
+pinned producer. F7 checks the minimum envelope for each synthetic API, including an
+explicit Responses message, and holds output-ceiling field priority.
+
+Sol's review shaped two additional provider corrections after the first composition:
+Codex raw error bodies cannot inherit arbitrary numeric status readings; explicit
+Responses message items need role and content. The subsequent bounded review corrected
+Completions prefix dispatch and inherited-property API lookup. A remaining ambiguity is
+explicit: a Codex raw 400 body containing exactly a canonical usage/auth phrase can be
+classified blocked rather than failed. This never establishes a held result. Structured
+provider error provenance is still needed to eliminate that heuristic; undocumented or
+ambiguous forms otherwise stay conservatively failed. No live provider call was made.
+
+The preceding signed LSP correction `99c01ed` fixes distinct-probe accounting, restores
+independent relative/alias budgets, handles ordinary Go files as missing candidates,
+and bounds persisted catalogue restore work with cancellation and policy revalidation.
+The confined regression control reproduced eight failures and one existing positive;
+77 distinct affected mutations were covered across 75 + 2 retained stages. The two resumed
+witnesses changed without another product change.
+
+Claude's bounded3 review then identified an older LSP defect: a relative import of an
+existing non-source asset could refuse a projection and the whole catalogue. Signed
+`8467991` filters such candidates before admission while preserving relative probe
+charging, source fallbacks, current permissions and invalidation. The source regressions
+failed first; the old immutable runtime also failed the changed strict catalogue case.
+CSS/JSON assets are now included in both native persistence and strict public-launch
+acceptance. Oversized roots still refuse the complete catalogue deliberately; bounded,
+explicitly partial catalogue behaviour remains future work, not an implicit omission.
+
+Focused qualification used one disposable source/build/test candidate under the shared
+heavy lock. Types and 243 tests passed in the focused provider control, including the
+shared `named-code` and `pi-under-test` files, with one development-environment skip;
+140 LSP tests passed in the first source-only control with 12 native-fixture skips, and
+27 additional LSP/catalogue tests passed with one absent Pyright-archive fixture skip.
+The alias witness file subsequently passed 11 cases. Each of the 6658 mutation catalogue
+entries matches exactly one source occurrence; entries can share an anchor.
+Provider 106 named mutation entries were killed for 105 distinct injections; two entries cover the
+same cut-tool-call injection. SourceIndex 41 distinct injections are covered across 40 + 1:
+the first survivor and a later invalid 316-import witness are retained. The invalid
+witness failed before any mutation; its 158-import/two-target replacement preserves the
+existing 256-import limit. No product code changed between those mutation stages.
+
+The superseded runtime was verified, retired by descriptors and replaced in the same
+candidate. The replacement build passed in 330.551 s; redundant intermediates were removed
+before acceptance. The final 831-file source manifest is
+`95e3ce164d3cd85c0881dd0843067f67fcef50d132641ca698f8e39e89c7932f`, with modes
+`e8fcf78816d3228ba4690349456994ab7aa1e797f01903d07888a02235133e7d`.
+Fresh native acceptance passed 14 LSP cases, two Go TypeScript fixtures, one strict-alias
+case and four public CLI/GUI cases. The full provider E2E file passed 33 cases without
+skips, and the standalone launcher mutation was killed. Six rebuilt artifacts and
+28,958 extracted LSP entries were checked before/after each control. The Go TypeScript
+fixtures use a separately shared read-only server fixture. Sol independently checked
+these receipts, compressed logs and hashes; no material discrepancy remained.
+
+Claude explicitly confirmed the bounded3 unit inactive at 10:00:32, with no remaining
+probe, queue, qualification copy or heavy lock. The review was stopped at its announced
+deadline before its final report; the incrementally written `findings.txt` is retained.
+No claim is made that the reviewer completed every planned attack. The F1 asset defect
+was reproduced by Claude and corrected before the gate. The low F2/F3/F3b observations
+come from the reviewer's evidence and were not separately replayed by Claude or Sol.
+Sol checked their source-level disposition without new probes:
+
+- F2: the I/O/distinct-probe counter does not account for all synchronous cache-hit CPU.
+  Projection input sizes still bound these visits. The reported roughly 166 ms is one
+  reviewer measurement, not a latency contract. A proposed `1 << 20` visit counter exceeds
+  the current structural bound; a meaningful scheduling/latency contract needs its own
+  qualification rather than a redundant guard.
+- F3/F3b: some filesystem errors retain raw details internally. The host channel uses
+  fixed error codes, the tool gives a generic refusal and failed validation publishes no
+  partial generation. Normalizing internal diagnostics is deferred; treating `EACCES` as
+  absence or silently omitting roots would change the contract.
+- Provider: no further finding was written, but the strict-broker refusal-classification
+  experiment was unfinished when stopped, with its test path reporting an exited agent.
+  This is an open qualification question, not a reproduced defect or a cleanliness result.
+  The documented live-session harness currently follows `bin/pi`.
+
+The final standalone gate passed in one uninterrupted control, in 16,099.928 s:
+types, carrier and desktop Go tests, **3,557 unit passes and one historical Devbox skip**,
+**48/48 sampled guarantees**, all **14 full families**, and **419 E2E passes with nine
+known standalone exclusions**. No assertion failed or was cancelled. All 31 E2E files
+are covered by 68 reporter blocks, including 39 separate terminal/Ultracode groups. Their
+exact nonempty title unions and wrapper completion were verified. These are counts of
+this global control; they must not be added to the earlier focused runs as unique coverage.
+
+The operational Taskfile keeps all phases and assertions, runs files serially, and splits
+the terminal and Ultracode files into their existing top-level groups to retire temporary
+stores between groups. The canonical Taskfile is unchanged. The final six rebuilt artifacts,
+28,958 extracted LSP entries and modes, overlay and group driver/plan were verified before
+and after the gate. The source and mode manifests stayed unchanged. The outer standalone
+decoy journal was descriptor-checked empty after the process scope settled.
+
+Every full family reported zero violations among the observations it judged:
+
+| Family | Generated lines | Runner `passed` count | Reported timeouts | Unjudged |
+|---|---:|---:|---:|---:|
+| options | 421,744 | 182,391 | 150 | 0 |
+| pairs | 81,118 | 77,975 | 30 | 0 |
+| spellings | 4,000 | 533 | 0 | 0 |
+| globs | 6,480 | 2,211 | 0 | 0 |
+| operators | 16,224 | 2,992 | 0 | 0 |
+| pieces | 20,000 | 2,366 | 0 | 0 |
+| files | 9,344 | 1,588 | 0 | 0 |
+| copies | 22,848 | 13,914 | 0 | 0 |
+| denied | 239,670 | 50,240 | 1 | 0 |
+| git | 178,337 | 143,357 | 25 | 0 |
+| discovery | 2,432 | 430 | 0 | 0 |
+| started | 15,701 | 10,213 | 12 | 12 |
+| keys | 20,956 | 17,839 | 0 | 0 |
+| tools | 7,050 | 5,757 | 0 | 0 |
+
+There are 218 reported timeout entries, including the 12 known unjudged `started` cases.
+The runner's `passed` field is not uniformly a shell-execution count: `discovery` measures
+engine/Git agreement, and `tools` counts tool calls. A timeout can leave a trace that the
+runner judges; these counters do not establish normal termination or enumerate every
+expiration/retry. The twelve unjudged observations remain unjudged under the unchanged
+threshold. Parameterized configuration keys are instantiated under the synthetic `sample`
+name; arbitrary names are not implied. The nine E2E skips remain the known standalone
+exclusions, not additional successful scenarios.
+
+The global gate retained its synthetic HOME/data, isolated network/PID namespace, read-only
+host checkout mount and one owned writable test/build candidate and scratch. The candidate's
+source bytes and modes were checked unchanged. The two-CPU quota, 4 GiB memory limit,
+no swap, 512-task ceiling and nice 19 were unchanged. The gate's sampled disk peak was 8,187,768,832 bytes
+(7.63 GiB), with at least 91,374,813,184 bytes free in its samples.
+The monitored 12 GiB storage ceiling and 20 GiB free-space floor were unchanged; this is
+not a hard filesystem quota or a claim about an unsampled transient peak. Memory-cap
+pressure was recorded; sampled OOM and OOM-kill counters remained zero. The measured
+memory peak was 4,294,983,680 bytes.
+
+The source commit is signed `e8f4212`, with the preceding signed LSP fixes `8467991` and
+`99c01ed`. `source-commit-binding.json` binds all 831 source blobs and Git executable bits;
+full filesystem modes are bound separately. The global receipt and
+`global-qualification.json` link the final runtime build, source manifests, exact gate
+recipe, log hash, counters and stopped scope. No live provider call was made.
+
+Sol independently recalculated the global evidence links and counts, then checked the
+resource samples and the empty decoy through descriptors. No material discrepancy remained.
+The first export stopped before requesting cleanup: it read the preparation template of
+the group driver, whose bytes differ by one trailing newline from the qualified file.
+The exporter now reads the exact driver and plan used by the gate, retaining the original
+expected hashes. Sol reviewed that correction; the gate was not rerun or reinterpreted.
+The failed export record and both script versions remain retained.
+
+After compact export and an explicit finish request, the owner completed descriptor-based
+cleanup. Its unit is inactive/dead with a successful exit. The candidate `run-oKNiWA` and
+the admission lock are absent; `cleanup-safe.json`, `owner-cleanup.json` and
+`cleanup-confirmed.json` link those observations separately from the tests. The last
+recorded owned allocation was 4,243,849,216 bytes (about
+3.95 GiB); that candidate is gone. Shared inputs and Claude's worktrees were preserved.
+About 7.46 MiB of compact evidence remains, below 64 MiB. The largest raw control
+output was 718,915 bytes, below 16 MiB. Receipts, compressed logs,
+manifest hashes and the exact gate scripts are retained under
+`/home/jo/.codex/sepia-recovery/integration-provider-global4-evidence`.
+
+Release was signalled directly to Claude in the adopted mailbox and `COORDINATION.md`
+at 14:38 on 13 December. The heavy lock was not probed after release. This is the end
+of this owner's reservation, not an assertion that no peer can subsequently use the slot.
+The integration checkout remains on `codex/integration-git1`, unmerged. Main and the
+installed product remain unchanged; no push, automatic replay or R1 activation occurred.
+GIT2 remains deferred. The report-only commit follows the tested source commit.
