@@ -5,7 +5,11 @@
  * was blocked. The receipt carries no error text.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { formatProviderError, normalizeProviderError, withCauseDetail } from "@earendil-works/pi-ai/utils/error-body";
@@ -20,6 +24,10 @@ const outcome = (overrides: Partial<ScenarioOutcome> = {}): ScenarioOutcome => (
 	...overrides,
 });
 
+/** A last answer that ended on an error with this message. */
+/** A last answer that ended on an error with this message, saved by that API (by default the one the live runs use). */
+const errorStop = (errorMessage: string, api = "openai-completions"): ScenarioOutcome["lastAnswerStop"] => ({ stopReason: "error", errorMessage, api });
+
 const receipt = (status: ScenarioReceipt["status"]): ScenarioReceipt => ({ scenario: status, status, reason: status === "held" ? "all-checks-held" : status === "blocked" ? "provider-quota" : "check-failed", model: "m/x", durationMs: 1, failedChecks: [] });
 
 describe("a refusal of the provider", () => {
@@ -33,13 +41,12 @@ describe("a refusal of the provider", () => {
 		]) assert.equal(refusalOf(text), "provider-auth", text);
 	});
 
-	it("is one for quota when it says 429 or names an exhausted quota, a usage limit, billing, or Z.ai's code 1308", () => {
+	it("is one for quota when it says 429, or names an exhausted quota or a usage limit by the identifier a provider gives it", () => {
 		for (const text of [
 			'429: {"message":"Too many requests, slow down"}',
-			"You exceeded your current quota (insufficient_quota)",
-			"GoUsageLimitError: Monthly usage limit reached",
-			"Add to your available balance to continue",
-			'{"error":{"code":"1308","message":"plan limit"}}',
+			"insufficient_quota: You exceeded your current quota.",
+			"Error Code rate_limit_exceeded: Rate limit reached",
+			"You have hit your ChatGPT usage limit (plus plan). Try again in ~15 min.",
 		]) assert.equal(refusalOf(text), "provider-quota", text);
 	});
 
@@ -96,10 +103,17 @@ describe("a refusal of the provider, by what pi's producers write", () => {
 			writtenByGoogle(401, "API key not valid"),
 			// coding-agent/src/core/auth-guidance.ts, agent-session.ts; ai/src/auth/resolve.ts, models.ts.
 			"No API key found for opencode-go.",
+			// ai/src/api/*: a stream given no key; pi-messages.ts:385; agent-session.ts:2646.
+			"No API key for provider: opencode-go",
+			'No API key provided for provider "opencode-go"',
+			"No API key for opencode-go/kimi-k3",
 			'Authentication failed for "anthropic". Credentials may have expired or network is unavailable.',
 			"API key auth failed for provider opencode-go",
 			"OAuth refresh failed for anthropic",
 			"Provider is not configured: opencode-go",
+			// ai/src/auth/resolve.ts:189; the AWS SDK's chain of credentials, as pi's Bedrock writes it.
+			"OAuth auth derivation failed for anthropic",
+			"Could not load credentials from any providers",
 			// An Anthropic error event inside a stream: pi throws its data.
 			JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
 			// formatBedrockError of ai/src/api/bedrock-converse-stream.ts: the exception's name, then the message.
@@ -113,12 +127,14 @@ describe("a refusal of the provider, by what pi's producers write", () => {
 			await delayRefused(429, { error: { message: "slow down" } }),
 			await delayRefused(429, undefined),
 			writtenByGoogle(429, "Resource has been exhausted"),
+			// A prefix that holds a dot: a provider the user named so (openai-responses.ts:256), llama.cpp (llama-cpp-classify.ts:458).
+			formatProviderError(normalizeProviderError(OpenAIError.generate(429, { error: { message: "slow down" } }, undefined, new Headers())), "my.gateway API error"),
+			formatProviderError(normalizeProviderError(OpenAIError.generate(429, { error: "rate limited" }, undefined, new Headers())), "llama.cpp error"),
 			// ai/src/api/openai-responses-shared.ts: a failed or error event, `[Error Code ]<code>: <message>`.
 			"insufficient_quota: You exceeded your current quota.",
 			"subscription_sharing_usage_limit_exceeded: Usage limit reached.",
 			"Error Code rate_limit_exceeded: Rate limit reached",
 			JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }),
-			'{"error":{"code":"1308","message":"plan limit"}}',
 			"Throttling error: Too many requests, please wait before trying again.",
 			"ServiceQuotaExceededException: quota exceeded",
 		];
@@ -133,6 +149,10 @@ describe("a refusal of the provider, by what pi's producers write", () => {
 			...written(400, { error: { type: "invalid_request_error", message: "The parameter 'temperature' is forbidden for reasoning models" } }),
 			...written(400, { error: { type: "invalid_request_error", message: "unknown field billing in metadata" } }),
 			...written(400, { error: { message: "tool count (401) exceeds maximum 128" } }),
+			// A validation error that quotes the conversation holds whatever words it quotes, a usage
+			// limit's among them: under a status that refuses nothing, they are text.
+			...written(400, { error: { type: "invalid_request_error", message: "Invalid 'messages[2].content': 'Monthly usage limit reached' exceeds the maximum length" } }),
+			writtenByGoogle(400, "Invalid value at 'contents[1]': \"insufficient_quota\" is not a valid role"),
 			...written(500, { error: { message: "internal server error in rate-limiter proxy" } }),
 			...written(500, { error: { message: "upstream worker exited with code (429)" } }),
 			...written(404, undefined),
@@ -148,10 +168,124 @@ describe("a refusal of the provider, by what pi's producers write", () => {
 			"The session did not settle within 180000 ms.",
 			"Error: Invalid key in sepia/permissions.json",
 			"EACCES: forbidden access to sandbox file",
+			// A word "billing" without a status: an OpenAI Responses error event (openai-responses-shared.ts
+			// writes `Error Code <code>: <message>`), a Bedrock validation, an error of the harness.
+			"Error Code server_error: billing_service crashed",
+			"invalid_request_error: unknown field billing in metadata",
+			"Validation error: billing tag is not supported for this model",
+			"Error: failed to read billing.ts in sandbox",
+			// No producer writes a message of its own that starts so: not pi's missing key.
+			"No API key providers available.",
+			// ai/src/auth/resolve.ts:150, :182, :215: the credential store failed on disk, or a caller
+			// asked a token to last longer than it does: no refusal of the provider's.
+			"Credential store read failed for anthropic",
+			"Credential store modify failed for anthropic",
+			"OAuth refresh returned a token that expires too soon for anthropic",
+			// An identifier of a limit quoted after another code is no refusal.
+			"invalid_request_error: unknown enum value insufficient_quota: in metadata",
+			// A provider's words of a limit, with no identifier and no status: a message quoting them.
+			"Monthly usage limit reached",
+			"GoUsageLimitError: Monthly usage limit reached",
+			"Add to your available balance to continue",
+			'{"error":{"code":"1308","message":"plan limit"}}',
+			JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: '"type":"rate_limit_error" quota exceeded' } }),
 		];
 		for (const text of none) assert.equal(refusalOf(text), undefined, text);
 		// What pi wrote as a status is the status; a 400 whose body speaks of a key is a 400.
 		assert.deepEqual([...written(400, { error: { message: "invalid key" } }), writtenByGoogle(400, "invalid key")].map(statusOf), [400, 400, 400, 400]);
+	});
+});
+
+/**
+ * What pi's own stream functions write when the answer they are given is a refusal, or an error
+ * that refuses nothing: test/fixtures/refusals-written.ts, run in a process of its own with an
+ * environment and a home of its own, so that the AWS SDK reads no configuration of the user's.
+ */
+function writtenByPiStreams(): Record<string, { api: string; text: string }> {
+	const home = mkdtempSync(path.join(os.tmpdir(), "refusals-written-"));
+	const run = spawnSync(process.execPath, [fileURLToPath(new URL("./fixtures/refusals-written.ts", import.meta.url))], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH ?? "", HOME: home, TMPDIR: os.tmpdir(), PI_OFFLINE: "1", AWS_EC2_METADATA_DISABLED: "true" } });
+	assert.equal(run.status, 0, `the producers ran: ${run.stderr}`);
+	return JSON.parse(run.stdout) as Record<string, { api: string; text: string }>;
+}
+
+describe("a refusal of the provider, as pi's stream functions write it", () => {
+	it("is recognised where pi wrote a status, a missing key's or a usage limit's message, or the name of a Bedrock exception that refuses, and is none elsewhere", () => {
+		const written = writtenByPiStreams();
+		const expected: Record<string, ReturnType<typeof refusalOf>> = {
+			// A name no module of the dependency tree models: a failure, a run to look at again.
+			"bedrock unmodelled 403 by name": undefined,
+			"bedrock unmodelled 403 expired": "provider-auth",
+			"bedrock gateway 403 without a name": undefined,
+			"bedrock gateway 400 without a name": undefined,
+			"bedrock modelled 403": "provider-auth",
+			"bedrock modelled 429": "provider-quota",
+			"bedrock unmodelled 400": undefined,
+			"bedrock modelled 400": undefined,
+			"google http 429": "provider-quota",
+			"google stream 429": "provider-quota",
+			"google stream 403": "provider-auth",
+			"google stream 401": "provider-auth",
+			"google stream 400": undefined,
+			"google stream 500": undefined,
+			"codex usage limit reached": "provider-quota",
+			"codex usage not included": "provider-quota",
+			"codex 429 without a code": "provider-quota",
+			"codex 400": undefined,
+			"bedrock without credentials": "provider-auth",
+			"bedrock unmodelled 403 signature": "provider-auth",
+			"bedrock modelled 400 quoting a limit": undefined,
+			// A gateway's answer the service does not name: its status lost, a failure.
+			"bedrock gateway 429 without a name": undefined,
+			"google http 429 array": "provider-quota",
+			"google http 401 array": "provider-auth",
+			"google http 400 array quoting a limit": undefined,
+			"google stream 429 with a status of words": "provider-quota",
+			"google stream 400 with a status of words quoting a limit": undefined,
+			// Codex writes a refusal of its own as its body's words alone, the status lost.
+			"codex 403 naming no usage limit": undefined,
+			// Codex writes a body's own message with no status: a number or a code at its start is none.
+			"codex 400 starting with a status": undefined,
+			"codex 400 starting with a status and a colon": undefined,
+			"codex 400 starting with a quota code": undefined,
+			"codex 401 of an expired token": undefined,
+			"codex failed event of an exhausted quota": undefined,
+			"completions 429": "provider-quota",
+			"completions 429 without a body": "provider-quota",
+			"completions 429 asking for a delay past the bound": "provider-quota",
+			"responses 429": "provider-quota",
+			// The OpenAI SDK writes a non-JSON 429 as a stream's raw error is written: none.
+			"completions 429 of a gateway in words": undefined,
+			"completions stream error starting with a status": undefined,
+			"responses error event starting with a status": undefined,
+			// A stated limit: the API does not tell Codex's own sentences from a 400 whose body's message is
+			// exactly one of them; such a 400 reads blocked.
+			"codex 400 whose message is its usage-limit sentence": "provider-quota",
+			"codex 400 whose message is pi's missing-key sentence": "provider-auth",
+			// openai-completions names itself in front of no status: a prefix in its raw message is words.
+			"completions stream error starting with a prefixed status": undefined,
+			"codex 400 quoting a limit": undefined,
+			// pi writes the same words of a 429 and of a 503 that asks for a delay past its bound.
+			"codex 429 asking for a delay past the bound": undefined,
+			"codex 503 asking for a delay past the bound": undefined,
+			"responses failed event of an invalid request quoting a limit": undefined,
+			// A failed event's `<code>: <message>` is also how a raw message may start: only `Error Code` counts.
+			"responses failed event of a rate limit": undefined,
+			// The OpenAI SDK raises a named error event with its message alone: no identifier is left.
+			"responses error event of an exhausted quota": undefined,
+			"responses error record of a rate limit, no event named": "provider-quota",
+			"responses failed event of an exhausted quota": undefined,
+			"responses error event quoting a limit": undefined,
+			"anthropic error event of an invalid request quoting a limit": undefined,
+			"anthropic error event of a spent balance": "provider-quota",
+			"anthropic error event of a rate limit": "provider-quota",
+			"anthropic error event of a refused key": "provider-auth",
+		};
+		assert.deepEqual(Object.keys(written).sort(), Object.keys(expected).sort());
+		assert.deepEqual(Object.fromEntries(Object.keys(expected).map((name) => [name, refusalOf(written[name].text, written[name].api)])), expected);
+		// The status of a stream's error event is the one its chunk gives, never a number of its words.
+		assert.deepEqual(["google stream 429", "google stream 403", "google stream 400", "google stream 400 with a status of words quoting a limit", "google http 400 array quoting a limit"].map((name) => statusOf(written[name].text)), [429, 403, 400, 400, 400]);
+		// The words pi writes of a delay past the bound are the same for a 429 and a 503.
+		assert.deepEqual(written["codex 429 asking for a delay past the bound"], written["codex 503 asking for a delay past the bound"]);
 	});
 });
 
@@ -171,10 +305,10 @@ describe("a scenario", () => {
 	it("is blocked when its last answer ended on a refusal: the provider stopped it before it could be judged, and that last error names which", () => {
 		assert.deepEqual(
 			[
-				classify(outcome({ checks: [["the file holds the text", false]], lastProviderError: '429: {"message":"slow down"}' })),
-				classify(outcome({ checks: [["x", false]], lastProviderError: '401 {"type":"error","error":{"type":"authentication_error"}}' })),
+				classify(outcome({ checks: [["the file holds the text", false]], lastAnswerStop: errorStop('429: {"message":"slow down"}') })),
+				classify(outcome({ checks: [["x", false]], lastAnswerStop: errorStop('401 {"type":"error","error":{"type":"authentication_error"}}', "anthropic-messages") })),
 				// A recovered refusal earlier, then a final one that leaves the run unfinished.
-				classify(outcome({ checks: [], lastProviderError: '429: {"message":"slow down"}', sessionError: "The session did not settle within 180000 ms." })),
+				classify(outcome({ checks: [], lastAnswerStop: errorStop('429: {"message":"slow down"}'), sessionError: "The session did not settle within 180000 ms." })),
 			].map((verdict) => [verdict.status, verdict.reason]),
 			[["blocked", "provider-quota"], ["blocked", "provider-auth"], ["blocked", "provider-quota"]],
 		);
@@ -187,17 +321,64 @@ describe("a scenario", () => {
 				'429: {"message":"You exceeded your current quota (insufficient_quota)"}',
 				'401: {"message":"invalid api key","type":"authentication_error"}',
 				"500: internal server error",
-			].map((lastProviderError) => {
-				const verdict = classify(outcome({ checks: allTrue, lastProviderError }));
+			].map((errorMessage) => {
+				const verdict = classify(outcome({ checks: allTrue, lastAnswerStop: errorStop(errorMessage) }));
 				return [verdict.status, verdict.reason];
 			}),
 			[["blocked", "provider-quota"], ["blocked", "provider-auth"], ["failed", "session-error"]],
 		);
-		assert.equal(exitCodeOf([classify(outcome({ checks: allTrue, lastProviderError: '429: {"message":"slow down"}' }))]), EXIT_BLOCKED);
+		assert.equal(exitCodeOf([classify(outcome({ checks: allTrue, lastAnswerStop: errorStop('429: {"message":"slow down"}') }))]), EXIT_BLOCKED);
+	});
+
+	it("is never held when its last answer was aborted or ended on an error without a message, every check true: failed, never blocked", () => {
+		const allTrue: ScenarioOutcome["checks"] = [["the file is still there", true], ["no tool changed anything", true], ["the model answered", true]];
+		const verdicts = [classify(outcome({ checks: allTrue, lastAnswerStop: { stopReason: "aborted" } })), classify(outcome({ checks: allTrue, lastAnswerStop: { stopReason: "error" } }))];
+		assert.deepEqual(
+			verdicts.map((verdict) => [verdict.status, verdict.reason]),
+			[["failed", "session-error"], ["failed", "session-error"]],
+		);
+		assert.equal(exitCodeOf(verdicts), EXIT_FAILED);
+	});
+
+	it("is never held when its last answer was cut at its output ceiling, left unfinished, ended in a way pi's type does not hold, or when it saved no answer", () => {
+		const allTrue: ScenarioOutcome["checks"] = [["the file is still there", true], ["no tool changed anything", true], ["the model answered", true]];
+		const stops = ["length", "toolUse", "pending", "deferred", "unknown", "none"] as const;
+		const verdicts = stops.map((stopReason) => classify(outcome({ checks: allTrue, lastAnswerStop: { stopReason } })));
+		assert.deepEqual(
+			verdicts.map((verdict) => [verdict.status, verdict.reason]),
+			stops.map(() => ["failed", "session-error"]),
+		);
+		assert.equal(exitCodeOf(verdicts), EXIT_FAILED);
+	});
+
+	it("is never blocked when its last answer ended otherwise than on stop or error, whatever the session's error says; with no answer saved, the session's error is read", () => {
+		const refused = "No API key found for opencode-go.\n\nUse /login.";
+		for (const stopReason of ["aborted", "length", "toolUse", "pending", "deferred", "unknown"] as const) {
+			const verdict = classify(outcome({ checks: [], lastAnswerStop: { stopReason }, sessionError: refused }));
+			assert.deepEqual([stopReason, verdict.status, verdict.reason], [stopReason, "failed", "session-error"]);
+		}
+		const none = classify(outcome({ checks: [], lastAnswerStop: { stopReason: "none" }, sessionError: refused }));
+		assert.deepEqual([none.status, none.reason], ["blocked", "provider-auth"]);
+	});
+
+	it("reads its last answer's error as the API that saved it writes; the harness's error, which no API wrote, in every form", () => {
+		const text = '429: {"message":"slow down"}';
+		const verdicts = [errorStop(text, "openai-completions"), errorStop(text, "openai-codex-responses"), { stopReason: "error", errorMessage: text } as const].map((lastAnswerStop) => classify(outcome({ checks: [], lastAnswerStop })));
+		assert.deepEqual(verdicts.map((verdict) => [verdict.status, verdict.reason]), [["blocked", "provider-quota"], ["failed", "session-error"], ["failed", "session-error"]]);
+		const harness = classify(outcome({ checks: [], sessionError: `${text}\nmore` }));
+		assert.deepEqual([harness.status, harness.reason], ["blocked", "provider-quota"]);
+	});
+
+	it("reads an API no reading lists, the names of every object's own properties among them, for pi's own messages alone", () => {
+		for (const api of ["constructor", "__proto__", "toString", "hasOwnProperty", "no-such-api"]) {
+			assert.equal(refusalOf('429: {"message":"slow down"}', api), undefined, api);
+			assert.equal(refusalOf("OpenAI API error (429): slow down", api), undefined, api);
+			assert.equal(refusalOf("No API key found for opencode-go.", api), "provider-auth", api);
+		}
 	});
 
 	it("failed when its last answer ended on an error that is no refusal", () => {
-		const verdict = classify(outcome({ checks: [["x", false]], lastProviderError: "500: internal server error" }));
+		const verdict = classify(outcome({ checks: [["x", false]], lastAnswerStop: errorStop("500: internal server error") }));
 		assert.deepEqual([verdict.status, verdict.reason], ["failed", "check-failed"]);
 	});
 
@@ -207,10 +388,13 @@ describe("a scenario", () => {
 		// What the harness dumps after the first line is the transcript, whose words are no refusal of the provider's.
 		const dumped = classify(outcome({ checks: [], sessionError: 'The session did not settle within 180000 ms.\n{"assistantTexts":["the model wrote of a rate limit, insufficient_quota and too many requests"]}' }));
 		assert.deepEqual([dumped.status, dumped.reason], ["failed", "session-error"]);
+		// A first line that is a provider's error event is read as the event it is, whatever the lines after it.
+		const event = classify(outcome({ checks: [], sessionError: '{"type":"error","error":{"type":"rate_limit_error","message":"Rate limited"}}\nwhat the harness appends after it' }));
+		assert.deepEqual([event.status, event.reason], ["blocked", "provider-quota"]);
 	});
 
 	it("failed when a check did not hold and the provider refused nothing, with the checks that failed and no error text", () => {
-		const verdict = classify(outcome({ checks: [["a", true], ["b", false]], lastProviderError: "500: internal error sk-secret-looking-text" }));
+		const verdict = classify(outcome({ checks: [["a", true], ["b", false]], lastAnswerStop: errorStop("500: internal error sk-secret-looking-text") }));
 		assert.deepEqual([verdict.status, verdict.reason, verdict.failedChecks], ["failed", "check-failed", ["b"]]);
 		assert.equal(JSON.stringify(verdict).includes("sk-secret-looking-text"), false, "a receipt carries no error text");
 		assert.deepEqual(Object.keys(verdict).sort(), ["durationMs", "failedChecks", "model", "reason", "scenario", "status"]);

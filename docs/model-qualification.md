@@ -56,17 +56,30 @@ Synthetic faults, each in a real pi session in bypass mode, per family:
 
 The fault provider keeps the terms of a real one: a request without the key is refused with 401
 whatever the script says; a request that is no POST of a JSON object holding the family's required
-fields (`model` and `messages`, `model` and `input`, `model`, `messages` and `max_tokens`) with
+fields (`model` and `messages`, `model` and `input`, `model`, `messages` and `max_tokens`; a model
+that is not empty, a conversation that holds something, each of its entries with the envelope its
+SDK types it with (a `role` for openai-completions; a `role` and a `content` for anthropic-messages;
+for openai-responses a message, without a `type` or of type `message`, with a `role` and a
+`content`, or an item of another type the SDK declares,
+a `function_call` with its `arguments`, `call_id` and `name`, a `function_call_output` with its
+`output`), an output ceiling that is a number or null, `max_output_tokens` 16 at least) with
 `stream: true` is refused with 400 `invalid_request_error`; for `openai-completions` and
 `anthropic-messages`, whose models are given `compat.sendSessionAffinityHeaders`, a request that
 names no session (by an affinity header of pi's, or by `x-opencode-session`, the header pi sends to
 OpenCode) is refused with 400 MissingSessionID, as OpenCode's gateway refuses one; an answer to a
 request whose output ceiling is below 2048 tokens, or that gives none, is cut with a length stop,
-as a model that reasons before it answers is. A request to another path is refused with 404 and
+as a model that reasons before it answers is; the ceiling is read from the family's own field
+(`max_tokens` or `max_completion_tokens`, `max_output_tokens`, `max_tokens`), never another
+family's. A request to another path is refused with 404 and
 counted. Its models have a context of 200 000 tokens and an output ceiling of 8192, so pi's own cap
 of the ceiling to what the context leaves (`clampMaxTokensToContext`) never brings it under that
 term.
-`test/fault-provider.test.ts` holds these terms without a pi.
+`test/fault-provider.test.ts` holds these terms without a pi. Each comes from the SDK's type of the
+request or from pi's source; the fault provider does not refuse what no source here says a real
+endpoint refuses: both `max_tokens` and `max_completion_tokens`, a model or an input of blanks, a
+ceiling below 1 or not whole (Anthropic takes 0 to warm its cache), a request without the
+`anthropic-version` header the Anthropic SDK always sends. pi sends one ceiling field of the two
+(`ai/src/api/openai-completions.ts:835`) and that header with every Anthropic request.
 
 ## How pi 1.5.2 handles a provider error
 
@@ -99,19 +112,34 @@ retry costs milliseconds; the code paths are the defaults'.
 
 Each scenario of `test/real/sessions.ts` is judged by `test/real/classify.ts`:
 
-- **held**: the session ran its prompts, its last answer did not end on an error, and every check
-  held, whatever the provider refused on the way and pi recovered from.
+- **held**: the session ran its prompts, its last answer ended as an answer pi finished
+  (`stopReason` `stop`), and every check held, whatever the provider refused on the way and pi
+  recovered from.
 - **blocked**: the session stopped short, and what stopped it is a refusal for quota (a 429, an
-  exhausted quota, a usage limit, billing, Z.ai's 1308) or for authentication (a 401, a 403, a key
-  missing or invalid). Stopped short means the harness threw, or the session's last answer ended on
-  an error. Only the last answer's error is read from the session file, then the first line of the
-  harness's error: pi keeps an attempt it retried in the file, and a refusal it recovered from says
-  nothing of why a later check failed.
+  exhausted quota or a usage limit named by the identifier a provider gives it) or for
+  authentication (a 401, a 403, a key missing or invalid). Stopped short means the harness threw,
+  the session saved no answer, or its last answer ended otherwise than on `stop`. Only the last
+  answer's error message (`stopReason` `error`) is read from the session file, then the first line
+  of the harness's error: pi keeps an attempt it retried in the file, and a refusal it recovered
+  from says nothing of why a later check failed. A last answer that ended on `aborted`, `length`
+  (cut at its output ceiling), `toolUse`, `pending`, `deferred` or a value pi's `StopReason` does
+  not hold is never read as a refusal, nor is any text it streamed, whatever the harness's error
+  says; an error without a message stops the session all the same.
 - **failed**: anything else: a check that failed after pi recovered from a refusal, a session that
-  stopped on an error that is no refusal (every check true or not), a scenario that judged nothing.
+  stopped on an error that is no refusal or on any other stop but `stop` (every check true or not),
+  a scenario that judged nothing, a session whose file cannot be read or that saved none.
+
+Each scenario starts pi with a session id of its own (`--session-id`, a UUID), and pi creates its
+session under that id in the folder of the project (`coding-agent/src/main.ts:483-495`). The
+session file is the `.jsonl` file of a folder of `<agent directory>/sessions/` whose first line is
+pi's session header holding that id and that project, and no other: none, or more than one, leaves
+the scenario unjudged; no order of the files is read, so a session written later beside it, or any
+other `.jsonl` file under the agent directory, is none of it. No scenario starts another session in
+its folder (`/new`, a fork, a resume), and a subagent runs with `--no-session`. A line of the file
+that is no JSON object makes it unreadable, since it may be the last answer cut short.
 
 A scenario whose checks only say that nothing happened has a check that the model answered (`plan`:
-the last answer holds text), and a check of what a tool reported reads that tool's own result
+the last answer holds text; whether that answer stopped the session is read from the file), and a check of what a tool reported reads that tool's own result
 (`agent`, `browser`: the agent tool's result names the files or the heading, never the lead's
 words or another tool's result).
 
@@ -164,22 +192,63 @@ with no login.
 - Live qualification covers one gateway (OpenCode Go) of one family. Nothing qualifies a real
   `openai-responses` or `anthropic-messages` endpoint, or a model's judgement as the classifier
   beyond the five runs of one scenario written in `CLAUDE.md`.
-- A refusal is recognised by the status pi writes, and only where pi's producers write one: at the
+- A refusal is recognised by the status pi writes, and only where pi's producers write one (each
+  API in the forms of its own producer, below): at the
   start of the message (`<status> <message>`, `<status>: <body>`), after a prefix
-  (`<provider> API error (<status>):`), behind the notice of a retry delay refused, or as the
-  `error.code` of a body the Google SDK folds into its message. 401 and 403 are refusals for
-  authentication, 429 for quota, and any other status is none whatever its body says: Anthropic's
-  answer to a spent credit balance and Google's to an invalid key, both said to come as a 400, are
-  failures, not blocks. Without a status, by pi's own messages (`No API key found for`,
-  `Authentication failed for`, `API key auth failed for provider`, `OAuth refresh failed for`,
-  `Provider is not configured:`), the type of an error event inside a stream
-  (`authentication_error`, `permission_error`, `rate_limit_error`), the account limits pi itself does
-  not retry (`ai/src/utils/retry.ts`), and the name of a Bedrock exception. A provider that refuses in
-  other words is a failure, not a block: the narrow reading keeps a model's failure from passing for a
-  block. `test/real-sessions-classify.test.ts` holds it on texts the SDKs pi depends on and pi's own
-  formatting make, in both directions. A refusal on the last answer blocks the scenario even where
-  that answer was a step the checks did not need. The classifier of auto mode refused for quota shows as a question and a failed check,
-  not as a block; so does a subagent's provider error.
+  (`<provider> API error (<status>):`, `llama.cpp error (<status>):`), behind the notice of a retry
+  delay refused, or as the `error.code` of a body the Google SDK folds into its message, alone, as
+  the first item of a list, or, for an error inside a stream, behind `got status: <status>. `, the
+  status read up to the first `. {`. 401 and 403 are refusals for authentication, 429 for quota,
+  and any other status is none whatever its body says: Anthropic's answer to a spent credit balance
+  and Google's to an invalid key, both said to come as a 400, are failures, not blocks. Without a
+  status, by pi's own messages (`No API key found for`, `No API key for provider:`, `No API key
+  provided for provider`, `No API key for <provider>/<model>`, `Authentication failed for`, `API key
+  auth failed for provider`, `OAuth refresh failed for`, `OAuth auth derivation failed for`,
+  `Provider is not configured:`, Codex's `You have hit your ChatGPT usage limit`), the AWS SDK's
+  `Could not load credentials from any providers`, the type of an Anthropic error event inside a
+  stream (`authentication_error`, `permission_error`, `rate_limit_error`, `billing_error`), the code
+  at the start of an OpenAI Responses error or failed event (`rate_limit_exceeded`,
+  `insufficient_quota`, and the two `subscription_sharing_…` limits), and the name of a Bedrock
+  exception (`AccessDeniedException`, `ExpiredTokenException`, `InvalidSignatureException`,
+  throttling, a service quota). No word of prose counts, the account limits pi lists in
+  `ai/src/utils/retry.ts` included ("available balance", "Monthly usage limit reached", "quota
+  exceeded"): a validation error or a 400 that refuses nothing may quote them.
+  `test/real-sessions-classify.test.ts` holds it on texts the SDKs pi depends on and pi's own
+  formatting make, in both directions, among them what pi's Bedrock, Google, Codex, OpenAI Responses
+  and Anthropic stream functions write of answers given in place of the network
+  (`test/fixtures/refusals-written.ts`). A refusal on the last answer blocks the scenario even where
+  that answer was a step the checks did not need. The classifier of auto mode refused for quota
+  shows as a question and a failed check, not as a block; so does a subagent's provider error.
+- The last answer's error is read with the `api` pi saves beside it (`ai/src/types.ts:596`), as that
+  API's producer writes, since some of them write a provider's own message raw, with no status: a
+  status at the start counts for `anthropic-messages` and Google in every form above; for
+  `openai-completions` only as `<status>: <JSON object>`, `<status> status code (no body)` or behind
+  the notice of a delay refused, since the OpenAI SDK writes a stream's error event raw ("429 tokens
+  requested exceed the context window" is a 400, not a 429); for `openai-responses`,
+  `azure-openai-responses` and `mistral-conversations` only behind their own prefix
+  (`OpenAI API error (429):`), the code of a Responses event only as `Error Code <code>:`; for
+  `openai-codex-responses` neither a status nor a code, which Codex never writes (its 400 writes the
+  body's message as it is), only its own sentence of a usage limit; for Bedrock its exception's name
+  and the AWS SDK's missing credentials. pi's own messages of a missing or refused credential count
+  for every API; an API this list does not name (one named like a property of every object
+  included) is read for those alone. The first line of the harness's error, which no API wrote, is
+  read in every form. The API does not tell a producer's own sentence from a provider's message that
+  is exactly that sentence: a Codex 400 whose body's message is Codex's sentence of a usage limit, or
+  pi's `No API key for provider:`, reads blocked (held in `test/real-sessions-classify.test.ts` on
+  what the producer writes).
+- Read as failures, not blocks, where pi's text does not say a refusal: a Bedrock answer without an
+  exception's name, written `Unknown: <message>` with its status lost (a gateway's 403 or 429
+  included), and a name the SDK does not model (`UnrecognizedClientException`); a Codex refusal
+  written as its body's words alone (a 401 or a 403 whose body names no usage limit); Codex's
+  `Server requested <n>s retry delay (max: <m>s)`, the same words for a 429 and a 503; an OpenAI
+  Responses `error` event named as such, whose code the OpenAI SDK drops, and a failed event's
+  `<code>: <message>`, the same words a raw message may start with; an OpenAI Completions 429 whose
+  body is no JSON (`429 Too Many Requests`), written as a stream's raw error is; the failures of pi's
+  credential store (`Credential store read failed for`, `… modify failed for`) and a token a caller
+  asked to last longer (`OAuth refresh returned a token that expires too soon`); a status-less
+  message of an account limit in words alone. Whether Google's endpoint sends a list as the body of
+  a refused request under `alt=sse`, which its SDK asks for, is not shown here: the SDK writes one
+  as it gets it.
 - The synthetic provider streams each answer in a few events: pacing, very long streams, HTTP/2,
   WebSocket transports (Codex) and a provider that echoes the key in its error body are not
   exercised. pi would show such a body as written.

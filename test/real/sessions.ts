@@ -27,13 +27,14 @@
  * pi would read each model's key from, never their values, and ends with 0.
  */
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Session } from "../e2e/harness.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
 import { classify, exitCodeOf, planOf, type ScenarioOutcome, type ScenarioReceipt, summaryOf } from "./classify.ts";
-import { afterReading, credentialVariablesOf, lastProviderErrorIn, modelAnswered, sessionLines, sizeOf, toolReported } from "./readers.ts";
+import { afterReading, credentialVariablesOf, lastAnswerStopIn, modelAnswered, sessionLines, sizeOf, toolReported } from "./readers.ts";
 
 const MODEL = process.env.REAL_MODEL ?? "opencode-go/glm-5.3";
 /** Another model the same credentials reach, for the switch in a session. */
@@ -69,7 +70,9 @@ async function run(name: string, options: { files?: Record<string, string>; args
 	const box = sandbox(options.files);
 	const answer = options.answer ?? ((dialog: Dialog) => (dialog.options?.includes(ALLOW_ONCE) ? ALLOW_ONCE : undefined));
 	// Saved, so that the error of the last answer can be read back from the file.
-	const session = new Session(box, answer, ["--model", MODEL, ...(options.args ?? [])], { settleMs: SETTLE_MS, saved: true });
+	// The session is named here, so that its file is found by the id it holds, not by an order of files.
+	const sessionId = randomUUID();
+	const session = new Session(box, answer, ["--model", MODEL, "--session-id", sessionId, ...(options.args ?? [])], { settleMs: SETTLE_MS, saved: true });
 	const started = Date.now();
 	let checks: [string, boolean][] = [];
 	let sessionError: string | undefined;
@@ -88,7 +91,7 @@ async function run(name: string, options: { files?: Record<string, string>; args
 	}
 	const durationMs = Date.now() - started;
 	console.log(`  ${Math.round(durationMs / 1000)} s, project ${box.project}`);
-	return { model: MODEL, durationMs, ...afterReading(() => lastProviderErrorIn(box.agentDir), checks, sessionError) };
+	return { model: MODEL, durationMs, ...afterReading(() => lastAnswerStopIn(box.agentDir, box.project, sessionId), checks, sessionError) };
 }
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : undefined);

@@ -100,6 +100,56 @@ for (const family of FAULT_FAMILIES) {
 			}
 		});
 
+		it("reads the output ceiling from the family's own field alone: another family's field is no ceiling", async () => {
+			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("unseen"), fault.text("unseen"), fault.text("seen")], minOutputTokens: 2048 });
+			try {
+				const own = family === "openai-responses" ? "max_output_tokens" : "max_tokens";
+				const others = ["max_completion_tokens", "max_tokens", "max_output_tokens"].filter((field) => field !== own && !(family === "openai-completions" && field === "max_completion_tokens"));
+				const base = requestOf(family, undefined);
+				// The family's own field is short: the answer is cut, whatever another family's field says.
+				const short = await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, [own]: 400, ...Object.fromEntries(others.map((field) => [field, 4096])) }) });
+				assert.equal(short.body.includes("unseen"), false);
+				// Only another family's field, large: no ceiling of the family's, so the answer is cut too
+				// (anthropic-messages requires its own: such a request is none of the family's).
+				const foreign = await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, ...Object.fromEntries(others.map((field) => [field, 4096])) }) });
+				assert.equal(foreign.body.includes("unseen"), false);
+				const whole = await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, [own]: 4096 }) });
+				assert.match(whole.body, /seen/);
+				assert.deepEqual(
+					provider.requests.map((request) => [request.answeredWith, request.maxOutputTokens]),
+					[["length", 400], [family === "anthropic-messages" ? "invalid-request" : "length", undefined], ["text", 4096]],
+				);
+			} finally {
+				await provider.close();
+			}
+		});
+
+		if (family === "openai-completions") {
+			it("reads the ceiling of an openai-completions request from max_tokens first, then max_completion_tokens, as pi reads them back", async () => {
+				const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("unseen"), fault.text("seen")], minOutputTokens: 2048 });
+				try {
+					const base = requestOf(family, undefined);
+					await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, max_tokens: 400, max_completion_tokens: 4096 }) });
+					await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, max_tokens: 4096, max_completion_tokens: 400 }) });
+					assert.deepEqual(provider.requests.map((request) => [request.answeredWith, request.maxOutputTokens]), [["length", 400], ["text", 4096]]);
+				} finally {
+					await provider.close();
+				}
+			});
+
+			it("reads the ceiling of an openai-completions request from max_completion_tokens too, the field pi sends by default", async () => {
+				const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("unseen"), fault.text("seen")], minOutputTokens: 2048 });
+				try {
+					const base = requestOf(family, undefined);
+					await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, max_completion_tokens: 400 }) });
+					await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, max_completion_tokens: 4096 }) });
+					assert.deepEqual(provider.requests.map((request) => [request.answeredWith, request.maxOutputTokens]), [["length", 400], ["text", 4096]]);
+				} finally {
+					await provider.close();
+				}
+			});
+		}
+
 		it("cuts an answer of a request that gives no ceiling, when the room a reasoning model needs is set", async () => {
 			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("unseen")], minOutputTokens: 2048 });
 			try {
@@ -112,12 +162,14 @@ for (const family of FAULT_FAMILIES) {
 			}
 		});
 
-		it("refuses with 400, whatever its script says, a request that is no POST, no JSON object, lacks the family's fields, or does not ask for a stream", async () => {
+		it("refuses with 400, whatever its script says, a request that is no POST, no JSON object, lacks the family's fields, names no model, holds no conversation, or does not ask for a stream", async () => {
 			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("one")] });
 			try {
 				const whole = requestOf(family, 4096);
 				const { model: _model, ...lacking } = whole;
-				for (const options of [{ method: "GET" }, { method: "PUT" }, { body: "not json" }, { body: "[1]" }, { body: "{}" }, { body: JSON.stringify(lacking) }, { body: JSON.stringify({ ...whole, stream: false }) }, { body: JSON.stringify({ ...whole, stream: undefined }) }]) {
+				const conversation = family === "openai-responses" ? "input" : "messages";
+				const empty = [{ body: JSON.stringify({ ...whole, model: "" }) }, { body: JSON.stringify({ ...whole, [conversation]: [] }) }, ...(family === "openai-responses" ? [{ body: JSON.stringify({ ...whole, input: "" }) }] : [])];
+				for (const options of [{ method: "GET" }, { method: "PUT" }, { body: "not json" }, { body: "[1]" }, { body: "{}" }, { body: JSON.stringify(lacking) }, { body: JSON.stringify({ ...whole, stream: false }) }, { body: JSON.stringify({ ...whole, stream: undefined }) }, ...empty]) {
 					const refused = await ask(family, provider.baseUrl, options);
 					assert.equal(refused.status, 400, JSON.stringify(options));
 					assert.match(refused.body, /invalid_request_error/);
@@ -125,6 +177,55 @@ for (const family of FAULT_FAMILIES) {
 				assert.ok(provider.requests.every((request) => request.answeredWith === "invalid-request"), JSON.stringify(provider.requests));
 				// The script was not consumed by the refusals.
 				assert.match((await ask(family, provider.baseUrl)).body, /one/);
+			} finally {
+				await provider.close();
+			}
+		});
+
+		it("refuses with 400 a conversation whose entries lack the envelope of the family's messages, a ceiling that is no number, and one below the family's least", async () => {
+			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("one")] });
+			try {
+				const whole = requestOf(family, 4096);
+				const conversation = family === "openai-responses" ? "input" : "messages";
+				const own = family === "openai-responses" ? "max_output_tokens" : "max_tokens";
+				const envelopes: unknown[][] = family === "openai-completions" ? [[{}], [{ content: "hi" }], [{ role: 1, content: "hi" }]] : family === "anthropic-messages" ? [[{}], [{ role: "user" }], [{ content: "hi" }], [{ role: "user", content: 1 }]] : [[{}], [{ role: "user" }], [{ type: "message" }], [{ type: "message", role: "user" }], [{ type: "message", content: "hi" }], [{ type: "nonsense", role: "user", content: "hi" }], [{ type: "function_call", call_id: "c" }], [{ type: "function_call_output", call_id: "c" }]];
+				const bodies = [{ ...whole, [conversation]: [null] }, { ...whole, [conversation]: [{ role: "user", content: "hi" }, "hi"] }, { ...whole, [conversation]: [[]] }, ...envelopes.map((entries) => ({ ...whole, [conversation]: entries })), { ...whole, [own]: "4096" }, ...(family === "openai-completions" ? [{ ...whole, max_completion_tokens: "4096" }] : []), ...(family === "openai-responses" ? [{ ...whole, max_output_tokens: 15 }] : [])];
+				for (const body of bodies) {
+					const refused = await ask(family, provider.baseUrl, { body: JSON.stringify(body) });
+					assert.equal(refused.status, 400, JSON.stringify(body));
+				}
+				assert.ok(provider.requests.every((request) => request.answeredWith === "invalid-request"), JSON.stringify(provider.requests));
+				assert.match((await ask(family, provider.baseUrl)).body, /one/);
+			} finally {
+				await provider.close();
+			}
+		});
+
+		it("takes the entries pi sends the family: a tool's result, blocks of content, the items of a call and its output", async () => {
+			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("one")] });
+			try {
+				const base = requestOf(family, 4096);
+				const conversation = family === "openai-responses" ? "input" : "messages";
+				// As ai/src/api/openai-completions.ts, anthropic-messages.ts and openai-responses-shared.ts build them.
+				const entries = family === "openai-completions"
+					? [{ role: "system", content: "be brief" }, { role: "user", content: [{ type: "text", text: "hi" }] }, { role: "assistant", content: null, tool_calls: [{ id: "c", type: "function", function: { name: "read", arguments: "{}" } }] }, { role: "tool", tool_call_id: "c", content: "x" }]
+					: family === "anthropic-messages"
+						? [{ role: "user", content: [{ type: "text", text: "hi" }] }, { role: "assistant", content: [{ type: "tool_use", id: "c", name: "read", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c", content: "x" }] }]
+						: [{ role: "developer", content: "be brief" }, { role: "user", content: [{ type: "input_text", text: "hi" }] }, { type: "message", role: "assistant", content: [{ type: "output_text", text: "ok", annotations: [] }], id: "msg_1", status: "completed" }, { type: "reasoning", id: "rs_1", summary: [] }, { type: "function_call", call_id: "c", name: "read", arguments: "{}" }, { type: "function_call_output", call_id: "c", output: "x" }, { type: "additional_tools", role: "developer", tools: [] }];
+				assert.equal((await ask(family, provider.baseUrl, { body: JSON.stringify({ ...base, [conversation]: entries }) })).status, 200);
+				assert.deepEqual(provider.requests.map((request) => request.answeredWith), ["text"]);
+			} finally {
+				await provider.close();
+			}
+		});
+
+		it("takes a ceiling the family's SDK may send: null where it may be left out, 0 for anthropic-messages, 16 for openai-responses", async () => {
+			const provider = await startFaultProvider({ family, apiKey: KEY, steps: [fault.text("one"), fault.text("two")] });
+			try {
+				const base = requestOf(family, undefined);
+				const bodies = family === "openai-completions" ? [{ ...base, max_tokens: null, max_completion_tokens: 4096 }, { ...base, max_completion_tokens: null }] : family === "openai-responses" ? [{ ...base, max_output_tokens: 16 }, { ...base, max_output_tokens: null }] : [{ ...base, max_tokens: 0 }, { ...base, max_tokens: 4096 }];
+				for (const body of bodies) assert.equal((await ask(family, provider.baseUrl, { body: JSON.stringify(body) })).status, 200, JSON.stringify(body));
+				assert.deepEqual(provider.requests.map((request) => request.answeredWith), ["text", "text"]);
 			} finally {
 				await provider.close();
 			}

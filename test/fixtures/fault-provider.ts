@@ -13,14 +13,19 @@
  * - a request that is no POST of a JSON object holding the family's required fields, and asking for
  *   a stream, is refused with 400 invalid_request_error, whatever the step: the family's fields are
  *   `model` and `messages` for openai-completions, `model` and `input` for openai-responses,
- *   `model`, `messages` and `max_tokens` for anthropic-messages, and `stream: true` for each;
+ *   `model`, `messages` and `max_tokens` for anthropic-messages, and `stream: true` for each; a
+ *   model is a name that is not empty, `messages` and `input` hold something and each of their
+ *   entries has the envelope the SDK's request type gives it (`ENTRY`), an output ceiling is a
+ *   number (`max_output_tokens` 16 at least);
  * - with `requireSessionAffinity`, a request that names no session is refused with 400
  *   MissingSessionID, as OpenCode's gateway refuses one (CLAUDE.md, Pitfalls): a session is named
  *   by an affinity header of pi's or by `x-opencode-session`, the header pi sends to OpenCode
  *   (ai/src/utils/identity.ts, ai/src/providers/opencode-headers.ts);
  * - with `minOutputTokens`, an answer step of a request whose output ceiling is below it, or that
  *   gives none (the provider's default is then the room it leaves), is cut at the ceiling (a length
- *   stop), as a model that reasons before it answers is.
+ *   stop), as a model that reasons before it answers is. The ceiling is read from the family's own
+ *   field: `max_completion_tokens` or `max_tokens` for openai-completions, `max_output_tokens` for
+ *   openai-responses, `max_tokens` for anthropic-messages.
  *
  * Nothing of the key is recorded or written: a request says whether it presented the key, never
  * what it presented. A test of leaks gives the provider a key unique to it and looks for that
@@ -28,6 +33,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { ResponseInputItem } from "openai/resources/responses/responses";
 import type { AddressInfo } from "node:net";
 
 export type FaultFamily = "openai-completions" | "openai-responses" | "anthropic-messages";
@@ -146,12 +152,78 @@ function namesSession(request: IncomingMessage): boolean {
 	return ["x-session-affinity", "x-client-request-id", "session_id", "x-session-id", "x-opencode-session"].some((name) => typeof request.headers[name] === "string" && request.headers[name] !== "");
 }
 
-/** The fields a request of the family must hold, besides `stream: true`, each with the test of its value. */
-const REQUIRED: Record<FaultFamily, Record<string, (value: unknown) => boolean>> = {
-	"openai-completions": { model: (value) => typeof value === "string", messages: Array.isArray },
-	"openai-responses": { model: (value) => typeof value === "string", input: (value) => Array.isArray(value) || typeof value === "string" },
-	"anthropic-messages": { model: (value) => typeof value === "string", messages: Array.isArray, max_tokens: (value) => typeof value === "number" },
+const someText = (value: unknown): boolean => typeof value === "string" && value !== "";
+/**
+ * The type of every item of OpenAI Responses input the SDK declares (`ResponseInputItem` of openai's
+ * resources/responses/responses.d.ts:3530): the record fails to compile when the SDK's list and this
+ * one differ.
+ */
+const RESPONSES_ITEM_TYPES: { [K in NonNullable<ResponseInputItem["type"]>]: true } = {
+	additional_tools: true, apply_patch_call: true, apply_patch_call_output: true, code_interpreter_call: true, compaction: true, compaction_trigger: true, computer_call: true, computer_call_output: true, configuration_update: true, custom_tool_call: true, custom_tool_call_output: true, file_search_call: true, function_call: true, function_call_output: true, image_generation_call: true, item_reference: true, local_shell_call: true, local_shell_call_output: true, mcp_approval_request: true, mcp_approval_response: true, mcp_call: true, mcp_list_tools: true, message: true, program: true, program_output: true, reasoning: true, shell_call: true, shell_call_output: true, tool_search_call: true, tool_search_output: true, web_search_call: true,
 };
+
+const isRecord = (item: unknown): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item);
+const isContent = (value: unknown): boolean => typeof value === "string" || Array.isArray(value);
+const isText = (value: unknown): boolean => typeof value === "string";
+
+/**
+ * Whether an entry of a family's conversation has the envelope the SDK's request type gives it, and
+ * no more is asked: an openai-completions message a `role` (`ChatCompletionMessageParam`,
+ * completions.d.ts:1423, every member with a role); an anthropic-messages message a `role` and a
+ * `content` of text or blocks (`MessageParam`, messages.d.ts:2080); an OpenAI Responses item either a
+ * message, without a `type` or of type `message`, with its `role` and `content` (`EasyInputMessage`,
+ * `ResponseInputItem.Message` and `ResponseOutputMessage` of responses.d.ts all require both), or an
+ * item of another declared `type`, a `function_call` with its `arguments`, `call_id` and `name`
+ * (responses.d.ts:2906) and a `function_call_output` with its `output` (responses.d.ts:3610, whose
+ * `call_id` the SDK leaves optional).
+ */
+const ENTRY: Record<FaultFamily, (item: Record<string, unknown>) => boolean> = {
+	"openai-completions": (item) => isText(item.role),
+	"anthropic-messages": (item) => isText(item.role) && isContent(item.content),
+	"openai-responses": (item) => {
+		if (item.type === undefined || item.type === "message") return isText(item.role) && isContent(item.content);
+		if (typeof item.type !== "string" || !Object.hasOwn(RESPONSES_ITEM_TYPES, item.type)) return false;
+		if (item.type === "function_call") return isText(item.arguments) && isText(item.call_id) && isText(item.name);
+		if (item.type === "function_call_output") return isContent(item.output);
+		return true;
+	},
+};
+
+/** A conversation of the family that holds something, each entry an object with its envelope (`ENTRY`). */
+const someItems = (family: FaultFamily) => (value: unknown): boolean => Array.isArray(value) && value.length > 0 && value.every((item) => isRecord(item) && ENTRY[family](item));
+
+/**
+ * The fields a request of the family must hold, besides `stream: true`, each with the test of its
+ * value: a model named, and a conversation that holds something, as pi sends them
+ * (ai/src/api/openai-completions.ts:816, openai-responses.ts:366, anthropic-messages.ts:1485).
+ */
+const REQUIRED: Record<FaultFamily, Record<string, (value: unknown) => boolean>> = {
+	"openai-completions": { model: someText, messages: someItems("openai-completions") },
+	"openai-responses": { model: someText, input: (value) => someItems("openai-responses")(value) || someText(value) },
+	"anthropic-messages": { model: someText, messages: someItems("anthropic-messages"), max_tokens: (value) => typeof value === "number" },
+};
+
+/**
+ * The fields a request of the family gives its output ceiling in, the first that holds a number
+ * deciding: openai-completions sends one of `max_tokens` and `max_completion_tokens`, `max_tokens`
+ * for a provider that only takes it (ai/src/api/openai-completions.ts:835-840), and reads them back
+ * `max_tokens` first (:1017), as this list does;
+ * openai-responses `max_output_tokens` (openai-responses.ts:376); anthropic-messages `max_tokens`
+ * (anthropic-messages.ts:1485). Another family's field is no ceiling.
+ */
+const CEILING_FIELDS: Record<FaultFamily, readonly string[]> = {
+	"openai-completions": ["max_tokens", "max_completion_tokens"],
+	"openai-responses": ["max_output_tokens"],
+	"anthropic-messages": ["max_tokens"],
+};
+
+/**
+ * The least output ceiling a family takes: OpenAI Responses refuses `max_output_tokens` below 16
+ * (the reason pi raises its own to 16, ai/src/api/openai-responses.ts:37). Anthropic takes 0, which
+ * only warms the prompt cache (@anthropic-ai/sdk's resources/messages/messages.d.ts:3498); no
+ * source here gives a least value for openai-completions.
+ */
+const LEAST_CEILING: Partial<Record<FaultFamily, number>> = { "openai-responses": 16 };
 
 /** Why a request is no request of the family's, or undefined when it is one. */
 function invalidRequest(family: FaultFamily, method: string | undefined, body: unknown): string | undefined {
@@ -159,12 +231,19 @@ function invalidRequest(family: FaultFamily, method: string | undefined, body: u
 	if (typeof body !== "object" || body === null || Array.isArray(body)) return "the body is no JSON object";
 	const fields = body as Record<string, unknown>;
 	for (const [field, holds] of Object.entries(REQUIRED[family])) if (!holds(fields[field])) return `the field ${field} is missing or has the wrong type`;
+	// The SDKs type a ceiling as a number, or null where it may be left out (`number | null`).
+	for (const field of CEILING_FIELDS[family]) {
+		const value = fields[field];
+		if (value !== undefined && value !== null && typeof value !== "number") return `the field ${field} is no number`;
+		const least = LEAST_CEILING[family];
+		if (typeof value === "number" && least !== undefined && value < least) return `the field ${field} is below ${least}`;
+	}
 	if (fields.stream !== true) return "this provider only streams: stream must be true";
 	return undefined;
 }
 
-function outputCeiling(body: Record<string, unknown>): number | undefined {
-	for (const field of ["max_completion_tokens", "max_tokens", "max_output_tokens"]) {
+function outputCeiling(family: FaultFamily, body: Record<string, unknown>): number | undefined {
+	for (const field of CEILING_FIELDS[family]) {
 		if (typeof body[field] === "number") return body[field] as number;
 	}
 	return undefined;
@@ -307,7 +386,7 @@ export async function startFaultProvider(options: FaultProviderOptions): Promise
 			parsed = undefined;
 		}
 		const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-		record.maxOutputTokens = outputCeiling(body);
+		record.maxOutputTokens = outputCeiling(family, body);
 		const refuse = (status: number, step: Extract<FaultStep, { kind: "status" }>, as: FaultRequest["answeredWith"]) => {
 			record.answeredWith = as;
 			response.writeHead(status, { "content-type": "application/json", ...(step.headers ?? {}) });
