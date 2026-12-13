@@ -147,3 +147,18 @@ it('LSP candidates through a file are missing, for aliases and relative imports 
   assert.equal(s.resolutions.get(join(w.root,'src/logo.svg/index.ts')),'missing');s.verify(()=>true);
  }finally{w.close();}
 });
+
+
+it('LSP alias soft budget does not charge non-source exact candidates',()=>{
+ // 158 imports with two targets use 3792 source candidates, within both the
+ // 256-import and 4096-alias limits. Charging non-source spellings exhausts
+ // the latter before the final source.
+ const imports=Array.from({length:158},(_,i)=>`import '@miss/m${i}';`).join('\n');
+ const w=workspace({'tsconfig.json':config({paths:{'@miss/*':['first/*','second/*'],'@ok':['real.ts']}}),'use.ts':imports+"\nimport '@ok';",'real.ts':'export const value=1;'});
+ try{
+  const projection=w.index.snapshot('use.ts',()=>true);
+  assert.deepEqual(projection.sources.map(s=>s.path),['use.ts','real.ts']);
+  assert.equal(projection.aliases?.notFollowed.includes('budget'),false);
+  projection.verify(()=>true);
+ }finally{w.close();}
+});

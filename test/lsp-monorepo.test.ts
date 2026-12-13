@@ -291,3 +291,15 @@ it('semantic restore checks cancellation between metadata kinds',async()=>{
   assert.equal(calls,1);assert.equal(f.index.generation,0);
  }finally{f.close();}
 });
+
+
+it('semantic catalog remains complete when ordinary sources import existing assets',async()=>{
+ const f=fixture();try{
+  f.write('src/index.css','body { color: red; }');f.write('src/data.json','{"value":1}');f.write('src/value.ts');
+  for(let i=0;i<24;i++)f.write(`src/${i}.ts`,"import './index.css'; const data=require('./data.json'); import './value';");
+  const page=await refresh(f);assert.equal(page.complete,true);assert.equal(page.files,25);assert.equal(page.indexed,25);
+  assert.equal((await f.index.search('answer',0,()=>true)).total,25);
+  assert.equal((await f.index.dependents('src/value.ts',()=>true)).length,24);
+  const again=await refresh(f);assert.equal(again.reused,25);assert.equal(again.indexed,0);
+ }finally{f.close();}
+});

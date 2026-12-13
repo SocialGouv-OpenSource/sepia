@@ -75,8 +75,8 @@ it('LSP persistent monorepo shards survive a fresh catalog and confirm paginated
  const root=mkdtempSync(join(tmpdir(),'sepia-native-persistent-'));const namespace='c'.repeat(64);
  try{
   for(let restart=0;restart<2;restart++){
-   const project=join(root,'project'+restart);mkdirSync(project);writeFileSync(join(project,'core.ts'),'export function leaf(){return 1;}\n');
-   for(const i of Array.from({length:35},(_,i)=>restart?34-i:i))writeFileSync(join(project,`caller${i}.ts`),`import {leaf} from './core'; export function root${i}(){return leaf();}\n`);
+   const project=join(root,'project'+restart);mkdirSync(project);writeFileSync(join(project,'core.ts'),'export function leaf(){return 1;}\n');writeFileSync(join(project,'style.css'),'body {}');writeFileSync(join(project,'data.json'),'{"value":1}');
+   for(const i of Array.from({length:35},(_,i)=>restart?34-i:i))writeFileSync(join(project,`caller${i}.ts`),`import './style.css'; import data from './data.json'; import {leaf} from './core'; export function root${i}(){return leaf();}\n`);
    const source=new SourceIndex(project),catalog=new MonorepoIndex(source),graph=new CallGraph(source,catalog),run=languageService({program,cgroup},{cache:new SemanticCache(join(root,'cache')),namespace});
    const statuses:string[]=[];const query=async(input:any,signal?:AbortSignal)=>{const value=await run(input,signal??AbortSignal.timeout(30000)) as any;statuses.push(value.cache);return value;};
    try{

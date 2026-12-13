@@ -449,3 +449,16 @@ before each metadata kind. Live policy revisions are checked after event-loop yi
 before publication. Symbols and reverse edges are assembled before atomic replacement;
 a failed replacement leaves the previous still-current generation intact. These are
 bounded work intervals, not a hard wall-clock guarantee for filesystem operations.
+
+
+### Relative imports of assets
+
+Relative imports of existing CSS, JSON, SVG, YAML, Vue or other non-source files do not
+enter a source projection. They remain unresolved unless a permitted source fallback
+such as `data.json.ts` or `data.json/index.ts` exists. Such an asset no longer aborts a
+monorepo catalogue refresh. Asset contents are not read; source fallback candidates,
+their permissions and later appearance retain the usual invalidation checks.
+Relative probe work is still charged before filtering the exact non-source candidate,
+because its name can be examined as an ancestor of an `index.ts` fallback. Explicit
+roots/includes and the projection size/work limits still fail closed; an oversized
+root continues to refuse a complete catalogue rather than silently publishing omissions.

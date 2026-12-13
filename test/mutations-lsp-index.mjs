@@ -845,7 +845,7 @@ export const mutations = [
   "file": "extensions/lsp/source-index.ts",
   "find": "if(alias){if(languageOf(candidate)!==language)continue;",
   "replace": "if(alias){",
-  "expect": "LSP projection follows aliases to permitted sources of its language and leaves the rest unresolved",
+  "expect": "LSP alias soft budget does not charge non-source exact candidates",
   "tests": [
     "test/lsp-aliases.test.ts"
   ]
@@ -1480,6 +1480,26 @@ export const mutations = [
   "expect": "LSP Go package replacement before opening returns a bounded refusal",
   "tests": [
     "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM4 relative assets stay outside the source projection",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "    if(languageOf(candidate)!==language)continue;\n",
+  "replace": "",
+  "expect": "LSP relative asset imports stay unresolved",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "GLM4 JSON assets cannot poison the complete semantic catalog",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(languageOf(candidate)!==language)continue;\n    if(!this.#permitted(candidate,allowed)",
+  "replace": "if(languageOf(candidate)!==language&&!candidate.endsWith('.json'))continue;\n    if(!this.#permitted(candidate,allowed)",
+  "expect": "semantic catalog remains complete when ordinary sources import existing assets",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
   ]
 }
 ];

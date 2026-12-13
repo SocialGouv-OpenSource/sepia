@@ -189,6 +189,9 @@ export class SourceIndex {
     const cached=found.get(candidate);if(cached!==undefined){if(cached)return true;continue;}
     charge();if(!alias&&++work>RESOLUTION_PROBES)throw refused();
     found.set(candidate,false);
+    // Count relative probes even when the exact path is an asset: that name
+    // may still be visited as the parent of an index source candidate.
+    if(languageOf(candidate)!==language)continue;
     if(!this.#permitted(candidate,allowed)||linked(candidate))continue;
     observe(candidate);const state=candidateRevision(candidate,allowed);resolutions.set(candidate,state);
     if(state==='file'){found.set(candidate,true);queue(candidate);return true;}

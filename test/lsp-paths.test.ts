@@ -263,3 +263,34 @@ it('LSP Go package replacement before opening returns a bounded refusal',async()
   assert.throws(()=>index.snapshot('main.go',()=>true),{message:'SEPIA_LSP_REFUSED'});assert.equal(replaced,true);
  }finally{fs.openSync=original;syncBuiltinESMExports();index.close();rmSync(root,{recursive:true,force:true});}
 });
+
+
+it('LSP relative asset imports stay unresolved without poisoning the source projection',()=>{
+ const assets=['style.css','data.json','icon.svg','config.yaml','component.vue','foreign.py','plain'];
+ const text=assets.map((name,i)=>i%3===0?`import './${name}';`:i%3===1?`const a${i}=require('./${name}');`:`import('./${name}');`).join('\n')+"\nimport './value';";
+ const files:Record<string,string>={'use.ts':text,'use.js':text,'value.ts':'export const value=1;'};
+ for(const name of assets)files[name]='not source text';
+ const root=project(files),index=new SourceIndex(root);
+ try{
+  for(const entry of ['use.ts','use.js']){
+   const c=counted(),p=index.snapshot(entry,c.policy);
+   assert.deepEqual(p.sources.map(s=>s.path),[entry,'value.ts']);
+   assert.deepEqual(p.unresolved,assets.map(name=>'./'+name));
+   assert.equal(p.omitted,assets.length);
+   assert.ok(assets.every(name=>!p.versions.has(join(root,name))&&!p.resolutions.has(join(root,name))));
+   p.verify(c.policy);
+  }
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
+
+it('LSP asset imports still track permitted source fallbacks and their later appearance',()=>{
+ const root=project({'use.ts':"import './data.json';",'data.json':'{"value":1}'}),index=new SourceIndex(root);
+ const allowed=readPolicy(root,['read(data.json)']);
+ try{
+  const first=index.snapshot('use.ts',allowed);assert.deepEqual(first.sources.map(s=>s.path),['use.ts']);assert.deepEqual(first.unresolved,['./data.json']);
+  writeFileSync(join(root,'data.json.ts'),'export const value=1;');
+  assert.throws(()=>first.verify(allowed),/SEPIA_LSP_REFUSED/);
+  const second=index.snapshot('use.ts',allowed);assert.deepEqual(second.sources.map(s=>s.path),['use.ts','data.json.ts']);assert.deepEqual(second.unresolved,[]);second.verify(allowed);
+  const denied=index.snapshot('use.ts',readPolicy(root,['read(data.json)','read(data.json.ts)']));assert.deepEqual(denied.sources.map(s=>s.path),['use.ts']);assert.deepEqual(denied.unresolved,['./data.json']);
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
