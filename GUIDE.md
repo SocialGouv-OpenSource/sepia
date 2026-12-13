@@ -3485,6 +3485,13 @@ symbols. `indexed_symbols` searches the catalog; `indexed_references` confirms
 reverse callers using real servers. Later pages require `offset` and `generation`.
 Coverage follows local literal imports and supported TypeScript aliases, not arbitrary package/build configuration.
 The index is session memory, with a 100,000-file/64 MiB serialized metadata ceiling.
+A root whose projection passes its bounds (`projection-too-large`, `work-budget`), meets
+a file or folder it cannot read or list (`unreadable`), or a source that is not UTF-8
+(`invalid-content`), is left out and the rest is
+published: the completed `index` answer has `partial`, `omitted` and the first 64
+`omissions` by path with their reason, and a query on an omitted file answers
+`notIndexed` with the reason. An omission is tried again once what it read changes.
+See `docs/confined-lsp.md`, "Declared omissions".
 
 `index` reconstructs the live authorized catalog after restart using persistent
 native semantic artifacts. `reused` counts roots reused from session memory;

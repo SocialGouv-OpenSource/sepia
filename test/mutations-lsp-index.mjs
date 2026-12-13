@@ -214,7 +214,7 @@ export const mutations = [
   {
     "name": "LSP2 module read failure",
     "file": "extensions/lsp/source-index.ts",
-    "find": "if('problem' in value)throw refused();",
+    "find": "if('problem' in value)throw omit(value.problem==='too large'?'projection-too-large':'unreadable');",
     "replace": "",
     "expect": "LSP Go refuses an unusable nearest module",
     "tests": [
@@ -1245,8 +1245,8 @@ export const mutations = [
 {
   "name": "GLM2 global distinct probe ceiling",
   "file": "extensions/lsp/source-index.ts",
-  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw refused();",
-  "replace": "if(false)throw refused();",
+  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw omit('work-budget');",
+  "replace": "if(false)throw omit('work-budget');",
   "expect": "LSP relative dependency resolution stops at a shared projection budget",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1255,8 +1255,8 @@ export const mutations = [
 {
   "name": "GLM2 projection work ceiling",
   "file": "extensions/lsp/source-index.ts",
-  "find": "if(++effort>PROJECTION_WORK)throw refused();",
-  "replace": "if(false)throw refused();",
+  "find": "if(++effort>PROJECTION_WORK)throw omit('work-budget');",
+  "replace": "if(false)throw omit('work-budget');",
   "expect": "LSP Go package probing shares the finite projection work budget",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1385,8 +1385,8 @@ export const mutations = [
 {
   "name": "GLM3 relative budget independent of alias budget",
   "file": "extensions/lsp/source-index.ts",
-  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw refused();",
-  "replace": "if(++work>RESOLUTION_PROBES)throw refused();",
+  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw omit('work-budget');",
+  "replace": "if(++work>RESOLUTION_PROBES)throw omit('work-budget');",
   "expect": "LSP relative probes do not steal",
   "tests": [
     "test/lsp-paths.test.ts"
@@ -1475,9 +1475,9 @@ export const mutations = [
 {
   "name": "GLM3 directory open failure is a bounded refusal",
   "file": "extensions/lsp/source-index.ts",
-  "find": "let fd:number;try{fd=holdFolder(file);}catch{throw refused();}",
+  "find": "let fd:number;try{fd=holdFolder(file);}catch(error){throw mapped(error);}",
   "replace": "const fd=holdFolder(file);",
-  "expect": "LSP Go package replacement before opening returns a bounded refusal",
+  "expect": "LSP discovery of a folder it cannot open refuses without a host path",
   "tests": [
     "test/lsp-paths.test.ts"
   ]
@@ -1498,6 +1498,266 @@ export const mutations = [
   "find": "if(languageOf(candidate)!==language)continue;\n    if(!this.#permitted(candidate,allowed)",
   "replace": "if(languageOf(candidate)!==language&&!candidate.endsWith('.json'))continue;\n    if(!this.#permitted(candidate,allowed)",
   "expect": "semantic catalog remains complete when ordinary sources import existing assets",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT unreadable codes become an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "const UNREADABLE_CODES=new Set(['EACCES','EPERM','ELOOP','ENOENT','ENOTDIR']);",
+  "replace": "const UNREADABLE_CODES=new Set(['EPERM','ELOOP','ENOENT','ENOTDIR']);",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT other raw errors are a generic refusal",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "return UNREADABLE_CODES.has(code)?new Unreadable(code):refused();",
+  "replace": "return UNREADABLE_CODES.has(code)?new Unreadable(code):error;",
+  "expect": "semantic revisions map a raw file-system error",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a source gone since the checkpoint refuses generically",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!allowed(file)||plain(()=>realpathSync(file))!==file)throw refused();\n const s=plain",
+  "replace": "if(!allowed(file)||realpathSync(file)!==file)throw refused();\n const s=plain",
+  "expect": "semantic restore of a source gone since the checkpoint",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT entryAt maps a raw error",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if((error as NodeJS.ErrnoException).code==='ENOTDIR')return undefined;throw mapped(error);",
+  "replace": "if((error as NodeJS.ErrnoException).code==='ENOTDIR')return undefined;throw error;",
+  "expect": "semantic restore with a candidate it cannot look at refuses without a host path",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a folder that refused the look is observed",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(error instanceof Unreadable)observe(at);throw error;",
+  "replace": "throw error;",
+  "expect": "semantic catalog never reuses an omission as an indexed root",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT an unlistable Go package records its own stamp",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "try{d=this.#directory(directory,allowed);}catch(error){if(error instanceof Unreadable)directoryVersions.set(directory,directoryRevision(directory,allowed));throw error;}",
+  "replace": "d=this.#directory(directory,allowed);",
+  "expect": "semantic catalog leaves out a Go root whose package folder",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT an unreadable entry becomes an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "   if(cause instanceof Unreadable)throw omit('unreadable');",
+  "replace": "   if(cause instanceof Unreadable)throw cause;",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a raw error that is no refusal is made generic",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "throw cause.message===\"SEPIA_LSP_REFUSED\"?cause:refused();",
+  "replace": "throw cause;",
+  "expect": "semantic projection whose policy fails is a generic refusal",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a step budget passes through the projection",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "   if(!(cause instanceof Error))throw cause;",
+  "replace": "   if(!(cause instanceof Error))throw refused();",
+  "expect": "semantic refresh defers roots at its cumulative work budget",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT the omission carries the root's revision",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "   if(!versions.has(targetFile))versions.set(targetFile,sourceRevision(targetFile,allowed));\n",
+  "replace": "",
+  "expect": "semantic catalog leaves out a Go root whose package folder",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT discovery leaves out an unlistable folder",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "      if(!(error instanceof Unreadable))throw error;\n",
+  "replace": "      throw error;\n",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT import bounds of one file are an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "let values:string[];try{values=literalImports(text,language);}catch{return undefined;}",
+  "replace": "const values=literalImports(text,language);",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a file past its byte bound is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!('bytes' in value))throw omit('problem' in value&&value.problem==='too large'?'projection-too-large':'unreadable');",
+  "replace": "if(!('bytes' in value))throw refused();",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a file past its byte bound is named too large",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!('bytes' in value))throw omit('problem' in value&&value.problem==='too large'?'projection-too-large':'unreadable');",
+  "replace": "if(!('bytes' in value))throw omit('unreadable');",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT the projection byte bound is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(bytes>1<<20)throw omit('projection-too-large');",
+  "replace": "if(bytes>1<<20)throw refused();",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT the projection file bound is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(sources.length>=256)throw omit('projection-too-large');",
+  "replace": "if(sources.length>=256)throw refused();",
+  "expect": "semantic catalog leaves out a root whose projection passes its file bound",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT the relative probe budget is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!alias&&++work>RESOLUTION_PROBES)throw omit('work-budget');",
+  "replace": "if(!alias&&++work>RESOLUTION_PROBES)throw refused();",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a module read past its bound is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if('problem' in value)throw omit(value.problem==='too large'?'projection-too-large':'unreadable');",
+  "replace": "if('problem' in value)throw refused();",
+  "expect": "semantic catalog leaves out a Go root whose package folder",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT an unreadable source is named unreadable",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!('bytes' in value))throw omit('problem' in value&&value.problem==='too large'?'projection-too-large':'unreadable');",
+  "replace": "if(!('bytes' in value))throw omit('projection-too-large');",
+  "expect": "semantic catalog leaves out a source it cannot read",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a source that is not UTF-8 is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "const decoded=(bytes:Uint8Array)=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw omit('invalid-content');}};",
+  "replace": "const decoded=(bytes:Uint8Array)=>new TextDecoder('utf-8',{fatal:true}).decode(bytes);",
+  "expect": "semantic catalog leaves out a source that is not UTF-8",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 an invalid module name is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(!validModule(found))throw omit('invalid-content');",
+  "replace": "if(!validModule(found))throw refused();",
+  "expect": "semantic catalog leaves out a Go root whose module file is not usable",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 an entry that is no regular file is an omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(entryAt(file)!==undefined)throw omit('unreadable');",
+  "replace": "if(entryAt(file)!==undefined)throw refused();",
+  "expect": "semantic catalog leaves out a Go root whose module file is not usable",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a held file keeps its own revision in a transient omission",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "for(const [file,version] of kept)if(version==='held'){kept.set(file,sourceRevision(file,allowed));transient=true;}",
+  "replace": "",
+  "expect": "semantic catalog leaves out a source held under a write lease",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a held config leaves its root out",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "  for(const version of versions.values())if(version==='held')throw omit('unreadable');\n",
+  "replace": "",
+  "expect": "LSP transiently leased configs never produce a reusable projection",
+  "tests": [
+    "test/lsp-paths.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 the pending-name bound has a witness",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(pending.length>1024)throw omit('projection-too-large');",
+  "replace": "if(false)throw omit('projection-too-large');",
+  "expect": "semantic projection stops at its bound of pending names",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 the Go package entry bound has a witness",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "if(++entries>8192)throw omit('work-budget');",
+  "replace": "if(++entries>1<<30)throw omit('work-budget');",
+  "expect": "semantic projection stops at its bound of entries in one Go package folder",
   "tests": [
     "test/lsp-monorepo.test.ts"
   ]

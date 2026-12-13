@@ -52,3 +52,27 @@ it('call graph skips noncallable Go values instead of asking the server for a fa
 it('call graph rejects an explicit stale generation even on its first page',async()=>{
  const f=fixture();try{f.write('core.ts');const old=await f.refresh();await f.refresh();await assert.rejects(f.graph.page(0,()=>true,f.query,undefined,old.generation));}finally{f.close();}
 });
+it('call graph says an omitted root is not indexed and marks its answers partial',async()=>{
+ const f=fixture();try{f.write('core.ts');f.write('caller.ts',"import {leaf} from './core'; export function root(){return leaf();}");f.write('huge.ts','export function leaf() {return "'+'x'.repeat(300<<10)+'";}');
+  const done=await f.refresh();assert.equal(done.omitted,1);
+  for(const action of ['incoming_calls','outgoing_calls'] as const){
+   const answer:any=await f.graph.neighbors(action,'huge.ts',0,16,0,()=>true,async()=>{throw new Error('no native query for an omitted root');});
+   assert.deepEqual(answer.notIndexed,{path:'huge.ts',reason:'projection-too-large'});assert.deepEqual(answer.items,[]);assert.equal(answer.omitted,1);
+  }
+  const edges:any=await f.graph.neighbors('incoming_calls','core.ts',0,16,0,()=>true,f.query);assert.equal(edges.omitted,1);assert.equal(edges.partial,true);assert.match(edges.coverage,/^partial catalog: 1 /);
+  const page:any=await f.graph.page(0,()=>true,f.query);assert.equal(page.omitted,1);assert.equal(page.partial,true);
+ }finally{f.close();}
+});
+it('call graph refuses its answer when a refresh publishes a new generation during the native query',async()=>{
+ const f=fixture();try{f.write('core.ts');f.write('caller.ts',"import {leaf} from './core'; export function root(){return leaf();}");await f.refresh();
+  const racing:LanguageQuery=async input=>{if(input.query.action==='outgoing_calls')await f.refresh();return f.query(input);};
+  await assert.rejects(f.graph.neighbors('outgoing_calls','caller.ts',0,16,0,()=>true,racing),/SEPIA_LSP_REFUSED/);
+  const settled:any=await f.graph.neighbors('outgoing_calls','caller.ts',0,16,0,()=>true,f.query);assert.equal(settled.items.length,1);
+ }finally{f.close();}
+});
+it('call graph membership refuses an omitted root',async()=>{
+ const f=fixture();try{f.write('core.ts');f.write('huge.ts','export function leaf() {return "'+'x'.repeat(300<<10)+'";}');await f.refresh();
+  assert.equal(typeof await f.catalog.verify('core.ts',()=>true),'number');
+  await assert.rejects(f.catalog.verify('huge.ts',()=>true),/SEPIA_LSP_REFUSED/);await assert.rejects(f.catalog.verify('absent.ts',()=>true),/SEPIA_LSP_REFUSED/);
+ }finally{f.close();}
+});

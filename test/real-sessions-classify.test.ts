@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { formatProviderError, normalizeProviderError, withCauseDetail } from "@earendil-works/pi-ai/utils/error-body";
 import { retryProviderRequest } from "@earendil-works/pi-ai/utils/provider-retry";
+import { tr } from "../extensions/shared/words.ts";
 import { classify, EXIT_BLOCKED, EXIT_FAILED, EXIT_HELD, exitCodeOf, planOf, providerOf, refusalOf, type ScenarioOutcome, type ScenarioReceipt, statusOf, summaryOf } from "./real/classify.ts";
 
 const outcome = (overrides: Partial<ScenarioOutcome> = {}): ScenarioOutcome => ({
@@ -374,6 +375,17 @@ describe("a scenario", () => {
 			assert.equal(refusalOf('429: {"message":"slow down"}', api), undefined, api);
 			assert.equal(refusalOf("OpenAI API error (429): slow down", api), undefined, api);
 			assert.equal(refusalOf("No API key found for opencode-go.", api), "provider-auth", api);
+		}
+	});
+
+	it("reads the strict carrier's broker refusal as failed, never blocked: the broker hides the provider's status (bin/broker-provider.mjs, model.brokerRefused)", () => {
+		const allTrue: ScenarioOutcome["checks"] = [["the file holds the text", true]];
+		const texts = [tr("model.brokerRefused", {}, { SEPIA_LANGUAGE: "en" }), tr("model.brokerRefused", {}, { SEPIA_LANGUAGE: "fr" })];
+		assert.deepEqual(texts, ["The model request could not be completed.", "Impossible de terminer la requête au modèle."]);
+		for (const text of texts) {
+			for (const api of [undefined, "openai-completions", "anthropic-messages", "openai-responses"]) assert.equal(refusalOf(text, api), undefined, `${text} ${api}`);
+			const verdict = classify(outcome({ checks: allTrue, lastAnswerStop: errorStop(text) }));
+			assert.deepEqual([verdict.status, verdict.reason], ["failed", "session-error"], text);
 		}
 	});
 

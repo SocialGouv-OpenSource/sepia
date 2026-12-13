@@ -848,5 +848,185 @@ export const mutations = [
     "tests": [
       "test/lsp-edits.test.ts"
     ]
-  }
+  },
+{
+  "name": "OMIT a projection omission is saved, not fatal",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "     if(error instanceof ProjectionOmitted){",
+  "replace": "     if(false){",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT an omission is never reused as an indexed root",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(old&&!old.omitted&&old.versions.size",
+  "replace": "if(old&&old.versions.size",
+  "expect": "semantic catalog never reuses an omission as an indexed root",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT discovery declares an unlistable folder",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "seen(path,stamp);state.folders.set(path,'unreadable');",
+  "replace": "seen(path,stamp);",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a path below an unlistable folder is not indexed",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "for(const [folder,reason] of this.#folders){const inside=",
+  "replace": "for(const [folder,reason] of new Map<string,OmissionReason>()){const inside=",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT references on an omitted root say so",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "  if(skipped){if(skipped.generation!==generation)throw fail();return",
+  "replace": "  if(false){if(skipped.generation!==generation)throw fail();return",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT call graph on an omitted root says so",
+  "file": "extensions/lsp/call-graph.ts",
+  "find": "  if(skipped)return {items:[],next:null,candidates:0,...skipped,",
+  "replace": "  if(false)return {items:[],next:null,candidates:0,...skipped,",
+  "expect": "call graph says an omitted root is not indexed",
+  "tests": [
+    "test/lsp-callgraph.test.ts"
+  ]
+},
+{
+  "name": "OMIT the omission count is whole",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "let omitted=folders.size;for(const entry",
+  "replace": "let omitted=0;for(const entry",
+  "expect": "semantic catalog lists the first omissions by path and counts them all",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT omissions are listed by path",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "return all.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0).slice(0,LISTED_OMISSIONS);",
+  "replace": "return all.slice(0,LISTED_OMISSIONS);",
+  "expect": "semantic catalog leaves out an unlistable folder and a root that imports through one",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT omissions are listed at most 64",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "return all.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0).slice(0,LISTED_OMISSIONS);",
+  "replace": "return all.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);",
+  "expect": "semantic catalog lists the first omissions by path and counts them all",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT the completion carries the omission list",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "...(complete?{omissions:this.#listed(state.records,state.folders)}:{})",
+  "replace": "...{}",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT a partial answer says so in its coverage",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "#coverage(omitted:number,text:string){return omitted?`partial catalog",
+  "replace": "#coverage(omitted:number,text:string){return false?`partial catalog",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT symbol answers carry the omission count",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "total:this.#symbols.length,generation,...this.#partial()};",
+  "replace": "total:this.#symbols.length,generation};",
+  "expect": "semantic catalog leaves out a root past its projection bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a transient omission is never reused",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "#current(entry:Entry,allowed:Policy){if(entry.transient)return false;try{",
+  "replace": "#current(entry:Entry,allowed:Policy){try{",
+  "expect": "semantic catalog leaves out a source held under a write lease",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a transient omission is recorded so",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": ",omitted:error.reason,...(error.transient?{transient:true}:{})});",
+  "replace": ",omitted:error.reason});",
+  "expect": "semantic catalog leaves out a source held under a write lease",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 too many native symbols leave the root out",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(result.length>2048)throw symbolBound;",
+  "replace": "if(result.length>2048)throw fail();",
+  "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 too deep native symbols leave the root out",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(depth>32)throw symbolBound;",
+  "replace": "if(depth>32)throw fail();",
+  "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a symbol bound is saved as an omission",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(error!==symbolBound)throw error;",
+  "replace": "throw error;",
+  "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 a malformed native answer stays fatal",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))throw fail();",
+  "replace": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))continue;",
+  "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+}
 ];

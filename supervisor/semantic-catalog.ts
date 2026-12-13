@@ -15,7 +15,7 @@ export class SemanticCatalogStore {
  constructor(folder:string,limits={entries:32,bytes:64<<20}){this.#cache=new SemanticCache(folder,limits,'catalog');}
  #key(binding:CatalogBinding){
   if(![binding.namespace,binding.workspace,binding.view].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))||typeof binding.attest!=='function')throw fail();
-  return digest(JSON.stringify(['sepia-catalog-v1',binding.namespace,binding.workspace,binding.view]));
+  return digest(JSON.stringify(['sepia-catalog-v2',binding.namespace,binding.workspace,binding.view]));
  }
  async save(catalog:MonorepoIndex,binding:CatalogBinding,allowed:Policy,signal:AbortSignal){
   const key=this.#key(binding);if(signal.aborted)throw fail();await binding.attest();

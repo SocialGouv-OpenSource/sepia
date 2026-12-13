@@ -11,16 +11,41 @@ import { literalImports } from "./imports.ts";
 import { ALIAS_PROBES, CONFIG_BYTES, aliasTargets, nativePaths, typescriptAliases, type NotFollowed } from "./ts-config.ts";
 const refused=()=>new Error("SEPIA_LSP_REFUSED");
 export type Policy=(file:string)=>boolean;
+/** Why a projection root is left out of a catalog: a closed set of short codes,
+ * never free text or a path. Anything else that stops a projection stays fatal. */
+export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content'] as const;
+export type OmissionReason=typeof OMISSION_REASONS[number];
+/** A projection stopped by one of its bounds or by an entry it could not read or
+ * list. It carries what the projection observed up to the stop, so that a change
+ * of any of it retries the root. Its message names no path. `transient` marks an
+ * omission caused by a file held under another process's write lease: the end of a
+ * lease changes no revision, so such an omission is projected again at every refresh. */
+export class ProjectionOmitted extends Error {
+ readonly reason:OmissionReason;readonly versions:Map<string,string>;readonly directoryVersions:Map<string,string>;readonly resolutions:Map<string,string>;readonly transient:boolean;
+ constructor(reason:OmissionReason,versions:Map<string,string>,directoryVersions:Map<string,string>,resolutions:Map<string,string>,transient=false){super("SEPIA_LSP_REFUSED");this.reason=reason;this.versions=versions;this.directoryVersions=directoryVersions;this.resolutions=resolutions;this.transient=transient;}
+}
+/** A file-system refusal to look at or list an entry, mapped from the raw error so
+ * that no host path leaves this module. To any other caller it is a plain refusal. */
+export class Unreadable extends Error {readonly code:string;constructor(code:string){super("SEPIA_LSP_REFUSED");this.code=code;}}
+const UNREADABLE_CODES=new Set(['EACCES','EPERM','ELOOP','ENOENT','ENOTDIR']);
+/** Map a raw error of the file system: an unreadable entry, or a generic refusal. */
+export function mapped(error:unknown):unknown {
+ if(error instanceof Unreadable||error instanceof ProjectionOmitted)return error;
+ const code=(error as NodeJS.ErrnoException)?.code;
+ if(error instanceof Error&&typeof code==='string')return UNREADABLE_CODES.has(code)?new Unreadable(code):refused();
+ return error;
+}
+const plain=<T>(look:()=>T):T=>{try{return look();}catch(error){throw mapped(error);}};
 /** Metadata identity is a cache invalidator, never authority to read content. */
 export function sourceRevision(file:string,allowed:Policy):string {
- if(!allowed(file)||realpathSync(file)!==file)throw refused();
- const s=lstatSync(file,{bigint:true});if(!s.isFile())throw refused();
+ if(!allowed(file)||plain(()=>realpathSync(file))!==file)throw refused();
+ const s=plain(()=>lstatSync(file,{bigint:true}));if(!s.isFile())throw refused();
  return `${s.dev}:${s.ino}:${s.mode}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 }
 /** The entry at a path, or none. A path through a file names nothing, as an absent
  * name does; any other failure to look is an error. */
 export function entryAt(file:string){
- try{return lstatSync(file,{throwIfNoEntry:false});}catch(error){if((error as NodeJS.ErrnoException).code==='ENOTDIR')return undefined;throw error;}
+ try{return lstatSync(file,{throwIfNoEntry:false});}catch(error){if((error as NodeJS.ErrnoException).code==='ENOTDIR')return undefined;throw mapped(error);}
 }
 /** Track candidate presence separately: directory clocks can have coarse ticks,
  * and creating a higher-priority or previously missing source changes resolution. */
@@ -32,7 +57,7 @@ type Directory={path:string;fd:number;stamp:string;reader:ReturnType<typeof fold
 type Scan={stack:Directory[];scope:string;query:string;visited:number;omitted:number;timer:ReturnType<typeof setTimeout>;busy:boolean};
 const stamp=(s:BigIntStats)=>`${s.dev}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}`;
 export function directoryRevision(file:string,allowed:Policy):string {
- if(!allowed(file)||realpathSync(file)!==file)throw refused();const s=lstatSync(file,{bigint:true});
+ if(!allowed(file)||plain(()=>realpathSync(file))!==file)throw refused();const s=plain(()=>lstatSync(file,{bigint:true}));
  if(!s.isDirectory())throw refused();return stamp(s);
 }
 export type ProjectionOptions={include?:readonly string[];signal?:AbortSignal;work?:()=>void};
@@ -51,21 +76,23 @@ export class SourceIndex {
  admitted(allowed:Policy):Policy{return file=>this.#permitted(file,allowed);}
  #directory(file:string,allowed:Policy):Directory{
   if(!this.#permitted(file,allowed))throw refused();
-  let fd:number;try{fd=holdFolder(file);}catch{throw refused();}
+  let fd:number;try{fd=holdFolder(file);}catch(error){throw mapped(error);}
   try{
    if(readlinkSync(`/proc/self/fd/${fd}`)!==file)throw refused();
    const reader=folderReader(`/proc/self/fd/${fd}`);
    return {path:file,fd,reader,stamp:stamp(fstatSync(fd,{bigint:true}))};
-  }catch(error){closeSync(fd);throw error;}
+  }catch(error){closeSync(fd);throw mapped(error);}
  }
  #current(d:Directory,allowed:Policy){
-  if(!this.#permitted(d.path,allowed)||readlinkSync(`/proc/self/fd/${d.fd}`)!==d.path||stamp(lstatSync(d.path,{bigint:true}))!==d.stamp||stamp(fstatSync(d.fd,{bigint:true}))!==d.stamp)throw refused();
+  if(!this.#permitted(d.path,allowed)||plain(()=>readlinkSync(`/proc/self/fd/${d.fd}`)!==d.path||stamp(lstatSync(d.path,{bigint:true}))!==d.stamp||stamp(fstatSync(d.fd,{bigint:true}))!==d.stamp))throw refused();
  }
  #closeDirectory(d:Directory){try{d.reader.close();}finally{closeSync(d.fd);}}
  #drop(id:string){const scan=this.#scans.get(id);if(!scan)return;this.#scans.delete(id);clearTimeout(scan.timer);for(const d of scan.stack)this.#closeDirectory(d);scan.stack=[];}
  /** A cursor is session-local and expires. A changed directory or permission
-  * invalidates its generation; no stale cursor is silently resumed. */
- async files(options:{path?:string;query?:string;cursor?:string;limit?:number},allowed:Policy,signal?:AbortSignal,observe?:(path:string,stamp:string)=>void){
+  * invalidates its generation; no stale cursor is silently resumed. A folder below
+  * the scope that cannot be listed is left out: `unreadable` reports it with its own
+  * stamp, so that a change of its rights is seen, and the scan goes on. */
+ async files(options:{path?:string;query?:string;cursor?:string;limit?:number},allowed:Policy,signal?:AbortSignal,observe?:(path:string,stamp:string)=>void,unreadable?:(path:string,stamp:string)=>void){
   if(signal?.aborted){if(options.cursor)this.#drop(options.cursor);throw refused();}
   allowed=this.admitted(allowed);
   const limit=options.limit??200;if(!Number.isSafeInteger(limit)||limit<1||limit>200)throw refused();
@@ -91,7 +118,14 @@ export class SourceIndex {
     const file=join(d.path,name);
     if(!this.#permitted(file,allowed)){scan.omitted++;continue;}
     if(entry.isDirectory()){
-     if(scan.stack.length>=64)throw refused();const next=this.#directory(file,allowed);scan.stack.push(next);observe?.(next.path,next.stamp);
+     if(scan.stack.length>=64)throw refused();let next:Directory;
+     try{next=this.#directory(file,allowed);}
+     catch(error){
+      if(!(error instanceof Unreadable))throw error;
+      // Its own stamp, looked at without entering it; a folder gone meanwhile is a refusal.
+      scan.omitted++;unreadable?.(file,stamp(plain(()=>lstatSync(file,{bigint:true}))));continue;
+     }
+     scan.stack.push(next);observe?.(next.path,next.stamp);
     }else if(entry.isFile()&&languageOf(name)){
      const path=relative(this.root,file);if(path.includes(scan.query))matches.push(path);
     }else scan.omitted++;
@@ -111,15 +145,39 @@ export class SourceIndex {
  #parsed(text:string,language:Language){
   const key=language+createHash("sha256").update(text).digest("hex");const old=this.#imports.get(key);
   if(old){this.#imports.delete(key);this.#imports.set(key,old);return old.values;}
-  const values=literalImports(text,language);const bytes=values.reduce((sum,v)=>sum+Buffer.byteLength(v)+32,64);
-  if(bytes>2<<20)throw refused();
+  // Its own bounds (specifiers, their length) leave the root out, as the projection's do.
+  let values:string[];try{values=literalImports(text,language);}catch{return undefined;}const bytes=values.reduce((sum,v)=>sum+Buffer.byteLength(v)+32,64);
+  if(bytes>2<<20)return undefined;
   while(this.#imports.size>=128||this.#bytes+bytes>2<<20){const first=this.#imports.keys().next().value!;this.#bytes-=this.#imports.get(first)!.bytes;this.#imports.delete(first);}
   this.#imports.set(key,{values,bytes});this.#bytes+=bytes;return values;
  }
  snapshot(target:string,allowed:Policy,options:ProjectionOptions={}){
   allowed=this.admitted(allowed);const targetFile=resolve(this.root,target);const language=languageOf(targetFile);
   if(!language||targetFile===this.root||!this.#permitted(targetFile,allowed)||options.include&&options.include.length>64)throw refused();
-  let base=this.root,module:string|undefined,omitted=0,bytes=0;const checked:string[]=[],versions=new Map<string,string>(),directoryVersions=new Map<string,string>(),resolutions=new Map<string,string>();
+  const versions=new Map<string,string>(),directoryVersions=new Map<string,string>(),resolutions=new Map<string,string>();
+  // A bound or an unreadable entry leaves this root out of a catalog with what was
+  // observed so far, its own revision included; nothing else becomes an omission.
+  const omit=(reason:OmissionReason)=>{
+   if(!versions.has(targetFile))versions.set(targetFile,sourceRevision(targetFile,allowed));
+   // A held file has no revision that a live look can equal: the omission keeps the file's
+   // own revision instead, and is marked transient so that it is never reused.
+   const kept=new Map(versions);let transient=false;
+   for(const [file,version] of kept)if(version==='held'){kept.set(file,sourceRevision(file,allowed));transient=true;}
+   return new ProjectionOmitted(reason,kept,new Map(directoryVersions),new Map(resolutions),transient);
+  };
+  try{return this.#project(targetFile,language,allowed,options,versions,directoryVersions,resolutions,omit);}
+  catch(error){
+   if(error instanceof ProjectionOmitted)throw error;
+   const cause=mapped(error);
+   if(cause instanceof Unreadable)throw omit('unreadable');
+   // A non-error (a caller's step budget) passes as it is; any other failure is a
+   // generic refusal that names no host path.
+   if(!(cause instanceof Error))throw cause;
+   throw cause.message==="SEPIA_LSP_REFUSED"?cause:refused();
+  }
+ }
+ #project(targetFile:string,language:Language,allowed:Policy,options:ProjectionOptions,versions:Map<string,string>,directoryVersions:Map<string,string>,resolutions:Map<string,string>,omit:(reason:OmissionReason)=>ProjectionOmitted){
+  let base=this.root,module:string|undefined,omitted=0,bytes=0;const checked:string[]=[];
   // Each folder is observed once per projection: a walk stops at a folder already seen,
   // whose ancestors were walked then. verify() looks at every recorded folder again.
   const observed=new Set<string>();
@@ -134,7 +192,13 @@ export class SourceIndex {
   };
   const read=(file:string,limit:number)=>{
    if(options.signal?.aborted||!this.#permitted(file,allowed))throw refused();
-   observe(file);let before:string|undefined;try{before=sourceRevision(file,allowed);}catch{if(entryAt(file)!==undefined)throw refused();}
+   observe(file);let before:string|undefined;
+   try{before=sourceRevision(file,allowed);}
+   catch{
+    // An entry that stands but is no regular file at its own path (a link, a folder): a
+    // property of the project's files. Replacing it changes its folder, observed above.
+    if(entryAt(file)!==undefined)throw omit('unreadable');
+   }
    const value=withNoLeaseWait(()=>readRegularBytes(file,limit,{follow:false,authorize:p=>p===file&&this.#permitted(p,allowed)}));
    if('bytes' in value){const after=sourceRevision(file,allowed);if(after!==before)throw refused();versions.set(file,after);}
    // A file that stands but cannot be read now (too large, unreadable, held) is an input
@@ -142,13 +206,15 @@ export class SourceIndex {
    else if(before!==undefined)versions.set(file,'problem' in value&&value.problem==='held'?'held':before);
    return value;
   };
+  // Text that is not UTF-8 is a property of the file, whose revision is recorded already.
+  const decoded=(bytes:Uint8Array)=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw omit('invalid-content');}};
   if(language==="go"){
    module="sepia.local/workspace";
    for(let dir=dirname(targetFile);this.#inside(dir);dir=dirname(dir)){
     const name=join(dir,"go.mod");
     if(this.#permitted(name,allowed)){
-     const value=read(name,65536);if('problem' in value)throw refused();
-     if('bytes' in value){checked.push(name);const text=new TextDecoder('utf-8',{fatal:true}).decode(value.bytes);const found=/^module[ \t]+([^ \t\r\n]+)[ \t]*$/m.exec(text)?.[1];if(!validModule(found))throw refused();module=found;base=dir;break;}
+     const value=read(name,65536);if('problem' in value)throw omit(value.problem==='too large'?'projection-too-large':'unreadable');
+     if('bytes' in value){checked.push(name);const text=decoded(value.bytes);const found=/^module[ \t]+([^ \t\r\n]+)[ \t]*$/m.exec(text)?.[1];if(!validModule(found))throw omit('invalid-content');module=found;base=dir;break;}
     }
     if(dir===this.root)break;
    }
@@ -157,7 +223,7 @@ export class SourceIndex {
   const withinBase=(p:string)=>{const r=relative(base,p);return !!r&&r!==".."&&!r.startsWith("../")&&!r.startsWith("/");};
   const representable=(file:string)=>withinBase(file)&&representablePath(relative(base,file));
   const queued=new Set(pending);
-  const queue=(file:string)=>{if(!queued.has(file)){queued.add(file);pending.push(file);if(pending.length>1024)throw refused();}};
+  const queue=(file:string)=>{if(!queued.has(file)){queued.add(file);pending.push(file);if(pending.length>1024)throw omit('projection-too-large');}};
   // Check each existing prefix before observing descendants: even a missing leaf
   // below a linked folder must not cause a traversal or a directory observation.
   // This memo lives only for this synchronous projection, never across requests.
@@ -169,7 +235,11 @@ export class SourceIndex {
     let link=prefixes.get(at);
     if(link===undefined){
      if(!this.#permitted(at,allowed))return true;
-     let entry;try{entry=entryAt(at);}catch(error){if((error as NodeJS.ErrnoException).code!=='ELOOP')throw error;return true;}
+     let entry;try{entry=entryAt(at);}catch(error){
+      if(error instanceof Unreadable&&error.code==='ELOOP')return true;
+      // Record the folder that refused the look, so that a change of its rights retries.
+      if(error instanceof Unreadable)observe(at);throw error;
+     }
      link=entry?.isSymbolicLink()??false;prefixes.set(at,link);
      if(link){observe(at);resolutions.set(at,'link');}
     }
@@ -181,13 +251,13 @@ export class SourceIndex {
   // against the alias budget. Relative candidates have their own hard limit;
   // all cache misses and enumerated Go entries share the projection work bound.
   let probes=0,work=0,effort=0,budgeted=false;const found=new Map<string,boolean>(),goStates=new Map<string,boolean>();
-  const charge=()=>{options.work?.();if(++effort>PROJECTION_WORK)throw refused();};
+  const charge=()=>{options.work?.();if(++effort>PROJECTION_WORK)throw omit('work-budget');};
   const find=(candidates:string[],alias=false)=>{
    for(const candidate of candidates){
     if(options.signal?.aborted)throw refused();
     if(alias){if(languageOf(candidate)!==language)continue;if(++probes>ALIAS_PROBES){budgeted=true;return false;}}
     const cached=found.get(candidate);if(cached!==undefined){if(cached)return true;continue;}
-    charge();if(!alias&&++work>RESOLUTION_PROBES)throw refused();
+    charge();if(!alias&&++work>RESOLUTION_PROBES)throw omit('work-budget');
     found.set(candidate,false);
     // Count relative probes even when the exact path is an asset: that name
     // may still be visited as the parent of an index source candidate.
@@ -212,20 +282,23 @@ export class SourceIndex {
    },
   }):undefined;
   const packageFiles=(directory:string)=>{
-   if(packages.has(directory))return;packages.add(directory);const d=this.#directory(directory,allowed);let entries=0;
-   try{for(;;){if(options.signal?.aborted)throw refused();const entry=d.reader.next();if(!entry)break;charge();if(++entries>8192)throw refused();const name=entry.name.toString('utf8');if(!Buffer.from(name).equals(entry.name)||name.startsWith('.'))continue;
+   if(packages.has(directory))return;packages.add(directory);let d:Directory;
+   try{d=this.#directory(directory,allowed);}catch(error){if(error instanceof Unreadable)directoryVersions.set(directory,directoryRevision(directory,allowed));throw error;}
+   let entries=0;
+   try{for(;;){if(options.signal?.aborted)throw refused();const entry=d.reader.next();if(!entry)break;charge();if(++entries>8192)throw omit('work-budget');const name=entry.name.toString('utf8');if(!Buffer.from(name).equals(entry.name)||name.startsWith('.'))continue;
     const file=join(directory,name);if(entry.isFile()&&name.endsWith('.go')&&representable(file)&&this.#permitted(file,allowed)){queue(file);}
    }this.#current(d,allowed);}finally{this.#closeDirectory(d);}
   };
   while(pending.length){
    const file=pending.shift()!;if(seen.has(file))continue;
    if(!representable(file)||languageOf(file)!==language||!this.#permitted(file,allowed))throw refused();seen.add(file);
-   if(sources.length>=256)throw refused();
-   const value=read(file,256<<10);if(!('bytes' in value))throw refused();
-   const text=new TextDecoder('utf-8',{fatal:true}).decode(value.bytes),path=relative(base,file);
-   bytes+=value.bytes.length+Buffer.byteLength(path);if(bytes>1<<20)throw refused();sources.push({path,text});checked.push(file);
+   if(sources.length>=256)throw omit('projection-too-large');
+   const value=read(file,256<<10);if(!('bytes' in value))throw omit('problem' in value&&value.problem==='too large'?'projection-too-large':'unreadable');
+   const text=decoded(value.bytes),path=relative(base,file);
+   bytes+=value.bytes.length+Buffer.byteLength(path);if(bytes>1<<20)throw omit('projection-too-large');sources.push({path,text});checked.push(file);
    if(language==='go')packageFiles(dirname(file));
-   for(const specifier of this.#parsed(text,language)){
+   const specifiers=this.#parsed(text,language);if(!specifiers)throw omit('projection-too-large');
+   for(const specifier of specifiers){
     if(language==='typescript'){
      if(!specifier.startsWith('.')){
       // A package or an unmatched name stays unresolved; an alias is followed only
@@ -256,6 +329,8 @@ export class SourceIndex {
     }
    }
   }
+  // A config held under a lease was read as unreadable: this projection cannot be reused.
+  for(const version of versions.values())if(version==='held')throw omit('unreadable');
   const prefix=relative(this.root,base);
   const notFollowed:NotFollowed[]=[...(aliases?.notFollowed??[]),...(budgeted?["budget" as const]:[])];
   const typescriptPaths=aliases?nativePaths(aliases.aliases,base):undefined;

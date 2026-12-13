@@ -3349,6 +3349,13 @@ dans le catalogue ; `indexed_references` confirme les appelants inverses avec le
 vrais serveurs. Les pages suivantes demandent `offset` et `generation`. Le périmètre
 suit les imports locaux littéraux et les alias TypeScript pris en charge, pas les réglages arbitraires de build.
 L’index reste en mémoire de session, borné à 100 000 fichiers/64 Mio de métadonnées sérialisées.
+Une racine dont la projection dépasse ses bornes (`projection-too-large`, `work-budget`),
+ou rencontre un fichier ou un dossier illisible (`unreadable`) ou une source qui n’est
+pas en UTF-8 (`invalid-content`), est laissée de côté et le
+reste est publié : la réponse `index` terminée porte `partial`, `omitted` et les 64
+premières `omissions` par chemin avec leur raison, et une requête sur un fichier omis
+répond `notIndexed` avec la raison. Une omission est retentée dès que ce qu’elle a lu
+change. Voir `docs/confined-lsp.md`, « Declared omissions ».
 
 `index` reconstitue le catalogue autorisé après redémarrage à partir de fragments
 sémantiques natifs persistants. `reused` compte les fichiers réutilisés en mémoire

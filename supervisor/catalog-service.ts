@@ -87,8 +87,11 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
  const ready=async(state:State,signal:AbortSignal,fresh:boolean)=>{
   const snapshot=await state.index!.checkpoint(state.allowed!,signal),text=JSON.stringify(snapshot);if(Buffer.byteLength(text)>MAX){drop(state);return {available:false};}
   if(fresh)await options.store.save(state.index!,state.binding!,state.allowed!,signal);
+  // The omissions are the host's own projection's, carried in the checkpoint it
+  // delivers; no worker request field can add, remove or reword one.
+  const omitted=snapshot.folders.length+snapshot.records.filter(([,e])=>typeof e==='object'&&e.omitted!==undefined).length;
   await current(state,signal);state.files=snapshot.records.length;state.text=text;state.index!.close();state.source!.close();state.index=undefined;state.source=undefined;
-  return {available:true,cursor:state.id,complete:true,files:state.files,bytes:Buffer.byteLength(text)};
+  return {available:true,cursor:state.id,complete:true,files:state.files,omitted,bytes:Buffer.byteLength(text)};
  };
  return {
   close(){if(closed)return;closed=true;stop.abort();for(const state of states.values())drop(state);},

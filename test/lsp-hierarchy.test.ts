@@ -55,6 +55,11 @@ it('LSP hierarchy operations are registered in the public tool schema',()=>{
  assert.ok(actions.includes('incoming_calls'));assert.ok(actions.includes('outgoing_calls'));
  assert.equal(lsp.parameters.properties.item,undefined);assert.equal(lsp.parameters.properties.data,undefined);
 });
+it('LSP tool description tells the model a completed catalog may be partial, in both languages',async()=>{
+ const {tr}=await import('../extensions/shared/words.ts');
+ for(const language of ['en','fr']){const text=tr('lsp.description',{},{SEPIA_LANGUAGE:language});
+  for(const term of ['partial','omitted','notIndexed','projection-too-large','work-budget','unreadable','invalid-content'])assert.ok(text.includes(term),`${language}: ${term}`);}
+});
 
 it('LSP hierarchy stops requesting after cumulative budget exhaustion',async()=>{
  const zero={start:{line:0,character:0},end:{line:0,character:0}},small={name:'',kind:12,uri:'file:///project/a.ts',range:zero,selectionRange:zero};

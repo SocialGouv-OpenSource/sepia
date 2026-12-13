@@ -332,9 +332,9 @@ export const mutations = [
   {
     "name": "LSP5 catalog graph membership",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "  await this.#verify(allowed,signal);if(!this.#records.has(file)||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;",
+    "find": "  await this.#verify(allowed,signal);if(!this.#records.get(file)||this.#records.get(file)!.omitted||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;",
     "replace": "  await this.#verify(allowed,signal);if(false)throw fail();return this.#generation;",
-    "expect": "call graph discovers reverse callers",
+    "expect": "call graph refuses its answer when a refresh publishes a new generation during the native query",
     "tests": [
       "test/lsp-callgraph.test.ts"
     ]
@@ -352,8 +352,8 @@ export const mutations = [
   {
     "name": "LSP5 catalog flat symbol order",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "    this.#records=state.records;this.#symbols=[];for(const entry of state.records.values())for(const symbol of entry.symbols)this.#symbols.push(symbol);this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();",
-    "replace": "    this.#records=state.records;this.#symbols=[];this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();",
+    "find": "    this.#records=state.records;this.#folders=state.folders;this.#symbols=[];for(const entry of state.records.values())for(const symbol of entry.symbols)this.#symbols.push(symbol);this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();",
+    "replace": "    this.#records=state.records;this.#folders=state.folders;this.#symbols=[];this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();",
     "expect": "call graph walks declaration candidates",
     "tests": [
       "test/lsp-callgraph.test.ts"
@@ -362,8 +362,8 @@ export const mutations = [
   {
     "name": "LSP5 catalog symbol fast page",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "  if(query==='')return {symbols:this.#symbols.slice(offset,offset+200),next:offset+200<this.#symbols.length?offset+200:null,total:this.#symbols.length,generation};",
-    "replace": "  if(query==='')return {symbols:[],next:offset+200<this.#symbols.length?offset+200:null,total:this.#symbols.length,generation};",
+    "find": "  if(query==='')return {symbols:this.#symbols.slice(offset,offset+200),next:offset+200<this.#symbols.length?offset+200:null,total:this.#symbols.length,generation,...this.#partial()};",
+    "replace": "  if(query==='')return {symbols:[],next:offset+200<this.#symbols.length?offset+200:null,total:this.#symbols.length,generation,...this.#partial()};",
     "expect": "call graph walks declaration candidates",
     "tests": [
       "test/lsp-callgraph.test.ts"
@@ -442,8 +442,8 @@ export const mutations = [
   {
     "name": "LSP5 graph empty candidate page",
     "file": "extensions/lsp/call-graph.ts",
-    "find": "  if(at<0)return {items:[],next:page.next,total:page.total,generation:page.generation,coverage:'callable declaration candidates reported by native servers'};",
-    "replace": "  if(false)return {items:[],next:page.next,total:page.total,generation:page.generation,coverage:'callable declaration candidates reported by native servers'};",
+    "find": "  if(at<0)return {items:[],next:page.next,total:page.total,generation:page.generation,omitted:page.omitted,",
+    "replace": "  if(false)return {items:[],next:page.next,total:page.total,generation:page.generation,omitted:page.omitted,",
     "expect": "call graph skips noncallable Go",
     "tests": [
       "test/lsp-callgraph.test.ts"
@@ -478,5 +478,145 @@ export const mutations = [
     "tests": [
       "test/lsp-persistence.test.ts"
     ]
-  }
+  },
+{
+  "name": "OMIT checkpoint carries a root's omission",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "...(e.omitted?{omitted:e.omitted}:{})}])};",
+  "replace": "}])};",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT checkpoint carries unlistable folders",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "folders:logical(this.#folders,true),",
+  "replace": "folders:[],",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore declares a root's omission",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": ",bytes:0,...(e.omitted?{omitted:e.omitted as OmissionReason}:{})};",
+  "replace": ",bytes:0};",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore refuses a forged omission reason",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(e?.omitted!==undefined&&(!OMISSION_REASONS.includes(e.omitted)||",
+  "replace": "if(e?.omitted!==undefined&&(false||",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore refuses symbols or dependencies on an omission",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "||e.dependencies.length||e.symbols.length))throw fail();",
+  "replace": "))throw fail();",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore refuses a forged folder reason",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(reason!=='unreadable'||!directories.has(folder)",
+  "replace": "if(!directories.has(folder)",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore refuses a folder outside the validated folders",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "||!directories.has(folder)||folder===",
+  "replace": "||folder===",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore refuses the root as a folder",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "||folder===this.#source.root)throw fail();folders.set",
+  "replace": "||false)throw fail();folders.set",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT restore publishes its folders",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "this.#records=records;this.#folders=folders;",
+  "replace": "this.#records=records;",
+  "expect": "semantic catalog checkpoint carries its omissions",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT host declares its omission count",
+  "file": "supervisor/catalog-service.ts",
+  "find": "complete:true,files:state.files,omitted,bytes:",
+  "replace": "complete:true,files:state.files,omitted:0,bytes:",
+  "expect": "catalog service declares the omissions",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT worker validates the host count",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(!Number.isSafeInteger(reply.omitted)||reply.omitted<0||reply.omitted>state.total)throw fail();",
+  "replace": "",
+  "expect": "worker catalogue refuses a host count of omissions",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT worker holds the host count to the restored catalog",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "if(result.omitted!==state.omitted){this.catalog.invalidate();throw fail();}",
+  "replace": "",
+  "expect": "worker catalogue refuses a host count of omissions",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT2 restore accepts the invalid-content reason",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content'] as const;",
+  "replace": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable'] as const;",
+  "expect": "semantic catalog leaves out a source that is not UTF-8",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT3 an omitted root is no graph member",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!this.#records.get(file)||this.#records.get(file)!.omitted||expectedGeneration",
+  "replace": "if(!this.#records.get(file)||expectedGeneration",
+  "expect": "call graph membership refuses an omitted root",
+  "tests": [
+    "test/lsp-callgraph.test.ts"
+  ]
+}
 ];

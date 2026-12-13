@@ -126,8 +126,8 @@ export const mutations = [
   {
     "name": "LSP7 checkpoint canonical root",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "return {version:1,root:'/project',policy:this.#policy",
-    "replace": "return {version:1,root:this.#source.root,policy:this.#policy",
+    "find": "return {version:2,root:'/project',policy:this.#policy",
+    "replace": "return {version:2,root:this.#source.root,policy:this.#policy",
     "expect": "catalogue canonical checkpoints omit private host paths",
     "tests": [
       "test/catalog-service.test.ts"
@@ -136,7 +136,7 @@ export const mutations = [
   {
     "name": "LSP7 checkpoint version",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "saved.version!==1",
+    "find": "saved.version!==2",
     "replace": "false",
     "expect": "host catalog refuses incomplete checkpoints",
     "tests": [
@@ -156,8 +156,8 @@ export const mutations = [
   {
     "name": "LSP7 host namespace binding",
     "file": "supervisor/semantic-catalog.ts",
-    "find": "['sepia-catalog-v1',binding.namespace,binding.workspace,binding.view]",
-    "replace": "['sepia-catalog-v1',binding.namespace,binding.workspace]",
+    "find": "['sepia-catalog-v2',binding.namespace,binding.workspace,binding.view]",
+    "replace": "['sepia-catalog-v2',binding.namespace,binding.workspace]",
     "expect": "host catalog binding partitions",
     "tests": [
       "test/semantic-catalog.test.ts"

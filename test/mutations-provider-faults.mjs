@@ -4,6 +4,14 @@
  */
 export const mutations = [
 	{
+		name: "provider faults: the broker's fixed refusal text reads blocked",
+		file: "test/real/classify.ts",
+		find: "	/^No API key found for /,\n",
+		replace: "	/^No API key found for /,\n	/could not be completed|Impossible de terminer/,\n",
+		expect: "reads the strict carrier's broker refusal as failed, never blocked: the broker hides the provider's status (bin/broker-provider.mjs, model.brokerRefused)",
+		tests: ["test/real-sessions-classify.test.ts"],
+	},
+	{
 		name: "provider faults: a blocked run exits 0",
 		file: "test/real/classify.ts",
 		find: "if (summary.blocked > 0) return EXIT_BLOCKED;",

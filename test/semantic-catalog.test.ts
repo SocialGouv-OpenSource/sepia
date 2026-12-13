@@ -70,7 +70,7 @@ it('host catalog cancellation invalidation and final attestation prevent publica
 it('host catalog refuses incomplete checkpoints and malformed stored metadata',async()=>{
  const f=fixture();try{
   f.write('a.ts');await assert.rejects(f.index.checkpoint(allowed));await f.build();const saved=await f.index.checkpoint(allowed);const resumed=f.resume();
-  const changes=[(v:any)=>v.version=2,(v:any)=>v.records.push(v.records[0]),(v:any)=>v.records[0][0]='../escape.ts',(v:any)=>v.records[0][1].versions[0][0]='/outside.ts',(v:any)=>v.records[0][1].dependencies=['../other.ts'],(v:any)=>v.records[0][1].symbols[0].uri='other.ts'];
+  const changes=[(v:any)=>v.version=1,(v:any)=>v.records.push(v.records[0]),(v:any)=>v.records[0][0]='../escape.ts',(v:any)=>v.records[0][1].versions[0][0]='/outside.ts',(v:any)=>v.records[0][1].dependencies=['../other.ts'],(v:any)=>v.records[0][1].symbols[0].uri='other.ts'];
   for(const change of changes){const copy=structuredClone(saved);change(copy);await assert.rejects(resumed.restore(copy,f.binding.attest,allowed));await assert.rejects(resumed.search('',0,allowed));}
   const stopped=new AbortController();stopped.abort();await assert.rejects(resumed.restore(saved,f.binding.attest,allowed,stopped.signal));resumed.close();
  }finally{f.close();}
@@ -97,5 +97,15 @@ it('host catalog evicts whole generations within the owner quota and repairs cor
   for(const file of files)writeFileSync(join(f.folder,file),'broken');
   assert.equal(await store().save(f.index,{...f.binding,workspace:'f'.repeat(64)},allowed,signal()),true);
   const again=new MonorepoIndex(new SourceIndex(f.copy),()=>"scope1");assert.equal(await store().restore(again,{...f.binding,workspace:'f'.repeat(64)},allowed,signal()),true);again.close();
+ }finally{f.close();}
+});
+it('host catalog persists its omissions and restores them declared, without a projection',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('huge.ts','export const huge="'+'x'.repeat(300<<10)+'";');await f.build();
+  assert.deepEqual(f.index.omissions(),{omitted:1,partial:true,omissions:[{path:'huge.ts',reason:'projection-too-large',kind:'root'}]});
+  assert.equal(await f.store().save(f.index,f.binding,allowed,signal()),true);
+  const resumed=f.resume();assert.equal(await f.store().restore(resumed,f.binding,allowed,signal()),true);
+  assert.deepEqual(resumed.omissions(),f.index.omissions());const found=await resumed.search('',0,allowed);assert.equal(found.total,1);assert.equal(found.omitted,1);
+  resumed.close();
  }finally{f.close();}
 });

@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync,unlinkSync,chmodS
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {representablePath} from '../extensions/lsp/languages.ts';
-import {SourceIndex,type Policy} from '../extensions/lsp/source-index.ts';
+import {SourceIndex,ProjectionOmitted,type Policy} from '../extensions/lsp/source-index.ts';
 import {MonorepoIndex} from '../extensions/lsp/monorepo-index.ts';
 import {leased,LEASES} from './fixtures/lease-holder.ts';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -132,7 +132,7 @@ it('LSP config that stands but cannot be read is an input: fixing it in place in
 it('LSP catalog restore refuses a path the read policy would judge under another spelling',async()=>{
  const index=new MonorepoIndex(new SourceIndex('/project'),()=>'a'.repeat(64));const c=counted();
  try{
-  const saved={version:1,root:'/saved',policy:'a'.repeat(64),records:[],directories:[['/saved/a\u00A0b','0:0:0:0']]};
+  const saved={version:2,root:'/saved',policy:'a'.repeat(64),records:[],folders:[],directories:[['/saved/a\u00A0b','0:0:0:0']]};
   await assert.rejects(index.restore(saved,async()=>{},c.policy),/SEPIA_LSP_REFUSED/);assert.deepEqual(c.asked,[]);
  }finally{index.close();}
 });
@@ -189,8 +189,9 @@ it('LSP transiently leased configs never produce a reusable projection',{skip:!L
  const root=project({'tsconfig.json':JSON.stringify({compilerOptions:{paths:{'@x/*':['src/*']}}}),'use.ts':"import '@x/value';",'src/value.ts':'export const value=1;'}),index=new SourceIndex(root);
  const holder=await leased(join(root,'tsconfig.json'),0.05);
  try{
-  const p=index.snapshot('use.ts',()=>true);assert.ok(p.aliases?.notFollowed.includes('unreadable'));
-  await delay(100);assert.throws(()=>p.verify(()=>true),/SEPIA_LSP_REFUSED/);
+  // A projection that read a held config is no projection: it is a transient omission.
+  assert.throws(()=>index.snapshot('use.ts',()=>true),(error:any)=>error instanceof ProjectionOmitted&&error.reason==='unreadable'&&error.transient===true&&![...error.versions.values()].includes('held'));
+  await delay(100);
   assert.deepEqual(index.snapshot('use.ts',()=>true).sources.map(s=>s.path),['use.ts','src/value.ts']);
  }finally{holder.end();index.close();rmSync(root,{recursive:true,force:true});}
 });
@@ -254,6 +255,13 @@ it('LSP repeated Go package imports charge only distinct work',()=>{
  }finally{index.close();rmSync(root,{recursive:true,force:true});}
 });
 
+it('LSP discovery of a folder it cannot open refuses without a host path',async()=>{
+ const root=project({'real/a.ts':'export const a=1;'}),index=new SourceIndex(root);
+ try{
+  symlinkSync('real',join(root,'link'));
+  await assert.rejects(index.files({path:'link'},()=>true),(error:any)=>error?.message==='SEPIA_LSP_REFUSED'&&!String(error.stack).includes(root));
+ }finally{index.close();rmSync(root,{recursive:true,force:true});}
+});
 it('LSP Go package replacement before opening returns a bounded refusal',async()=>{
  const {default:fs}=await import('node:fs');const {syncBuiltinESMExports}=await import('node:module');
  const root=project({'go.mod':'module example.com/m\n','main.go':'package main\nimport _ "example.com/m/plain"\n','plain/value.go':'package plain\n'}),index=new SourceIndex(root);

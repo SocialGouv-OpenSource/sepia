@@ -129,10 +129,10 @@ it('catalogue protocol bounds the withheld config bits',async()=>{
 /** A protocol fixture isolates worker view work from native source indexing. */
 function viewFixture(total=300,steps=12,change?:'index'|'verify'){
  let calls=0,indexCalls=0,verifyCalls=0,live=true,published=false,middle=false;const abort=new AbortController();let onPolicy:(()=>void)|undefined;
- const fake={generation:0,restore:async(_saved:any,attest:(signal?:AbortSignal)=>Promise<void>)=>{await attest(abort.signal);middle=true;await attest(abort.signal);published=true;return {complete:true,files:total};}} as unknown as MonorepoIndex;
+ const fake={generation:0,restore:async(_saved:any,attest:(signal?:AbortSignal)=>Promise<void>)=>{await attest(abort.signal);middle=true;await attest(abort.signal);published=true;return {complete:true,files:total,omitted:0};}} as unknown as MonorepoIndex;
  const bridge=new CatalogResume(fake,async request=>{
   if(request.action==='manifest'){const offset=request.offset??0,end=Math.min(total,offset+48);return {available:true,cursor:'view',total,items:Array.from({length:end-offset},(_,i)=>['source'+(offset+i)+'.ts',false]),next:end===total?null:end};}
-  if(request.action==='index'){indexCalls++;if(change==='index'&&indexCalls===2)live=false;return {available:true,complete:indexCalls>=steps,files:total,bytes:2};}
+  if(request.action==='index'){indexCalls++;if(change==='index'&&indexCalls===2)live=false;return {available:true,complete:indexCalls>=steps,files:total,omitted:0,bytes:2};}
   if(request.action==='read')return {available:true,chunk:'{}',next:null};
   if(request.action==='verify'){verifyCalls++;if(change==='verify')live=false;return {available:true};}
   throw Error('unexpected catalog request');
@@ -164,4 +164,33 @@ it('host catalogue bounds dense-graph policy work between event-loop turns',{tim
   }finally{active=false;SourceIndex.prototype.snapshot=original;f.close();}
  }
  console.log('Dense catalogue qualification',JSON.stringify(measurements));
+});
+it('catalog service declares the omissions of its own projection, and the worker holds them to the restored catalog',async()=>{
+ const f=fixture(3);try{
+  writeFileSync(join(f.root,'huge.ts'),'export const huge="'+'x'.repeat(300<<10)+'";');f.entries.push({path:'huge.ts',directory:false});
+  const first=f.start();const done=await f.refresh(first.bridge);
+  assert.equal(done.files,4);assert.equal(done.omitted,1);assert.equal(done.partial,true);assert.deepEqual(done.omissions,[{path:'huge.ts',reason:'projection-too-large',kind:'root'}]);
+  assert.equal((await first.index.search('',0,()=>true)).total,3);
+  const refs:any=await first.index.references('huge.ts',0,0,0,()=>true,async()=>{throw new Error('no native query');});assert.equal(refs.notIndexed.reason,'projection-too-large');
+  // A worker request cannot carry omissions of its own: the request fields are closed.
+  const page:any=await first.service.run({kind:'catalog',action:'manifest'},signal(),{key:'session/profile',valid:()=>true});
+  const again=(extra:object)=>first.service.run({kind:'catalog',action:'manifest',cursor:page.cursor,offset:0,...extra},signal(),{key:'session/profile',valid:()=>true});
+  assert.equal(((await again({})) as any).available,true);
+  for(const extra of [{omitted:0},{omissions:[]},{folders:[]}])await assert.rejects(again(extra));
+ }finally{f.close();}
+});
+it('worker catalogue refuses a host count of omissions that is missing, out of bounds or not the restored one',async()=>{
+ for(const omitted of [undefined,-1,1.5,'0',301,2]){
+  let restored=false;
+  const fake={generation:0,invalidate:()=>{},restore:async(_saved:any,attest:(signal?:AbortSignal)=>Promise<void>)=>{await attest();restored=true;return {complete:true,files:300,omitted:0};}} as unknown as MonorepoIndex;
+  const bridge=new CatalogResume(fake,async request=>{
+   if(request.action==='manifest'){const offset=request.offset??0,end=Math.min(300,offset+48);return {available:true,cursor:'view',total:300,items:Array.from({length:end-offset},(_,i)=>['source'+(offset+i)+'.ts',false]),next:end===300?null:end};}
+   if(request.action==='index')return {available:true,complete:true,files:300,bytes:2,...(omitted===undefined?{}:{omitted})};
+   if(request.action==='read')return {available:true,chunk:'{}',next:null};
+   if(request.action==='verify')return {available:true};
+   throw Error('unexpected catalog request');
+  },()=>()=>true,()=>'a'.repeat(64));
+  try{await assert.rejects(async()=>{let cursor:string|undefined;do{const p=await bridge.refresh(cursor,()=>true,async()=>{throw Error('unexpected fallback');});cursor=p.cursor??undefined;}while(cursor);},/SEPIA_LSP_REFUSED/,String(omitted));
+   assert.equal(restored,omitted===2,String(omitted));}finally{bridge.close();}
+ }
 });

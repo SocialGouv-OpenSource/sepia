@@ -31,7 +31,8 @@ invalidates that cache entry. Unrelated repository volume does not enter the
 navigation budget; a 20,000-file fixture needs only its two relevant files.
 
 Each projection remains limited to 256 files, 256 KiB per file, 1 MiB total and
-source path depth 24. Exceeding these bounds refuses the operation.
+source path depth 24. Exceeding these bounds refuses the operation; in the semantic
+catalogue it leaves that root out, declared (see "Declared omissions" below).
 
 The LSP decides only on representable paths: relative to the workspace, at most
 512 bytes and 24 segments, with no empty, hidden, `node_modules`, `vendor` or
@@ -414,13 +415,14 @@ synchronous calculation. It preserves missing candidates and distinguishes symbo
 prefixes from ordinary directories so replacement invalidates the generation. Linked
 ancestors are omitted before any descendant observation; missing Go subpackages remain
 unresolved. A configuration temporarily held by a write lease cannot produce a reusable
-projection: verification refuses it, and an explicit later refresh reads it again.
+projection: the projection stops, and in the catalogue the root is a transient omission
+that every later refresh reads again (see "Declared omissions").
 
 In addition to existing source and byte bounds, a projection refuses above 4,096 new
 relative TypeScript/Python source candidates or 16,384 resolution/directory-entry work
 units. Cached candidate hits do not consume those work units; new Go package probes and
 every enumerated Go directory entry do. Exhaustion never publishes a partial relative
-dependency graph. The separate alias probe budget retains its explicitly reported
+dependency graph: in the catalogue the root is left out with the reason `work-budget`. The separate alias probe budget retains its explicitly reported
 `notFollowed: budget` behavior, without consuming the relative-candidate allowance.
 A Go import naming an ordinary file stays unresolved; replacing it with a directory
 invalidates the projection. Persisted candidate categories remain compatible.
@@ -460,5 +462,70 @@ monorepo catalogue refresh. Asset contents are not read; source fallback candida
 their permissions and later appearance retain the usual invalidation checks.
 Relative probe work is still charged before filtering the exact non-source candidate,
 because its name can be examined as an ancestor of an `index.ts` fallback. Explicit
-roots/includes and the projection size/work limits still fail closed; an oversized
-root continues to refuse a complete catalogue rather than silently publishing omissions.
+roots/includes still fail closed; the projection size/work limits leave the root out
+of the catalogue, declared, as described below.
+
+### Declared omissions
+
+A catalogue root whose projection stops at one of its bounds, or at an entry it cannot
+read or list, is left out of the catalogue; the rest is still published. Nothing is
+left out silently. The reasons are a closed set of codes, never free text or a path:
+
+- `projection-too-large`: more than 256 files, a file above 256 KiB, more than 1 MiB
+  in total, more than 1,024 pending names, a `go.mod` above 64 KiB, a source file
+  above the bounds of import discovery (256 specifiers, 512 characters each), or a
+  native symbol answer for the root above 2,048 symbols or 32 levels of nesting;
+- `work-budget`: more than 4,096 relative candidates, 16,384 work units, or 8,192
+  entries of one Go package folder;
+- `unreadable`: an entry or folder on the projection's way that the file system will
+  not let the index look at or list (`EACCES`, `EPERM`, `ELOOP`, `ENOENT`,
+  `ENOTDIR`), an entry that stands where a source or `go.mod` is read but is no
+  regular file at its own path (a link, a folder), a source that stands but cannot be
+  read, or a source or configuration held under another process's write lease;
+- `invalid-content`: a source or `go.mod` that is not UTF-8, or a `go.mod` whose
+  `module` line names no valid module.
+
+A folder that discovery cannot list is left out the same way, with the reason
+`unreadable`, and discovery goes on with the rest of the tree.
+
+A refresh that completes says so: `complete: true`, with `partial`, `omitted` (the whole
+count of omitted roots and folders) and `omissions`, the first 64 by path, each
+`{path, reason, kind}` where `kind` is `root` or `folder`. Only the completed reply
+lists `omissions`. A step that has not completed carries a running `omitted` and
+`partial` when the catalogue is built in the session itself; built by the host, as a
+strict session's is, its steps carry no count, and only the completed reply does. Its `coverage` begins with
+`partial catalog:` when anything was omitted. `indexed_symbols`, `indexed_references`,
+`indexed_incoming_calls`, `indexed_outgoing_calls` and `call_graph` carry `partial` and
+`omitted` as well. A query that names an omitted root, or a file below an omitted
+folder, answers `notIndexed: {path, reason}` with no result instead of an empty answer;
+no native query is made for it.
+
+An omission is retried when what it observed changes. It keeps, as an indexed root
+does, the revisions of every file, folder and candidate its projection had looked at
+before it stopped, its own file's revision included, and the stamp of the folder that
+refused a look or a listing. A refresh reuses an omission whose observations are all
+current without projecting it again; one that changed is projected again and becomes
+an indexed root or an omission again. An omission is never reused as an indexed root.
+An omitted folder's stamp is validated with the other folders of the catalogue, so a
+change of its rights makes the published catalogue stale until the next refresh.
+A file held under another process's write lease leaves its root out as `unreadable`.
+The end of a lease changes no revision, so such an omission keeps the file's own
+revision and is never reused: every refresh projects the root again, and the first one
+after the lease ended indexes it. A native answer that is malformed (a symbol without a
+string name or an integer kind, a location of another file) stays fatal.
+
+What stays fatal, and refuses the whole refresh: cancellation; a change of the policy
+or of its revision during the refresh; a stale cursor or revision; a root or include
+the policy does not admit; and any other failure, which is not classified. A refusal
+never carries a host path: raw file-system errors are mapped to the omission above, or
+to the generic `SEPIA_LSP_REFUSED`. A restore that meets a file gone since its
+checkpoint refuses with that generic refusal.
+
+The host computes the omissions from its own projection and carries them in the
+checkpoint it persists and delivers (checkpoint version 2, storage key
+`sepia-catalog-v2`). The worker's catalogue requests cannot carry an omission: their
+fields are closed, as for the mask and withheld bits, which only narrow the view. A
+restore refuses an omission with a reason outside the closed set, with symbols or dependencies, a
+folder whose reason is not `unreadable`, a folder outside the folders it validates
+live, and the workspace root as a folder. The worker holds the host's announced count
+to the catalogue it restores.

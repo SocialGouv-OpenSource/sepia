@@ -7,7 +7,7 @@ import {representablePath} from './languages.ts';
 const fail=()=>new Error('SEPIA_LSP_REFUSED');
 const MAX=8<<20;
 type Query=(value:any,signal?:AbortSignal)=>Promise<any>;
-type State={id:string;host:string;revision:string;entries:Array<[string,boolean]>;total:number;offset:number|null;view?:string;building:boolean;text:string;download?:number;files:number};
+type State={id:string;host:string;revision:string;entries:Array<[string,boolean]>;total:number;offset:number|null;view?:string;building:boolean;text:string;download?:number;files:number;omitted?:number};
 export class CatalogResume {
  #state?:State;#busy=false;#closed=false;
  private catalog:MonorepoIndex;private query:Query;private policy:()=>Policy;private revision:()=>string;
@@ -63,7 +63,9 @@ export class CatalogResume {
     const reply=await this.query({kind:'catalog',action:'index',cursor:state.host,...(state.building?{}:{mask,withheld,policy:state.revision})},signal);this.#alive(signal);
     if(reply?.available===false){this.#state=undefined;return await this.catalog.refresh(undefined,allowed,query,signal);}
     if(reply?.available!==true||typeof reply.complete!=='boolean'||!Number.isSafeInteger(reply.files)||reply.files<0||reply.files>state.total)throw fail();state.files=reply.files;state.building=true;
-    if(!reply.complete)return progress();if(!Number.isSafeInteger(reply.bytes)||reply.bytes<1||reply.bytes>MAX)throw fail();state.download=0;
+    if(!reply.complete)return progress();if(!Number.isSafeInteger(reply.bytes)||reply.bytes<1||reply.bytes>MAX)throw fail();
+    // The host's count of omitted roots and folders, held to the restored catalog below.
+    if(!Number.isSafeInteger(reply.omitted)||reply.omitted<0||reply.omitted>state.total)throw fail();state.omitted=reply.omitted;state.download=0;
    }
    for(let chunks=0;chunks<8;chunks++){
     const reply=await this.query({kind:'catalog',action:'read',cursor:state.host,offset:state.download},signal);this.#alive(signal);
@@ -75,6 +77,7 @@ export class CatalogResume {
      this.#alive(currentSignal);if(answer?.available!==true||!await this.#same(state,currentSignal))throw fail();
     };
     const result=await this.catalog.restore(JSON.parse(state.text),attest,this.policy(),signal,true);state.text='';this.#state=undefined;
+    if(result.omitted!==state.omitted){this.catalog.invalidate();throw fail();}
     return {...result,cursor:null,phase:'ready',generation:this.catalog.generation};
    }
    return progress();

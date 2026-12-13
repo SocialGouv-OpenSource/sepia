@@ -189,6 +189,13 @@ with no login.
 
 ## Limits
 
+- A run qualified through the strict carrier's broker cannot read `blocked`. The broker hands pi a
+  fixed text in the place of the provider's error, `The model request could not be completed.` (in
+  French `Impossible de terminer la requête au modèle.`; the key `model.brokerRefused`, written by
+  `bin/broker-provider.mjs` for a refused stream and a refused login), with no status and no
+  provider message: a quota or authentication refusal of the provider reads `failed`, as any
+  other error does. `task test:real` qualifies `bin/pi`, the documented path, where pi writes the
+  provider's own error. `test/real-sessions-classify.test.ts` holds both texts to `failed`.
 - Live qualification covers one gateway (OpenCode Go) of one family. Nothing qualifies a real
   `openai-responses` or `anthropic-messages` endpoint, or a model's judgement as the classifier
   beyond the five runs of one scenario written in `CLAUDE.md`.
