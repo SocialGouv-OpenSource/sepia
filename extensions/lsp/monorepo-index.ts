@@ -67,16 +67,23 @@ export class MonorepoIndex {
   for(const [folder,reason] of this.#folders){const inside=relative(folder,resolve(this.#source.root,file));if(inside&&inside!=='..'&&!inside.startsWith('../')&&!inside.startsWith('/'))return reason;}
   return undefined;
  }
+ /** A member of the catalog's graph: an indexed root. An omitted root records no
+  * symbols and no dependencies, so it is never one, wherever membership is asked. */
+ #indexed(file:string){const entry=this.#records.get(file);return !!entry&&!entry.omitted;}
  /** For an answer of the published catalog: whether it is partial, and how much. */
  #partial(){return this.#declared(this.#records,this.#folders);}
  /** Whether `file` was left out of the current, verified catalog, and why. */
  async notIndexed(file:string,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
-  // The queried path is admitted as any other indexed query's: representable and permitted
-  // by the live read policy. An omitted folder says nothing of a path below it otherwise.
-  if(!representablePath(file)||!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();
+  // The queried path is admitted as any other indexed query's: representable, and permitted
+  // by the live read policy as it stands after the last await. A path denied, a path that
+  // is no member and a path the catalog left out each cost the same verification.
+  if(!representablePath(file))throw fail();
   await this.#verify(allowed,signal);if(expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();
+  if(!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();
   const reason=this.#omission(file);
-  return reason?{generation:this.#generation,notIndexed:{path:file,reason},...this.#partial()}:undefined;
+  if(reason)return {generation:this.#generation,notIndexed:{path:file,reason},...this.#partial()};
+  if(!this.#indexed(file))throw fail();
+  return undefined;
  }
  /** Whether the published catalog holds an omission caused by a write lease. Such a
   * catalog is not persisted: the end of a lease changes no revision, so a restore could
@@ -271,7 +278,7 @@ export class MonorepoIndex {
  /** Assert the selected graph root belongs to this complete live generation. */
  async verify(file:string,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
   // An omitted root is no member of the graph: its record holds no symbols or edges.
-  await this.#verify(allowed,signal);if(!this.#records.get(file)||this.#records.get(file)!.omitted||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;
+  await this.#verify(allowed,signal);if(!this.#indexed(file)||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;
  }
  async search(query:string,offset:number,allowed:Policy,signal?:AbortSignal,expectedGeneration?:number){
   if(query.length>200||!Number.isSafeInteger(offset)||offset<0||(offset>0||expectedGeneration!==undefined)&&expectedGeneration!==this.#generation)throw fail();const generation=this.#generation;await this.#verify(allowed,signal);
@@ -281,18 +288,18 @@ export class MonorepoIndex {
   if(generation!==this.#generation||this.#policy!==this.#policyVersion())throw fail();return {symbols:matches,next:offset+matches.length<total?offset+matches.length:null,total,generation,...this.#partial()};
  }
  async dependents(file:string,allowed:Policy,signal?:AbortSignal){
-  await this.#verify(allowed,signal);if(!this.#records.has(file))throw fail();const found=new Set<string>(),pending=[file];
+  await this.#verify(allowed,signal);if(!this.#indexed(file))throw fail();const found=new Set<string>(),pending=[file];
   while(pending.length){const next=pending.pop()!;for(const user of this.#reverse.get(next)??[])if(!found.has(user)&&user!==file){found.add(user);pending.push(user);}}
   return [...found].sort();
  }
  /** Resolve the selected symbol before choosing reverse callers: selecting an
   * imported use must include sibling users of its defining file as well. */
  async candidateFiles(path:string,line:number,character:number,allowed:Policy,query:LanguageQuery,signal?:AbortSignal){
-  await this.#verify(allowed,signal);if(!this.#records.has(path))throw fail();const generation=this.#generation;
+  await this.#verify(allowed,signal);if(!this.#indexed(path))throw fail();const generation=this.#generation;
   const snapshot=this.#source.snapshot(path,allowed,{signal});
   const answer=await query({query:{action:'definition',path:snapshot.path,line,character},sources:snapshot.sources,...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
   if(this.#policy!==this.#policyVersion())throw fail();snapshot.verify(allowed);const roots=new Set([path]);
-  for(const item of Array.isArray(answer?.result)?answer.result:answer?.result?[answer.result]:[]){const local=item.uri??item.targetUri;if(typeof local!=='string')throw fail();const file=(snapshot.base?snapshot.base+'/':'')+local;if(this.#records.has(file))roots.add(file);}
+  for(const item of Array.isArray(answer?.result)?answer.result:answer?.result?[answer.result]:[]){const local=item.uri??item.targetUri;if(typeof local!=='string')throw fail();const file=(snapshot.base?snapshot.base+'/':'')+local;if(this.#indexed(file))roots.add(file);}
   const found=new Set<string>(),pending=[...roots];let visited=0;
   while(pending.length){const file=pending.pop()!;if(found.has(file))continue;found.add(file);for(const user of this.#reverse.get(file)??[])pending.push(user);if(++visited%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
   await this.#verify(allowed,signal);if(generation!==this.#generation)throw fail();found.delete(path);return [...found].sort();

@@ -69,6 +69,8 @@ export class CatalogResume {
    }
    for(let chunks=0;chunks<8;chunks++){
     const reply=await this.query({kind:'catalog',action:'read',cursor:state.host,offset:state.download},signal);this.#alive(signal);
+    // The host can no longer attest what it built (a lease): the worker builds its own.
+    if(reply?.available===false){this.#state=undefined;return await this.catalog.refresh(undefined,allowed,query,signal);}
     if(reply?.available!==true||typeof reply.chunk!=='string'||!reply.chunk.length||reply.chunk.length>65536)throw fail();state.text+=reply.chunk;if(Buffer.byteLength(state.text)>MAX)throw fail();
     if(reply.next!==null){if(reply.next!==state.text.length)throw fail();state.download=reply.next;continue;}
     const attest=async(currentSignal?:AbortSignal)=>{

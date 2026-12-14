@@ -498,9 +498,23 @@ strict session's is, its steps carry no count, and only the completed reply does
 `indexed_incoming_calls`, `indexed_outgoing_calls` and `call_graph` carry `partial` and
 `omitted` as well. A query that names an omitted root, or a file below an omitted
 folder, answers `notIndexed: {path, reason}` with no result instead of an empty answer;
-no native query is made for it. The queried path is admitted first, as for any other
-indexed query: a path that is not representable, or that the live read policy does not
-permit, is refused, whether or not it lies below an omitted folder.
+no native query is made for it. The queried path is admitted as for any other indexed
+query: a path that is not representable is refused at once, and the live read policy is
+judged after the catalogue's verification, the last await of the answer; a path it does
+not permit is refused whether or not it lies below an omitted folder, and so is a path
+that is neither indexed nor left out, each after the same verification.
+
+An omitted root is no member of the catalogue's graph: it records no symbols and no
+dependencies. A rename or a reverse-dependency walk of an omitted root is refused
+before any native query (`indexed_references` and the call-graph actions answer
+`notIndexed`, above), and a definition that lies in an omitted root
+adds no reverse candidates of its own. Since an omitted root records no dependencies, a
+file left out may import an indexed root and hold uses its reverse dependencies cannot
+show: a rename prepared on a catalogue that holds omissions still publishes its
+proposal once its pages are done (`complete: true`), with `partial: true`, `omitted`
+and a `coverage` that begins with `partial catalog:`, as the catalogue's own answers
+declare what it left out. `indexed_references` and
+`indexed_incoming_calls` say the same of their answers with `partial` and `omitted`.
 
 An omission is retried when what it observed changes. It keeps, as an indexed root
 does, the revisions of every file, folder and candidate its projection had looked at
@@ -513,10 +527,22 @@ change of its rights makes the published catalogue stale until the next refresh.
 A file held under another process's write lease leaves its root out as `unreadable`.
 The end of a lease changes no revision, so such an omission keeps the file's own
 revision and is never reused: every refresh projects the root again, and the first one
-after the lease ended indexes it. A catalogue that holds such an omission is not stored
-for a later session: a restart after the lease builds the catalogue again instead of
-restoring an omission that no longer holds. While a lease is held at the time a
-catalogue completes, that catalogue is therefore never persisted. A native answer that is malformed (a symbol without a
+after the lease ended indexes it. A catalogue that holds such an omission is neither
+stored for a later session nor handed to a worker: the store judges it on the
+generation it checkpoints, after its attestation, and a restart after the lease builds
+the catalogue again instead of restoring an omission that no longer holds. While a
+lease is held when a catalogue completes, that catalogue is never persisted.
+
+In a strict session the host builds the catalogue from the session's baseline and
+hands it to the worker. A lease never refuses that catalogue: where the host's
+catalogue holds a lease omission, or where the native view cannot attest the contents
+it is asked about while the catalogue is built or downloaded (a file held under a
+write lease, a workspace changed since the baseline), the host steps aside, as it does
+when it offers no catalogue at all. The worker then builds its own catalogue from its
+own copy of the workspace under `/project`, keeps it in session memory, and declares a
+lease omission there as above. The attestation that a restored catalogue still holds,
+asked after its download, stays a refusal: a lease that starts between the download
+and that attestation refuses that one `index` call, and the next starts over. A native answer that is malformed (a symbol without a
 string name or an integer kind, a location of another file) stays fatal.
 
 What stays fatal, and refuses the whole refresh: cancellation; a change of the policy

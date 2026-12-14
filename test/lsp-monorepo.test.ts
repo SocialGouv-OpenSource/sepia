@@ -542,3 +542,16 @@ it('semantic notIndexed admits the queried path as any indexed query does',{skip
   await assert.rejects(f.index.notIndexed('locked/secret.ts',p=>!p.endsWith('/locked/secret.ts')),/SEPIA_LSP_REFUSED/);
  }finally{try{chmodSync(locked,0o755);}catch{}f.close();}
 });
+it('semantic notIndexed judges admission after its verification, and refuses a path that is no member',{skip:asRoot},async()=>{
+ const f=counted();const locked=join(f.root,'locked');try{
+  f.write('a.ts');f.write('locked/x.ts');chmodSync(locked,0o000);await f.run();
+  // The read policy comes to deny locked/x.ts once the call is under way: the look that
+  // decides comes after the verification's awaits, not before them.
+  let denied=false;const policy=(p:string)=>!(denied&&p.endsWith('/locked/x.ts'));
+  const answer=f.index.notIndexed('locked/x.ts',policy);denied=true;
+  await assert.rejects(answer,/SEPIA_LSP_REFUSED/);
+  assert.deepEqual((await f.index.notIndexed('locked/x.ts',()=>true))?.notIndexed,{path:'locked/x.ts',reason:'unreadable'});
+  assert.equal(await f.index.notIndexed('a.ts',()=>true),undefined);
+  await assert.rejects(f.index.notIndexed('missing.ts',()=>true),/SEPIA_LSP_REFUSED/);
+ }finally{try{chmodSync(locked,0o755);}catch{}f.close();}
+});

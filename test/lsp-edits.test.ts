@@ -244,3 +244,33 @@ it('LSP dispatch preserves the exact preview target for scoped and literal home-
   }
  }finally{f.close();}
 });
+it('LSP rename on a catalog that left an importer out says the proposal is partial',async()=>{
+ const f=fixture();try{
+  writeFileSync(join(f.root,'core.ts'),'export const leaf=1;');writeFileSync(join(f.root,'user.ts'),"import {leaf} from './core';leaf;");
+  // An importer past the projection's bounds: left out, it records no dependency on core.ts.
+  writeFileSync(join(f.root,'big.ts'),"import {leaf} from './core';leaf;export const huge='"+'x'.repeat(300<<10)+"';");
+  const query:any=async(input:any)=>({result:input.query.action==='symbols_batch'?input.query.targets.map((uri:string)=>({uri,symbols:[]})):input.query.action==='definition'?[{uri:'core.ts',range:range(13,17)}]:{changes:[{path:'core.ts',edits:[{range:range(13,17),newText:'root'}]}]}});
+  let page:any=await f.index.refresh(undefined,()=>true,query);while(page.cursor)page=await f.index.refresh(page.cursor,()=>true,query);
+  assert.deepEqual(page.omissions,[{path:'big.ts',reason:'projection-too-large',kind:'root'}]);
+  const result:any=await f.edits.prepare('rename',{path:'core.ts',line:0,character:13,newName:'root'},()=>true,query);
+  // Its pages are complete; what is partial is the catalog it was drawn from.
+  assert.equal(result.complete,true);assert.equal(result.cursor,undefined);assert.equal(result.partial,true);assert.equal(result.omitted,1);
+  assert.match(result.coverage,/^partial catalog: 1 /);assert.equal(typeof result.proposal,'string');
+ }finally{f.close();}
+});
+it('LSP an omitted root is no member of the graph: no rename, no dependents, no reverse candidates',async()=>{
+ const f=fixture();try{
+  writeFileSync(join(f.root,'many.ts'),'export const leaf=1;');writeFileSync(join(f.root,'user.ts'),"import {leaf} from './many';leaf;");
+  const calls:string[]=[];const point={start:{line:0,character:0},end:{line:0,character:1}};
+  // many.ts is left out by its native symbols (past 2048): its projection itself succeeds.
+  const query:any=async(input:any)=>{calls.push(input.query.action+':'+input.query.path);return {result:input.query.action==='symbols_batch'?input.query.targets.map((uri:string)=>({uri,symbols:uri==='many.ts'?Array.from({length:2049},(_,i)=>({name:'s'+i,kind:13,range:point,selectionRange:point})):[]})):input.query.action==='definition'?[{uri:'many.ts',range:point}]:{changes:[]}}};
+  let page:any=await f.index.refresh(undefined,()=>true,query);while(page.cursor)page=await f.index.refresh(page.cursor,()=>true,query);
+  assert.deepEqual(page.omissions,[{path:'many.ts',reason:'projection-too-large',kind:'root'}]);
+  calls.length=0;
+  await assert.rejects(f.edits.prepare('rename',{path:'many.ts',line:0,character:13,newName:'root'},()=>true,query),/SEPIA_LSP_REFUSED/);
+  assert.deepEqual(calls,[],'no native query for an omitted root');
+  await assert.rejects(f.index.dependents('many.ts',()=>true),/SEPIA_LSP_REFUSED/);
+  // A definition inside an omitted root adds no reverse candidates of its own.
+  assert.deepEqual(await f.index.candidateFiles('user.ts',0,0,()=>true,query),[]);
+ }finally{f.close();}
+});

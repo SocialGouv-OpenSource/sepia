@@ -222,7 +222,7 @@ export const mutations = [
   {
     "name": "LSP3 reverse definition roots",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "if(this.#records.has(file))roots.add(file);",
+    "find": "if(this.#indexed(file))roots.add(file);",
     "replace": "",
     "expect": "semantic references selected at an imported use",
     "tests": [
@@ -1025,6 +1025,66 @@ export const mutations = [
   "find": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))throw fail();",
   "replace": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))continue;",
   "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 dependents of an omitted root are refused",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!this.#indexed(file))throw fail();const found=new Set<string>(),pending=[file];",
+  "replace": "const found=new Set<string>(),pending=[file];",
+  "expect": "LSP an omitted root is no member of the graph: no rename, no dependents, no reverse candidates",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 a rename of an omitted root dispatches nothing",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!this.#indexed(path))throw fail();const generation=this.#generation;",
+  "replace": "const generation=this.#generation;",
+  "expect": "LSP an omitted root is no member of the graph: no rename, no dependents, no reverse candidates",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 an omitted root adds no reverse candidates",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(this.#indexed(file))roots.add(file);",
+  "replace": "if(this.#records.has(file))roots.add(file);",
+  "expect": "LSP an omitted root is no member of the graph: no rename, no dependents, no reverse candidates",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 a rename on a partial catalog is said partial",
+  "file": "extensions/lsp/edit-proposals.ts",
+  "find": "   if(declared.partial)return {complete:true,partial:true,",
+  "replace": "   if(false)return {complete:true,partial:true,",
+  "expect": "LSP rename on a catalog that left an importer out says the proposal is partial",
+  "tests": [
+    "test/lsp-edits.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 notIndexed judges admission after its verification",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "  if(!representablePath(file))throw fail();\n  await this.#verify(allowed,signal);if(expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();\n  if(!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();\n",
+  "replace": "  if(!representablePath(file)||!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();\n  await this.#verify(allowed,signal);if(expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();\n",
+  "expect": "semantic notIndexed judges admission after its verification, and refuses a path that is no member",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 notIndexed refuses a path that is no member",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "  if(!this.#indexed(file))throw fail();\n  return undefined;",
+  "replace": "  return undefined;",
+  "expect": "semantic notIndexed judges admission after its verification, and refuses a path that is no member",
   "tests": [
     "test/lsp-monorepo.test.ts"
   ]

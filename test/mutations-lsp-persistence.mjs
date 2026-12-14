@@ -332,7 +332,7 @@ export const mutations = [
   {
     "name": "LSP5 catalog graph membership",
     "file": "extensions/lsp/monorepo-index.ts",
-    "find": "  await this.#verify(allowed,signal);if(!this.#records.get(file)||this.#records.get(file)!.omitted||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;",
+    "find": "  await this.#verify(allowed,signal);if(!this.#indexed(file)||expectedGeneration!==undefined&&expectedGeneration!==this.#generation)throw fail();return this.#generation;",
     "replace": "  await this.#verify(allowed,signal);if(false)throw fail();return this.#generation;",
     "expect": "call graph refuses its answer when a refresh publishes a new generation during the native query",
     "tests": [
@@ -612,8 +612,8 @@ export const mutations = [
 {
   "name": "OMIT3 an omitted root is no graph member",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": "if(!this.#records.get(file)||this.#records.get(file)!.omitted||expectedGeneration",
-  "replace": "if(!this.#records.get(file)||expectedGeneration",
+  "find": "#indexed(file:string){const entry=this.#records.get(file);return !!entry&&!entry.omitted;}",
+  "replace": "#indexed(file:string){const entry=this.#records.get(file);return !!entry;}",
   "expect": "call graph membership refuses an omitted root",
   "tests": [
     "test/lsp-callgraph.test.ts"
@@ -622,9 +622,9 @@ export const mutations = [
 {
   "name": "OMIT4 a lease omission is never persisted",
   "file": "supervisor/semantic-catalog.ts",
-  "find": "  if(catalog.holdsTransient())return false;\n",
-  "replace": "",
-  "expect": "catalog service never persists an omission a write lease caused",
+  "find": "if(catalog.generation!==generation||catalog.holdsTransient())return false;",
+  "replace": "if(catalog.generation!==generation)return false;",
+  "expect": "host catalog store refuses to save a catalog holding a lease omission",
   "tests": [
     "test/catalog-service.test.ts"
   ]
@@ -642,8 +642,8 @@ export const mutations = [
 {
   "name": "OMIT4 notIndexed refuses a path that is not representable",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": "if(!representablePath(file)||!this.#source.admitted(allowed)",
-  "replace": "if(!this.#source.admitted(allowed)",
+  "find": "if(!representablePath(file))throw fail();\n  await this.#verify(allowed,signal);",
+  "replace": "  await this.#verify(allowed,signal);",
   "expect": "semantic notIndexed admits the queried path",
   "tests": [
     "test/lsp-monorepo.test.ts"
@@ -652,11 +652,91 @@ export const mutations = [
 {
   "name": "OMIT4 notIndexed refuses a path the live policy denies",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": "if(!representablePath(file)||!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();",
-  "replace": "if(!representablePath(file))throw fail();",
+  "find": "  if(!this.#source.admitted(allowed)(resolve(this.#source.root,file)))throw fail();\n  const reason=this.#omission(file);",
+  "replace": "  const reason=this.#omission(file);",
   "expect": "semantic notIndexed admits the queried path",
   "tests": [
     "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 a native view that cannot attest contents is no refusal by itself",
+  "file": "supervisor/catalog-service.ts",
+  "find": "if(content&&reply?.available===false)throw unavailable;",
+  "replace": "",
+  "expect": "catalog service steps aside when the native view cannot attest a file under a lease, and the worker builds its own catalog",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 the build steps aside when attestation is unavailable",
+  "file": "supervisor/catalog-service.ts",
+  "find": "    if(error!==unavailable)throw error;drop(state);return {available:false};\n   }finally{state.busy=false;}",
+  "replace": "    throw error;\n   }finally{state.busy=false;}",
+  "expect": "catalog service steps aside when the native view cannot attest a file under a lease, and the worker builds its own catalog",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 the download steps aside when attestation is unavailable",
+  "file": "supervisor/catalog-service.ts",
+  "find": "try{await current(state,active);}catch(error){if(error!==unavailable)throw error;drop(state);return {available:false};}",
+  "replace": "await current(state,active);",
+  "expect": "catalog service steps aside when a lease starts during the download of its catalog",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 the worker builds its own catalog when the download steps aside",
+  "file": "extensions/lsp/catalog-resume.ts",
+  "find": "    // The host can no longer attest what it built (a lease): the worker builds its own.\n    if(reply?.available===false){",
+  "replace": "    // The host can no longer attest what it built (a lease): the worker builds its own.\n    if(false){",
+  "expect": "catalog service steps aside when a lease starts during the download of its catalog",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 an attestation the worker asked for refuses",
+  "file": "supervisor/catalog-service.ts",
+  "find": "await attested(state,active);",
+  "replace": "await current(state,active);",
+  "expect": "catalog service refuses the attestation of a restored catalog that the native view cannot attest",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 no worker is handed a catalog holding a lease omission",
+  "file": "supervisor/catalog-service.ts",
+  "find": "  if(state.index!.holdsTransient()){drop(state);return {available:false};}\n",
+  "replace": "",
+  "expect": "catalog service never persists an omission a write lease caused: a restart after the lease indexes the file",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 a store judges the generation it checkpoints",
+  "file": "supervisor/semantic-catalog.ts",
+  "find": "if(catalog.generation!==generation||catalog.holdsTransient())return false;",
+  "replace": "if(catalog.holdsTransient())return false;",
+  "expect": "host catalog store stores no checkpoint of a generation that moved before it is stored",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "OMIT5 a store judges a lease omission after its attestation",
+  "file": "supervisor/semantic-catalog.ts",
+  "find": "  await binding.attest();\n  // A catalog with an omission a write lease caused is never stored: after the lease, a\n  // restart would restore that omission where a fresh refresh indexes the file. It is\n  // judged on the generation checkpointed, after the last await before the checkpoint.\n  const generation=catalog.generation;\n  const checkpoint=await catalog.checkpoint(allowed,signal);\n  if(catalog.generation!==generation||catalog.holdsTransient())return false;\n",
+  "replace": "  if(catalog.holdsTransient())return false;\n  await binding.attest();\n  const checkpoint=await catalog.checkpoint(allowed,signal);\n",
+  "expect": "host catalog store judges a lease omission on the generation it checkpoints, after its attestation",
+  "tests": [
+    "test/catalog-service.test.ts"
   ]
 }
 ];

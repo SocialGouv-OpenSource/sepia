@@ -99,7 +99,12 @@ export class EditProposals {
    await this.#catalog.dependents(path,allowed,signal);if(job.generation!==this.#catalog.generation)throw fail();
    if(job.offset<job.files.length)return {cursor:job.id,complete:false,examined:job.offset,candidates:job.files.length};
    const all=[...job.changes.values()];for(const change of all){const current=this.#read(change.path,allowed);if(current.revision!==change.revision||current.text!==change.before)throw fail();}
-   clearTimeout(job.timer);this.#rename=undefined;return {complete:true,...this.#publish(all,policy)};
+   clearTimeout(job.timer);this.#rename=undefined;
+   // A catalog that left roots out holds no reverse dependencies for them: a file among
+   // them may import the renamed symbol and hold uses this proposal does not change.
+   const declared=this.#catalog.omissions();
+   if(declared.partial)return {complete:true,partial:true,omitted:declared.omitted,coverage:`partial catalog: ${declared.omitted} roots or folders omitted and not indexed; a file among them may hold uses this proposal does not change`,...this.#publish(all,policy)};
+   return {complete:true,...this.#publish(all,policy)};
   }catch(error){if(action==='rename'){if(this.#rename)clearTimeout(this.#rename.timer);this.#rename=undefined;}throw error;}finally{this.#busy=false;}
  }
  /** A file as it stands now against its stored preimage, under the live read policy.

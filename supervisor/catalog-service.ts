@@ -82,9 +82,20 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
  const states=new Map<string,State>(),owners=new Map<string,string>(),stop=new AbortController();let closed=false;
  const drop=(state:State)=>{clearTimeout(state.timer);state.abort.abort();state.index?.close();state.source?.close();state.text=undefined;states.delete(state.id);if(owners.get(state.owner)===state.id)owners.delete(state.owner);};
  const alive=(state:State,signal:AbortSignal)=>{if(closed||signal.aborted||state.abort.signal.aborted||states.get(state.id)!==state||!state.authority.valid())throw fail();};
- const current=async(state:State,signal:AbortSignal,content=true)=>{alive(state,signal);const reply=await options.native({action:'verify',identity:state.manifest.identity,...(content?{indices:state.indices??[]}: {files:[]})},signal);alive(state,signal);if(reply?.available!==true||reply.identity!==state.manifest.identity)throw fail();};
+ /** The native view cannot attest the contents it is asked about (a file held under
+  * a write lease, a changed workspace): the host catalog steps aside for that request,
+  * and the worker builds its own (`index`, `read`). Never a refusal of the catalog by
+  * itself; a stopped, stale or revoked state and a malformed reply stay refusals. */
+ const unavailable=Object.freeze({});
+ const current=async(state:State,signal:AbortSignal,content=true)=>{alive(state,signal);const reply=await options.native({action:'verify',identity:state.manifest.identity,...(content?{indices:state.indices??[]}: {files:[]})},signal);alive(state,signal);if(content&&reply?.available===false)throw unavailable;if(reply?.available!==true||reply.identity!==state.manifest.identity)throw fail();};
+ /** As `current`, for the requests that must not step aside: an attestation the worker
+  * asked for (`verify`) refuses whatever the native view could not attest. */
+ const attested=async(state:State,signal:AbortSignal)=>{try{await current(state,signal);}catch(error){throw error===unavailable?fail():error;}};
  const page=(state:State,offset:number)=>{if(!Number.isSafeInteger(offset)||offset<0||offset>=state.manifest.entries.length)throw fail();const items=state.manifest.entries.slice(offset,offset+PAGE).map(e=>[e.path,e.directory]);return {available:true,cursor:state.id,items,total:state.manifest.entries.length,next:offset+items.length<state.manifest.entries.length?offset+items.length:null};};
  const ready=async(state:State,signal:AbortSignal,fresh:boolean)=>{
+  // A catalog that holds a lease omission is handed to no worker: the worker builds
+  // its own, and a lease that has ended by then omits nothing there.
+  if(state.index!.holdsTransient()){drop(state);return {available:false};}
   const snapshot=await state.index!.checkpoint(state.allowed!,signal),text=JSON.stringify(snapshot);if(Buffer.byteLength(text)>MAX){drop(state);return {available:false};}
   if(fresh)await options.store.save(state.index!,state.binding!,state.allowed!,signal);
   // The omissions are the host's own projection's, carried in the checkpoint it
@@ -108,8 +119,10 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
    }
    if(typeof v.cursor!=='string')throw fail();const state=states.get(v.cursor);if(!state||state.owner!==owner)throw fail();const active=AbortSignal.any([signal,state.abort.signal]);alive(state,active);state.timer?.refresh();
    if(v.action==='manifest'){if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined)throw fail();await current(state,active,false);return page(state,v.offset);}
-   if(v.action==='verify'){if(v.offset!==undefined||v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||!state.binding||state.files===undefined)throw fail();await current(state,active);state.verified=true;state.text=undefined;clearTimeout(state.timer);state.timer=undefined;return {available:true};}
-   if(v.action==='read'){if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||typeof state.text!=='string'||!Number.isSafeInteger(v.offset)||v.offset<0||v.offset>=state.text.length)throw fail();await current(state,active);const chunk=state.text.slice(v.offset,v.offset+CHUNK);return {available:true,chunk,next:v.offset+chunk.length<state.text.length?v.offset+chunk.length:null};}
+   if(v.action==='verify'){if(v.offset!==undefined||v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||!state.binding||state.files===undefined)throw fail();await attested(state,active);state.verified=true;state.text=undefined;clearTimeout(state.timer);state.timer=undefined;return {available:true};}
+   if(v.action==='read'){if(v.mask!==undefined||v.withheld!==undefined||v.policy!==undefined||typeof state.text!=='string'||!Number.isSafeInteger(v.offset)||v.offset<0||v.offset>=state.text.length)throw fail();
+    try{await current(state,active);}catch(error){if(error!==unavailable)throw error;drop(state);return {available:false};}
+    const chunk=state.text.slice(v.offset,v.offset+CHUNK);return {available:true,chunk,next:v.offset+chunk.length<state.text.length?v.offset+chunk.length:null};}
    if(v.offset!==undefined||state.busy||state.files!==undefined)throw fail();state.busy=true;
    try{
     if(state.policy===undefined){
@@ -129,6 +142,9 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
     state.binding!.attest=()=>current(state,active);
     await current(state,active);const progress=await state.index!.refresh(state.cursor,state.allowed!,request=>query(request,active,authority),active);state.cursor=progress.cursor??undefined;await current(state,active);
     return progress.complete?await ready(state,active,true):{available:true,cursor:state.id,complete:false,files:progress.files,discovered:progress.discovered,phase:progress.phase};
+   }catch(error){
+    // Native attestation unavailable at any step of the build (a lease): step aside.
+    if(error!==unavailable)throw error;drop(state);return {available:false};
    }finally{state.busy=false;}
   }
  };

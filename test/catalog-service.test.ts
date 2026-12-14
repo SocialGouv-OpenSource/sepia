@@ -17,18 +17,23 @@ const signal=()=>new AbortController().signal;
 function fixture(count=5){
  const base=mkdtempSync(join(tmpdir(),'sepia-catalog-service-')),root=join(base,'project'),folder=join(base,'catalog');mkdirSync(root);
  const entries=[{path:'.',directory:true}];for(let i=0;i<count;i++){const path=`source${i}.ts`;writeFileSync(join(root,path),'export const value=1;');entries.push({path,directory:false});}
- let valid=true,view=true,revision='a'.repeat(64),queries=0,verifications=0;const authority={key:'session/profile',valid:()=>valid};
- const native=async(request:any,s:AbortSignal)=>{assert.equal(s.aborted,false);if(!view)return {available:false};if(request.action==='manifest')return {available:true,identity:'b'.repeat(64),entries};verifications++;assert.equal(request.identity,'b'.repeat(64));assert.ok(request.indices===undefined||request.indices.every((i:number)=>i>0&&i<entries.length));return {available:true,identity:'b'.repeat(64)};};
+ let valid=true,view=true,held=false,revision='a'.repeat(64),queries=0,classics=0,verifications=0;const authority={key:'session/profile',valid:()=>valid};
+ // `held` stands for a file of the native view under a write lease: the manifest and a
+ // verification of names alone answer, a verification of contents cannot.
+ const native=async(request:any,s:AbortSignal)=>{assert.equal(s.aborted,false);if(!view)return {available:false};if(held&&request.action==='verify'&&request.files===undefined)return {available:false};if(request.action==='manifest')return {available:true,identity:'b'.repeat(64),entries};verifications++;assert.equal(request.identity,'b'.repeat(64));assert.ok(request.indices===undefined||request.indices.every((i:number)=>i>0&&i<entries.length));return {available:true,identity:'b'.repeat(64)};};
  const query=async(input:any)=>{queries++;return {result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'value',kind:13,range:{start:{line:0,character:0},end:{line:0,character:5}}}]}))};};
  const services:ReturnType<typeof catalogService>[]=[],bridges:CatalogResume[]=[],indices:MonorepoIndex[]=[],sources:SourceIndex[]=[];
- const start=(key=authority.key)=>{
+ const start=(key=authority.key,hook?:(request:any)=>void)=>{
   const service=catalogService({root,namespace:'c'.repeat(64),store:new SemanticCatalogStore(folder),native},query);services.push(service);
   const source=new SourceIndex(root);sources.push(source);const index=new MonorepoIndex(source,()=>revision);indices.push(index);
-  const bridge=new CatalogResume(index,(value,s)=>service.run(value,s??signal(),{...authority,key}),()=>()=>true,()=>revision);bridges.push(bridge);
+  const bridge=new CatalogResume(index,(value,s)=>{hook?.(value);return service.run(value,s??signal(),{...authority,key});},()=>()=>true,()=>revision);bridges.push(bridge);
   return {service,index,bridge};
  };
  const refresh=async(bridge:CatalogResume)=>{let cursor:string|undefined,result:any,steps=0;do{result=await bridge.refresh(cursor,()=>true,async()=>{throw new Error('unexpected classic scan');},signal());cursor=result.cursor??undefined;assert.ok(++steps<100);}while(cursor);return result;};
- return {base,root,folder,entries,start,refresh,queries:()=>queries,verifications:()=>verifications,revoke:()=>valid=false,changed:()=>view=false,policy:()=>revision='d'.repeat(64),close:()=>{bridges.forEach(v=>v.close());services.forEach(v=>v.close());indices.forEach(v=>v.close());sources.forEach(v=>v.close());rmSync(base,{recursive:true,force:true});}};
+ // The worker's own build, as a strict worker runs it when the host catalog steps aside.
+ const classic=async(input:any)=>{classics++;return {result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'value',kind:13,range:{start:{line:0,character:0},end:{line:0,character:5}}}]}))};};
+ const either=async(bridge:CatalogResume)=>{let cursor:string|undefined,result:any,steps=0;do{result=await bridge.refresh(cursor,()=>true,classic,signal());cursor=result.cursor??undefined;assert.ok(++steps<100);}while(cursor);return result;};
+ return {base,root,folder,entries,start,refresh,either,classics:()=>classics,hold:(on:boolean)=>held=on,queries:()=>queries,verifications:()=>verifications,revoke:()=>valid=false,changed:()=>view=false,policy:()=>revision='d'.repeat(64),close:()=>{bridges.forEach(v=>v.close());services.forEach(v=>v.close());indices.forEach(v=>v.close());sources.forEach(v=>v.close());rmSync(base,{recursive:true,force:true});}};
 }
 it('catalog service and worker resume a paginated private generation without discovery or native rebuild',async()=>{
  const f=fixture(250);try{
@@ -199,14 +204,17 @@ it('worker catalogue refuses a host count of omissions that is missing, out of b
 it('catalog service never persists an omission a write lease caused: a restart after the lease indexes the file',{skip:!LEASES,timeout:20000},async()=>{
  const f=fixture(3);try{
   writeFileSync(join(f.root,'leased.ts'),'export const leased=1;');f.entries.push({path:'leased.ts',directory:false});
-  const holder=await leased(join(f.root,'leased.ts'),0.05);
+  // The lease outlasts both builds (the host's, then the worker's own), whatever the load of the
+  // machine: it is ended by the test once the first catalog is built, not by a timer.
+  const holder=await leased(join(f.root,'leased.ts'),10);
   try{
-   const first=f.start();const during=await f.refresh(first.bridge);assert.deepEqual(during.omissions,[{path:'leased.ts',reason:'unreadable',kind:'root'}]);
-   assert.equal(first.index.holdsTransient(),false,'the worker restores no transient mark: it never reuses a restored catalog');
+   // The host's catalog holds the lease omission: it hands it to no worker, which builds its own.
+   const first=f.start();const during=await f.either(first.bridge);assert.deepEqual(during.omissions,[{path:'leased.ts',reason:'unreadable',kind:'root'}]);
+   assert.ok(f.classics()>0,'the worker built its own catalog');assert.equal(first.index.holdsTransient(),true,'the worker keeps its own lease omission transient');
   }finally{holder.end();}
-  await delay(200);
+  await delay(1200);
   // The restart: a new host service and worker, the same store and workspace identity, the file untouched.
-  const second=f.start();const after=await f.refresh(second.bridge);assert.equal(after.omitted,0);assert.equal((await second.index.search('',0,()=>true)).total,4);
+  const used=f.classics();const second=f.start();const after=await f.refresh(second.bridge);assert.equal(after.omitted,0);assert.equal((await second.index.search('',0,()=>true)).total,4);assert.equal(f.classics(),used);
   const answer:any=await second.index.references('leased.ts',0,0,0,()=>true,async()=>({result:[]}));assert.equal(answer.notIndexed,undefined);
  }finally{f.close();}
 });
@@ -221,5 +229,57 @@ it('host catalog store refuses to save a catalog holding a lease omission',{skip
   assert.equal(index.holdsTransient(),true);
   const binding={namespace:'a'.repeat(64),workspace:'b'.repeat(64),view:'c'.repeat(64),attest:async()=>{}};
   assert.equal(await new SemanticCatalogStore(join(base,'store')).save(index,binding,()=>true,signal()),false);
+ }finally{index.close();source.close();rmSync(base,{recursive:true,force:true});}
+});
+it('catalog service steps aside when the native view cannot attest a file under a lease, and the worker builds its own catalog',async()=>{
+ const f=fixture(3);try{
+  f.hold(true);const first=f.start();const done=await f.either(first.bridge);
+  assert.equal(done.complete,true);assert.equal(done.files,3);assert.ok(f.classics()>0,'the worker built its own catalog');
+  // Once the native view attests again, the host catalog serves, and the worker builds nothing.
+  f.hold(false);const used=f.classics();const second=f.start();const after=await f.either(second.bridge);assert.equal(after.files,3);assert.equal(f.classics(),used);
+ }finally{f.close();}
+});
+it('catalog service steps aside when a lease starts during the download of its catalog',async()=>{
+ const f=fixture(3);try{
+  const first=f.start(undefined,request=>{if(request?.action==='read')f.hold(true);});
+  const done=await f.either(first.bridge);assert.equal(done.complete,true);assert.equal(done.files,3);assert.ok(f.classics()>0,'the worker built its own catalog');
+ }finally{f.close();}
+});
+it('catalog service refuses the attestation of a restored catalog that the native view cannot attest',async()=>{
+ const f=fixture(3);try{
+  const first=f.start(undefined,request=>{if(request?.action==='verify')f.hold(true);});
+  await assert.rejects(f.either(first.bridge),/SEPIA_CATALOG_REFUSED/);assert.equal(f.classics(),0);
+ }finally{f.close();}
+});
+it('host catalog store judges a lease omission on the generation it checkpoints, after its attestation',{skip:!LEASES,timeout:20000},async()=>{
+ const base=mkdtempSync(join(tmpdir(),'sepia-transient-toctou-')),root=join(base,'p');mkdirSync(root);
+ const source=new SourceIndex(root),index=new MonorepoIndex(source);
+ try{
+  writeFileSync(join(root,'a.ts'),'export const a=1;');writeFileSync(join(root,'leased.ts'),'export const b=1;');
+  const query=async(input:any)=>({result:input.query.targets.map((uri:string)=>({uri,symbols:[]}))});
+  const build=async()=>{let p:any=await index.refresh(undefined,()=>true,query);while(p.cursor)p=await index.refresh(p.cursor,()=>true,query);return p;};
+  assert.equal((await build()).omitted,0);assert.equal(index.holdsTransient(),false);
+  // While the store awaits its attestation, a refresh publishes a generation that holds a lease omission.
+  let republished=false;
+  const binding={namespace:'a'.repeat(64),workspace:'b'.repeat(64),view:'c'.repeat(64),attest:async()=>{
+   if(republished)return;republished=true;
+   // The next refresh projects every root again instead of reusing the unchanged ones: it meets the lease.
+   index.invalidate();const holder=await leased(join(root,'leased.ts'),0.05);
+   try{assert.equal((await build()).omitted,1);}finally{holder.end();}
+  }};
+  assert.equal(await new SemanticCatalogStore(join(base,'store')).save(index,binding,()=>true,signal()),false);
+  assert.equal(republished,true);assert.equal(index.holdsTransient(),true);
+ }finally{index.close();source.close();rmSync(base,{recursive:true,force:true});}
+});
+it('host catalog store stores no checkpoint of a generation that moved before it is stored',async()=>{
+ const base=mkdtempSync(join(tmpdir(),'sepia-moved-store-')),root=join(base,'p');mkdirSync(root);
+ class Moving extends MonorepoIndex {override async checkpoint(...args:Parameters<MonorepoIndex['checkpoint']>){const saved=await super.checkpoint(...args);this.invalidate();return saved;}}
+ const source=new SourceIndex(root),index=new Moving(source);
+ try{
+  writeFileSync(join(root,'a.ts'),'export const a=1;');
+  const query=async(input:any)=>({result:input.query.targets.map((uri:string)=>({uri,symbols:[]}))});
+  let p:any=await index.refresh(undefined,()=>true,query);while(p.cursor)p=await index.refresh(p.cursor,()=>true,query);
+  const binding={namespace:'a'.repeat(64),workspace:'b'.repeat(64),view:'c'.repeat(64),attest:async()=>{}};
+  assert.equal(await new SemanticCatalogStore(join(base,'store')).save(index,binding,()=>true,signal()),false);assert.equal(index.holdsTransient(),false);
  }finally{index.close();source.close();rmSync(base,{recursive:true,force:true});}
 });
