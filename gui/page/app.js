@@ -1,3 +1,4 @@
+import { showTaskWorkspaces } from "/task-workspaces.js";
 import { chooseProfile, chooseClassifier, onProfileChosen, refreshProfiles } from "/profiles-panel.js";
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
 // the page opens: with the code of its address in a browser, with a code the window gives in the
@@ -49,6 +50,7 @@ onProfileChosen(() => writing());
 $("classifier").onclick = action(chooseClassifier);
 $("model").onclick = action(chooseModel);
 $("level").onclick = action(chooseLevel);
+$("task-workspaces").onclick = action(() => { closeSessionMenu(); return showTaskWorkspaces(); });
 $("compact").onclick = action(() => { closeSessionMenu(); return askCompact(); });
 $("more").onclick = action(toggleRow);
 $("abort").onclick = action(abortRun);

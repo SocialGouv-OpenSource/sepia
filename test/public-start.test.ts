@@ -32,3 +32,32 @@ it("strict maintenance requires exact actions and explicit archive deletion",()=
  assert.equal((invocation(["self","sessions","delete-archive",id,revision,"--confirm-delete"]) as any).action,"delete-archive");
  for(const args of [["list",id],["release",id],["restore",id,revision,"extra"],["delete-archive",id,revision],["delete-archive",id,revision,"yes"],["delete",id,revision]])assert.throws(()=>invocation(["self","sessions",...args]),/REFUSED/);
 });
+
+it("strict task commands bind a session and require explicit revision consent",()=>{
+ const session="00000000-0000-0000-0000-000000000001.jsonl",native="task-"+"a".repeat(59),revision="b".repeat(64),prefix=["self","tasks","--session",session];
+ assert.deepEqual(invocation([...prefix,"list"]),{mode:"tasks",session,action:"list"});
+ assert.deepEqual(invocation([...prefix,"launch","t1"]),{mode:"tasks",session,action:"launch",id:"t1"});
+ for(const action of ["inspect"])assert.deepEqual(invocation([...prefix,action,native]),{mode:"tasks",session,action,id:native});
+ for(const action of ["release","delete-archive"]){assert.deepEqual(invocation([...prefix,action,native,revision,"--confirm"]),{mode:"tasks",session,action,id:native,revision});assert.throws(()=>invocation([...prefix,action,native,revision]));}
+ for(const args of [[...prefix,"stop",native],[...prefix,"launch","../project"],[...prefix,"inspect","other"],[...prefix,"release",native,revision,"--yes"],[...prefix,"list","extra"],["self","tasks","--session","../outside.jsonl","list"]])assert.throws(()=>invocation(args));
+});
+
+it("generic strict maintenance cannot bypass a task workspace registry",()=>{
+ const native="task-"+"a".repeat(59),revision="b".repeat(64),archive=native+"."+revision;
+ for(const id of [native,archive]){
+  assert.equal((invocation(["self","sessions","inspect",id]) as any).id,id);
+  for(const action of ["release","restore","delete-archive"]){
+   const args=["self","sessions",action,id,revision,...(action==="delete-archive"?["--confirm-delete"]:[])];
+   assert.throws(()=>invocation(args),/SEPIA_BOOTSTRAP_REFUSED/);
+  }
+ }
+});
+
+it("strict task commands accept GUI transcript names through the session mapping",()=>{
+ for(const session of ["2026-12-13T21-00-00-000Z_11111111-2222-4333-8444-555555555555.jsonl","current.jsonl"]){
+  assert.deepEqual(invocation(["self","tasks","--session",session,"list"]),{mode:"tasks",session,action:"list"});
+ }
+ for(const session of ["../outside.jsonl","/outside.jsonl","a/b.jsonl","a..b.jsonl","a\n.jsonl","a".repeat(161)+".jsonl"]){
+  assert.throws(()=>invocation(["self","tasks","--session",session,"list"]),/SEPIA_BOOTSTRAP_REFUSED/);
+ }
+});

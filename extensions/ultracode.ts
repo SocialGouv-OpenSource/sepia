@@ -1,3 +1,6 @@
+import { agentsAtWork } from "./shared/state.ts";
+import { installTaskWorkspaces } from "./shared/task-workspace-runner.ts";
+import { strictTask } from "./shared/strict-control.ts";
 import { workspaceCommand } from "./shared/ultracode-workspaces.ts";
 import { inspectWorkspace } from "./shared/workspace-directory.ts";
 import { readPolicy } from "./shared/read-policy.ts";
@@ -60,7 +63,7 @@ Finish with what was done, what was verified and how, and what remains open.`;
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
 	// Orchestration belongs to the session the user drives; a subagent executes its task.
-	if (!isSubagent() || process.env[TEAM_ENV] === "1") { installTaskTool(pi); installContextTool(pi); installMessageTool(pi); }
+	if (!isSubagent() || process.env[TEAM_ENV] === "1" && !strictTask()) { installTaskTool(pi); installContextTool(pi); installMessageTool(pi); }
 	if (isSubagent()) return;
 
 	let taskToolInjected = false;
@@ -108,7 +111,7 @@ export default function (pi: ExtensionAPI) {
  function selectedBranch(ctx: ExtensionContext): boolean {
   return !restoring && !closing && !run.branchDetached && (!selectedAnchor || ctx.sessionManager.getBranch().some(e => e.id === selectedAnchor));
  }
-	const run = new UltracodeRun(snapshot => {
+	const run = new UltracodeRun((snapshot, taskPublication) => {
 		if (restoring) return;
   if (selectedAnchor && !latest?.sessionManager.getBranch().some(e => e.id === selectedAnchor)) { hideRun(); return "detached"; }
 		const checkpoint = publishedRun !== snapshot.id;
@@ -117,7 +120,7 @@ export default function (pi: ExtensionAPI) {
 		const changed = (team ?? []).filter(member => publishedTeam.get(member.id) !== JSON.stringify(member));
 		const changedTasks = (taskBoard?.tasks ?? []).filter(task => publishedTasks.get(task.id) !== JSON.stringify(task));
 		const changedMessages = (messageLedger?.messages ?? []).filter(m => publishedMessages.get(m.id) !== JSON.stringify(m));
-  pi.appendEntry(RUN_ENTRY, { ...summary, ...(team ? { teamCount: team.length, teamDelta: changed } : {}), ...(taskBoard ? { ...(checkpoint ? { taskCheckpoint: true } : {}), taskRevision: taskBoard.revision, taskCount: taskBoard.tasks.length, taskDelta: changedTasks } : {}), ...(messageLedger ? { ...(checkpoint ? { messageCheckpoint: true } : {}), messageRevision: messageLedger.revision, messageCount: messageLedger.messages.length, messageDelta: changedMessages } : {}) });
+  pi.appendEntry(RUN_ENTRY, { ...summary, ...(taskPublication ? { taskPublication } : {}), ...(team ? { teamCount: team.length, teamDelta: changed } : {}), ...(taskBoard ? { ...(checkpoint ? { taskCheckpoint: true } : {}), taskRevision: taskBoard.revision, taskCount: taskBoard.tasks.length, taskDelta: changedTasks } : {}), ...(messageLedger ? { ...(checkpoint ? { messageCheckpoint: true } : {}), messageRevision: messageLedger.revision, messageCount: messageLedger.messages.length, messageDelta: changedMessages } : {}) });
 		for (const member of changed) publishedTeam.set(member.id, JSON.stringify(member));
 		{ const entry = latest?.sessionManager.getBranch().findLast(e => e.type === "custom" && e.customType === RUN_ENTRY && (e.data as RunSnapshot)?.id === snapshot.id); if (entry) { messageAnchor = { runId: snapshot.id, entry: entry.id }; selectedAnchor = entry.id; } }
   for (const message of changedMessages) publishedMessages.set(message.id, JSON.stringify(message));
@@ -277,6 +280,8 @@ export default function (pi: ExtensionAPI) {
 		if (playbookInContext(ctx)) return undefined;
 		return { message: { customType: MESSAGE_TYPE, content: PLAYBOOK, display: false } };
 	});
+
+ installTaskWorkspaces(pi,run,{ready:ctx=>{latest=ctx;return ctx.isIdle()&&agentsAtWork(ctx.sessionManager)===0&&selectedBranch(ctx)&&!choosingResume&&!pendingResume;},source:(source,ctx)=>requestInBranch(source,ctx,true)});
 
 	pi.registerCommand("ultracode", {
 		description: tr("ext.ultracodeDescription"),

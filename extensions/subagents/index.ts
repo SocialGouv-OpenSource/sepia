@@ -1,3 +1,4 @@
+import { strictTask } from "../shared/strict-control.ts";
 import { randomUUID } from "node:crypto";
 import { ultracodeRun } from "../shared/ultracode-run.ts";
 import { DURABLE_MESSAGE_TYPE, setMessageResender, setMessageAccess, type MessageRef, type SendReceipt } from "../shared/ultracode-messages.ts";
@@ -315,6 +316,11 @@ const AgentOutput = Type.Object({
 
 export default function (pi: ExtensionAPI) {
 	if (isSubagent() && process.env[TEAM_ENV] === "1") installTeamClient(pi);
+ if (strictTask()) {
+  const available = new Set(["read", "edit", "write"]);
+  pi.on("session_start", () => { pi.setActiveTools(pi.getActiveTools().filter(name => available.has(name))); });
+  pi.on("tool_call", event => { if (!available.has(event.toolName)) return { block: true, reason: tr("ultra.blocked") }; });
+ }
 	const store = holdSessionsToTheVerifiedStore(pi);
 	const depth = Number.parseInt(process.env[ENV_DEPTH] ?? "0", 10) || 0;
 	const selfName = currentAgentName();

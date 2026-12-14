@@ -286,7 +286,7 @@ describe("the routes of the GUI server", () => {
 			"/api/providers", "/api/providers/catalog", "/api/providers/credential", "/api/providers/discover",
 			"/api/providers/import/preview", "/api/providers/import/save", "/api/providers/login/answer", "/api/providers/login/cancel",
 			"/api/providers/login/start", "/api/providers/login/state", "/api/providers/remove", "/api/providers/save",
-			"/api/sessions", "/api/sessions/delete", "/api/sessions/measure", "/api/sessions/pin", "/api/threads",
+			"/api/sessions", "/api/sessions/delete", "/api/sessions/measure", "/api/sessions/pin", "/api/tasks", "/api/tasks/action", "/api/threads",
 		]);
 		const { compared, other } = routeUses(source);
 		// Every test of `route` is one of the forms read here: a route written another way is no route the census sees.

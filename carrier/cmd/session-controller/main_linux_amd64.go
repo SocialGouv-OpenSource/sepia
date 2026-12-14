@@ -43,6 +43,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if request.Operation == "tasks" {
+		// Nonblocking inherited descriptors must enter Go's poller so Close wakes I/O.
+		if syscall.SetNonblock(6, true) != nil || syscall.SetNonblock(7, true) != nil {
+			return fmt.Errorf("transport refused")
+		}
+		commands, events := os.NewFile(6, "task-commands"), os.NewFile(7, "task-events")
+		defer commands.Close()
+		defer events.Close()
+		for _, f := range []*os.File{commands, events} {
+			info, err := f.Stat()
+			if err != nil || info.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 {
+				return fmt.Errorf("transport refused")
+			}
+			syscall.CloseOnExec(int(f.Fd()))
+		}
+		return product.TaskControl(ctx, request, commands, events)
+	}
+
 	if request.Operation == "manage" {
 		vault, err := sessiond.OpenVault(request.Vault, request.Policy)
 		if err != nil {

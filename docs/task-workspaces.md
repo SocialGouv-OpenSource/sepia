@@ -1,8 +1,8 @@
-# GIT2-A: native task workspace ownership
+# Task workspace ownership
 
-Status: native foundation qualified locally on 2026-12-13, with Sol source and evidence review.
-This lot is a host-only Go capability. It does not activate isolated delegation in
-Ultracode, the CLI or GUI. That durable mapping and transport belongs to GIT2-B.
+GIT2-A is the native foundation qualified locally on 2026-12-13, with Sol source
+and evidence review. The [GIT2-B qualification](git2b-qualification.md) covers
+the strict CLI/GUI integration on the feature branch. It is not installed yet.
 R1, automatic replay, Git merges and host copy-back remain disabled.
 
 `product.NewTaskOwner` holds a shared session vault, a held project descriptor,
@@ -36,9 +36,12 @@ are not physical filesystem block quotas. Live workspaces use the existing bound
 tmpfs. CPU bandwidth is not a total-work or provider-spend budget.
 
 Every task needs its own broker directory and endpoint-scoped model authority.
-Sibling directory reuse is refused. The trusted caller must also exclude the lead's
-endpoint. The current shared `LiveModels` logical parent selector is not such an
-authority and is not connected by this lot. Nested delegates remain a later gate.
+Sibling directory reuse is refused. The owner retains an independent close-on-exec
+descriptor for each admitted broker identity, including partial admissions and
+deleted archives, until the native pool closes. An unlinked directory inode therefore
+cannot be recycled while that identity is still compared. The trusted caller must
+also exclude the lead's endpoint. At the GIT2-A boundary, the shared `LiveModels` logical parent selector is not such an
+authority; the endpoint bridge is qualified separately in GIT2-B. Nested delegates remain a later gate.
 
 A successful `Run` requires native reap, resource cleanup and workspace publication.
 A failed `Run` can return with exact cleanup capabilities retained.
@@ -55,13 +58,13 @@ closes, without signals or execution. Native/storage recovery causes remain mark
 for the vault's explicit reconciliation; a successful close cannot erase them.
 `Close` removes only an empty native pool; persisted results remain in the vault.
 
-GIT2-B must reserve the Ultracode actor/claim before host launch, revalidate it after
-asynchronous preparation, provide a bounded authenticated host transport and an
-endpoint per task, record the workspace binding durably, and expose explicit
-inspection/recovery in CLI/GUI. Success must follow the native completion proof.
+GIT2-B reserves the Ultracode actor and claim before launch and revalidates the
+order after asynchronous preparation. The host records the workspace binding
+durably and owns the control channel and per-task endpoint. The CLI and GUI
+expose explicit inspection and cleanup. Success requires native completion proof.
 UNDO and explicit publication/conflict handling are separate follow-on work.
 
-## Qualification and delivery boundaries
+## GIT2-A qualification and delivery boundaries
 
 The confined qualification used one disposable source/build/test copy, an empty
 environment and synthetic home/data, read-only host inputs, private PID and network
@@ -101,3 +104,80 @@ Claude was notified of the released slot after cleanup was observed. The feature
 worktree is retained for later integration. Main and the installation did not move.
 No global gate, package/install test or live-provider call was run for this native
 lot. GIT2-B activation, host copy-back, automatic replay and R1 remain outside it.
+
+
+## GIT2-B operator integration
+
+A configured strict session can explicitly launch one ready shared task. In the GUI,
+use **Session → Task workspaces**, enter its task ID and confirm. The strict CLI supports the same workflow.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl list
+sepia-strict self tasks --session <session>.jsonl launch t1
+sepia-strict self tasks --session <session>.jsonl inspect <task-slot>
+sepia-strict self tasks --session <session>.jsonl release <task-slot> <revision> --confirm
+sepia-strict self tasks --session <session>.jsonl delete-archive <task-slot> <revision> --confirm
+```
+
+The existing workflow must be idle and resumable. Dependencies must already be
+completed. Reconcile any interrupted claim explicitly through the
+shared task board. The command creates a new run/actor/claim, atomically reserves
+its team budget and publishes that binding before admission. A host-owned one-use
+order binds the current session, branch, generation, task and brief. It expires
+after 30 seconds before admission and is rechecked after preparation. One task
+worker can run at a time per session owner. Each attempt lasts at most one hour
+and is also bounded by the workflow’s remaining elapsed-time budget.
+
+The supervisor owns the native command/event pipes and all worker RPC input. It
+verifies the package’s permissions and team gate before sending its fixed prompt.
+The ordinary model broker exposes no task start, input, poll or completion route.
+A separate endpoint contains only the task’s current model and classifier authority.
+It refuses root or sibling selectors and nested delegation. The existing permission
+engine still applies. The initial isolated worker exposes only `read`, `edit` and
+`write`, with paths resolved physically inside `/project`. Before each call it
+fetches the live parent's bounded deny/ask policy through that operator, combines
+it with local restrictions, and caps the mode at `default` or stricter `plan`.
+No inherited allow grant is imported. A missing, locked or oversized policy blocks
+even reads. A changed policy or path after pending approval blocks that call.
+Shell, search, LSP and nested delegation await separate qualification. Ordinary
+agents retain their existing tools. Budget questions and permission dialogs use the active,
+proven operator command, with correlated request IDs, sequences and question
+handles. Stopping cancels that attempt’s pending dialogs. Headless CLI questions
+are cancelled. Interrupt the foreground CLI `launch` with Ctrl-C. A separate CLI
+process cannot stop a task owned by another active session. GUI stop waits for
+a native idle-slot inspection after the task receipt and cleanup. Without proof
+the outcome remains uncertain.
+
+A terminal assistant response is only data. The host requires the accepted prompt,
+one complete terminal result and a successful native drain, reap and workspace
+publication. The ledger first records `reaped`. The workflow then persists the
+claim status, delegate checkpoint and correlated publication proof in one journal
+entry. The supervisor reads that mapped transcript, checks the exact checkpoint
+and ancestor branch, and only then records `settled`. CLI success requires both
+`settled` and `completed`. Missing publication keeps `reaped`. A missing or failed
+native cleanup proof stays `uncertain`. Neither restoration nor inspection launches
+anything. Oversized or partial output cannot supply a positive result.
+
+Inspection after restart resolves only stored bindings. Release and deletion first
+persist an intent tied to the inspected native revision. A lost acknowledgement
+can be reconciled against the exact native archive. A different archive revision
+remains a conflict. An empty-slot removal needs prior evidence of that empty case.
+The publication confirmation remains a separate persisted field through archive
+and deletion. A completed native execution can still have unconfirmed publication.
+Generic `self sessions` commands can inspect task slots but cannot release, restore
+or delete them. Use the task commands so the registry keeps its intent.
+After a GUI fork, close that thread and reopen the saved fork before task actions.
+The former session’s service is never reassigned to the fork.
+Cleanup does not manufacture execution success. Non-replay tombstones survive
+archive deletion. The host registry admits at most 1,024 attempts and 1 MiB of
+logical records, with a 2-MiB SQLite page ceiling. There is no automatic history
+pruning. The GUI shows up to 32 non-deleted attempts, with active attempts first and then
+newest first by a persistent creation sequence, without pagination. Use
+CLI `list` and `inspect` for older attempts. Publication verification reads at most the last 8 MiB / 10,000 transcript
+entries. A missing ancestor prevents confirmation.
+
+Files remain in the task’s private projection or archive. No result is copied back
+to the host or lead workspace. GIT2-C integration/review, concurrent task dispatch,
+nested isolated delegates and task-to-task messaging remain separate work. The
+existing Ultracode tools count team work. The task pool’s OS quota still excludes
+the lead. No R1 or automatic replay is enabled.

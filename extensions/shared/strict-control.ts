@@ -6,6 +6,7 @@ export const STRICT_LEASE="SEPIA_STRICT_LEASE";
 const bridge=Symbol.for("sepia.strictBroker");
 type Bridge={refresh:(models:unknown[])=>void};
 export function strictBridge(value?:Bridge):Bridge|undefined {const g=globalThis as any;if(value)g[bridge]=value;return g[bridge];}
+export function strictTask():boolean{return "bytes" in readRegularBytes("/agent/sepia/task.json",16384,{follow:false});}
 export function strictWorker():boolean{return "bytes" in readRegularBytes('/agent/sepia/broker.json',256<<10,{follow:false});}
 const bootstrap=Symbol.for("sepia.strictLeaseBootstrap");
 export function strictParent():string|null {

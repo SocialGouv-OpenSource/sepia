@@ -1,3 +1,4 @@
+import {workerConfiguration} from "./worker-config.ts";
 import type {CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 /** Session-local host control. Workers can request capabilities, never approve
  * them or nominate private authority. The GUI supplies the consent callback. */
@@ -15,8 +16,10 @@ const publicLease=(lease:GrantLease):GrantLease=>({...lease,project:"/workspace"
 export class LiveModels {
  #product:ProductModels; #policy:Policy; #candidate?:Policy; #revoked=false; #changing=false;
  #delegates=new Map<string,Delegate>(); #parents=new Map<string,string|null>(); #issued=0; #pending=0; #active=0;
+ #boundTasks=new Set<string>();
  #abort=new AbortController(); #consent?:Consent; #consents=new Map<string,Promise<"session"|"project"|undefined>>();
  #languageWork=new Set<{parent:unknown;cancel:AbortController}>();
+ get identity(){return this.#policy.identity;}
  #language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>;
  constructor(product:ProductModels,policy:Policy,language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>){this.#product=product;this.#policy=policy;this.#language=language;}
  get closed(){return this.#revoked;}
@@ -36,7 +39,7 @@ export class LiveModels {
   this.#delegates.get(id)?.policy.revoke();this.#delegates.delete(id);this.#parents.delete(id);
  }
  async #control(input:unknown,signal:AbortSignal):Promise<unknown>{
-  if(!object(input)||Object.keys(input).some(k=>!['action','parent','request','id'].includes(k))||!this.#valid(input.parent))return refused();
+  if(!object(input)||Object.keys(input).some(k=>!['action','parent','request','id'].includes(k))||!this.#valid(input.parent)||typeof input.parent==='string'&&this.#boundTasks.has(input.parent)||typeof input.id==='string'&&this.#boundTasks.has(input.id))return refused();
   if(input.action==='language'){
    if(!this.#language||this.#changing||this.#active>=4||signal.aborted)return refused();
    this.#active++;const cancel=new AbortController(),owner=this.#policy,work={parent:input.parent,cancel};this.#languageWork.add(work);
@@ -69,7 +72,8 @@ export class LiveModels {
    return {model:delegate.lease.target.model,thinking:delegate.thinking,profile:delegate.lease.target.profile,lease:publicLease(delegate.lease),catalog:delegate.models};
   }catch(error){delegate?.policy.revoke();throw error;}finally{this.#pending--;}
  }
- resolve=(name:string):ModelAdapter|undefined=>{
+ resolve=(name:string):ModelAdapter|undefined=>this.#resolve(name,false);
+ #resolve(name:string,taskEndpoint:boolean):ModelAdapter|undefined {
   if(this.#revoked)return undefined;
   if(name===CONTROL_MODEL)return (request,incoming)=>{
    const signal=AbortSignal.any([incoming,this.#abort.signal]);
@@ -80,18 +84,62 @@ export class LiveModels {
   let adapter:ModelAdapter|undefined;let requested=name,handle:string|undefined;
   if(name.startsWith('lease:')){
    const at=name.indexOf(':',6),id=name.slice(6,at);requested=name.slice(at+1);
-   handle=id;const d=this.#delegates.get(id);if(at<0||!d||!this.#valid(id)||requested!==d.lease.target.model&&requested!==d.classifier)return undefined;
+   handle=id;const d=this.#delegates.get(id);if(at<0||!d||!this.#valid(id)||!taskEndpoint&&this.#boundTasks.has(id)||requested!==d.lease.target.model&&requested!==d.classifier)return undefined;
    adapter=d.policy.models.get(requested);
   }else if(!this.#changing&&(name===this.#policy.primary||name===this.#policy.classifier))adapter=this.#policy.models.get(name);
   if(!adapter)return undefined;
   const selected=adapter;
   return (request,signal):ModelOperation=>{
-   if(this.#revoked||this.#changing||handle&&!this.#valid(handle)||this.#active>=4)return refused();this.#active++;
+   if(this.#revoked||this.#changing||handle&&(!this.#valid(handle)||!taskEndpoint&&this.#boundTasks.has(handle))||this.#active>=4)return refused();this.#active++;
    const cancel=new AbortController();const timer=handle?setInterval(()=>{if(!this.#valid(handle))cancel.abort();},100):undefined;timer?.unref();
    try{const operation=selected({...request,model:requested},AbortSignal.any([signal,cancel.signal]));const settled=operation.settled.finally(()=>{clearInterval(timer);this.#active--;});void settled.catch(()=>{});return {...operation,settled};}
    catch(error){clearInterval(timer);this.#active--;throw error;}
   };
  };
+ /** Host preparation never publishes the isolated lease on the lead socket. */
+ async prepareTask(request:{model?:string;profile?:string;thinking?:string},signal:AbortSignal){
+  const prepared=await this.#control({action:"prepare",parent:null,request},signal) as {lease:GrantLease};
+  try{return this.taskEndpoint(prepared.lease.id);}catch(error){this.#release(prepared.lease.id);throw error;}
+ }
+ /** A host-only endpoint for one direct delegate. The socket determines its
+  * authority: neither parent selectors nor model prefixes can widen it. Nested
+  * launches and root-language projection are deliberately absent here. */
+ taskEndpoint(id:string) {
+  const delegate=this.#delegates.get(id);
+  if(!delegate||this.#parents.get(id)!==null||!this.#valid(id)||this.#boundTasks.has(id)||[...this.#parents.values()].includes(id)||this.#changing||this.#active||this.#pending)return refused();
+  const abort=new AbortController();
+  const valid=()=>!abort.signal.aborted&&this.#valid(id);
+  const lease=publicLease(delegate.lease);
+  const profile=lease.target.profile;
+  const configuration={...workerConfiguration(delegate.models,lease.target.model),profiles:JSON.stringify({version:1,default:profile?.id??null,profiles:profile?[profile]:[]})};
+  this.#boundTasks.add(id);
+  const bootstrap=()=>({models:structuredClone(delegate.models),profiles:profile?[structuredClone(profile)]:[],identity:lease.session,lease:structuredClone(lease)});
+  const resolve=(name:string):ModelAdapter|undefined=>{
+   if(!valid())return undefined;
+   if(name===CONTROL_MODEL)return (request,incoming)=>{
+    const result=Promise.resolve().then(()=>{
+     if(!valid()||incoming.aborted||request.messages.length!==1)return refused();
+     const input=request.messages[0];
+     if(!object(input)||input.parent!==id||Object.keys(input).some(k=>!['action','parent','id'].includes(k)))return refused();
+     if(input.action==='bootstrap'&&input.id===undefined)return bootstrap();
+     if(input.action==='valid'&&input.id===id)return {valid:valid()};
+     return refused();
+    });
+    const settled=result.then(()=>{});void settled.catch(()=>{});
+    return {settled,events:(async function*(){yield await result;})()};
+   };
+   const prefix='lease:'+id+':';
+   if(!name.startsWith(prefix))return undefined;
+   const model=name.slice(prefix.length);
+   if(model!==lease.target.model&&model!==delegate.classifier)return undefined;
+   const adapter=this.#resolve(name,true);if(!adapter)return undefined;
+   return (request,incoming)=>{
+    if(!valid())return refused();
+    return adapter(request,AbortSignal.any([incoming,abort.signal]));
+   };
+  };
+  return Object.freeze({lease:structuredClone(lease),configuration:Object.freeze(configuration),valid,resolve,revoke:()=>{abort.abort();this.#release(id);}});
+ }
  /** Host-authenticated request only. No worker control action reaches this method.
   * Freeze admission, prepare, apply to idle worker, persist, then replace policy.
   * Any ambiguous failure closes the authority; reopening uses the durable record. */

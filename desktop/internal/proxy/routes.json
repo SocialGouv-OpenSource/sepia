@@ -50,7 +50,8 @@
 		"/extensions/shared/question-presentation.ts",
 		"/gui/page/words.js",
 		"/gui/page/en.js",
-		"/gui/page/fr.js"
+		"/gui/page/fr.js",
+		"/task-workspaces.js"
 	],
 	"api": [
 		"/api/about",
@@ -89,7 +90,9 @@
 		"/api/profiles/default",
 		"/api/profile",
 		"/api/grants/list",
-		"/api/grants/change"
+		"/api/grants/change",
+		"/api/tasks",
+		"/api/tasks/action"
 	],
 	"mostBody": 10205952
 }

@@ -1,3 +1,6 @@
+import type { TaskService, TaskOperator } from "../supervisor/task-service.ts";
+import { TASK_COMMAND, TASK_STATUS, TASK_OPERATOR, validTaskDefinition } from "../extensions/shared/task-workspace-protocol.ts";
+import type { TaskLaunchPlan } from "../supervisor/task-orders.ts";
 import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
 import type { SessionPaths } from "./session-paths.ts";
 import type { ModelLease } from "../supervisor/model-channel.ts";
@@ -110,6 +113,9 @@ export class ThreadChild {
 	/** This package's command that has pi read its models again, once the proof found it (refreshCommandOf). */
 	refreshCommand: string | undefined;
 	profileCommand: string | undefined;
+ private readonly taskDialogs=new Set<string>();private taskDialogsEnded=false;
+ private taskOperator:TaskOperator|undefined;private taskRouting:symbol|undefined;private taskCancelling:symbol|undefined;
+ private taskCommand:string|undefined;private taskReply:RecordData|undefined;private taskRequest:string|undefined;
 	private profiling: Promise<void> = Promise.resolve();
 	grantCommand: string | undefined;
 	private granting: Promise<void> = Promise.resolve();
@@ -195,6 +201,7 @@ export class ThreadChild {
 	}
 
 	private fail(code: number | null = null, signal: NodeJS.Signals | null = null): void {
+  this.taskOperator?.close();
 		if (this.exited) return;
 		const diagnostic=this.native?sessionDiagnostic(nativeFailure(this.child,code)):undefined;
   if(diagnostic)this.admissionError=new GuiError(diagnostic.status,diagnostic.code);
@@ -234,6 +241,24 @@ export class ThreadChild {
 			this.grantFailure = typeof record.error === "string" && /\bgrants\.conflict\b/.test(record.error) ? "grants.conflict" : typeof record.error === "string" && /\bgrants\.invalid\b/.test(record.error) ? "grants.invalid" : "grants.unavailable";
 		} else if (typeof record.id === "string" && record.id.startsWith("sepia-host:")) {
    return;
+  } else if (record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === TASK_STATUS) {
+   try{if(typeof record.statusText==="string"&&Buffer.byteLength(record.statusText)<=16384){const value=JSON.parse(record.statusText);if(value.request===this.taskRequest)this.taskReply=value;}}catch{}
+  } else if (record.type === "extension_ui_request" && record.method === "input" && record.title === TASK_OPERATOR) {
+   const operator=this.taskOperator,request=this.taskRequest;
+   const reject=()=>{operator?.close();this.write({type:"extension_ui_response",id:record.id,cancelled:true});};
+   if(!operator||!request||this.closing||!this.strictChanging||typeof record.id!=="string"||typeof record.placeholder!=="string"||Buffer.byteLength(record.placeholder)>64<<10){reject();return;}
+   let value:RecordData;try{value=JSON.parse(record.placeholder);if(!object(value)||value.request!==request)throw new Error();}catch{reject();return;}
+   const {request:_,...body}=value,cancelling=body.op==="cancel"&&Object.keys(body).join(",")==="op";
+   if(cancelling?this.taskCancelling:this.taskRouting){reject();return;}
+   const ticket=Symbol();if(cancelling)this.taskCancelling=ticket;else this.taskRouting=ticket;
+   void operator.request(body).then(answer=>{
+    if(this.taskOperator!==operator||this.taskRequest!==request||this.closing)return reject();
+    this.write({type:"extension_ui_response",id:record.id,value:JSON.stringify(answer)});
+   },reject).finally(()=>{if(cancelling){if(this.taskCancelling===ticket)this.taskCancelling=undefined;}else if(this.taskRouting===ticket)this.taskRouting=undefined;});
+  } else if (record.type === "extension_ui_request" && this.taskOperator && QUESTIONS.has(String(record.method))) {
+   if(typeof record.id!=="string")return;
+   if(this.taskDialogsEnded){this.write({type:"extension_ui_response",id:record.id,cancelled:true});return;}
+   this.taskDialogs.add(record.id);this.dialogs.add(record);
   } else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
@@ -306,6 +331,7 @@ export class ThreadChild {
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
 			this.grantCommand = refreshCommandOf(commands, packageRoot, GRANTS_COMMAND);
+   this.taskCommand=commands.find(c=>new RegExp(`^${TASK_COMMAND}(?::\\d+)?$`).test(c.name)&&c.path===join(packageRoot,"extensions/ultracode.ts"))?.name;
 			if (this.exited || this.stopping) throw this.admissionError??new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
@@ -333,6 +359,7 @@ export class ThreadChild {
 		if (command.type === "fork") {
 			await this.profiling;
 			const state = await this.request({ type: "get_state" });
+   if(this.strictChanging)throw new GuiError(409,"task.unavailable");
 			if (object(state) && state.isCompacting === true) throw new GuiError(409, FORK_DURING_A_COMPACTION);
 			if (object(state) && state.isStreaming === true) throw new GuiError(409, FORK_DURING_A_RUN);
 		}
@@ -410,6 +437,29 @@ export class ThreadChild {
 		return run;
 	}
 
+ /** Operator-only; hold the branch against all other GUI commands until settled. */
+ private cancelTaskDialogs(){this.taskDialogsEnded=true;for(const id of this.taskDialogs)this.dialogs.cancel(id);this.taskDialogs.clear();}
+ private observedTaskReply(){return this.taskReply;}
+ async taskWorkspace(task:string,tasks:Pick<TaskService,"operator">):Promise<{finished:Promise<RecordData>}>{
+  if(!this.native||!this.taskCommand||this.agents().length>0||this.strictChanging||this.closing||!this.ready||this.running()||this.dialogs.waiting||this.compacting()||this.promptUnanswered)throw new GuiError(409,"task.unavailable");
+  this.strictChanging=true;this.taskDialogsEnded=false;const file=this.file;
+  const current=()=>!this.closing&&this.strictChanging&&this.file===file;
+  const invoke=async(value:RecordData,limit:number)=>{
+   const request=randomUUID();this.taskRequest=request;this.taskReply=undefined;
+   const answer=await this.request({type:"prompt",message:`/${this.taskCommand} ${JSON.stringify({...value,request})}`},limit,"task");
+   const reply=this.observedTaskReply();
+   if(!object(answer)||answer.disposition!=="handled"||!reply||reply.ok!==true)throw new GuiError(409,"task.unavailable");return reply;
+  };
+  const close=()=>{this.taskOperator?.close();this.cancelTaskDialogs();this.taskOperator=undefined;this.strictChanging=false;this.taskRequest=undefined;this.taskReply=undefined;};
+  try{
+   const prepared=await invoke({op:"prepare",task},15_000);
+   if(!object(prepared.plan)||prepared.plan.task!==task||prepared.plan.agent!=="general"||!validTaskDefinition(prepared.definition))throw new GuiError(409,"task.unavailable");
+   const operator=this.taskOperator=tasks.operator(prepared.plan as unknown as TaskLaunchPlan,prepared.definition,current,()=>this.cancelTaskDialogs());
+   const finished=invoke({op:"execute",plan:prepared.plan,order:operator.order},prepared.definition.limitMS+120_000).then(reply=>operator.finish(reply)).finally(close);
+   void finished.catch(()=>{});return {finished};
+  }catch(error){close();throw error;}
+ }
+
 	/** A proven, serialized management command; profile/credential state stays in the child. */
 	manageGrants(change?: { id: string; active: boolean; revision: number }): Promise<void> {
 		const run = this.granting.then(async () => {
@@ -454,6 +504,7 @@ export class ThreadChild {
 
 	/** End stdin, then terminate, then kill; the thread ends when the child's output is over (`whenOutputEnds`). */
 	stop(): Promise<void> {
+  this.taskOperator?.close();
 		this.revokeModels();
 		if (this.stopping) return this.stopping;
 		this.ready = false;

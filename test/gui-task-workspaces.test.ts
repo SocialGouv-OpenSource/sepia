@@ -1,0 +1,72 @@
+import "./fixtures/in-french.ts";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { it } from "node:test";
+import { FR } from "../gui/page/fr.js";
+import { page, Feed, NO_STATE, type ElementDouble } from "./fixtures/gui-page.ts";
+const within=(root:ElementDouble):ElementDouble[]=>[root,...root.children.flatMap(within)];
+async function until(holds:()=>boolean){for(let i=0;i<200;i++){if(holds())return;await new Promise(yes=>setTimeout(yes,5));}assert.fail("task picker did not settle");}
+it("task workspace picker requires launch and archive confirmation and uses the inspected revision",async()=>{
+ const calls:any[]=[],feed=new Feed();let phase="running";
+ const record=()=>({task:"t1",native:"task-"+"a".repeat(59),phase,outcome:"completed",...(phase==="archived"?{archive:"task-"+"a".repeat(59)+"."+"b".repeat(64)}:{})});
+ const p=await page("",(url,body:any)=>{
+  if(url==="/api/events")return {status:200,body:feed};
+  if(url==="/api/tasks")return {status:200,body:{attempts:[record()]}};
+  if(url==="/api/tasks/action"){calls.push(body);if(body.action==="inspect"){phase="archived";const r=record();return {status:200,body:{record:r,native:{reservations:[{id:r.archive,revision:"c".repeat(64),bytes:42,entries:2}]}}};}return {status:200,body:{}};}
+  return {status:200,body:{}};
+ });
+ const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("thread","thread");feed.push({type:"snapshot",dialogs:[],events:[],state:NO_STATE,permissionCommand:"permissions",exited:false});
+ assert.ok(p.element("session-menu").contains(p.element("task-workspaces")));
+ p.element("task-workspaces").onclick!();await until(()=>!p.element("picker").hidden);
+ const button=(label:unknown)=>within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent===String(label))!;
+ const input=within(p.element("picker")).find(e=>e.localName==="input")!;input.value="t1";button(FR["task.launch"]).onclick!();await until(()=>!!button(FR["task.confirm"]));assert.equal(calls.length,0);
+ button(FR["task.confirm"]).onclick!();await until(()=>calls.some(c=>c.action==="launch"));assert.equal(calls.find(c=>c.action==="launch").task,"t1");
+ await until(()=>!!within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·")));
+ within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·"))!.onclick!();await until(()=>!!button(FR["task.delete"]));
+ assert.equal(button(FR["task.stop"]),undefined,"stale running list must not replace inspected archive state");
+ button(FR["task.delete"]).onclick!();await until(()=>!!button(FR["task.confirm"]));assert.equal(calls.filter(c=>c.action==="delete-archive").length,0);
+ button(FR["task.confirm"]).onclick!();await until(()=>calls.some(c=>c.action==="delete-archive"));
+ const deletion=calls.find(c=>c.action==="delete-archive");assert.equal(deletion.thread,"thread");assert.equal(deletion.revision,"c".repeat(64));assert.equal(deletion.confirm,true);
+});
+it("task workspace picker drops a response after the selected thread changes",async()=>{
+ const feed=new Feed();let resolve!:(v:any)=>void;
+ const p=await page("",(url)=>url==="/api/tasks"?new Promise(yes=>{resolve=yes;}):{status:200,body:url==="/api/events"?new Feed():{}});
+ const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("old","old");
+ const tasks=await p.module("task-workspaces.js") as {showTaskWorkspaces():Promise<void>};const pending=tasks.showTaskWorkspaces();await until(()=>!!resolve);
+ await threads.select("new","new");resolve({status:200,body:{attempts:[{task:"foreign",phase:"running"}]}});await pending;
+ assert.equal(p.element("picker").hidden,true);
+});
+
+it("task workspace picker renders unknown states conservatively without missing translations",async()=>{
+ const record={task:"t1",native:"task-"+"a".repeat(59),phase:"toString",outcome:"constructor"};
+ const p=await page("",url=>({status:200,body:url==="/api/events"?new Feed():url==="/api/tasks"?{attempts:[record]}:url==="/api/tasks/action"?{record,native:{reservations:[]}}:{}}));
+ const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("thread","thread");
+ const tasks=await p.module("task-workspaces.js") as {showTaskWorkspaces():Promise<void>};await tasks.showTaskWorkspaces();
+ const label="t1 · "+FR["task.phase.uncertain"],choice=within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent===label);assert.ok(choice);choice.onclick!();
+ await until(()=>p.element("picker").textContent.includes(String(FR["task.outcome.unknown"])));
+ assert.deepEqual((await p.module("words.js") as {missed():string[]}).missed(),[]);
+});
+
+it("task workspace picker keeps the current attempt visible within its bounded history",async()=>{
+ const attempts=Array.from({length:42},(_,index)=>({task:"t"+(index+1),native:"task-"+createHash("sha256").update(String(index)).digest("hex").slice(0,59),sequence:index+1,phase:index===41?"deleted":index===0?"running":"archived"})).sort((a,b)=>a.native.localeCompare(b.native));
+ const p=await page("",url=>({status:200,body:url==="/api/events"?new Feed():url==="/api/tasks"?{attempts}:{}}));
+ const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("thread","thread");
+ const tasks=await p.module("task-workspaces.js") as {showTaskWorkspaces():Promise<void>};await tasks.showTaskWorkspaces();
+ const choices=within(p.element("picker")).filter(e=>e.localName==="button"&&/^t[0-9]+ ·/.test(e.textContent));
+ assert.equal(choices.length,32);assert.equal(choices[0].textContent,"t1 · "+FR["task.phase.running"]);assert.equal(choices.at(-1)!.textContent,"t11 · "+FR["task.phase.archived"]);
+ assert.equal(choices.some(e=>e.textContent.startsWith("t42 ·")||e.textContent.startsWith("t2 ·")),false);
+});
+
+it("task archive inspection distinguishes execution from session publication",async()=>{
+ for(const publication of ["unconfirmed","confirmed"]){
+  const record={task:"t1",native:"task-"+"a".repeat(59),sequence:1,phase:"archived",outcome:"completed",publication};
+  const p=await page("",url=>({status:200,body:url==="/api/events"?new Feed():url==="/api/tasks"?{attempts:[record]}:url==="/api/tasks/action"?{record,native:{reservations:[]}}:{}}));
+  const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("thread","thread");
+  const tasks=await p.module("task-workspaces.js") as {showTaskWorkspaces():Promise<void>};await tasks.showTaskWorkspaces();
+  within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·"))!.onclick!();
+  const status=FR[publication==="confirmed"?"task.publication.confirmed":"task.publication.unconfirmed"];
+  const label=String(FR["task.publication"]).replace("{status}",String(status));
+  await until(()=>p.element("picker").textContent.includes(label));
+  assert.ok(p.element("picker").textContent.includes(String(FR["task.result"]).replace("{outcome}",String(FR["task.outcome.completed"]))));
+ }
+});

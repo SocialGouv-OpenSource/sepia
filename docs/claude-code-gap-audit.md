@@ -1,6 +1,6 @@
 # Sepia / Claude Code gap audit
 
-## Current parity backlog — 12 December 2026
+## Current parity backlog — 2026-12-14
 
 Jo requests that all identified gaps be retained here and revisited after the current
 Ultracode scheduler lot. The target is the best practical behavior of Claude Code and
@@ -8,8 +8,11 @@ Codex, with measurable advantages where possible. This is the known backlog, not
 claim to exhaust their changing product surfaces. The December 4 audit below is
 historical; its missing-sandbox/LSP statements must not be read as current status.
 
-Installed baseline: product `4782c78`, documented on signed main `f8e75ed` after
-the UDM/NAV and C/A/B integration wave. [Installed acceptance and cleanup](integration-udm-wave.md). Sepia now has a separate strict
+After [UDM/NAV](integration-udm-wave.md), [GIT1 and the provider and LSP
+corrections](integration-git1.md) reached signed main `23646de`. The linked
+GIT1 report describes the pre-installation checks. Subsequent local acceptance
+passed 14 installed CLI/GUI checks, five strict checks and an installed desktop
+scenario. GIT2-A/B remain on a feature branch. Sepia now has a separate strict
 Linux launcher with immutable runtime, OS quotas and a provider broker; persistent
 sessions and explicit workflow continuation; confined TS/JS, Python and Go navigation,
 a persistent authorized catalog and call graph; nested agents, messaging, codemode,
@@ -24,7 +27,7 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 | UDR / installed | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Integrated and locally installed at `3e309df`; bounded results, current grants and explicit recovery pass installed CLI/GUI tests. |
 | UDM / installed | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Integrated and locally installed in the UDM/NAV wave; installed CLI/GUI acceptance passed. |
 | UDM-NAV / installed | Recover availability after branch detachment | The outgoing attempt drains before current-branch tools recover; real recording/shutdown failures remain blocking. Concurrent text prompts are explicitly refused before persistence. Integrated and locally installed after the full standalone gate and installed acceptance; no replay/R1. [Contract and boundaries](ultracode-navigation.md). |
-| GIT / P1, GIT1 qualified on branch | Managed workspace per task | GIT1 adds explicit attachment/inspection of existing directories, with bounded historical metadata; qualified in the checkout on `codex/ultracode-workspaces`, not integrated or installed. It does not isolate writers or create Git worktrees. Still due: trusted-owner provisioning, delegation binding, test/review/apply/merge/cleanup, conflict preservation and storage ownership. [Contract](ultracode-workspaces.md). |
+| GIT / P1 | Review and apply isolated task results | GIT1 directory attachment and inspection are installed. GIT2-A/B on `codex/git2b` add explicit strict task launch, one private writer, quotas, inspection and cleanup. [Branch qualification](git2b-qualification.md) covers read, edit and write. Still due are reviewable diffs, conflict detection, explicit apply, undo and concurrent isolated writers. [Contract](task-workspaces.md). |
 | UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
 | COST / P1 | Team token and spend budgets | Per-task/agent/provider accounting, pre-request reservation with conservative bounds, reconciliation of actual usage and visible uncertainty; no hidden overspend or refund of ambiguous requests. Existing tool/time budgets remain distinct. |
 | MEM / P1 | Reliable long-task memory | Source-linked decisions, requirements and task evidence survive compaction/restart; provenance, edit/delete and bounded retention; evaluate stale and contradictory memories. Existing instructions/compaction are not a measured memory guarantee. |
@@ -48,6 +51,16 @@ Each lot needs a concrete contract, scoped tests, independent review and signed
 commits. The completed scheduler and bounded-context lots do not start the remaining work automatically.
 R1 stays inactive: no automatic effect replay is authorized by this roadmap.
 No push is authorized. User-requested sudo operations remain manual in desktop.
+
+Additional local follow-up identified on December 13 (source inspection, not a
+completed acceptance result): strict print/JSON `--session` and its result trailer
+still accept UUID-only transcript basenames, while the GUI generates timestamped
+names. Extend that pair together using the mapped-session grammar and qualify a
+GUI-created transcript resumed through strict print/JSON, including its returned
+session name and durable prefix. GIT2-B accepts GUI transcript names for task maintenance on the feature branch.
+Strict print/JSON remains an AUTO/SAFE cross-surface gap.
+See `supervisor/public-start.ts`, `supervisor/headless-result.ts` and
+`gui/session-paths.ts`.
 
 Reference facts checked on December 10: Claude Code teams have shared tasks and
 dependencies, but remain experimental and do not restore in-process teammates on

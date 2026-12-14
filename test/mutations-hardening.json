@@ -463,8 +463,8 @@
 	{
 		"name": "a running subagent does not follow its caller's mode",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst active = isSubagent() ? stricterMode(mode, followedMode()) : mode;",
-		"replace": "\t\tconst active = mode;",
+		"find": "}else active=stricterMode(mode,followedMode());",
+		"replace": "}else active=mode;",
 		"expect": "follows the caller when the caller tightens its mode later",
 		"tests": [
 			"test/e2e/review.e2e.ts"

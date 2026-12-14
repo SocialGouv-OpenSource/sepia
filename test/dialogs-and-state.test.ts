@@ -1656,15 +1656,20 @@ describe("the dialogs of pi's interface", () => {
 		const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "extensions");
 		const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts"));
 		assert.ok(sources.length > 20, `${sources.length} source files read`);
+		// Exact pipe operations intercepted by the proven parent/supervisor, not human dialogs.
+		const internalRequests = new Map([
+			[path.join("shared", "ultracode-team.ts"), 'latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal })'],
+			[path.join("shared", "task-permissions.ts"), 'ctx.ui.input(TASK_PERMISSIONS,JSON.stringify(target))'],
+			[path.join("shared", "task-workspace-runner.ts"), 'ctx.ui.input(TASK_OPERATOR,JSON.stringify({request:requestID,...value}))'],
+		]);
 		const direct = sources.filter((name) => {
 			if (name === path.join("shared", "dialogs.ts")) return false;
 			let source = readFileSync(path.join(root, name), "utf8");
-			if (name === path.join("shared", "ultracode-team.ts")) {
-				// One internal pipe request, intercepted by the parent before human dialogs.
-				// Exempt only this bounded operation; every other UI call still needs ask().
-				const transport = 'latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal })';
-				assert.equal(source.split(transport).length, 2);
-				source = source.replace(transport, "internalTeamRequest()");
+			const transport = internalRequests.get(name);
+			if (transport !== undefined) {
+				// Only this operation is exempt; every human UI call still needs ask().
+				assert.equal(source.split(transport).length, 2, `one internal transport in ${name}`);
+				source = source.replace(transport, "internalPipeRequest()");
 			}
 			return /\.ui\.(?:select|confirm|input|editor)\b/.test(source);
 		});

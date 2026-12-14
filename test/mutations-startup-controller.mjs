@@ -26,7 +26,7 @@ export const mutations = [
   {
     "name": "S1 startup 4 (request.Operation != \"provision\" && request.Operation != \"run\")",
     "file": "carrier/product/control_linux_amd64.go",
-    "find": "(request.Operation != \"provision\" && request.Operation != \"run\" && request.Operation != \"manage\" && request.Operation != \"provider\" && request.Operation != \"language\")",
+    "find": "(request.Operation != \"provision\" && request.Operation != \"run\" && request.Operation != \"manage\" && request.Operation != \"provider\" && request.Operation != \"language\" && request.Operation != \"tasks\")",
     "replace": "false",
     "expect": "TestControllerPacketIsBoundedAndClosed",
     "runner": "go"

@@ -8,7 +8,7 @@ export const TASK_PAGE = 4;
 export interface SharedTask {
 	id: string; title: string; detail: string; dependsOn: string[];
 	status: "pending" | "claimed" | "completed" | "interrupted";
-	owner?: string; claim?: string; result?: string; workspace?: TaskWorkspace;
+	owner?: string; claim?: string; result?: string; workspace?: TaskWorkspace; isolation?: { run: string; actor: string; claim: string };
 }
 export interface TaskBoard { revision: number; tasks: SharedTask[] }
 export type TaskAction = { action: "list"; offset?: number; revision?: number; runId?: string } | { action: "create"; title: string; detail?: string; dependsOn?: string[] }
@@ -41,6 +41,7 @@ function validTask(value: unknown): value is SharedTask {
 		&& (t.owner === undefined || t.owner === "lead" || uuid(t.owner)) && (t.claim === undefined || uuid(t.claim))
 		&& (t.result === undefined || text(t.result, 512))
 		&& (t.workspace === undefined || validTaskWorkspace(t.workspace))
+  && (t.isolation === undefined || !!t.isolation && Object.keys(t.isolation).sort().join(",") === "actor,claim,run" && uuid(t.isolation.run) && t.isolation.actor === t.owner && t.isolation.claim === t.claim && t.status !== "pending")
 		&& (t.status === "pending" ? t.owner === undefined && t.claim === undefined && t.result === undefined : t.owner !== undefined && t.claim !== undefined)
 		&& (t.status === "completed" ? !!t.result?.trim() : t.result === undefined);
 }
@@ -54,7 +55,7 @@ export function restoredTaskBoard(value: unknown, actors: ReadonlySet<string>, i
 		if (!validTask(raw) || raw.id !== `t${tasks.length + 1}` || raw.dependsOn.some(id => !tasks.some(t => t.id === id)) || (raw.owner !== undefined && !actors.has(raw.owner))) return;
 		if (raw.status !== "pending" && raw.dependsOn.some(id => tasks.find(t => t.id === id)?.status !== "completed")) return;
 		tasks.push({ id: raw.id, title: clean(raw.title, 160), detail: clean(raw.detail, 512), dependsOn: [...raw.dependsOn], status: interrupted && raw.status === "claimed" ? "interrupted" : raw.status,
-			...(raw.owner !== undefined ? { owner: raw.owner, claim: raw.claim } : {}), ...(raw.result !== undefined ? { result: clean(raw.result, 512) } : {}), ...(raw.workspace ? { workspace: structuredClone(raw.workspace) } : {}) });
+			...(raw.owner !== undefined ? { owner: raw.owner, claim: raw.claim } : {}), ...(raw.result !== undefined ? { result: clean(raw.result, 512) } : {}), ...(raw.workspace ? { workspace: structuredClone(raw.workspace) } : {}), ...(raw.isolation ? { isolation: structuredClone(raw.isolation) } : {}) });
 	}
  const spaces = tasks.flatMap(t => t.workspace ? [t.workspace] : []);
  if (spaces.length > WORKSPACE_LIMIT || spaces.some((w, i) => spaces.slice(0, i).some(old => !sameDirectory(old.root, w.root) || workspaceOverlap(old, w)))) return;
@@ -100,7 +101,7 @@ export function changeTask(board: TaskBoard, actor: string, action: TaskAction):
 			if (task.status !== "pending" || task.dependsOn.some(id => board.tasks.find(t => t.id === id)?.status !== "completed")) return;
 			task.status = "claimed"; task.owner = actor; task.claim = randomUUID();
 		} else {
-			if (task.status !== "claimed" || task.owner !== actor || task.claim !== action.claim) return;
+			if (task.isolation || task.status !== "claimed" || task.owner !== actor || task.claim !== action.claim) return;
 			task.status = "completed"; task.result = clean(action.result, 512);
 		}
 	}
@@ -125,7 +126,7 @@ export function bindTaskWorkspace(board: TaskBoard, id: string, workspace: TaskW
 export function reconcileTask(board: TaskBoard, id: string, action: "retry" | "accept"): boolean {
 	const task = board.tasks.find(t => t.id === id);
 	if (!task || task.status !== "interrupted" || board.revision >= 99_999) return false;
-	if (action === "retry") { task.status = "pending"; delete task.owner; delete task.claim; }
+	if (action === "retry") { task.status = "pending"; delete task.owner; delete task.claim; delete task.isolation; }
 	else { task.status = "completed"; task.result = "Explicitly accepted by the operator after reconciliation."; }
 	board.revision++;
 	return true;
@@ -133,13 +134,16 @@ export function reconcileTask(board: TaskBoard, id: string, action: "retry" | "a
 
 /** Validate durable deltas independently of the live transition methods. */
 export function validTaskTransition(before: SharedTask | undefined, after: SharedTask, checkpoint: boolean): boolean {
-	if (!before) return after.status === "pending" && after.workspace === undefined;
+	if (!before) return after.status === "pending" && after.workspace === undefined && after.isolation === undefined;
 	if (before.id !== after.id || before.title !== after.title || before.detail !== after.detail || JSON.stringify(before.dependsOn) !== JSON.stringify(after.dependsOn)) return false;
  if (before.workspace === undefined && after.workspace !== undefined) {
   const { workspace, ...plain } = after;
   return before.status === "pending" && after.status === "pending" && validTaskWorkspace(workspace) && JSON.stringify(before) === JSON.stringify(plain);
  }
  if (JSON.stringify(before.workspace) !== JSON.stringify(after.workspace)) return false;
+ if (JSON.stringify(before.isolation) !== JSON.stringify(after.isolation)
+  && !(before.status === "pending" && after.status === "claimed" && before.isolation === undefined)
+  && !(before.status === "interrupted" && after.status === "pending" && after.isolation === undefined)) return false;
 	const status = checkpoint && before.status === "claimed" ? "interrupted" : before.status;
 	if (status === after.status) return JSON.stringify({ ...before, status }) === JSON.stringify(after);
 	if (status === "completed") return false;

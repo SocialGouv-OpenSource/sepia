@@ -3557,6 +3557,37 @@ claims remain interrupted. These claims are planning assignments, not file locks
 or a guarantee that effects happen exactly once. Task definitions and dependencies
 are immutable in this first version. R1 remains disabled.
 
+### Launch a task in its own confined workspace
+
+In a configured strict session, **Session → Task workspaces** opens the attempt
+registry. Enter a ready task ID and confirm its launch. From the project directory,
+`sepia-strict self tasks --session <session>.jsonl launch t1` runs the same action;
+replace `launch t1` with `list` to inspect the registry. The workflow must be idle
+and resumable, its dependencies completed and its team budget available. Interrupt
+the foreground CLI launch with Ctrl-C. GUI stop waits for native cleanup evidence;
+a missing receipt or uncertain cleanup remains visible as unconfirmed.
+
+This first increment runs one task at a time with `read`, `edit` and `write` inside
+its private projection of the configured files. It inherits the parent's current
+interdictions and confirmation rules, capped at `default` (or `plan` when stricter).
+A missing parent policy refuses every call. GUI writes require explicit approval;
+headless CLI questions are cancelled. Shell, search, LSP and nested delegation are
+not available in these isolated task workers yet. Ordinary agents retain their
+existing tools. The task has a separate provider endpoint and bounded OS resources.
+
+After forking a GUI session, close that thread and reopen the saved fork before
+using task workspaces. The task picker puts active attempts first, then the newest
+ones. Execution and session publication are shown separately, including in archives.
+Use the task commands for cleanup; generic session maintenance cannot change task slots.
+
+Inspect an attempt before archiving its files. Archive and deletion each require a
+fresh native revision and confirmation; deletion leaves a non-replayable history
+record. A result becomes completed only after native shutdown and durable workflow
+publication. Uncertain attempts remain visible after restart and never resume by
+themselves. Files are not copied back to the lead or host, and no Git worktree or
+merge is created. See [the task workspace contract](docs/task-workspaces.md) for
+CLI cleanup commands and storage limits. R1 remains off.
+
 ### Attach an existing task directory
 
 After stopping the workflow, use `/ultracode workspace attach t1 tasks/one`

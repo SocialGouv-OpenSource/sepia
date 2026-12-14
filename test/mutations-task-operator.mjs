@@ -1,0 +1,1191 @@
+// Owned task/operator boundaries, exercised only inside qualification.
+export const mutations = [
+  {
+    "name": "GIT2-B order selection binding",
+    "file": "supervisor/task-orders.ts",
+    "find": "JSON.stringify(input) !== JSON.stringify(order.plan)",
+    "replace": "false",
+    "expect": "task launch order binds the whole operator selection and is consumed exactly once",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B order one-use removal",
+    "file": "supervisor/task-orders.ts",
+    "find": "this.#pending.delete(id);\n  if (this.#closed || !order",
+    "replace": "// retained consumed order\n  if (this.#closed || !order",
+    "expect": "task launch order binds the whole operator selection and is consumed exactly once",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B order one dispatch",
+    "file": "supervisor/task-orders.ts",
+    "find": "if (used) return refused();",
+    "replace": "if (false) return refused();",
+    "expect": "task launch order binds the whole operator selection and is consumed exactly once",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B order deadline after preparation",
+    "file": "supervisor/task-orders.ts",
+    "find": "(admitted || this.#now() < order.deadline)",
+    "replace": "true",
+    "expect": "task launch order rechecks branch and lifetime before admission and never replays failed admission",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B order pending capacity",
+    "file": "supervisor/task-orders.ts",
+    "find": "this.#pending.size >= 8",
+    "replace": "false",
+    "expect": "task launch orders bound pending capabilities and refuse stale or mutated plans",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B order revoked permanence",
+    "file": "supervisor/task-orders.ts",
+    "find": "!this.#closed && !revoked &&",
+    "replace": "!this.#closed &&",
+    "expect": "task launch order binds the whole operator selection and is consumed exactly once",
+    "tests": [
+      "test/task-orders.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator exact definition",
+    "file": "supervisor/task-service.ts",
+    "find": "createHash(\"sha256\").update(JSON.stringify(definition)).digest(\"hex\")!==plan.definition",
+    "replace": "false",
+    "expect": "task operator validates the exact host order before persisting admission and retains failed preparation",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator session binding",
+    "file": "supervisor/task-service.ts",
+    "find": "plan.owner!==this.#owner",
+    "replace": "false",
+    "expect": "task operator validates the exact host order before persisting admission and retains failed preparation",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator cancellation before endpoint",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!authorized()||!endpoint.valid()){endpoint.revoke();return refused();}",
+    "replace": "if(false){endpoint.revoke();return refused();}",
+    "expect": "task operator cancellation after provider preparation cannot construct a native endpoint",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B archive different revision conflict",
+    "file": "supervisor/task-service.ts",
+    "find": "report.reservations.some(r=>r.id.startsWith(record.native+\".\")&&r!==archive)",
+    "replace": "false",
+    "expect": "lost task archive receipts reconcile only the exact native revision",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B archive empty evidence",
+    "file": "supervisor/task-service.ts",
+    "find": "!native&&record.emptyRelease",
+    "replace": "!native",
+    "expect": "lost task deletion receipts retain uncertainty without native evidence of the empty case",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B archive type evidence",
+    "file": "supervisor/task-service.ts",
+    "find": "if(archive.state!==\"archive\")return refused();",
+    "replace": "if(false)return refused();",
+    "expect": "lost task archive receipts reconcile only the exact native revision",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding nonreplay tombstone",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "records.some(record => record.native === native)",
+    "replace": "false",
+    "expect": "task workspace binding persists before acknowledgement and remains nonreplayable after deletion",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding CAS equality",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "JSON.stringify(records[index]) !== JSON.stringify(captured)",
+    "replace": "false",
+    "expect": "task workspace binding persists before acknowledgement and remains nonreplayable after deletion",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding stored actor",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "if (record && record.actor !== binding.actor)",
+    "replace": "if (false)",
+    "expect": "task workspace binding refuses stale consent, foreign actors and invalid lifecycle shortcuts",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding schema exact",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "objects.length !== 1 || objects[0]!.name !== \"attempts\" || objects[0]!.type !== \"table\" || objects[0]!.sql !== SCHEMA",
+    "replace": "false",
+    "expect": "task workspace binding refuses unexpected SQL objects before any rewrite",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding history admission cap",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "MAX_RECORDS = 1024",
+    "replace": "MAX_RECORDS = 1025",
+    "expect": "task workspace binding retains committed reservations when acknowledgement is lost and caps history",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B binding publish requires reap",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "if (record.phase !== \"reaped\")",
+    "replace": "if (false)",
+    "expect": "task workspace binding refuses stale consent, foreign actors and invalid lifecycle shortcuts",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B publication exact receipt",
+    "file": "supervisor/task-publication.ts",
+    "find": "!same(receipt.data.taskPublication,{version:1,plan,publication,...result})",
+    "replace": "false",
+    "expect": "task publication requires the exact durable checkpoint on the selected ancestor branch",
+    "tests": [
+      "test/task-publication.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B publication checkpoint",
+    "file": "supervisor/task-publication.ts",
+    "find": "!same(member.checkpoint,{...result.checkpoint,outcome:result.nativeOK?result.checkpoint.outcome:\"failed\"})",
+    "replace": "false",
+    "expect": "task publication requires the exact durable checkpoint on the selected ancestor branch",
+    "tests": [
+      "test/task-publication.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B publication isolation binding",
+    "file": "supervisor/task-publication.ts",
+    "find": "!same(task.isolation,{run:plan.run,actor:plan.actor,claim:plan.claim})",
+    "replace": "false",
+    "expect": "task publication requires the exact durable checkpoint on the selected ancestor branch",
+    "tests": [
+      "test/task-publication.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B publication duplicate entries",
+    "file": "supervisor/task-publication.ts",
+    "find": "||entries.has(row.id)",
+    "replace": "||false",
+    "expect": "task publication requires the exact durable checkpoint on the selected ancestor branch",
+    "tests": [
+      "test/task-publication.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B publication no link following",
+    "file": "supervisor/task-publication.ts",
+    "find": "{follow:false,tail:true}",
+    "replace": "{follow:true,tail:true}",
+    "expect": "task publication refuses missing, partial and linked transcripts without inventing success",
+    "tests": [
+      "test/task-publication.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator ticket correlation",
+    "file": "supervisor/task-port.ts",
+    "find": "v.ticket!==pending.ticket",
+    "replace": "false",
+    "expect": "operator questions require exact tickets, monotonic sequence and matching response types",
+    "tests": [
+      "test/task-port.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator sequence correlation",
+    "file": "supervisor/task-port.ts",
+    "find": "v.sequence!==this.#sequence+1",
+    "replace": "false",
+    "expect": "operator questions require exact tickets, monotonic sequence and matching response types",
+    "tests": [
+      "test/task-port.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator select choices",
+    "file": "supervisor/task-port.ts",
+    "find": "if(pending.question.method===\"select\"&&\"value\" in response&&!pending.question.options.includes(response.value!))",
+    "replace": "if(false)",
+    "expect": "operator questions require exact tickets, monotonic sequence and matching response types",
+    "tests": [
+      "test/task-port.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator question cap",
+    "file": "supervisor/task-port.ts",
+    "find": "this.#questions.length>=8",
+    "replace": "false",
+    "expect": "operator port bounds pending questions and publishes only the host-supplied result",
+    "tests": [
+      "test/task-port.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B operator stop on loss",
+    "file": "supervisor/task-port.ts",
+    "find": "this.#ended();this.#stop();for",
+    "replace": "this.#ended();for",
+    "expect": "operator loss cancels pending questions and stops without waiting for a permission answer",
+    "tests": [
+      "test/task-port.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B worker final stop result",
+    "file": "supervisor/task-worker.ts",
+    "find": "&&!this.#cancelled&&!this.#skipped",
+    "replace": "&&!this.#skipped",
+    "expect": "task worker cancellation remains stopped after a clean native receipt",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B worker preflight stop",
+    "file": "supervisor/task-worker.ts",
+    "find": "||this.#cancelled)throw",
+    "replace": "||false)throw",
+    "expect": "task worker cannot send a prompt after stop while model verification is pending",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B worker checks selected model",
+    "file": "supervisor/task-worker.ts",
+    "find": "await this.#process.model()!==model",
+    "replace": "false",
+    "expect": "task worker verifies its model before sending the prompt and retains unknown native shutdown",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B worker native proof",
+    "file": "supervisor/task-worker.ts",
+    "find": "transport.receivedNative&&transport.nativeOK&&exit.code===0&&exit.signal===null",
+    "replace": "true",
+    "expect": "task worker verifies its model before sending the prompt and retains unknown native shutdown",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B native reply binding",
+    "file": "supervisor/native-tasks.ts",
+    "find": "JSON.stringify(event.key)!==JSON.stringify(pending.key)",
+    "replace": "false",
+    "expect": "native task client rejects foreign keys before resolving command replies",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B native clean exit required",
+    "file": "supervisor/native-tasks.ts",
+    "find": "code===0&&signal===null&&diagBytes===0",
+    "replace": "signal===null&&diagBytes===0",
+    "expect": "native task owner close requires a clean diagnostic-free exit",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B native diagnostic required",
+    "file": "supervisor/native-tasks.ts",
+    "find": "code===0&&signal===null&&diagBytes===0",
+    "replace": "code===0&&signal===null",
+    "expect": "native task owner close requires a clean diagnostic-free exit",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B transport output bound",
+    "file": "extensions/shared/task-transport.ts",
+    "find": "stream.readableLength+stream.writableLength+data.length>256<<10",
+    "replace": "false",
+    "expect": "task transport rejects malformed or excessive output and stops its owned pipe only once",
+    "tests": [
+      "test/task-transport.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B transport output frame",
+    "file": "extensions/shared/task-transport.ts",
+    "find": "data.length>16384",
+    "replace": "false",
+    "expect": "task transport rejects malformed or excessive output and stops its owned pipe only once",
+    "tests": [
+      "test/task-transport.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B transport base64 canonical",
+    "file": "extensions/shared/task-transport.ts",
+    "find": "data.toString(\"base64\")!==event.data",
+    "replace": "false",
+    "expect": "task transport rejects malformed or excessive output and stops its owned pipe only once",
+    "tests": [
+      "test/task-transport.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B transport input frame",
+    "file": "extensions/shared/task-transport.ts",
+    "find": "data.length>64<<10",
+    "replace": "false",
+    "expect": "task transport refuses oversized input before the native pipe receives bytes",
+    "tests": [
+      "test/task-transport.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B transport recovery receipt",
+    "file": "extensions/shared/task-transport.ts",
+    "find": "event.ok&&event.code===undefined",
+    "replace": "event.ok",
+    "expect": "task terminal recovery remains uncertain even with an optimistic boolean",
+    "tests": [
+      "test/task-transport.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy no inherited allows",
+    "file": "extensions/shared/task-permissions.ts",
+    "find": "Object.keys(p).sort().join(\",\")===\"ask,deny,mode\"",
+    "replace": "true",
+    "expect": "task permissions accept only bounded tightening replies and fail closed on parent loss",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy byte cap",
+    "file": "extensions/shared/task-permissions.ts",
+    "find": "Buffer.byteLength(JSON.stringify(value))<=48<<10",
+    "replace": "true",
+    "expect": "task permissions accept only bounded tightening replies and fail closed on parent loss",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy grant cap",
+    "file": "extensions/shared/task-permissions.ts",
+    "find": "stricterMode(\"default\",mode)",
+    "replace": "mode",
+    "expect": "task permissions cap grants and isolate live parent policies by session",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy parent absence",
+    "file": "extensions/shared/task-permissions.ts",
+    "find": "if(!validTaskPolicy(value))throw new Error(\"SEPIA_TASK_POLICY_REFUSED\");return structuredClone(value);",
+    "replace": "return structuredClone(value);",
+    "expect": "task permissions cap grants and isolate live parent policies by session",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy lead alias matching",
+    "file": "extensions/shared/task-permissions.ts",
+    "find": "pathRuleMatches(rule.pattern,{lexical:path,physical:physicalPath(path,{self:true}),makesFolders:target.toolName!==\"read\"},{...context,foldersMayAppear:true,freshPatterns:true},false)",
+    "replace": "false",
+    "expect": "task permission restrictions retain lead-only aliases for both task path spellings",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy fresh alias cache",
+    "file": "extensions/permissions/rules.ts",
+    "find": "context.freshPatterns ? undefined : spellingsCache.get(key)",
+    "replace": "spellingsCache.get(key)",
+    "expect": "task permission parent aliases are refreshed immediately across consent",
+    "tests": [
+      "test/task-permissions.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy sequential Read",
+    "file": "extensions/permissions/index.ts",
+    "find": "...createReadToolDefinition(\"/project\"),executionMode:\"sequential\"",
+    "replace": "...createReadToolDefinition(\"/project\"),executionMode:\"parallel\"",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy sequential Edit",
+    "file": "extensions/permissions/index.ts",
+    "find": "...createEditToolDefinition(\"/project\"),executionMode:\"sequential\"",
+    "replace": "...createEditToolDefinition(\"/project\"),executionMode:\"parallel\"",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy sequential Write",
+    "file": "extensions/permissions/index.ts",
+    "find": "...createWriteToolDefinition(\"/project\"),executionMode:\"sequential\"",
+    "replace": "...createWriteToolDefinition(\"/project\"),executionMode:\"parallel\"",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy cumulative deny",
+    "file": "extensions/permissions/index.ts",
+    "find": "deny:[...configuredRules.deny,...taskRules.deny]",
+    "replace": "deny:[...configuredRules.deny]",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy first RPC target",
+    "file": "extensions/permissions/index.ts",
+    "find": "if(JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp)throw new Error();taskPolicyStamp",
+    "replace": "if(false)throw new Error();taskPolicyStamp",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy before consent RPC target",
+    "file": "extensions/permissions/index.ts",
+    "find": "const target=taskFileTarget(call,ctx.cwd,os.homedir());if(JSON.stringify(target)!==taskTargetStamp)throw new Error();",
+    "replace": "const target=taskFileTarget(call,ctx.cwd,os.homedir());if(false)throw new Error();",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy after consent policy",
+    "file": "extensions/permissions/index.ts",
+    "find": "JSON.stringify(policy)!==taskPolicyStamp||JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp",
+    "replace": "false||JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B policy after consent target",
+    "file": "extensions/permissions/index.ts",
+    "find": "JSON.stringify(policy)!==taskPolicyStamp||JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp",
+    "replace": "JSON.stringify(policy)!==taskPolicyStamp||false",
+    "expect": "task permission handler keeps the approved target and live parent policy across consent",
+    "tests": [
+      "test/task-permission-handler.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B isolated worker cannot claim completion",
+    "file": "extensions/shared/ultracode-tasks.ts",
+    "find": "if (task.isolation || task.status !== \"claimed\"",
+    "replace": "if (false || task.status !== \"claimed\"",
+    "expect": "an isolated claim refuses worker completion and waits for a successful native receipt",
+    "tests": [
+      "test/ultracode-isolated.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI status correlation",
+    "file": "gui/child.ts",
+    "find": "if(value.request===this.taskRequest)this.taskReply=value",
+    "replace": "if(true)this.taskReply=value",
+    "expect": "GUI task operator correlates status and bridge requests and holds the thread until settlement",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI request correlation",
+    "file": "gui/child.ts",
+    "find": "!object(value)||value.request!==request",
+    "replace": "!object(value)",
+    "expect": "GUI task operator correlates status and bridge requests and holds the thread until settlement",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI ordinary agent exclusion",
+    "file": "gui/child.ts",
+    "find": "!this.taskCommand||this.agents().length>0||this.strictChanging",
+    "replace": "!this.taskCommand||this.strictChanging",
+    "expect": "GUI task operator requires the proven command and no ordinary agent",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI proven task command",
+    "file": "gui/child.ts",
+    "find": "&&c.path===join(packageRoot,\"extensions/ultracode.ts\")",
+    "replace": "",
+    "expect": "GUI task operator requires the proven command and no ordinary agent",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B isolated reservation authority",
+    "file": "extensions/shared/ultracode-run.ts",
+    "find": "if (!authorize() || !this.active || !this.available() || !uuid(actor)",
+    "replace": "if (!this.active || !this.available() || !uuid(actor)",
+    "expect": "isolated task reservation refuses stale authority and exhausted budgets without creating a claim",
+    "tests": [
+      "test/ultracode-isolated.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B isolated completion native receipt",
+    "file": "extensions/shared/ultracode-run.ts",
+    "find": "const completed = nativeOK && checkpoint.outcome === \"completed\"",
+    "replace": "const completed = checkpoint.outcome === \"completed\"",
+    "expect": "an isolated claim refuses worker completion and waits for a successful native receipt",
+    "tests": [
+      "test/ultracode-isolated.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B isolated completion exact claim",
+    "file": "extensions/shared/ultracode-run.ts",
+    "find": "task.owner !== actor || task.claim !== claim || task.isolation.run",
+    "replace": "task.owner !== actor || task.isolation.run",
+    "expect": "an isolated claim refuses worker completion and waits for a successful native receipt",
+    "tests": [
+      "test/ultracode-isolated.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B native decode version",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "c.Version != 1",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode frame",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(data) > taskFrameLimit",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode sequence high",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "c.Sequence > 1_000_000",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode settings",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(s.Settings) > 1<<20",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode models",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(s.Models) > 256<<10",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode profiles",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(s.Profiles) > 512<<10",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode context empty",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(s.Context) == 0",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode context cap",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(s.Context) > 16384",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode deadline",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "s.LimitMS > 3_600_000",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode input cap",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(c.Data) > 16384",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode input empty",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "len(c.Data) == 0",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode revision canonical",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "hex.EncodeToString(decoded) != c.Revision",
+    "replace": "false",
+    "expect": "TestTaskControlBounds",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode sequence zero",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "c.Sequence == 0",
+    "replace": "false",
+    "expect": "TestTaskControlDecode",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode language",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "s.Language != \"en\" && s.Language != \"fr\"",
+    "replace": "false",
+    "expect": "TestTaskControlDecode",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode deadline zero",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "s.LimitMS < 1",
+    "replace": "false",
+    "expect": "TestTaskControlDecode",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native decode unknown fields",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "d.DisallowUnknownFields()",
+    "replace": "// unknown fields accepted",
+    "expect": "TestTaskControlDecode",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B native drain cancellation",
+    "file": "carrier/product/task_control_linux_amd64.go",
+    "find": "errors.Join(runErr, outputErrors[0], outputErrors[1], ctx.Err())",
+    "replace": "errors.Join(runErr, outputErrors[0], outputErrors[1])",
+    "expect": "TestTaskPipesCancellationDuringDrainIsNotSuccess",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-B model shared resolve revoked",
+    "file": "supervisor/live-models.ts",
+    "find": "!taskEndpoint&&this.#boundTasks.has(id)",
+    "replace": "false",
+    "expect": "task model endpoint fixes its delegate authority and cannot select root or sibling",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B model cached shared adapter revoked",
+    "file": "supervisor/live-models.ts",
+    "find": "!taskEndpoint&&this.#boundTasks.has(handle)",
+    "replace": "false",
+    "expect": "task model endpoint fixes its delegate authority and cannot select root or sibling",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B model endpoint direct delegate",
+    "file": "supervisor/live-models.ts",
+    "find": "this.#parents.get(id)!==null",
+    "replace": "false",
+    "expect": "task model endpoint follows root revocation and cannot adopt nested authority",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B model endpoint no existing children",
+    "file": "supervisor/live-models.ts",
+    "find": "[...this.#parents.values()].includes(id)",
+    "replace": "false",
+    "expect": "task model endpoint follows root revocation and cannot adopt nested authority",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B model endpoint no active transfer",
+    "file": "supervisor/live-models.ts",
+    "find": "[...this.#parents.values()].includes(id)||this.#changing||this.#active||this.#pending",
+    "replace": "[...this.#parents.values()].includes(id)||this.#changing||this.#pending",
+    "expect": "task model endpoint refuses transfer while any shared model operation is active",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B model endpoint fixed parent",
+    "file": "supervisor/live-models.ts",
+    "find": "!object(input)||input.parent!==id||Object.keys(input)",
+    "replace": "!object(input)||Object.keys(input)",
+    "expect": "task model endpoint fixes its delegate authority and cannot select root or sibling",
+    "tests": [
+      "test/live-models.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B stop awaits native settlement",
+    "file": "supervisor/task-service.ts",
+    "find": "attempt.port.close();await attempt.done;",
+    "replace": "attempt.port.close();",
+    "expect": "task stop waits for its native receipt and exact cleanup inspection",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B stop proves native idle",
+    "file": "supervisor/task-service.ts",
+    "find": "report.reservations[0]?.state!==\"idle\"",
+    "replace": "false",
+    "expect": "task stop waits for its native receipt and exact cleanup inspection",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B stop proves native identity",
+    "file": "supervisor/task-service.ts",
+    "find": "report.reservations[0]?.id!==attempt.record.native",
+    "replace": "false",
+    "expect": "task stop waits for its native receipt and exact cleanup inspection",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B stop proves native report version",
+    "file": "supervisor/task-service.ts",
+    "find": "if(report.version!==1||!Array.isArray(report.reservations)",
+    "replace": "if(false||!Array.isArray(report.reservations)",
+    "expect": "task stop waits for its native receipt and exact cleanup inspection",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B cancel waits preparation completion",
+    "file": "supervisor/task-service.ts",
+    "find": "signal.abort();await admission.catch(()=>{});",
+    "replace": "signal.abort();",
+    "expect": "task cancellation during preparation waits for proof that no native dispatch occurred",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI cancel independent of poll",
+    "file": "gui/child.ts",
+    "find": "if(cancelling?this.taskCancelling:this.taskRouting)",
+    "replace": "if(this.taskRouting||this.taskCancelling)",
+    "expect": "GUI task cancellation bypasses a pending poll and awaits its independent receipt",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B GUI fork rechecks task lock",
+    "file": "gui/child.ts",
+    "find": "if(this.strictChanging)throw new GuiError(409,\"task.unavailable\");",
+    "replace": "if(false)throw new GuiError(409,\"task.unavailable\");",
+    "expect": "GUI fork preflight rechecks the task lock before dispatch",
+    "tests": [
+      "test/gui-task-operator.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B CLI refuses unattached stop",
+    "file": "supervisor/public-start.ts",
+    "find": "if(action===\"inspect\"&&args.length===6",
+    "replace": "if([\"inspect\",\"stop\"].includes(action)&&args.length===6",
+    "expect": "strict task commands bind a session and require explicit revision consent",
+    "tests": [
+      "test/public-start.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B cancel skips late worker RPC",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!authorized()||!endpoint.valid()||transport.receivedNative){worker.stop();return owned;}",
+    "replace": "if(false){worker.stop();return owned;}",
+    "expect": "task stop waits for its native receipt and exact cleanup inspection",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B runner no cancellation before start",
+    "file": "extensions/shared/task-workspace-runner.ts",
+    "find": "if(startSent&&!quiescent)",
+    "replace": "if(!quiescent)",
+    "expect": "task runner cancels only its admitted incarnation and requires cleanup evidence",
+    "tests": [
+      "test/task-runner.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B runner requires stopped receipt",
+    "file": "extensions/shared/task-workspace-runner.ts",
+    "find": "if(receipt?.stopped!==true)return refused();",
+    "replace": "if(false)return refused();",
+    "expect": "task runner cancels only its admitted incarnation and requires cleanup evidence",
+    "tests": [
+      "test/task-runner.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B runner settles only owned incarnation",
+    "file": "extensions/shared/task-workspace-runner.ts",
+    "find": "if(owns()&&run.active)run.settled(false,!completed)",
+    "replace": "if(run.active)run.settled(false,!completed)",
+    "expect": "task runner cancels only its admitted incarnation and requires cleanup evidence",
+    "tests": [
+      "test/task-runner.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker stale selection",
+    "file": "gui/page/task-workspaces.js",
+    "find": "if (selectedThread() !== thread) return;",
+    "replace": "if (false) return;",
+    "expect": "task workspace picker drops a response after the selected thread changes",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker inspected lifecycle",
+    "file": "gui/page/task-workspaces.js",
+    "find": "record=answer.record;",
+    "replace": "// keep stale list record",
+    "expect": "task workspace picker requires launch and archive confirmation and uses the inspected revision",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker inspected revision",
+    "file": "gui/page/task-workspaces.js",
+    "find": "revision:reservation.revision",
+    "replace": "revision:\"0\".repeat(64)",
+    "expect": "task workspace picker requires launch and archive confirmation and uses the inspected revision",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker unknown phase",
+    "file": "gui/page/task-workspaces.js",
+    "find": "PHASES.get(value) ?? \"task.phase.uncertain\"",
+    "replace": "PHASES.get(value) ?? \"task.phase.running\"",
+    "expect": "task workspace picker renders unknown states conservatively without missing translations",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker unknown result",
+    "file": "gui/page/task-workspaces.js",
+    "find": "OUTCOMES.get(value) ?? \"task.outcome.unknown\"",
+    "replace": "OUTCOMES.get(value) ?? \"task.outcome.completed\"",
+    "expect": "task workspace picker renders unknown states conservatively without missing translations",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker current attempt visible",
+    "file": "gui/page/task-workspaces.js",
+    "find": "priority(a)-priority(b)||b.sequence-a.sequence",
+    "replace": "b.sequence-a.sequence",
+    "expect": "task workspace picker keeps the current attempt visible within its bounded history",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker bounded history",
+    "file": "gui/page/task-workspaces.js",
+    "find": ".slice(0,32)",
+    "replace": ".slice(0,33)",
+    "expect": "task workspace picker keeps the current attempt visible within its bounded history",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker omits deleted attempts",
+    "file": "gui/page/task-workspaces.js",
+    "find": ".filter(record => record.phase !== \"deleted\")",
+    "replace": "",
+    "expect": "task workspace picker keeps the current attempt visible within its bounded history",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B broker identity retained",
+    "file": "carrier/product/tasks_linux_amd64.go",
+    "find": "record := &taskRecord{running: true, broker: broker, brokerHold: brokerHold}",
+    "replace": "record := &taskRecord{running: true, broker: broker}",
+    "runner": "go",
+    "expect": "TestTaskOwnerRetainsBrokerIdentityUntilClose"
+  },
+  {
+    "name": "GIT2-B broker identity close on exec",
+    "file": "carrier/product/tasks_linux_amd64.go",
+    "find": "syscall.F_DUPFD_CLOEXEC, 0",
+    "replace": "syscall.F_DUPFD, 0",
+    "runner": "go",
+    "expect": "TestTaskOwnerRetainsBrokerIdentityUntilClose"
+  },
+  {
+    "name": "GIT2-B broker identity owner cleanup",
+    "file": "carrier/product/tasks_linux_amd64.go",
+    "find": "result = errors.Join(result, record.brokerHold.Close())",
+    "replace": "// identity descriptor leaked",
+    "runner": "go",
+    "expect": "TestTaskOwnerRetainsBrokerIdentityUntilClose"
+  },
+  {
+    "name": "GIT2-B broker identity partial admission",
+    "file": "carrier/product/tasks_linux_amd64.go",
+    "find": "&taskRecord{broker: broker, brokerHold: brokerHold, cleanupUncertain: true, storageUncertain: true}",
+    "replace": "&taskRecord{broker: broker, cleanupUncertain: true, storageUncertain: true}",
+    "runner": "go",
+    "expect": "TestTaskPartialAdmissionRetainsIdentity"
+  },
+  {
+    "name": "GIT2-B forked task routes stay bound",
+    "file": "gui/server.ts",
+    "find": "if(forking.has(thread)||fileOf(thread)!==thread.file)throw new GuiError(409,\"task.reopen\");",
+    "replace": "if(forking.has(thread))throw new GuiError(409,\"task.reopen\");",
+    "expect": "real GUI startup and CLI share the provisioned catalog and refuse historical fallback",
+    "tests": [
+      "test/e2e/runtime-session.e2e.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B generic maintenance preserves task registry",
+    "file": "supervisor/public-start.ts",
+    "find": "if([\"release\",\"restore\",\"delete-archive\"].includes(action)&&args[3]?.startsWith(\"task-\"))return refused();",
+    "replace": "",
+    "expect": "generic strict maintenance cannot bypass a task workspace registry",
+    "tests": [
+      "test/public-start.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry validates creation sequence",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "|| !Number.isSafeInteger(sequence) || Number(sequence) < 1 || Number(sequence) > MAX_RECORDS",
+    "replace": "",
+    "expect": "task workspace binding bounds its identities and refuses malformed stored records",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry creation sequence is unique",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "if(new Set(records.map(record=>record.sequence)).size!==records.length)return refused();",
+    "replace": "",
+    "expect": "task workspace creation order survives restart and later lifecycle writes",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry creation sequence survives ordering",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "records.sort((a,b)=>a.sequence-b.sequence);",
+    "replace": "",
+    "expect": "task workspace creation order survives restart and later lifecycle writes",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry advances creation sequence",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "Math.max(0,...records.map(record=>record.sequence))+1",
+    "replace": "1",
+    "expect": "task workspace creation order survives restart and later lifecycle writes",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry publication has a closed value",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "|| publication !== \"unconfirmed\" && publication !== \"confirmed\"",
+    "replace": "",
+    "expect": "task workspace binding bounds its identities and refuses malformed stored records",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry publication follows its phase",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "|| (phase === \"settled\" ? publication !== \"confirmed\" : [\"reserved\", \"running\", \"reaped\", \"uncertain\"].includes(String(phase)) && publication !== \"unconfirmed\")",
+    "replace": "",
+    "expect": "task workspace binding bounds its identities and refuses malformed stored records",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B registry retains confirmed publication",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "phase: \"settled\", publication: \"confirmed\"",
+    "replace": "phase: \"settled\", publication: \"unconfirmed\"",
+    "expect": "task archives preserve durable publication separately from native completion",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B archive cannot manufacture publication",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "phase: \"releasing\", releaseRevision: revision",
+    "replace": "phase: \"releasing\", publication: \"confirmed\", releaseRevision: revision",
+    "expect": "task archives preserve durable publication separately from native completion",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B archive cannot lose publication",
+    "file": "supervisor/task-workspace-store.ts",
+    "find": "return { ...record, archive, phase: archive === \"\" ? \"deleted\" : \"archived\" };",
+    "replace": "return { ...record, publication: \"unconfirmed\", archive, phase: archive === \"\" ? \"deleted\" : \"archived\" };",
+    "expect": "task archives preserve durable publication separately from native completion",
+    "tests": [
+      "test/task-workspace-store.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker uses durable creation order",
+    "file": "gui/page/task-workspaces.js",
+    "find": "b.sequence-a.sequence",
+    "replace": "a.sequence-b.sequence",
+    "expect": "task workspace picker keeps the current attempt visible within its bounded history",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B picker shows publication uncertainty",
+    "file": "gui/page/task-workspaces.js",
+    "find": "answer.record.publication===\"confirmed\"",
+    "replace": "true",
+    "expect": "task archive inspection distinguishes execution from session publication",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-B task CLI accepts GUI session names",
+    "file": "supervisor/public-start.ts",
+    "find": "sessionNames.holds(\"/session/\"+args[3])",
+    "replace": "/^[a-f0-9-]{36}\\.jsonl$/.test(args[3])",
+    "expect": "strict task commands accept GUI transcript names through the session mapping",
+    "tests": [
+      "test/public-start.test.ts"
+    ]
+  }
+];

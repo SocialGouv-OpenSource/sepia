@@ -1,3 +1,4 @@
+import type { TaskPublication } from "./task-workspace-protocol.ts";
 import { restoredMessages, validMessageTransition, enqueueMessages, offerMessage, acknowledgeMessage, cancelMessage, interruptMessages, validMessageAction, type MessageLedger, type MessageRef, type DurableMessage } from "./ultracode-messages.ts";
 /** Observations and admission budgets, never an effect journal or a replay queue. */
 import { randomUUID } from "node:crypto";
@@ -202,21 +203,21 @@ export class UltracodeRun {
 	private detached = false;
 	get branchDetached(): boolean { return this.detached; }
 	private shutdownFailed = false;
-	private changed: (snapshot: RunSnapshot) => Publication;
+	private changed: (snapshot: RunSnapshot, publication?: TaskPublication) => Publication;
 	private abort: () => void;
 	private now: () => number;
 	private quiescent: () => boolean;
-	constructor(changed: (snapshot: RunSnapshot) => Publication, abort: () => void, now = () => performance.now(), quiescent = () => false) { this.changed = changed; this.abort = abort; this.now = now; this.quiescent = quiescent; }
+	constructor(changed: (snapshot: RunSnapshot, publication?: TaskPublication) => Publication, abort: () => void, now = () => performance.now(), quiescent = () => false) { this.changed = changed; this.abort = abort; this.now = now; this.quiescent = quiescent; }
 	snapshot(): RunSnapshot | undefined {
 		if (!this.state) return;
 		return structuredClone({ ...this.state, ...(this.active ? { elapsedMs: Math.max(0, Math.floor(this.now() - this.start)) } : {}) });
 	}
 	get active(): boolean { return this.state?.status === "running" || this.state?.status === "waiting"; }
-	private publish(): boolean {
+	private publish(publication?: TaskPublication): boolean {
 		const value = this.snapshot();
 		if (!value || this.observerFailed || this.detached) return false;
 		try {
-			if (this.changed(value) === "detached") {
+			if (this.changed(value, publication) === "detached") {
 				this.detached = true; this.guarded = true;
 				// Drain without invalidating the restoration that may already own the transition.
 				void this.close("interrupted"); return false;
@@ -262,17 +263,17 @@ export class UltracodeRun {
 		if (this.active && !this.state!.requestId && requestId(id)) { this.state!.requestId = id; this.publish(); }
 	}
 	/** The operator approved this exact terminal observation, on this branch. */
-	async resume(source: RunSnapshot, budget: RunBudget, authorize = () => true): Promise<boolean> {
+	async resume(source: RunSnapshot, budget: RunBudget, authorize = () => true, nextId: string = randomUUID()): Promise<boolean> {
 		if (this.detached) return false;
 		const ticket = ++this.transition;
 		await this.stopping;
 		if (ticket !== this.transition || this.detached || this.observerFailed || this.shutdownFailed || this.active) return false;
 		try { if (!authorize()) return false; } catch { return false; }
 		const saved = restoredRun(source);
-		if (!saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
+		if (!uuid(nextId) || nextId === source.id || !saved || JSON.stringify(restoredRun(this.snapshot())) !== JSON.stringify(saved) || !resumable(saved, budget)) return false;
 		this.incarnation++;
 		this.start = this.now() - saved.elapsedMs; this.guarded = true; this.calls.clear(); this.taskCalls.clear(); this.contextCalls.clear(); this.messageCalls.clear(); this.messageResults.clear(); this.mailboxes.clear();
-		this.state = { ...saved, id: randomUUID(), status: "running", startedAt: Date.now(), budget: { ...budget }, pendingTools: 0, activeAgents: 0, reason: "",
+		this.state = { ...saved, id: nextId, status: "running", startedAt: Date.now(), budget: { ...budget }, pendingTools: 0, activeAgents: 0, reason: "",
 			continuation: { workflowId: saved.continuation?.workflowId ?? saved.id, sourceId: saved.id, attempt: (saved.continuation?.attempt ?? 1) + 1, unsettledTools: saved.pendingTools, unfinishedAgents: saved.activeAgents } };
 		const owner = this.state;
 		this.timer = setTimeout(() => { if (owner === this.state) void this.stop("budget", "time"); }, budget.minutes * 60_000 - saved.elapsedMs); this.timer.unref();
@@ -341,6 +342,40 @@ export class UltracodeRun {
 			},
 		};
 	}
+ /** One durable publication reserves budget, actor, task claim and workspace binding. */
+ reserveIsolatedTask(taskId: string, actor: string, claim: string, authorize: () => boolean) {
+  if (!authorize() || !this.active || !this.available() || !uuid(actor) || !uuid(claim) || this.state!.activeAgents !== 0 || this.state!.agents >= this.state!.budget.agents) return;
+  const state = this.state!, task = state.taskBoard?.tasks.find(t => t.id === taskId);
+  if (!task || task.status !== "pending" || task.isolation || state.team?.some(m => m.id === actor)
+   || state.taskBoard!.revision >= 99_000 || task.dependsOn.some(id => state.taskBoard!.tasks.find(t => t.id === id)?.status !== "completed")) return;
+  const before = structuredClone(state), generation = this.generation;
+  task.status = "claimed"; task.owner = actor; task.claim = claim;
+  task.isolation = { run: state.id, actor, claim }; state.taskBoard!.revision++;
+  state.agents++; (state.team ??= []).push({ id: actor, parent: "lead", name: "task-" + taskId, task: task.title, status: "reserved", tools: 0, failedTools: 0, steps: [] });
+  if (!this.publish()) { this.state = before; interruptTasks(before.taskBoard); return; }
+  return {
+   allowed: () => this.generation === generation && this.state === state && this.available() && authorize(),
+   attach: (stop: () => Promise<unknown>) => {
+    if (this.state !== state || !this.available()) throw new Error("SEPIA_TASK_REFUSED");
+    const child = { busy: true, stop }; this.children.add(child); state.activeAgents++;
+    state.team!.find(m => m.id === actor)!.status = "running"; this.publish();
+    return () => { if (!child.busy) return; child.busy = false; if (this.state === state) { state.activeAgents--; this.publish(); } };
+   },
+  };
+ }
+ /** Called by the owned task adapter only after the native receipt and model outcome. */
+ settleIsolatedTask(taskId: string, actor: string, claim: string, checkpoint: AgentCheckpoint, nativeOK: boolean, publication?: TaskPublication): boolean {
+  const task = this.state?.taskBoard?.tasks.find(t => t.id === taskId), member = this.state?.team?.find(m => m.id === actor);
+  if (!this.active || !this.available() || !task?.isolation || task.status !== "claimed" || task.owner !== actor || task.claim !== claim || task.isolation.run !== this.state!.id
+   || !member || !["reserved", "running"].includes(member.status) || !validCheckpoint(checkpoint) || checkpoint.turn !== 1) return false;
+  const completed = nativeOK && checkpoint.outcome === "completed" && !checkpoint.truncated && !!checkpoint.text.trim();
+  member.checkpoint = { ...checkpoint, outcome: nativeOK ? checkpoint.outcome : "failed" }; member.status = nativeOK ? checkpoint.outcome : "interrupted";
+  task.status = completed ? "completed" : "interrupted";
+  if (completed) task.result = checkpoint.text.trim().slice(0,512);
+  this.state!.taskBoard!.revision++;
+  return this.publish(publication);
+ }
+
 	/** Actor IDs originate in the root or its owned TeamScope, never in tool parameters. */
 	tasks(actor: string, action: TaskAction, callId: string): TaskReply | undefined {
 		if (!this.taskCalls.delete(JSON.stringify([actor, callId])) || !this.active || !this.available() || (actor !== "lead" && !this.state!.team?.some(m => m.id === actor && ["running", "idle"].includes(m.status)))) return;

@@ -7,6 +7,22 @@ orchestration, provider switching, Playwright over MCP.
 Commands live in `Taskfile.yml`; run `task` to list them. `devbox install && task` is enough to
 get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
+## GIT2-B strict task launch and recovery
+
+Strict CLI and GUI operators can run one ready Ultracode task in a private
+workspace. The host checks a one-use order. Sepia reserves the claim and team budget
+and owns the worker's input, provider endpoint and completion proof. The first
+worker supports read, edit and write. Its result stays private. Archive and
+deletion require an inspected revision and confirmation. No automatic replay,
+R1 or host copy-back. See [the task contract](docs/task-workspaces.md).
+
+[Qualification](docs/git2b-qualification.md) on `codex/git2b` combines verified
+stages after a reboot and one isolated retry. Type checks, Go packages, 3,624 unit
+passes, 48 sampled checks, 14 full families and 421 E2E passes (9 skips)
+are bound to the same production sources. All 1,273 selected mutations were
+detected. The original 12-second readiness failure remains unexplained. No live
+model, Debian package or installation was tested in this lot.
+
 ## GIT2-A native task workspaces — 2026-12-13
 
 `carrier/product/tasks_linux_amd64.go` adds a host-only owner for fresh task attempts;
@@ -14,8 +30,7 @@ get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 their exact task mode. Each writer has a private bounded projection without Git
 metadata. Admission and failed cleanup remain charged; release/archive deletion
 are explicit and revision-bound. See `docs/task-workspaces.md` for the contract.
-GIT2-B still needs authenticated host transport, endpoint-scoped provider authority,
-durable Ultracode task/claim mapping and CLI/GUI activation. No replay or R1.
+The native foundation was qualified separately from the GIT2-B integration above.
 
 Qualified: 102 top-level Go passes (one direct namespace helper skip exercised by
 its parent), typecheck, 10 existing-runtime CLI/GUI regressions, and 113 selected

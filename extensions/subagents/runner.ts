@@ -28,6 +28,8 @@ export interface AgentProcessOptions {
 	env: NodeJS.ProcessEnv;
 	/** Executable to start instead of this process's own pi. */
 	command?: string;
+ /** An owned confined transport supplies the same RPC pipes; no local spawn. */
+ transport?: () => ChildProcess;
 	/** Every protocol record the child writes, before it is interpreted. */
 	onRecord?(record: { type?: string; [key: string]: unknown }): void;
 	/** A record above the reader's bound, reported to the calling session. */
@@ -277,7 +279,7 @@ export class AgentProcess {
 			: piInvocation(this.options.args);
 		let child: ChildProcess;
 		try {
-			child = spawn(invocation.command, invocation.args, {
+			child = this.options.transport ? this.options.transport() : spawn(invocation.command, invocation.args, {
 				cwd: this.options.cwd,
 				env: this.options.env,
 				shell: false,

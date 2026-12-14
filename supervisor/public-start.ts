@@ -1,3 +1,6 @@
+import { SessionPaths } from "../gui/session-paths.ts";
+import { TaskService } from "./task-service.ts";
+import { startTaskCLI } from "./task-cli.ts";
 import {catalogService,nativeCatalog} from './catalog-service.ts';
 import {SemanticCatalogStore} from './semantic-catalog.ts';
 import {SemanticCache} from '../extensions/lsp/semantic-cache.ts';
@@ -26,10 +29,23 @@ import { startGui } from "../gui/server.ts";
 const refused=():never=>{throw new Error("SEPIA_BOOTSTRAP_REFUSED");};
 const absolute=(p:unknown):p is string=>typeof p==="string"&&isAbsolute(p)&&normalize(p)===p&&p!=="/"&&!/[\x00-\x1f\x7f]/.test(p)&&p!=="/mnt"&&!p.startsWith("/mnt/");
 const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys.sort().join(",");
-export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}{
+// Reuse the transcript basename grammar used by GUI-created sessions. This is
+// spelling validation only; the prepared controller still owns the actual paths.
+const sessionNames=new SessionPaths("/session","/project");
+export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
+
+ if(args[0]==="self"&&args[1]==="tasks"&&args[2]==="--session"&&typeof args[3]==="string"&&sessionNames.holds("/session/"+args[3])){
+  const session=args[3],action=args[4];
+  if(action==="list"&&args.length===5)return {mode:"tasks",session,action};
+  if(action==="launch"&&args.length===6&&/^t[1-9][0-9]{0,2}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
+  if(action==="inspect"&&args.length===6&&/^task-[a-f0-9]{59}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
+  if(["release","delete-archive"].includes(action)&&args.length===8&&/^task-[a-f0-9]{59}$/.test(args[5])&&/^[a-f0-9]{64}$/.test(args[6])&&args[7]==="--confirm")return {mode:"tasks",session,action,id:args[5],revision:args[6]};
+  return refused();
+ }
  if(args[0]==="self"&&args[1]==="sessions"){
-  const action=args[2];if(action==="list"&&args.length===3)return {mode:"manage",action,id:"",revision:""};
+  const action=args[2];if(["release","restore","delete-archive"].includes(action)&&args[3]?.startsWith("task-"))return refused();
+  if(action==="list"&&args.length===3)return {mode:"manage",action,id:"",revision:""};
   if(action==="inspect"&&args.length===4)return {mode:"manage",action,id:args[3],revision:""};
   if(["release","restore"].includes(action)&&args.length===5||action==="delete-archive"&&args.length===6&&args[5]==="--confirm-delete")return {mode:"manage",action,id:args[3],revision:args[4]};
   return refused();
@@ -103,17 +119,18 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
   // One listener per project, with a fresh finite lease for each worker. Native
   // slot ownership still serializes cross-process starts of that project.
   const directory=mkdtempSync("/tmp/sepia-model-");let current:ReturnType<typeof modelLease>|undefined;
-  let live:LiveModels|undefined,liveFile:string|undefined;
+  let live:LiveModels|undefined,liveFile:string|undefined,tasks:TaskService|undefined;let retiring=false;let retired:Promise<void>=Promise.resolve();
   let opening=false; let ready:{file:string;policy:Awaited<ReturnType<ProductModels["prepare"]>>}|undefined;
   const server=createServer(socket=>current?current.attach(socket):socket.destroy());server.listen(join(directory,"model.sock"));await once(server,"listening");
-  resources.push({close:async()=>{current?.revoke();ready?.policy.revoke();await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
+  resources.push({close:async()=>{current?.revoke();ready?.policy.revoke();await retired;await new Promise<void>(yes=>server.close(()=>yes()));try{rmdirSync(directory);}catch{}}});
   authorities.push({request,
    prepare:async context=>{
-    if(current||opening||ready)throw new SessionFailure("BUSY");
+    if(current||opening||ready||retiring)throw new SessionFailure("BUSY");
     opening=true;
     try{ready={file:context.session,policy:await sessions.prepare(project.path,context.session,context.selection)};}
     finally{opening=false;}
    },
+   tasks:file=>{if(!tasks||liveFile!==file)return refused();return tasks;},
    grants:(file,change)=>sessions.grants(project.path,file,change),
    live:file=>{if(!live||liveFile!==file)return refused();return live;},
    broker:context=>{
@@ -123,9 +140,11 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
     const policy=prepared.policy,token=randomBytes(32).toString('hex'),namespace=createHash('sha256').update(JSON.stringify([project.path,packet.Runtime.Digest])).digest('hex');
     const language=catalogService({root:join(vault,'slots',request.ID,'control','workspace','current'),namespace,store:catalogStore,native:nativeCatalog(token)},languageService({program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup},{cache:semanticCache,namespace}));
     const session=new LiveModels(sessions,policy,language.run);
+    const taskService=new TaskService(join(packet.Data,"agent"),session.identity,session,"/mnt/opt/sepia/libexec/session-controller",request,packet.Language,context.session);
+    tasks=taskService;
     try{
      const models=modelLease({models:policy.models,resolveModel:session.resolve,maxConnections:10000,maxActive:16,requestBytes:4<<20,responseBytes:64<<20,frameBytes:4<<20,maxTokens:1_000_000,requestMs:120_000,leaseMs:3_600_000});
-     const owned={attach:models.attach,revoke:()=>{language.close();session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};
+     const owned={attach:models.attach,revoke:()=>{retiring=true;retired=taskService.close().then(()=>{retiring=false;});void retired.catch(()=>{});tasks=undefined;language.close();session.revoke();models.revoke();if(current===owned){current=undefined;live=undefined;liveFile=undefined;}}};
      live=session;liveFile=context.session;
      current=owned;return {directory,catalog:token,models:owned,configuration:policy.configuration};
     }catch(error){language.close();session.revoke();throw error;}
@@ -134,6 +153,7 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
  }
   const controller=await SessionController.prepare("/mnt/opt/sepia/libexec/session-controller",authorities);
   if(signal.aborted)return refused();
+  if(action.mode==="tasks")return await startTaskCLI({controller,project:packet.Project,action,language:packet.Language,output,signal});
   if(action.mode==="cli")return (await startControllerCLI({controller,project:packet.Project,prompt:action.prompt,session:action.session?join(controller.paths(packet.Project).sessions,action.session):undefined,language:packet.Language,stdout:output,stderr:process.stderr,signal,trailer})).code;
   else{const gui=await startGui({controller,cwd:packet.Project,port:action.port,packageRoot:"/mnt/opt/sepia/pkg",env:{HOME:packet.Data,XDG_DATA_HOME:dirname(packet.Data),PI_CODING_AGENT_DIR:join(packet.Data,"agent"),SEPIA_LANGUAGE:packet.Language}});console.log(tr("console.address",{url:gui.url}));try{if(!signal.aborted)await new Promise<void>(yes=>signal.addEventListener("abort",()=>yes(),{once:true}));}finally{await gui.close();}}
  }finally{for(const r of resources)await r.close();}

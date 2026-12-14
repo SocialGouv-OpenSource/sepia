@@ -3428,6 +3428,41 @@ ni ancien agent : les attributions inachevées restent interrompues. Il s’agit
 attribution de travail, pas d’un verrou de fichier ni d’une garantie d’effet unique.
 Les définitions et dépendances sont immuables dans cette version. R1 reste désactivé.
 
+### Lancer une tâche dans son propre workspace confiné
+
+Dans une session stricte configurée, **Session → Workspaces des tâches** ouvre le
+registre des tentatives. Saisissez une tâche prête puis confirmez son lancement.
+Depuis le répertoire du projet, `sepia-strict self tasks --session <session>.jsonl
+launch t1` réalise la même action ; remplacez `launch t1` par `list` pour consulter
+le registre. Le workflow doit être inactif et reprenable, ses dépendances terminées
+et son budget d’équipe disponible. Interrompez le lancement CLI au premier plan
+avec Ctrl-C. L’arrêt GUI attend la preuve du nettoyage natif ; un reçu manquant
+ou un nettoyage incertain reste signalé comme non confirmé.
+
+Ce premier incrément exécute une seule tâche à la fois avec `read`, `edit` et `write`
+dans une projection privée des fichiers configurés. Il reprend les interdictions
+et demandes de confirmation courantes du parent, avec un plafond `default` (ou
+`plan` si plus strict). Une politique parentale indisponible bloque tous les appels.
+Les écritures GUI demandent un accord explicite ; les questions CLI sans interface
+sont annulées. Shell, recherche, LSP et délégation imbriquée ne sont pas encore
+proposés à ces workers isolés. Les agents ordinaires gardent leurs outils existants.
+La tâche dispose d’un endpoint fournisseur distinct et de ressources OS bornées.
+
+Après un fork GUI, fermez le fil et rouvrez la branche enregistrée avant de gérer
+ses espaces de tâche. La liste montre les tentatives actives en premier, puis les
+plus récentes. L’exécution et la publication dans la session restent distinctes,
+y compris dans les archives. Utilisez les commandes de tâche pour le nettoyage ;
+la maintenance générique des sessions ne peut pas modifier ces espaces.
+
+Inspectez une tentative avant d’archiver ses fichiers. Archivage et suppression
+nécessitent chacun une révision native fraîche et une confirmation. La suppression
+conserve un historique empêchant le rejeu. Un résultat n’est terminé qu’après
+l’arrêt natif et la publication durable du workflow. Les tentatives incertaines
+restent visibles au redémarrage, sans reprise automatique. Aucun fichier ne revient
+automatiquement dans le workspace parent ou hôte ; aucun worktree Git ni merge
+n’est créé. Voir [le contrat](docs/task-workspaces.md) pour les commandes de nettoyage
+CLI et les limites de stockage. R1 reste désactivé.
+
 ### Rattacher un répertoire existant à une tâche
 
 Après avoir arrêté le workflow, `/ultracode workspace attach t1 tasks/one`

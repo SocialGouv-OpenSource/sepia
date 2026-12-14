@@ -367,7 +367,7 @@ describe("the payload tree of this repository", () => {
 		const made = tree(name);
 		for (const folder of ["extensions", "agents", "skills", "prompts", "config", "gui", "supervisor"]) mkdirSync(path.join(made, folder));
 		writeFileSync(path.join(made, "supervisor/owned-model-channel.ts"), "export {};\n");
-		for (const name of ["catalog-service.ts", "semantic-catalog.ts", "language-service.ts", "lsp-client.ts", "live-models.ts", "product-models.ts", "session-catalog.ts", "session-model-store.ts", "session-models.ts", "stored-model-auth.ts", "public-start.ts", "native-session.ts", "session-controller.ts", "cli-start.ts", "headless-result.ts", "worker-config.ts", "model-channel.ts", "provider-process.ts", "provider-host.mjs", "provider-events.mjs"]) writeFileSync(path.join(made, "supervisor", name), "export {};\n");
+		for (const name of ["native-tasks.ts", "task-cli.ts", "task-orders.ts", "task-port.ts", "task-publication.ts", "task-service.ts", "task-worker.ts", "task-workspace-store.ts", "catalog-service.ts", "semantic-catalog.ts", "language-service.ts", "lsp-client.ts", "live-models.ts", "product-models.ts", "session-catalog.ts", "session-model-store.ts", "session-models.ts", "stored-model-auth.ts", "public-start.ts", "native-session.ts", "session-controller.ts", "cli-start.ts", "headless-result.ts", "worker-config.ts", "model-channel.ts", "provider-process.ts", "provider-host.mjs", "provider-events.mjs"]) writeFileSync(path.join(made, "supervisor", name), "export {};\n");
 		mkdirSync(path.join(made, "bin"));
 		// The two launchers a store carries: bin/pi, and bin/pi-store the carrier starts.
 		for (const launcher of ["pi", "pi-store"]) writeFileSync(path.join(made, "bin", launcher), "#!/usr/bin/env node\n", { mode: 0o755 });
@@ -448,7 +448,7 @@ describe("the payload tree of this repository", () => {
 		const packageRoot = repository("gui-assembly", { "@earendil-works/pi-coding-agent": {} });
 		cpSync(path.join(REPO_ROOT, "gui"), path.join(packageRoot, "gui"), { recursive: true });
 		cpSync(path.join(REPO_ROOT, "supervisor/owned-model-channel.ts"), path.join(packageRoot, "supervisor/owned-model-channel.ts"));
-		for (const name of ["catalog-service.ts", "semantic-catalog.ts", "language-service.ts", "lsp-client.ts", "live-models.ts", "product-models.ts", "session-catalog.ts", "session-model-store.ts", "session-models.ts", "stored-model-auth.ts", "public-start.ts", "native-session.ts", "session-controller.ts", "cli-start.ts", "headless-result.ts", "worker-config.ts", "model-channel.ts", "provider-process.ts", "provider-host.mjs", "provider-events.mjs"]) cpSync(path.join(REPO_ROOT, "supervisor", name), path.join(packageRoot, "supervisor", name));
+		for (const name of ["native-tasks.ts", "task-cli.ts", "task-orders.ts", "task-port.ts", "task-publication.ts", "task-service.ts", "task-worker.ts", "task-workspace-store.ts", "catalog-service.ts", "semantic-catalog.ts", "language-service.ts", "lsp-client.ts", "live-models.ts", "product-models.ts", "session-catalog.ts", "session-model-store.ts", "session-models.ts", "stored-model-auth.ts", "public-start.ts", "native-session.ts", "session-controller.ts", "cli-start.ts", "headless-result.ts", "worker-config.ts", "model-channel.ts", "provider-process.ts", "provider-host.mjs", "provider-events.mjs"]) cpSync(path.join(REPO_ROOT, "supervisor", name), path.join(packageRoot, "supervisor", name));
 		mkdirSync(path.join(packageRoot, "extensions/shared"));
 		cpSync(path.join(REPO_ROOT, "extensions/shared/visible.ts"), path.join(packageRoot, "extensions/shared/visible.ts"));
 		for (const name of ["session-storage.mjs", "remote-session-storage.mjs", "broker-provider.mjs", "session-patch.mjs", "session-patches.json", "session-recover.mjs"]) cpSync(path.join(REPO_ROOT, "bin", name), path.join(packageRoot, "bin", name));
@@ -780,4 +780,8 @@ describe("what a payload refuses", () => {
 
 it("strict public runtime carries the host catalogue module closure",()=>{
  for(const name of ['supervisor/catalog-service.ts','supervisor/semantic-catalog.ts'])assert.ok(CARRIED.includes(name),name);
+});
+
+it("payload carries the complete host-owned task adapter closure",()=>{
+ for(const name of ["native-tasks","task-cli","task-orders","task-port","task-publication","task-service","task-worker","task-workspace-store"])assert.ok(CARRIED.includes("supervisor/"+name+".ts"),name);
 });

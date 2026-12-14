@@ -395,10 +395,13 @@ describe("a start in a project that holds what cannot be read", () => {
 		// authenticated bootstrap fd3; the binding store opens only its directory for fsync.
 		// The semantic artifact cache also opens only its pinned directory for fsync;
 		// actual artifact bytes go through readRegularBytes, never a pi config reader.
-		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts"]);
+		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts", "supervisor/task-workspace-store.ts"]);
 		assert.match(readFileSync(path.join(root, "extensions/lsp/semantic-cache.ts"), "utf8"), /openSync\(path,constants\.O_RDONLY\|constants\.O_DIRECTORY\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/public-start.ts"), "utf8"), /createReadStream\("",\{fd:3,autoClose:true\}\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/session-model-store.ts"), "utf8"), /openSync\(dirname\(this\.#file\),constants\.O_RDONLY\|constants\.O_DIRECTORY\|constants\.O_NOFOLLOW\)/);
+  // The host task ledger opens only private directory descriptors; SQLite reads
+  // its bounded, exact-schema database through the held parent descriptor.
+  assert.match(readFileSync(path.join(root,"supervisor/task-workspace-store.ts"),"utf8"), /openSync\(folder, constants\.O_RDONLY \| constants\.O_DIRECTORY \| constants\.O_NOFOLLOW\)/);
 	});
 
 	it("is read by a launcher of bin/ through a descriptor of its own, no further than a bound it says: a launcher runs before any module of this package is there to read for it", () => {
@@ -446,6 +449,8 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/shared/session-profile-extension.ts": 1,
 			"extensions/shared/strict-control.ts": 1, // bounded broker frames, never file input
+			"extensions/shared/task-permissions.ts": 1, // bounded owned permission reply, never file input
+			"extensions/shared/task-workspace-runner.ts": 4, // bounded owned operator and budget frames, never configuration
 			"extensions/shared/ultracode-team.ts": 2, // bounded internal request/reply frames on owned pipes, never file input
 			"extensions/subagents/grants.ts": 1,
 			"extensions/subagents/index.ts": 1,

@@ -546,6 +546,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// A path of the payload tree: the launcher of this package under `pkg`, copied as it
 			// ships, never started by the builder.
 			"scripts/payload.mjs": 1,
+			// Destination of the synthetic native capsule worker, copied rather than launched here.
+			"test/fixtures/task-workspace-build.mjs": 1,
 			// The decoy of a run: the name it stands for, and what it says of itself.
 			"scripts/scratch.mjs": 2,
 			// A name and words handed to the analysis of a shell line.

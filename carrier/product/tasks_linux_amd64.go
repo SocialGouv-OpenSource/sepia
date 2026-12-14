@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 
 	"sepia/carrier/resource"
 	"sepia/carrier/sessiond"
@@ -30,6 +31,7 @@ type taskRecord struct {
 	archive          string
 	deleted          bool
 	broker           os.FileInfo
+	brokerHold       *os.File
 }
 
 // TaskOwner is a host-only primitive. It has no worker RPC/HTTP entry point.
@@ -114,10 +116,6 @@ func (o *TaskOwner) Run(ctx context.Context, key TaskKey, spec Spec) (id string,
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	broker, err := spec.Broker.Stat()
-	if err != nil {
-		return "", err
-	}
 	o.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		o.mu.Unlock()
@@ -131,6 +129,22 @@ func (o *TaskOwner) Run(ctx context.Context, key TaskKey, spec Spec) (id string,
 		o.mu.Unlock()
 		return "", sessiond.ErrCapacity
 	}
+	brokerHold, err := holdTaskBroker(spec.Broker)
+	if err != nil {
+		o.mu.Unlock()
+		return "", err
+	}
+	defer func() {
+		if brokerHold != nil {
+			brokerHold.Close()
+		}
+	}()
+	spec.Broker = brokerHold
+	broker, err := brokerHold.Stat()
+	if err != nil {
+		o.mu.Unlock()
+		return "", err
+	}
 	for _, record := range o.tasks {
 		if os.SameFile(record.broker, broker) {
 			o.mu.Unlock()
@@ -140,7 +154,8 @@ func (o *TaskOwner) Run(ctx context.Context, key TaskKey, spec Spec) (id string,
 	lease, created, err := o.vault.AcquireFresh(id)
 	if err != nil {
 		if created {
-			o.tasks[id] = &taskRecord{broker: broker, cleanupUncertain: true, storageUncertain: true}
+			o.tasks[id] = &taskRecord{broker: broker, brokerHold: brokerHold, cleanupUncertain: true, storageUncertain: true}
+			brokerHold = nil
 			o.admitted++
 		}
 		o.mu.Unlock()
@@ -149,7 +164,8 @@ func (o *TaskOwner) Run(ctx context.Context, key TaskKey, spec Spec) (id string,
 		}
 		return "", err
 	}
-	record := &taskRecord{running: true, broker: broker}
+	record := &taskRecord{running: true, broker: broker, brokerHold: brokerHold}
+	brokerHold = nil
 	o.tasks[id] = record
 	o.admitted++
 	o.mu.Unlock()
@@ -329,5 +345,36 @@ func (o *TaskOwner) Close() error {
 		return err
 	}
 	o.closed = true
-	return nil
+	var result error
+	for _, record := range o.tasks {
+		if record.brokerHold != nil {
+			result = errors.Join(result, record.brokerHold.Close())
+			record.brokerHold = nil
+		}
+	}
+	return result
+}
+
+// Retain the inode while its identity is in the attempt history, even after the
+// host unlinks the endpoint. A cached FileInfo alone can match a reused inode.
+// This duplicate belongs to the owner, not to the caller or any worker exec.
+func holdTaskBroker(file *os.File) (*os.File, error) {
+	raw, err := file.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var duplicate uintptr
+	var failure error
+	err = raw.Control(func(fd uintptr) {
+		n, _, e := syscall.Syscall(syscall.SYS_FCNTL, fd, syscall.F_DUPFD_CLOEXEC, 0)
+		if e != 0 {
+			failure = e
+			return
+		}
+		duplicate = n
+	})
+	if err != nil || failure != nil {
+		return nil, errors.Join(err, failure)
+	}
+	return os.NewFile(duplicate, "task-broker-identity"), nil
 }

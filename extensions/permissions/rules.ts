@@ -184,6 +184,8 @@ export function targetLocation(call: ToolCall, cwd: string, home: string): Targe
 }
 
 export interface PathContext {
+ /** Task-parent decisions must observe current aliases across consent, without TTL reuse. */
+ freshPatterns?: boolean;
 	/** Directory against which a tool's path argument is resolved. */
 	cwd: string;
 	home: string;
@@ -219,7 +221,7 @@ const spellingsCache = new Map<string, { globs: string[]; at: number }>();
 function patternSpellings(pattern: string, context: PathContext): string[] {
 	if (pattern.startsWith("**")) return [pattern];
 	const key = `${context.ruleBase}\0${context.home}\0${pattern}`;
-	const cached = spellingsCache.get(key);
+	const cached = context.freshPatterns ? undefined : spellingsCache.get(key);
 	if (cached && Date.now() - cached.at < SPELLINGS_TTL_MS) return cached.globs;
 	let absolute = pattern;
 	if (pattern === "~") absolute = context.home;

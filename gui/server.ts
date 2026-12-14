@@ -83,6 +83,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/question-presentation.js", { file: new URL("./page/question-presentation.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
+ ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
@@ -118,7 +119,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
-	"/api/grants/list", "/api/grants/change",
+	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -1042,6 +1043,25 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
 			if (!thread) throw new GuiError(404, "thread.notFound");
+
+   if(route === "/api/tasks"||route === "/api/tasks/action"){
+    if(!options.controller)throw new GuiError(409,"task.unavailable");
+    if(forking.has(thread)||fileOf(thread)!==thread.file)throw new GuiError(409,"task.reopen");
+    const tasks=options.controller.tasks(thread.folder.path,thread.file);
+    if(route === "/api/tasks"){exactly(data,"thread");json(response,200,{version:1,attempts:tasks.list()});return;}
+    if(data.action==="launch"){
+     exactly(data,"thread","action","task");if(typeof data.task!=="string"||!/^t[1-9][0-9]{0,2}$/.test(data.task))throw new GuiError(400,"task.unavailable");
+     if(forking.has(thread))throw new GuiError(409,"task.unavailable");
+     const job=await thread.child.taskWorkspace(data.task,tasks);
+     void job.finished.then(()=>refresh(thread,()=>noticed(thread)),()=>{noticed(thread);});json(response,202,{accepted:true});return;
+    }
+    if(!["inspect","stop","release","delete-archive"].includes(String(data.action)))throw new GuiError(400,"task.unavailable");
+    if(data.action==="inspect"||data.action==="stop")exactly(data,"thread","action","id");
+    else{exactly(data,"thread","action","id","revision","confirm");if(data.confirm!==true||typeof data.revision!=="string"||!(/^[a-f0-9]{64}$/).test(data.revision))throw new GuiError(400,"task.unavailable");}
+    const record=tasks.list().find(r=>r.native===data.id);if(!record)throw new GuiError(404,"task.unavailable");
+    const binding={run:record.run,task:record.task,claim:record.claim,actor:record.actor};
+    json(response,200,await tasks.manage(binding,data.action as "inspect"|"stop"|"release"|"delete-archive",data.revision as string|undefined));return;
+   }
 
 			if (route === "/api/grants/list" || route === "/api/grants/change") {
 				if (route === "/api/grants/list") exactly(data, "thread");

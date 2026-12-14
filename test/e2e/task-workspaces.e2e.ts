@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+const sleep=(ms:number)=>new Promise(yes=>setTimeout(yes,ms));
+async function bounded<T>(promise:Promise<T>,child?:ChildProcess):Promise<T>{let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>{child?.kill("SIGTERM");no(new Error("task workspace deadline"));},60000);})]);}finally{clearTimeout(timer!);}}
+it("strict task workspaces connect CLI and GUI with exclusive claims, permissions and explicit cleanup",{timeout:240000},async t=>{
+ const binary=process.env.SEPIA_TEST_PUBLIC_CARRIER;
+ if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip("requires immutable strict runtime and owned cgroup");return;}
+ const root=mkdtempSync(join(tmpdir(),"sepia-task-product-")),data=join(root,"data/sepia"),project=join(root,"project");
+ for(const path of [project,join(data,"agent")])mkdirSync(path,{recursive:true,mode:0o700});
+ writeFileSync(join(project,"seed.txt"),"selected task seed");writeFileSync(join(project,"unselected.txt"),"outside selected projection");
+ const errors:string[]=[],workerTools:string[][]=[];let rootCalls=0,taskOne=0,taskTwo=0,taskThree=0;
+ const provider=createServer((req,res)=>{let raw="";req.on("data",b=>{raw+=b;if(raw.length>4<<20)req.destroy();});req.on("end",()=>{try{
+  assert.equal(req.headers.authorization,"Bearer SYNTHETIC_TASK_KEY");const body=JSON.parse(raw);
+  const user=[...body.messages].reverse().find((m:any)=>m.role==="user"),text=typeof user?.content==="string"?user.content:JSON.stringify(user?.content);
+  let tool:any,answer="";
+  if(text.includes("Complete this task in your confined workspace")){
+   const names=body.tools.map((x:any)=>x.function.name);workerTools.push(names);assert.deepEqual([...names].sort(),["edit","read","write"]);
+   if(text.includes("Read the selected seed")){
+    if(++taskOne===1)tool={name:"read",arguments:{path:"/project/seed.txt"}};
+    else{assert.match(JSON.stringify(body.messages),/selected task seed/);answer="task one verified";}
+   }else if(text.includes("Cancel the pending write")){
+    if(++taskThree===1)tool={name:"write",arguments:{path:"/project/cancelled.txt",content:"must never be written"}};
+    else answer="write was not authorised";
+   }else{
+    assert.match(text,/Write the isolated proof/);
+    if(++taskTwo===1)tool={name:"write",arguments:{path:"/project/proof.txt",content:"isolated task result"}};
+    else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task two verified";}
+   }
+  }else{
+   if(++rootCalls===1)tool={name:"team_tasks",arguments:{action:"create",title:"Read the selected seed",detail:"Read seed.txt and report its value."}};
+   else if(rootCalls===2)tool={name:"team_tasks",arguments:{action:"create",title:"Write the isolated proof",detail:"Write proof.txt with the requested proof.",dependsOn:["t1"]}};
+   else if(rootCalls===3)tool={name:"team_tasks",arguments:{action:"create",title:"Cancel the pending write",detail:"Write cancelled.txt only if permission is granted.",dependsOn:["t2"]}};
+   else answer="workflow prepared";
+  }
+  const delta=tool?{role:"assistant",tool_calls:[{index:0,id:"task_call_"+(rootCalls+taskOne+taskTwo),type:"function",function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:"assistant",content:answer};
+  res.writeHead(200,{"content-type":"text/event-stream"});for(const [d,finish] of [[delta,null],[{},tool?"tool_calls":"stop"]])res.write("data: "+JSON.stringify({id:"local",object:"chat.completion.chunk",created:1,model:"main",choices:[{index:0,delta:d,finish_reason:finish}]})+"\n\n");res.end("data: [DONE]\n\n");
+ }catch(error){errors.push(String(error));res.writeHead(500);res.end("synthetic task fixture failed");}});});
+ provider.listen(0,"127.0.0.1");await once(provider,"listening");t.after(async()=>{provider.closeAllConnections();await new Promise<void>(yes=>provider.close(()=>yes()));});
+ const model={provider:"fixture",id:"main",name:"Fixture",api:"openai-completions",baseUrl:`http://127.0.0.1:${(provider.address() as any).port}/v1`,reasoning:false,input:["text"],contextWindow:32000,maxTokens:256,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+ writeFileSync(join(data,"sandbox.json"),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:["seed.txt"]}],provider:{model,credential:"fixture"}}),{mode:0o600});
+ writeFileSync(join(data,"agent/auth.json"),JSON.stringify({fixture:{type:"api_key",key:"SYNTHETIC_TASK_KEY"}}),{mode:0o600});
+ const start=(args:string[])=>{const child=spawn(binary,args,{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,"data"),SEPIA_SANDBOX:"required",SEPIA_LANGUAGE:"en",PATH:"/no/ambient/programs"},stdio:["ignore","pipe","pipe"]});let out="",err="";child.stdout!.on("data",b=>out+=b);child.stderr!.on("data",b=>err+=b);const done=once(child,"close");t.after(()=>child.kill("SIGKILL"));return {child,done,out:()=>out,err:()=>err};};
+ const initial=start(["--mode","json","-p","--","ultracode: prepare the three shared tasks"]);const [initialCode]=await bounded(initial.done,initial.child);assert.ok([0,3].includes(initialCode as number),initial.err());assert.match(initial.out(),/workflow prepared/);assert.equal(errors.length,0,errors.join("; "));
+ const slot=join(data,"sandbox-v1/slots",createHash("sha256").update(project).digest("hex")),sessions=readdirSync(join(slot,"data"));assert.equal(sessions.length,1);const session=sessions[0]!;
+ const cli=async(action:string[],file=session)=>{const run=start(["self","tasks","--session",file,...action]);const [code]=await bounded(run.done,run.child);return {code,out:run.out(),err:run.err()};};
+ const dependency=await cli(["launch","t2"]);assert.notEqual(dependency.code,0);assert.equal(taskTwo,0);
+ const first=await cli(["launch","t1"]);assert.equal(first.code,0,first.err+first.out+JSON.stringify(errors));const record=JSON.parse(first.out).record;assert.equal(record.phase,"settled");assert.equal(record.outcome,"completed");assert.equal(taskOne,2);
+ const replay=await cli(["launch","t1"]);assert.notEqual(replay.code,0);assert.equal(taskOne,2);
+ const saved=readFileSync(join(slot,"data",session),"utf8");assert.match(saved,/taskPublication/);assert.match(saved,/task one verified/);
+ const gui=start(["self","gui"]);let address="";for(let i=0;i<1200&&!address&&gui.child.exitCode===null;i++){address=gui.out().match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??"";if(!address)await sleep(25);}assert.ok(address,gui.err());
+ const url=new URL(address);let key="";
+ const post=async(route:string,body:any)=>{const response=await fetch(url.origin+"/api/"+route,{method:"POST",signal:AbortSignal.timeout(15000),headers:{Origin:url.origin,"Content-Type":"application/json",...(key?{"X-Sepia-Key":key}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
+ key=(await post("key",{code:url.hash.slice(1)})).body.key;
+ const catalog=await post("sessions",{}),entries=catalog.body.groups.flatMap((g:any)=>g.sessions);assert.equal(entries.length,1);
+ const opened=await post("open",{handle:entries[0].handle});assert.equal(opened.status,201,JSON.stringify(opened.body));const thread=opened.body.id;
+ const list=await post("tasks",{thread});assert.equal(list.status,200);assert.equal(list.body.attempts.find((r:any)=>r.native===record.native).phase,"settled");
+ const stream=await fetch(url.origin+"/api/events",{method:"POST",headers:{Origin:url.origin,"Content-Type":"application/json","X-Sepia-Key":key},body:JSON.stringify({thread})});assert.equal(stream.status,200);
+ const reader=stream.body!.getReader(),decoder=new TextDecoder(),asked=new Set<string>();let questions=0,cancelQuestion="";let openDialogs=new Set<string>();
+ const watch=(async()=>{let buffer="";for(;;){const chunk=await reader.read();if(chunk.done)return;buffer+=decoder.decode(chunk.value,{stream:true});let at:number;while((at=buffer.indexOf("\n"))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const event=JSON.parse(line);if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));for(const question of event.dialogs??[]){if(asked.has(question.id))continue;asked.add(question.id);if(question.title.includes("cancelled.txt")){assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;}assert.match(question.title,/proof.txt/);assert.ok(question.options.includes("Allow once"));questions++;assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value:"Allow once"}})).status,200);}}}})();void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
+ assert.equal((await post("tasks/action",{thread,action:"launch",task:"t2"})).status,202);
+ let second:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});second=view.body.attempts?.find((r:any)=>r.task==="t2");if(second?.phase==="settled")break;if(errors.length)break;await sleep(50);}
+ assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,1);assert.equal(taskTwo,2);
+ assert.equal(readFileSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/proof.txt"),"utf8"),"isolated task result");
+ assert.equal(existsSync(join(project,"proof.txt")),false);assert.equal(existsSync(join(slot,"control/workspace/current/proof.txt")),false);assert.equal(existsSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/unselected.txt")),false);
+ const seen=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
+ const revision=seen.native.reservations[0].revision;
+ assert.notEqual((await post("tasks/action",{thread,action:"release",id:second.native,revision:"0".repeat(64),confirm:true})).status,200);
+ const archived=await post("tasks/action",{thread,action:"release",id:second.native,revision,confirm:true});assert.equal(archived.status,200,JSON.stringify(archived.body));assert.equal(archived.body.record.phase,"archived");assert.equal(archived.body.record.publication,"confirmed");
+ const archive=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
+ assert.equal((await post("tasks/action",{thread,action:"delete-archive",id:second.native,revision:archive.native.reservations[0].revision,confirm:true})).status,200);
+ assert.equal((await post("tasks",{thread})).body.attempts.find((r:any)=>r.native===second.native).phase,"deleted");
+ assert.equal((await post("tasks/action",{thread,action:"launch",task:"t3"})).status,202);
+ let third:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});third=view.body.attempts?.find((r:any)=>r.task==="t3");if(third?.phase==="running"&&cancelQuestion||third&&!["reserved","running"].includes(third.phase))break;if(errors.length)break;await sleep(25);}
+ assert.equal(errors.length,0,errors.join("; "));assert.equal(third?.phase,"running",JSON.stringify({phase:third?.phase,revision:third?.revision,outcome:third?.outcome,native:third?.native,providerTurns:taskThree,question:!!cancelQuestion,slot:third?.native?existsSync(join(data,"sandbox-v1/slots",third.native)):false}));assert.ok(cancelQuestion);assert.ok(openDialogs.has(cancelQuestion));
+ const liveLeaves=readdirSync(process.env.SEPIA_TEST_CGROUP).filter(name=>name.startsWith("tasks-")).map(name=>join(process.env.SEPIA_TEST_CGROUP!,name,"product-"+third.native)).filter(existsSync);assert.equal(liveLeaves.length,1,"running task must have its exact native resource leaf");
+ const stopped=await post("tasks/action",{thread,action:"stop",id:third.native});assert.equal(stopped.status,200,JSON.stringify(stopped.body));assert.equal(stopped.body.stopped,true);assert.equal(existsSync(liveLeaves[0]!),false,"stop acknowledged with its exact worker leaf still present");assert.notEqual(stopped.body.record.outcome,"completed");
+ const stoppedView=await post("tasks/action",{thread,action:"inspect",id:third.native});assert.equal(stoppedView.status,200,JSON.stringify(stoppedView.body));assert.equal(stoppedView.body.native.reservations.length,1);assert.equal(stoppedView.body.native.reservations[0].id,third.native);assert.equal(stoppedView.body.native.reservations[0].state,"idle");
+ for(let i=0;i<200&&openDialogs.has(cancelQuestion);i++)await sleep(25);assert.equal(openDialogs.has(cancelQuestion),false,"stopped task left its permission dialog open");
+ assert.equal(existsSync(join(data,"sandbox-v1/slots",third.native,"control/workspace/current/cancelled.txt")),false);assert.equal(existsSync(join(project,"cancelled.txt")),false);assert.ok(taskThree>=1);
+ const late=await post("answer",{thread,response:{type:"extension_ui_response",id:cancelQuestion,value:"Allow once"}});assert.equal(late.status,409);assert.match(JSON.stringify(late.body),/answer.notFirst/);
+ const entriesOfCancelledRun=()=>{const text=readFileSync(join(slot,"data",session),"utf8");return text.slice(0,text.lastIndexOf("\n")).split("\n").filter(Boolean).map(line=>JSON.parse(line)).filter(row=>row.type==="custom"&&row.customType==="sepia-ultracode-run-v1"&&row.data?.id===third.run);};
+ let cancelledEntries:any[]=[],lastTask:any;
+ for(let i=0;i<600;i++){cancelledEntries=entriesOfCancelledRun();lastTask=cancelledEntries.flatMap(row=>row.data.taskDelta??[]).findLast(task=>task.id==="t3");if(["failed","stopped","interrupted","budget"].includes(cancelledEntries.at(-1)?.data.status)&&lastTask?.status==="interrupted")break;await sleep(25);}
+ assert.ok(cancelledEntries.length>0);assert.ok(["failed","stopped","interrupted","budget"].includes(cancelledEntries.at(-1).data.status),"runner did not settle before thread closure");assert.equal(lastTask?.status,"interrupted");
+ for(const row of cancelledEntries){assert.notEqual(row.data.status,"completed");assert.notEqual(row.data.taskPublication?.checkpoint?.outcome,"completed");for(const task of row.data.taskDelta??[])if(task.id==="t3")assert.notEqual(task.status,"completed");}
+ assert.equal((await post("end",{thread})).status,200);await reader.cancel();await watch;
+ const made=await post("new",{path:project});assert.equal(made.status,201,JSON.stringify(made.body));
+ assert.equal((await post("command",{thread:made.body.id,command:{type:"prompt",message:"GUI transcript lookup"}})).status,200);
+ let guiSession:string|undefined;
+ for(let i=0;i<600;i++){
+  const files=readdirSync(join(slot,"data")).filter(name=>name!==session&&name.endsWith(".jsonl"));
+  if(files.length===1&&readFileSync(join(slot,"data",files[0]!),"utf8").includes("GUI transcript lookup")){
+   const state=await post("command",{thread:made.body.id,command:{type:"get_state"}});if(state.body.data?.isStreaming===false){guiSession=files[0];break;}
+  }
+  await sleep(25);
+ }
+ assert.ok(guiSession);assert.match(guiSession,/^\d{4}-.*_.*\.jsonl$/);
+ assert.equal((await post("end",{thread:made.body.id})).status,200);
+ const callsBeforeList=rootCalls,listedGUI=await cli(["list"],guiSession);assert.equal(listedGUI.code,0,listedGUI.err);assert.deepEqual(JSON.parse(listedGUI.out).attempts,[]);assert.equal(rootCalls,callsBeforeList);
+ gui.child.kill("SIGTERM");await bounded(gui.done,gui.child);
+ assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP).filter(name=>name.startsWith("tasks-")||name.startsWith("task-")).length,0,"task scopes left after owned shutdown");
+ assert.ok(workerTools.length>=5);assert.equal(errors.length,0,errors.join("; "));
+});

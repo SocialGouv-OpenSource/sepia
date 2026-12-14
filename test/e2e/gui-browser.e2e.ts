@@ -538,7 +538,17 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await chooseTheme(browser, "dark");
 			await browser.systemScheme("light");
 			await browser.beforeEachDocument(`requestAnimationFrame(() => { window.firstFrame = [document.documentElement.getAttribute("data-theme"), getComputedStyle(document.documentElement).backgroundColor]; })`);
-			await browser.reload();
+			// Hold the actual theme request: fast local imports can otherwise beat the first
+			// frame even when render blocking is broken. Let the browser render the parsed,
+			// styled document for 300 ms, then deliver the unchanged production module.
+			const theme = await browser.holdResource(gui.origin + "/theme.js");
+			try {
+				await browser.reload();
+				await browser.until(`document.readyState === "interactive" && getComputedStyle(document.documentElement).backgroundColor === ${JSON.stringify(LIGHT[0])}`);
+				assert.equal(theme.requested(), true, "the theme request was held");
+				await browser.evaluate(`new Promise(resolve => setTimeout(resolve, 300))`);
+				assert.equal(await browser.evaluate(`window.firstFrame`), undefined, "no frame before the retained theme arrives");
+			} finally { await theme.release(); }
 			await browser.until(`document.getElementById("connection").textContent.startsWith(${JSON.stringify(NO_KEY)}) && window.firstFrame !== undefined`);
 			assert.deepEqual(await browser.evaluate(`[document.documentElement.getAttribute("data-theme"), document.cookie, document.getElementById("theme-dark").getAttribute("aria-pressed")]`), ["dark", "sepia-theme=dark", "true"]);
 			assert.deepEqual(await grounds(), DARK);

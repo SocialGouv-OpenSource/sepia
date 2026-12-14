@@ -61,6 +61,7 @@ export function speak(choice) {
  * here as the page loads, and by their module once it runs, a change of language included.
  */
 export const OF_THE_HTML = Object.freeze([
+ ["task-workspaces", "task.title"],
 	["page-title", "html.title"],
 	["heading", "html.heading"],
 	["fils", "html.panel", "aria-label"],

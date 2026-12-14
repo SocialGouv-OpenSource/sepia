@@ -120,4 +120,21 @@ func TestTaskPartialAdmissionRetainsIdentity(t *testing.T) {
 	if _, e := o.Release(context.Background(), key, ""); !errors.Is(e, sessiond.ErrRecovery) {
 		t.Fatal("partial slot silently released", e)
 	}
+	hold := o.tasks[id].brokerHold
+	if hold == nil || hold == spec.Broker {
+		t.Fatal("partial admission lost its independent broker hold")
+	}
+	before, e := spec.Broker.Stat()
+	taskMust(t, e)
+	taskMust(t, spec.Broker.Close())
+	taskMust(t, os.Remove(spec.Broker.Name()))
+	after, e := hold.Stat()
+	taskMust(t, e)
+	if !os.SameFile(before, after) {
+		t.Fatal("partial admission lost its endpoint identity")
+	}
+	taskMust(t, o.Close())
+	if _, e = hold.Stat(); !errors.Is(e, os.ErrClosed) {
+		t.Fatal("partial identity leaked after owner close", e)
+	}
 }

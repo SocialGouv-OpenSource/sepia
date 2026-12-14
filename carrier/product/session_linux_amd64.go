@@ -7,10 +7,13 @@ package product
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"regexp"
 	"sepia/carrier/capsule"
 	"sepia/carrier/immutable"
 	"sepia/carrier/resource"
@@ -28,17 +31,17 @@ import (
 // and Broker is an owned private endpoint directory. The caller retains these
 // descriptors and the sealed runtime for the complete synchronous Run lifetime.
 type Spec struct {
-	Vault                                                    *sessiond.Vault
-	ID                                                       string
-	Catalog                                                  string
-	Runtime                                                  *capsule.Archive
-	InitImage                                                *immutable.Executable
-	Parent, Source, Settings, Broker, BrokerConfig, Profiles *os.File
-	Selection                                                []string
-	Args                                                     []string
-	Language                                                 string
-	Stdin, Stdout, Stderr                                    *os.File
-	Limit                                                    time.Duration
+	Vault                                                                 *sessiond.Vault
+	ID                                                                    string
+	Catalog                                                               string
+	Runtime                                                               *capsule.Archive
+	InitImage                                                             *immutable.Executable
+	Parent, Source, Settings, Broker, BrokerConfig, Profiles, TaskContext *os.File
+	Selection                                                             []string
+	Args                                                                  []string
+	Language                                                              string
+	Stdin, Stdout, Stderr                                                 *os.File
+	Limit                                                                 time.Duration
 }
 
 // runtimeBudget reserves data pages plus conservative per-entry page/directory
@@ -160,6 +163,10 @@ func runWithResources(ctx context.Context, spec Spec, lease *sessiond.Transcript
 		args = append(mounted, trailer...)
 	}
 	args, files = profileMount(args, files, spec.Profiles)
+	args, files, err = taskContextMount(args, files, spec.TaskContext)
+	if err != nil {
+		return err
+	}
 	args = append(args, spec.Args...)
 	var catalogListener *net.UnixListener
 	if spec.Catalog != "" {
@@ -225,7 +232,7 @@ func validSpec(s Spec) bool {
 			return false
 		}
 	}
-	for _, f := range []*os.File{s.Settings, s.BrokerConfig, s.Profiles} {
+	for _, f := range []*os.File{s.Settings, s.BrokerConfig, s.Profiles, s.TaskContext} {
 		if f == nil {
 			continue
 		}
@@ -257,4 +264,38 @@ func profileMount(args []string, files []*os.File, profiles *os.File) ([]string,
 	mounted := append([]string{}, args[:len(args)-5]...)
 	mounted = append(mounted, "--ro-bind-data", descriptor, "/agent/sepia/profiles.json")
 	return append(mounted, trailer...), files
+}
+
+// Only the trusted task service adds this immutable public identity/config.
+func taskContextMount(args []string, files []*os.File, task *os.File) ([]string, []*os.File, error) {
+	if task == nil {
+		return args, files, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(task, 16385))
+	if err != nil || len(body) > 16384 {
+		return nil, nil, sessiond.ErrUnsafe
+	}
+	var context struct {
+		Version int             `json:"version"`
+		Name    string          `json:"name"`
+		Lease   json.RawMessage `json:"lease"`
+	}
+	var lease struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(body, &context) != nil || context.Version != 1 || !regexp.MustCompile(`^task-t[1-9][0-9]{0,2}$`).MatchString(context.Name) || json.Unmarshal(context.Lease, &lease) != nil || !regexp.MustCompile(`^[a-f0-9-]{36}$`).MatchString(lease.ID) {
+		return nil, nil, sessiond.ErrUnsafe
+	}
+	if _, err = task.Seek(0, 0); err != nil {
+		return nil, nil, err
+	}
+	taskDescriptor := strconv.Itoa(3 + len(files))
+	files = append(files, task)
+	trailer := args[len(args)-5:]
+	mounted := append([]string{}, args[:len(args)-5]...)
+	mounted = append(mounted, "--ro-bind-data", taskDescriptor, "/agent/sepia/task.json",
+		"--setenv", "SEPIA_AGENT_NAME", context.Name, "--setenv", "SEPIA_DEPTH", "128",
+		"--setenv", "SEPIA_ULTRACODE_TEAM", "1", "--setenv", "SEPIA_STRICT_LEASE", lease.ID,
+		"--setenv", "SEPIA_AGENT_GRANT", string(context.Lease), "--setenv", "SEPIA_PROJECT_ROOT", "/project")
+	return append(mounted, trailer...), files, nil
 }

@@ -1,3 +1,6 @@
+import { createReadToolDefinition,createEditToolDefinition,createWriteToolDefinition } from "@earendil-works/pi-coding-agent";
+import { followedTaskPolicy, publishTaskPolicy, taskFileTarget, restrictTaskPolicy } from "../shared/task-permissions.ts";
+import { strictTask } from "../shared/strict-control.ts";
 import { publishReadPolicy } from "../shared/read-policy.ts";
 /**
  * Permission modes for pi, in the style of Claude Code.
@@ -374,6 +377,11 @@ function followedMode(): Mode {
 }
 
 export default function (pi: ExtensionAPI) {
+ if(strictTask()){
+  pi.registerTool({...createReadToolDefinition("/project"),executionMode:"sequential"});
+  pi.registerTool({...createEditToolDefinition("/project"),executionMode:"sequential"});
+  pi.registerTool({...createWriteToolDefinition("/project"),executionMode:"sequential"});
+ }
 	// A store is held, from this load on, to what the start of the process verified.
 	const store = holdToTheVerifiedStore();
 	// The project a GUI server names leaves the environment as this loads, before any command or agent could inherit it.
@@ -420,7 +428,8 @@ export default function (pi: ExtensionAPI) {
 		type: "string",
 	});
 
-	const rules = (): RuleSet => ({ ...configuredRules, allow: [...configuredRules.allow, ...sessionAllow] });
+	let taskRules:Pick<RuleSet,"ask"|"deny">={ask:[],deny:[]};
+ const rules = (): RuleSet => ({ allow: [...configuredRules.allow, ...sessionAllow], ask:[...configuredRules.ask,...taskRules.ask],deny:[...configuredRules.deny,...taskRules.deny] });
  publishReadPolicy(ctx=>{
   if(notStarted!==undefined)throw new Error("SEPIA_LSP_REFUSED");
   reloadConfig(ctx);
@@ -1206,6 +1215,11 @@ export default function (pi: ExtensionAPI) {
 		// says: a session that only inherited a mode would otherwise restart without it.
 		const starting = startupMode(event.reason, ctx);
 		setMode(starting, ctx, restoredMode(ctx) !== starting);
+  publishTaskPolicy(ctx,target=>{
+   if(notStarted!==undefined||isSubagent()||ctx.cwd!=="/project"||projectRoot(ctx)!=="/project")throw new Error("SEPIA_TASK_POLICY_REFUSED");
+   reloadConfig(ctx);if(lockdown)throw new Error("SEPIA_TASK_POLICY_REFUSED");
+   return restrictTaskPolicy(mode,configuredRules,engineEnv(ctx),target);
+  });
 	}
 
 	// A move to another point of the conversation starts no session: the branch it lands on
@@ -1262,7 +1276,7 @@ export default function (pi: ExtensionAPI) {
 	/** One question about a call. `sessionOnly`: the rule it offers is one for this session, and is not offered to be saved in the user's file, which answers in every project. */
 	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: Value, suggestedRule: string | undefined, sessionOnly: boolean): Promise<ToolCallEventResult | undefined> {
 		// Nothing is offered to save while the rule file is refused: its allow rules are not read.
-		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
+		const rule = suggestedRule && !lockdown && !strictTask() ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
 		const { what, change } = partsOfCall(call, ctx.cwd);
@@ -1397,7 +1411,16 @@ export default function (pi: ExtensionAPI) {
 		const meta = toolMeta(event.toolName);
 		// A subagent follows its caller: if the user's session has moved to a stricter mode
 		// since this agent started, the stricter one applies.
-		const active = isSubagent() ? stricterMode(mode, followedMode()) : mode;
+		let active = mode;let taskPolicyStamp:string|undefined,taskTargetStamp:string|undefined;
+  if(isSubagent()){
+   if(strictTask()){
+    const target=taskFileTarget(call,ctx.cwd,os.homedir());
+    if(!target)return {block:true,reason:"Confined tasks currently support read, edit and write inside their projected workspace only."};
+    taskTargetStamp=JSON.stringify(target);
+    try{const parent=await followedTaskPolicy(ctx,target);if(JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp)throw new Error();taskPolicyStamp=JSON.stringify(parent);taskRules={ask:parseRules(parent.ask),deny:parseRules(parent.deny)};active=stricterMode(mode,parent.mode);}
+    catch{return {block:true,reason:"The confined task cannot confirm its parent permission policy; this call is refused."};}
+   }else active=stricterMode(mode,followedMode());
+  }
 		// A call decided while another that may change the files has not run yet: a folder, or a
 		// link to one, may be there by the time this one runs.
 		const env = { ...engineEnv(ctx), foldersMayAppear: [...inFlight.values()].some((other) => other.change !== "nothing") };
@@ -1442,6 +1465,14 @@ export default function (pi: ExtensionAPI) {
 		} else if (decision.action === "classify") {
 			outcome = await classify(ctx, call, decision, event.toolCallId, presentation);
 		}
+  if(outcome===undefined&&taskPolicyStamp!==undefined&&slow){
+   try{
+    const target=taskFileTarget(call,ctx.cwd,os.homedir());if(JSON.stringify(target)!==taskTargetStamp)throw new Error();
+    const policy=await followedTaskPolicy(ctx,target!);
+    if(JSON.stringify(policy)!==taskPolicyStamp||JSON.stringify(taskFileTarget(call,ctx.cwd,os.homedir()))!==taskTargetStamp)throw new Error();
+   }
+   catch{outcome={block:true,reason:"The confined task permission policy changed while approval was pending; this call did not run."};}
+  }
 		if (outcome !== undefined) inFlight.delete(event.toolCallId);
 		return outcome;
 	});

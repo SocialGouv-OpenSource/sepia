@@ -173,3 +173,58 @@ it('strict language responses do not disclose persistent cache history on the sh
   const child=await f.control('prepare',{request:{model:'fixture/one'}});const delegated=await f.control('language',{request:{}},child.lease.id);assert.equal(Object.hasOwn(delegated,'cache'),false);
  }finally{f.live.revoke();}
 });
+
+it('task model endpoint fixes its delegate authority and cannot select root or sibling',async()=>{
+ const f=await fixture();try{
+  const a=await f.control('prepare',{request:{model:'fixture/two'}});
+  const b=await f.control('prepare',{request:{model:'fixture/three'}});
+  const oldName='lease:'+a.lease.id+':fixture/two',oldAdapter=f.live.resolve(oldName)!;
+  const endpoint=f.live.taskEndpoint(a.lease.id);
+  assert.throws(()=>f.live.taskEndpoint(a.lease.id));
+  assert.throws(()=>oldAdapter({model:oldName,maxTokens:1,messages:[]},AbortSignal.timeout(1000)));
+  assert.equal(f.live.resolve('lease:'+a.lease.id+':fixture/two'),undefined);
+  await assert.rejects(f.control('bootstrap',{},a.lease.id));
+  await assert.rejects(f.control('release',{id:a.lease.id}));
+  await assert.rejects(f.control('valid',{id:a.lease.id}));
+  const call=async(action:string,parent:unknown,id?:unknown)=>{
+   const op=endpoint.resolve(CONTROL_MODEL)!({model:CONTROL_MODEL,maxTokens:1,messages:[{action,parent,...(id===undefined?{}:{id})}]},AbortSignal.timeout(1000));
+   let value:unknown;for await(const event of op.events)value=event;await op.settled;return value;
+  };
+  const own=await call('bootstrap',a.lease.id) as any;
+  assert.equal(own.lease.id,a.lease.id);assert.equal(own.models.some((m:any)=>m.id==='__strict_control_root__'),false);
+  assert.equal(JSON.parse(endpoint.configuration.settings).defaultModel,'two');
+  assert.deepEqual(await call('valid',a.lease.id,a.lease.id),{valid:true});
+  for(const parent of [null,b.lease.id,'forged'])await assert.rejects(call('bootstrap',parent));
+  for(const action of ['prepare','release','language','task-start'])await assert.rejects(call(action,a.lease.id,a.lease.id));
+  await assert.rejects(call('valid',a.lease.id,b.lease.id));
+  for(const name of ['fixture/one','fixture/two','lease:'+b.lease.id+':fixture/three','lease:'+a.lease.id+':fixture/one'])assert.equal(endpoint.resolve(name),undefined);
+  const name='lease:'+a.lease.id+':fixture/two',adapter=endpoint.resolve(name);assert.ok(adapter);
+  const operation=adapter({model:name,maxTokens:1,messages:[]},AbortSignal.timeout(1000));for await(const _ of operation.events){}await operation.settled;
+  assert.deepEqual(f.calls,['fixture/two']);
+  endpoint.revoke();assert.equal(endpoint.valid(),false);assert.equal(endpoint.resolve(name),undefined);
+  assert.throws(()=>adapter({model:name,maxTokens:1,messages:[]},AbortSignal.timeout(1000)));
+  await f.invoke('lease:'+b.lease.id+':fixture/three');
+ }finally{f.live.revoke();}
+});
+it('task model endpoint follows root revocation and cannot adopt nested authority',async()=>{
+ const f=await fixture();try{
+  const a=await f.control('prepare',{request:{model:'fixture/two'}});
+  const child=await f.control('prepare',{request:{model:'fixture/three'}},a.lease.id);
+  assert.throws(()=>f.live.taskEndpoint(child.lease.id));
+  assert.throws(()=>f.live.taskEndpoint(a.lease.id));
+  await f.control("release",{id:child.lease.id});
+  const endpoint=f.live.taskEndpoint(a.lease.id);
+  await f.live.change({profile:null,overrides:{model:'fixture/three'}},async()=>{});
+  assert.equal(endpoint.valid(),false);assert.equal(endpoint.resolve('lease:'+a.lease.id+':fixture/two'),undefined);
+ }finally{f.live.revoke();}
+});
+
+it('task model endpoint refuses transfer while any shared model operation is active',async()=>{
+ const f=await fixture();try{
+  const a=await f.control('prepare',{request:{model:'fixture/two'}});
+  const operation=f.live.resolve('fixture/one')!({model:'fixture/one',maxTokens:1,messages:[]},AbortSignal.timeout(1000));
+  assert.throws(()=>f.live.taskEndpoint(a.lease.id));
+  for await(const _ of operation.events){}await operation.settled;
+  const endpoint=f.live.taskEndpoint(a.lease.id);assert.equal(endpoint.valid(),true);endpoint.revoke();
+ }finally{f.live.revoke();}
+});

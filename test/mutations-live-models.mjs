@@ -72,8 +72,8 @@ export const mutations = [
   {
     "name": "S1 live authority parent admission",
     "file": "supervisor/live-models.ts",
-    "find": "||!this.#valid(input.parent))return refused();",
-    "replace": ")return refused();",
+    "find": "||!this.#valid(input.parent)||typeof input.parent==='string'",
+    "replace": "||typeof input.parent==='string'",
     "expect": "strict delegation binds opaque",
     "tests": [
       "test/live-models.test.ts"

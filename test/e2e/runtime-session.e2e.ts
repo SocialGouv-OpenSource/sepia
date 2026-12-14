@@ -214,8 +214,8 @@ for (const probe of ["probe-workspace-quotas", "probe-unsafe-workspace"]) it(`pr
 it("real GUI startup and CLI share the provisioned catalog and refuse historical fallback", async t => {
  if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built capsule and owned cgroup"); return; }
  const first=await fixture(t);const scopes=[first,await fixture(t,false,first.box),await fixture(t,false,first.box)];let used=0;
- const {request,program}=authorityOf(first);
- const controller=await SessionController.prepare(program,[{request,live:()=>({consent(){},change(){throw new Error("fixture has no live selection");}} as any),broker:()=>{const f=scopes[used++]!;return {directory:f.broker,models:f.lease};}}]);
+ const {request,program}=authorityOf(first);let taskReads=0;
+ const controller=await SessionController.prepare(program,[{request,tasks:()=>{taskReads++;return {list:()=>[]} as any;},live:()=>({consent(){},change(){throw new Error("fixture has no live selection");}} as any),broker:()=>{const f=scopes[used++]!;return {directory:f.broker,models:f.lease};}}]);
  assert.equal(used,0,"provision acquired model authority");
  // Prepared values cannot be changed through the original mutable input.
  request.Project="/wrong";request.ID="wrong";
@@ -242,8 +242,21 @@ it("real GUI startup and CLI share the provisioned catalog and refuse historical
  const again=await api("sessions");const reopenedRows=again.body.groups.flatMap((g:any)=>g.sessions);assert.equal(reopenedRows.length,2);
  const chosen=reopenedRows.find((row:any)=>row.title.includes("catalog CLI"));assert.ok(chosen);
  const opened=await api("open",{handle:chosen.handle});assert.equal(opened.status,201,JSON.stringify(opened.body));
+ assert.equal((await api("tasks",{thread:opened.body.id})).status,200);assert.equal(taskReads,1);
+ const prompt=await api("command",{thread:opened.body.id,command:{type:"prompt",message:"second catalog message"}});assert.equal(prompt.status,200);
+ for(let i=0;i<200;i++){const state=await api("command",{thread:opened.body.id,command:{type:"get_state"}});if(state.body.data?.isStreaming===false)break;await new Promise(yes=>setTimeout(yes,50));}
+ const messages=await api("command",{thread:opened.body.id,command:{type:"get_fork_messages"}});assert.equal(messages.body.data?.messages?.length,2);
+ const fork=await api("command",{thread:opened.body.id,command:{type:"fork",entryId:messages.body.data.messages[1].entryId}});assert.equal(fork.status,200,JSON.stringify(fork.body));assert.equal(fork.body.data.cancelled,false);
+ const afterFork=(await api("sessions")).body.groups.flatMap((g:any)=>g.sessions);const heldFork=afterFork.find((row:any)=>row.thread?.id===opened.body.id);assert.ok(heldFork);assert.notEqual(heldFork.handle,chosen.handle);
+ const live=(await api("threads")).body.threads.find((row:any)=>row.id===opened.body.id);assert.equal(live?.exited,false);
+ const taskRoutes:Array<[string,Record<string,unknown>]>=[["tasks",{}],...["launch","inspect","stop","release","delete-archive"].map(action=>["tasks/action",{action,task:"t1",id:"task-"+"a".repeat(59),revision:"b".repeat(64),confirm:true}] as [string,Record<string,unknown>])];
+ for(const [route,extra] of taskRoutes){
+  const refused=await api(route,{thread:opened.body.id,...extra});assert.equal(refused.status,409,JSON.stringify(refused.body));assert.equal(refused.body.error,"task.reopen");
+ }
+ assert.equal(taskReads,1,"forked task routes accessed the original session registry");
  assert.equal((await api("end",{thread:opened.body.id})).status,200);assert.equal(used,3);
- assert.equal(readFileSync(path.join(first.box.vault,"slots",first.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"3");
+ // The real fork also rebinds extension resources, so the launch fixture records five session starts.
+ assert.equal(readFileSync(path.join(first.box.vault,"slots",first.id,"control/workspace/current/workspace-generation.txt"),"utf8"),"5");
  assert.equal(existsSync(path.join(first.box.project,"workspace-generation.txt")),false);
 });
 function authorityOf(first:Awaited<ReturnType<typeof fixture>>) {

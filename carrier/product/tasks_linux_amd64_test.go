@@ -14,6 +14,7 @@ import (
 	"sepia/carrier/sessiond"
 	"sepia/carrier/transcriptstore"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -53,7 +54,9 @@ func taskSpec(t *testing.T) Spec {
 func taskFixture(t *testing.T) (*TaskOwner, string) {
 	v, root := taskVault(t)
 	source := taskOpen(t, taskDir(t))
-	return &TaskOwner{vault: v, parent: source, source: source, capacity: 2, tasks: map[string]*taskRecord{}}, root
+	owner := &TaskOwner{vault: v, parent: source, source: source, capacity: 2, tasks: map[string]*taskRecord{}}
+	t.Cleanup(func() { owner.Close() })
+	return owner, root
 }
 
 func TestTaskOwnerAdmissionAndExplicitCleanup(t *testing.T) {
@@ -299,4 +302,67 @@ func TestTaskOwnerBoundsAttemptHistory(t *testing.T) {
 	if len(names) != 0 {
 		t.Fatal("history refusal allocated a slot")
 	}
+}
+
+func TestTaskOwnerRetainsBrokerIdentityUntilClose(t *testing.T) {
+	o, _ := taskFixture(t)
+	t.Cleanup(func() { o.Close() })
+	ctx := context.Background()
+	key := TaskKey{"identity", "t1", "claim"}
+	spec := taskSpec(t)
+	original, e := spec.Broker.Stat()
+	taskMust(t, e)
+	path := spec.Broker.Name()
+	id, e := o.Run(ctx, key, spec)
+	if id == "" || !errors.Is(e, resource.ErrUnavailable) {
+		t.Fatalf("attempt not admitted: %q %v", id, e)
+	}
+	hold := o.tasks[id].brokerHold
+	if hold == nil || hold == spec.Broker {
+		t.Fatal("broker identity has no independently owned descriptor")
+	}
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, hold.Fd(), syscall.F_GETFD, 0)
+	if errno != 0 || flags&syscall.FD_CLOEXEC == 0 {
+		t.Fatal("identity descriptor can escape through exec", errno)
+	}
+	taskMust(t, spec.Broker.Close())
+	taskMust(t, os.Remove(path))
+	retained, e := hold.Stat()
+	taskMust(t, e)
+	if !os.SameFile(original, retained) || retained.Sys().(*syscall.Stat_t).Nlink != 0 {
+		t.Fatal("unlinked endpoint identity was not retained")
+	}
+	seen, e := o.Inspect(ctx, key)
+	taskMust(t, e)
+	_, e = o.Release(ctx, key, seen.Reservations[0].Revision)
+	taskMust(t, e)
+	seen, e = o.Inspect(ctx, key)
+	taskMust(t, e)
+	_, e = o.DeleteArchive(ctx, key, seen.Reservations[0].Revision)
+	taskMust(t, e)
+	retained, e = hold.Stat()
+	taskMust(t, e)
+	if !os.SameFile(original, retained) {
+		t.Fatal("deleted attempt lost its identity hold")
+	}
+	taskMust(t, os.Mkdir(path, 0700))
+	next := taskSpec(t)
+	next.Broker = taskOpen(t, path)
+	replacement, e := next.Broker.Stat()
+	taskMust(t, e)
+	if os.SameFile(original, replacement) {
+		t.Fatal("live held inode was reused")
+	}
+	nextID, e := o.Run(ctx, TaskKey{"identity", "t2", "claim"}, next)
+	if nextID == "" || !errors.Is(e, resource.ErrUnavailable) {
+		t.Fatalf("fresh endpoint refused: %q %v", nextID, e)
+	}
+	taskMust(t, o.Close())
+	if _, e = hold.Stat(); !errors.Is(e, os.ErrClosed) {
+		t.Fatal("owner left its identity descriptor open", e)
+	}
+	if _, e = next.Broker.Stat(); e != nil {
+		t.Fatal("owner closed the caller's descriptor", e)
+	}
+	taskMust(t, o.Close())
 }

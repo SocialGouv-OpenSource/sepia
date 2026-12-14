@@ -2370,3 +2370,14 @@ and native desktop's 26 scenarios/326 facts pass separately. See
 receipts, hashes, review scope and the separate installed-acceptance boundary.
 The earlier feature-lot entries above are historical; they are not substitutes
 for the completed integrated gate. EVAL stays outside this wave; no push or R1.
+
+## GIT2-B strict task workspaces
+
+The [qualification report](git2b-qualification.md) records real strict CLI and
+GUI checks with scripted providers and all 1,273 selected mutation detections.
+The standalone evidence combines complete stages across a reboot and a failed
+readiness check. It includes 3,624 unit passes, 48 sampled guarantees, 14 full
+families, and 421 E2E passes with 9 exclusions. The failed observation remains
+unexplained. All 6,818 catalogue entries had exactly one matching source occurrence.
+Composite evidence SHA-256 is `c43441e747d2fde6cb00b9233796a15beeb6afdb59b0a38b2f1897db56172511`.
+The branch has no host copy-back, automatic replay or R1 activation.

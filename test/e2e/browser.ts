@@ -41,6 +41,8 @@ export interface Browser {
 	/** A script run in each document the page opens from now on, before any script of the document's own. */
 	beforeEachDocument(source: string): Promise<void>;
 	reload(): Promise<void>;
+	/** Holds a resource request until explicitly released, to observe the page before that module arrives. */
+	holdResource(url: string): Promise<{ requested(): boolean; release(): Promise<void> }>;
 	/** The scheme the system asks pages for (`prefers-color-scheme`), as the browser tells the page from now on. */
 	systemScheme(scheme: "light" | "dark"): Promise<void>;
 	/** The size of the page's viewport, in CSS pixels, as a window of that size gives it. */
@@ -54,17 +56,19 @@ export interface Browser {
 	close(): Promise<void>;
 }
 
-interface Channel { send(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>; close(): void }
+interface Channel { send(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>; on(method: string, heard: () => void): () => void; close(): void }
 
 async function channel(url: string): Promise<Channel> {
 	const socket = new WebSocket(url);
 	await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error(`No DevTools socket at ${url}`)); });
 	let sequence = 0;
 	const waiting = new Map<number, (message: Record<string, unknown>) => void>();
+	const listeners = new Map<string, Set<() => void>>();
 	socket.onmessage = (event) => {
 		const message = JSON.parse(String(event.data)) as Record<string, unknown>;
 		const answer = typeof message.id === "number" ? waiting.get(message.id) : undefined;
 		if (answer) { waiting.delete(message.id as number); answer(message); }
+		else if (typeof message.method === "string") for (const heard of listeners.get(message.method) ?? []) heard();
 	};
 	socket.onclose = () => { for (const answer of waiting.values()) answer({ error: "the DevTools socket closed" }); waiting.clear(); };
 	return {
@@ -74,6 +78,10 @@ async function channel(url: string): Promise<Channel> {
 				waiting.set(id, (message) => (message.error ? reject(new Error(`${method}: ${JSON.stringify(message.error)}`)) : resolve((message.result ?? {}) as Record<string, unknown>)));
 				socket.send(JSON.stringify({ id, method, params }));
 			});
+		},
+		on(method, heard) {
+			const group = listeners.get(method) ?? new Set<() => void>(); group.add(heard); listeners.set(method, group);
+			return () => { group.delete(heard); if (!group.size) listeners.delete(method); };
 		},
 		close() { socket.close(); },
 	};
@@ -122,6 +130,13 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 		async navigate(url) { await page.send("Page.navigate", { url }); await until(`location.href.startsWith(${JSON.stringify(new URL(url).origin)}) && document.readyState === "complete"`); },
 		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },
+		async holdResource(url) {
+			let requested = false;
+			const off = page.on("Fetch.requestPaused", () => { requested = true; });
+			try { await page.send("Fetch.enable", { patterns: [{ urlPattern: url, requestStage: "Request" }] }); }
+			catch (error) { off(); throw error; }
+			return { requested: () => requested, release: async () => { try { await page.send("Fetch.disable"); } finally { off(); } } };
+		},
 		async systemScheme(scheme) { await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }); },
 		async viewport(width, height) { await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); },
 		async hover(x, y) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); },
