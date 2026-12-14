@@ -45,8 +45,9 @@ export function languageResult(value:unknown,paths:ReadonlySet<string>,depth=0):
  }));
  return value;
 }
-/** A native language session that failed by itself and settled: the host's own time
- * limit fired, or the controller ended it before any answer with a plain refusal.
+/** A native language session that failed by itself before any answer and settled:
+ * the host's own time limit fired, or the controller ended its output, then exited
+ * cleanly or with a plain refusal.
  * Distinct from a refusal of admission, of input or of a malformed answer, which stay
  * `lspFailure`; a caller may treat this one as a property of the request's sources. */
 class LanguageFailure extends Error {constructor(){super('SEPIA_LSP_NATIVE_FAILED');}}
@@ -87,11 +88,13 @@ export function languageService(owner:{program:string;cgroup:string;limitMs?:num
     cleaned=true;
    }
    }catch(error){
-    // Only a settled native session that failed on its own is a language failure:
-    // the host's limit, or a session whose output the controller ended before any
-    // answer, exiting 78 with no admission or state code. Abort and uncertain
-    // cleanup stay refusals, and so does anything the host's validators refused.
-    if(cleaned&&!signal.aborted&&(seen.timedOut||!answered&&channel.endedRemotely&&seen.exit===78&&nativeFailure(child,78).kind==='REFUSED'))throw languageFailure();
+    // Only a settled native session that failed on its own before any answer is a
+    // language failure: the host's limit, or output the controller ended. The owner
+    // exits 0 when the language server died or ran to the sandbox's deadline (the
+    // server's status is no error of its), and 78 with no admission or state code
+    // when it failed itself. A session that answered, an abort, an uncertain cleanup
+    // and anything the host's validators refused stay refusals.
+    if(cleaned&&!signal.aborted&&!answered&&(seen.timedOut||channel.endedRemotely&&(seen.exit===0||seen.exit===78&&nativeFailure(child,78).kind==='REFUSED')))throw languageFailure();
     throw error;
    }
    };

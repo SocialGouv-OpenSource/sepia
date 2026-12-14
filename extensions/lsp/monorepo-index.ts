@@ -282,6 +282,8 @@ export class MonorepoIndex {
     for(const dependency of entry.dependencies){let users=reverse.get(dependency);if(!users)reverse.set(dependency,users=new Set());users.add(file);}
     if(records.size%128===0){await new Promise<void>(r=>setImmediate(r));current(true);}
    }
+   // The rule of a refresh holds for what is restored: native failures and no indexed root.
+   if([...records.values()].some(e=>e.omitted==='native-failure')&&![...records.values()].some(e=>!e.omitted))throw fail();
    await this.#validate(versions,directories,allowed,signal,resolutions);await attest(signal);this.#alive(signal);
    if(generation!==this.#generation||policy!==this.#policyVersion())throw fail();
    this.#records=records;this.#folders=folders;this.#directories=directories;this.#versions=versions;this.#resolutions=resolutions;this.#symbols=restoredSymbols;this.#reverse=reverse;

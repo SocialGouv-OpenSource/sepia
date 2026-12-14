@@ -126,6 +126,20 @@ it('LSP native session the controller ends before any answer with a plain refusa
   await assert.rejects(run(batchRequest,new AbortController().signal),nativeFailed);
  });
 });
+it('LSP native session whose language server died before any answer, the owner exiting cleanly, is a language failure',{timeout:15000},async()=>{
+ // The owner's own shape: it ends the output when the server dies and exits 0 with no
+ // code, the server's status being no error of its.
+ await fakeController(`fs.readFileSync(3);process.exit(0);`,async program=>{
+  await assert.rejects(languageService({program,cgroup:'/sys/fs/cgroup/own'})(batchRequest,new AbortController().signal),nativeFailed);
+ });
+});
+it('LSP native session that answered then outlives the host limit stays a refusal',{timeout:15000},async()=>{
+ const late=ANSWERING.replace("else if(m.method==='exit'){fs.writeSync(5,'SEPIA_CONTROLLER_REFUSED\\n');process.stdout.end(()=>process.exit(78));}","else if(m.method==='exit')setTimeout(()=>process.exit(0),5000);");
+ assert.notEqual(late,ANSWERING);
+ await fakeController(late,async program=>{
+  await assert.rejects(languageService({program,cgroup:'/sys/fs/cgroup/own',limitMs:2000})(batchRequest,new AbortController().signal),refused);
+ });
+});
 it('LSP native session ended with an admission code stays a refusal',{timeout:15000},async()=>{
  await fakeController(`fs.writeSync(5,'SEPIA_CONTROLLER_CAPACITY\\n');process.exit(78);`,async program=>{
   await assert.rejects(languageService({program,cgroup:'/sys/fs/cgroup/own'})(batchRequest,new AbortController().signal),refused);

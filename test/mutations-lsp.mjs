@@ -434,8 +434,8 @@ export const mutations = [
   {
     "name": "BOUND6 a language failure needs a settled native cleanup",
     "file": "supervisor/language-service.ts",
-    "find": "if(cleaned&&!signal.aborted&&(",
-    "replace": "if(!signal.aborted&&(",
+    "find": "if(cleaned&&!signal.aborted&&!answered&&(",
+    "replace": "if(!signal.aborted&&!answered&&(",
     "expect": "LSP host limit on an owner that does not settle stays a refusal and blocks reuse",
     "tests": [
       "test/lsp-service.test.ts"
@@ -464,8 +464,8 @@ export const mutations = [
   {
     "name": "BOUND6 a session that answered stays a refusal",
     "file": "supervisor/language-service.ts",
-    "find": "!answered&&channel.endedRemotely&&",
-    "replace": "channel.endedRemotely&&",
+    "find": "&&!answered&&(seen.timedOut",
+    "replace": "&&(seen.timedOut",
     "expect": "LSP native session that answered then exits with a refusal stays a refusal",
     "tests": [
       "test/lsp-service.test.ts"
@@ -474,8 +474,8 @@ export const mutations = [
   {
     "name": "BOUND6 only a remote end is a language failure",
     "file": "supervisor/language-service.ts",
-    "find": "channel.endedRemotely&&seen.exit===78",
-    "replace": "seen.exit===78",
+    "find": "channel.endedRemotely&&(seen.exit===0",
+    "replace": "(seen.exit===0",
     "expect": "LSP malformed frame stays a refusal even when the controller then exits with a plain refusal",
     "tests": [
       "test/lsp-service.test.ts"
@@ -550,5 +550,25 @@ export const mutations = [
     "tests": [
       "test/lsp-service.test.ts"
     ]
-  }
+  },
+{
+  "name": "BOUND6 an owner that exits cleanly after a remote end is a language failure",
+  "file": "supervisor/language-service.ts",
+  "find": "(seen.exit===0||",
+  "replace": "(false||",
+  "expect": "LSP native session whose language server died before any answer, the owner exiting cleanly, is a language failure",
+  "tests": [
+    "test/lsp-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a session that answered is no language failure at the host limit",
+  "file": "supervisor/language-service.ts",
+  "find": "!answered&&(seen.timedOut||channel.endedRemotely&&",
+  "replace": "(seen.timedOut||!answered&&channel.endedRemotely&&",
+  "expect": "LSP native session that answered then outlives the host limit stays a refusal",
+  "tests": [
+    "test/lsp-service.test.ts"
+  ]
+}
 ];

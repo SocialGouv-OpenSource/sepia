@@ -868,5 +868,15 @@ export const mutations = [
   "tests": [
     "test/lsp-monorepo.test.ts"
   ]
+},
+{
+  "name": "BOUND6 a restore of native failures alone is refused",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "   if([...records.values()].some(e=>e.omitted==='native-failure')&&![...records.values()].some(e=>!e.omitted))throw fail();",
+  "replace": "   if(false)throw fail();",
+  "expect": "semantic restore refuses a checkpoint of native failures with no indexed root",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
 }
 ];

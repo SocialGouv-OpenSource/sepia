@@ -624,3 +624,14 @@ it('semantic restore keeps a native-failure omission transient',async()=>{
   finally{fresh.close();}
  }finally{f.close();}
 });
+it('semantic restore refuses a checkpoint of native failures with no indexed root',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('c.py','answer = 1\n');await failingPython(f).run();
+  const saved:any=await f.index.checkpoint(()=>true);
+  // The same checkpoint without its indexed root: what a refresh refuses, a restore refuses.
+  const alone={...saved,records:saved.records.filter(([,e]:any)=>e.omitted==='native-failure')};assert.equal(alone.records.length,1);
+  const fresh=new MonorepoIndex(new SourceIndex(f.root));
+  try{await assert.rejects(fresh.restore(alone,async()=>{},()=>true),/SEPIA_LSP_REFUSED/);const kept=new MonorepoIndex(new SourceIndex(f.root));try{assert.equal(((await kept.restore(saved,async()=>{},()=>true)) as any).complete,true);}finally{kept.close();}}
+  finally{fresh.close();}
+ }finally{f.close();}
+});
