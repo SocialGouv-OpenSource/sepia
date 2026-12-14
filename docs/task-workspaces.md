@@ -3,7 +3,7 @@
 GIT2-A is the native foundation qualified locally on 2026-12-13, with Sol source
 and evidence review. The [GIT2-B qualification](git2b-qualification.md) covers
 the strict CLI/GUI integration on the feature branch. It is not installed yet.
-GIT2-C adds operator-confirmed, selective file application and undo on this branch.
+[GIT2-C](git2c-qualification.md) adds operator-confirmed, selective file application and undo on this branch.
 R1, automatic replay, Git merges and automatic copy-back remain disabled.
 
 `product.NewTaskOwner` holds a shared session vault, a held project descriptor,
