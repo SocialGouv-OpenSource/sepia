@@ -6,14 +6,19 @@ import {validTextEdits} from '../extensions/lsp/edit-data.ts';
 import { languageOf } from '../extensions/lsp/languages.ts';
 export const lspFailure=()=>new Error('SEPIA_LSP_REFUSED');
 export class LspClient {
- #input:Writable; #output:Readable; #pending=Buffer.alloc(0); #bytes=0; #frames=0; #id=0; #closed=false;
+ #input:Writable; #output:Readable; #pending=Buffer.alloc(0); #bytes=0; #frames=0; #id=0; #closed=false; #remote=false;
  #pullRegistered=false;#registrations=new Set<string>();#registration?:{resolve:()=>void;reject:(e:Error)=>void};
  #waiting=new Map<number,{resolve:(v:any)=>void;reject:(e:Error)=>void}>();
  constructor(input:Writable,output:Readable){
   this.#input=input;this.#output=output;
-  input.on('error',()=>this.close());output.on('error',()=>this.close());output.on('end',()=>this.close());
+  // A peer that ends or breaks its pipes is told apart from a close of ours, which
+  // includes a close on a malformed frame: only the first sets `endedRemotely`.
+  const ended=()=>{if(!this.#closed)this.#remote=true;this.close();};
+  input.on('error',ended);output.on('error',ended);output.on('end',ended);
   output.on('data',(chunk:Buffer)=>{try{this.#accept(chunk);}catch{this.close();}});
  }
+ /** Whether the channel closed because the peer ended or broke its pipes, never by `close()`. */
+ get endedRemotely(){return this.#remote;}
  close(){if(this.#closed)return;this.#closed=true;this.#registration?.reject(lspFailure());this.#registration=undefined;for(const w of this.#waiting.values())w.reject(lspFailure());this.#waiting.clear();}
  #send(value:unknown){if(this.#closed)throw lspFailure();const body=Buffer.from(JSON.stringify(value));if(body.length>2<<20||this.#input.writableLength>4<<20)throw lspFailure();this.#input.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`),body]));}
  notify(method:string,params?:unknown){this.#send({jsonrpc:'2.0',method,...(params===undefined?{}:{params})});}

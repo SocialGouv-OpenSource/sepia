@@ -12,8 +12,10 @@ import { ALIAS_PROBES, CONFIG_BYTES, aliasTargets, nativePaths, typescriptAliase
 const refused=()=>new Error("SEPIA_LSP_REFUSED");
 export type Policy=(file:string)=>boolean;
 /** Why a projection root is left out of a catalog: a closed set of short codes,
- * never free text or a path. Anything else that stops a projection stays fatal. */
-export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content'] as const;
+ * never free text or a path. Anything else that stops a projection stays fatal.
+ * `native-failure` is set by the catalog, never by a projection: the native session
+ * of a symbol batch failed by itself, and every root of that batch is left out. */
+export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content','native-failure'] as const;
 export type OmissionReason=typeof OMISSION_REASONS[number];
 /** A projection stopped by one of its bounds or by an entry it could not read or
  * list. It carries what the projection observed up to the stop, so that a change

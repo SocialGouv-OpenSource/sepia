@@ -17,13 +17,14 @@ type SymbolRecord={name:string;kind:number;uri:string;range:unknown;container?:s
 type Entry={resolutions:Map<string,string>;versions:Map<string,string>;directories:Map<string,string>;dependencies:string[];symbols:SymbolRecord[];bytes:number;omitted?:OmissionReason;transient?:boolean};
 type Refresh={id:string;cursor?:string;records:Map<string,Entry>;directories:Map<string,string>;folders:Map<string,OmissionReason>;bytes:number;reused:number;indexed:number;queue:string[];files:string[];offset:number;discoveryBytes:number;scanComplete:boolean;policy:string};
 export type LanguageQuery=(input:LanguageInput,signal?:AbortSignal)=>Promise<any>;
-/** A file whose well-formed symbols pass their bounds (2048 symbols, nesting 32): a
- * property of that file, which leaves its root out. A malformed answer stays fatal. */
+/** A file whose well-formed symbols pass their bounds (2048 symbols, nesting 32, a name
+ * of 512 characters): a property of that file, which leaves its root out. A malformed
+ * answer stays fatal. */
 const symbolBound=Object.freeze({});
 function symbols(value:any,uri:string,parent?:string,depth=0):SymbolRecord[]{
  if(!Array.isArray(value))throw fail();if(depth>32)throw symbolBound;const result:SymbolRecord[]=[];
  for(const v of value){
-  if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))throw fail();
+  if(typeof v?.name!=='string'||!Number.isInteger(v.kind))throw fail();if(v.name.length>512)throw symbolBound;
   const location=v.location??{uri,range:v.selectionRange??v.range};
   if(location.uri!==uri)throw fail();result.push({name:v.name,kind:v.kind,uri,range:location.range,...(parent?{container:parent}:{})});
   if(v.children)result.push(...symbols(v.children,uri,v.name,depth+1));
@@ -179,7 +180,15 @@ export class MonorepoIndex {
    for(const batch of planned){
     this.#alive(signal);const group=batch.members,sources=batch.sources,snapshot=batch.snapshot;
     const answer=await query({query:{action:'symbols_batch',path:snapshot.path,targets:group.map(v=>v.snapshot.path)},sources:[...sources.values()].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0),...(snapshot.module?{module:snapshot.module}:{}),...(snapshot.typescriptPaths?{typescriptPaths:snapshot.typescriptPaths}:{})},signal);
-    this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion()||!Array.isArray(answer?.result))throw fail();
+    this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
+    // The host answers exactly `{nativeFailed:true}` when the batch's native session
+    // failed by itself: every root of the batch is left out, transient, with what its
+    // projection observed, and projected again at the next refresh.
+    if(answer&&typeof answer==='object'&&!Array.isArray(answer)&&Reflect.ownKeys(answer).length===1&&Object.hasOwn(answer,'nativeFailed')&&answer.nativeFailed===true){
+     for(const item of group){item.snapshot.verify(allowed);save(item.file,{versions:new Map(item.snapshot.versions),directories:new Map(item.snapshot.directoryVersions),resolutions:new Map(item.snapshot.resolutions),dependencies:[],symbols:[],bytes:0,omitted:'native-failure',transient:true});}
+     continue;
+    }
+    if(!Array.isArray(answer?.result))throw fail();
     for(const item of group){
      await new Promise<void>(r=>setImmediate(r));this.#alive(signal);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
      item.snapshot.verify(allowed);const found=answer.result.find((v:any)=>v.uri===item.snapshot.path);if(!found)throw fail();
@@ -200,7 +209,11 @@ export class MonorepoIndex {
    if(complete){
     const versions=new Map<string,string>(),directories=new Map(state.directories),resolutions=new Map<string,string>();let examined=0;
     const merge=(target:Map<string,string>,entries:Map<string,string>)=>{for(const [path,revision] of entries){const old=target.get(path);if(old!==undefined&&old!==revision)throw fail();target.set(path,revision);}};
-    for(const entry of state.records.values()){merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
+    let indexedAny=false,nativeAny=false;
+    for(const entry of state.records.values()){merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);if(!entry.omitted)indexedAny=true;else if(entry.omitted==='native-failure')nativeAny=true;if(++examined%128===0){await new Promise<void>(r=>setImmediate(r));this.#alive(signal);}}
+    // A catalogue in which a native batch failed and no root is indexed shows only the
+    // failure of the native service itself, not of one shard: it is refused.
+    if(nativeAny&&!indexedAny)throw fail();
     await this.#validate(versions,directories,allowed,signal,resolutions);if(this.#refresh!==state||state.policy!==this.#policyVersion())throw fail();
     this.#records=state.records;this.#folders=state.folders;this.#symbols=[];for(const entry of state.records.values())for(const symbol of entry.symbols)this.#symbols.push(symbol);this.#versions=versions;this.#resolutions=resolutions;this.#directories=directories;this.#reverse=new Map();
     for(const [file,entry] of this.#records)for(const dependency of entry.dependencies){let users=this.#reverse.get(dependency);if(!users)this.#reverse.set(dependency,users=new Set());users.add(file);}
@@ -258,9 +271,10 @@ export class MonorepoIndex {
     if(!Array.isArray(item)||item.length!==2||typeof item[0]!=='string'||!item[0]||relative(saved.root,resolve(saved.root,item[0]))!==item[0]||item[0].startsWith('../')||records.has(item[0]))throw fail();
     const [file,e]=item;
     // An omission is a closed reason with nothing indexed; any other shape is forged.
+    // A native failure is never checkpointed by the catalog; one read back stays transient.
     if(e?.omitted!==undefined&&(!OMISSION_REASONS.includes(e.omitted)||!Array.isArray(e.dependencies)||!Array.isArray(e.symbols)||e.dependencies.length||e.symbols.length))throw fail();
     if(!e||!Array.isArray(e.dependencies)||!Array.isArray(e.symbols)||e.dependencies.length>256||e.symbols.length>2048||e.dependencies.some((p:unknown)=>typeof p!=='string'||!p||relative(saved.root,resolve(saved.root,p))!==p||p.startsWith('../'))||e.symbols.some((v:any)=>v?.uri!==file||typeof v.name!=='string'||v.name.length>512||!Number.isInteger(v.kind)))throw fail();
-    const entry:Entry={versions:await remap(e.versions,sourceRevision,checkedSources),directories:await remap(e.directories,directoryRevision,checkedDirectories),resolutions:await remap(e.resolutions,candidateRevision,checkedCandidates,true),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols),bytes:0,...(e.omitted?{omitted:e.omitted as OmissionReason}:{})};
+    const entry:Entry={versions:await remap(e.versions,sourceRevision,checkedSources),directories:await remap(e.directories,directoryRevision,checkedDirectories),resolutions:await remap(e.resolutions,candidateRevision,checkedCandidates,true),dependencies:[...e.dependencies],symbols:structuredClone(e.symbols),bytes:0,...(e.omitted?{omitted:e.omitted as OmissionReason}:{}),...(e.omitted==='native-failure'?{transient:true}:{})};
     if(!entry.versions.has(resolve(this.#source.root,file)))throw fail();
     entry.bytes=Buffer.byteLength(JSON.stringify(e))+256;bytes+=entry.bytes;if(bytes>LIMIT_BYTES)throw fail();
     records.set(file,entry);merge(versions,entry.versions);merge(directories,entry.directories);merge(resolutions,entry.resolutions);

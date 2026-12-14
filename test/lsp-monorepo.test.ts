@@ -555,3 +555,72 @@ it('semantic notIndexed judges admission after its verification, and refuses a p
   await assert.rejects(f.index.notIndexed('missing.ts',()=>true),/SEPIA_LSP_REFUSED/);
  }finally{try{chmodSync(locked,0o755);}catch{}f.close();}
 });
+/** A query that answers the batches of Python roots as the host does when their native
+ * session failed by itself, and the others as `f.query` does. */
+function failingPython(f:ReturnType<typeof fixture>){
+ let failing=true;const query:LanguageQuery=async input=>failing&&input.query.path.endsWith('.py')?{nativeFailed:true}:f.query(input);
+ const run=async()=>{let page:any=await f.index.refresh(undefined,()=>true,query);while(page.cursor)page=await f.index.refresh(page.cursor,()=>true,query);return page;};
+ return {run,answer:()=>{failing=false;}};
+}
+it('semantic catalog leaves out every root of a symbol batch whose native session failed, transient, and indexes them once it answers',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('b.ts');f.write('c.py','answer = 1\n');f.write('d.py','answer = 2\n');const native=failingPython(f);
+  let page=await native.run();
+  assert.equal(page.complete,true);assert.equal(page.partial,true);assert.equal(page.omitted,2);assert.match(page.coverage,/^partial catalog: 2 /);
+  assert.deepEqual(page.omissions,[{path:'c.py',reason:'native-failure',kind:'root'},{path:'d.py',reason:'native-failure',kind:'root'}]);
+  assert.equal(f.index.holdsTransient(),true);
+  assert.deepEqual((await f.index.search('',0,()=>true)).symbols.map((s:any)=>s.uri).sort(),['a.ts','b.ts']);
+  assert.deepEqual((await f.index.notIndexed('c.py',()=>true))?.notIndexed,{path:'c.py',reason:'native-failure'});
+  // No file changed: a transient omission is projected and asked again all the same.
+  const calls=f.calls();page=await native.run();assert.equal(page.omitted,2);assert.equal(f.calls(),calls,'the TypeScript roots are reused');
+  native.answer();page=await native.run();assert.equal(page.omitted,0);assert.equal(page.partial,false);assert.equal(f.index.holdsTransient(),false);
+  assert.equal((await f.index.search('',0,()=>true)).total,4);
+ }finally{f.close();}
+});
+it('semantic catalog refuses a catalogue in which every native batch failed and no root is indexed',async()=>{
+ const f=fixture();try{
+  f.write('c.py','answer = 1\n');f.write('d.py','answer = 2\n');const native=failingPython(f);
+  await assert.rejects(native.run(),/SEPIA_LSP_REFUSED/);
+  // The same roots answered by the native service are indexed.
+  native.answer();const page=await native.run();assert.equal(page.complete,true);assert.equal(page.omitted,0);
+ }finally{f.close();}
+});
+it('semantic catalog refuses an answer that only resembles a native failure',async()=>{
+ const f=fixture();try{
+  // The TypeScript root is indexed: an answer taken for a native failure would publish the
+  // catalogue with the Python root left out instead of refusing it.
+  f.write('a.ts');f.write('c.py','answer = 1\n');
+  for(const answer of [{nativeFailed:true,result:[]},{nativeFailed:1},{nativeFailed:'true'},{nativeFailed:false},{failed:true},null]){
+   const query:LanguageQuery=async input=>input.query.path.endsWith('.py')?answer:f.query(input);
+   await assert.rejects(async()=>{let p:any=await f.index.refresh(undefined,()=>true,query);while(p.cursor)p=await f.index.refresh(p.cursor,()=>true,query);},/SEPIA_LSP_REFUSED/,JSON.stringify(answer));
+  }
+ }finally{f.close();}
+});
+it('semantic catalog leaves out a root whose native symbol name passes 512 characters, and still refuses a malformed name',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('long.ts');f.write('edge.ts');
+  const range={start:{line:0,character:0},end:{line:0,character:1}};
+  const name=(uri:string)=>uri==='long.ts'?'x'.repeat(513):uri==='edge.ts'?'y'.repeat(512):'answer';
+  const query:LanguageQuery=async input=>({result:input.query.targets!.map(uri=>({uri,symbols:[{name:name(uri),kind:13,range,selectionRange:range}]}))});
+  let page:any=await f.index.refresh(undefined,()=>true,query);while(page.cursor)page=await f.index.refresh(page.cursor,()=>true,query);
+  assert.deepEqual(page.omissions,[{path:'long.ts',reason:'projection-too-large',kind:'root'}]);assert.equal(page.omitted,1);
+  const found=await f.index.search('',0,()=>true);assert.deepEqual(found.symbols.map((s:any)=>s.uri).sort(),['a.ts','edge.ts']);
+  assert.ok(found.symbols.some((s:any)=>s.name==='y'.repeat(512)),'a name of 512 characters is indexed');
+  // A name that is not a string, and a long name with a kind that is no integer, stay fatal.
+  for(const symbol of [{name:['x'],kind:13},{name:'z'.repeat(513),kind:1.5}]){
+   const broken:LanguageQuery=async input=>({result:input.query.targets!.map(uri=>({uri,symbols:[{...symbol,range,selectionRange:range}]}))});
+   f.write('a.ts',`export const changed=${JSON.stringify(symbol.kind)};`);
+   await assert.rejects(async()=>{let p:any=await f.index.refresh(undefined,()=>true,broken);while(p.cursor)p=await f.index.refresh(p.cursor,()=>true,broken);},/SEPIA_LSP_REFUSED/,JSON.stringify(symbol.kind));
+  }
+ }finally{f.close();}
+});
+it('semantic restore keeps a native-failure omission transient',async()=>{
+ const f=fixture();try{
+  f.write('a.ts');f.write('c.py','answer = 1\n');await failingPython(f).run();
+  const saved:any=await f.index.checkpoint(()=>true);
+  assert.deepEqual(saved.records.filter(([,e]:any)=>e.omitted).map(([p,e]:any)=>[p,e.omitted]),[['c.py','native-failure']]);
+  const fresh=new MonorepoIndex(new SourceIndex(f.root));
+  try{const restored:any=await fresh.restore(saved,async()=>{},()=>true);assert.deepEqual(restored.omissions,[{path:'c.py',reason:'native-failure',kind:'root'}]);assert.equal(fresh.holdsTransient(),true);}
+  finally{fresh.close();}
+ }finally{f.close();}
+});

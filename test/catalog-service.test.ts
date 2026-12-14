@@ -7,6 +7,7 @@ import {randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {catalogService,nativeCatalog} from '../supervisor/catalog-service.ts';
+import {languageFailure} from '../supervisor/language-service.ts';
 import {SemanticCatalogStore} from '../supervisor/semantic-catalog.ts';
 import {MonorepoIndex} from '../extensions/lsp/monorepo-index.ts';
 import {SourceIndex} from '../extensions/lsp/source-index.ts';
@@ -17,11 +18,12 @@ const signal=()=>new AbortController().signal;
 function fixture(count=5){
  const base=mkdtempSync(join(tmpdir(),'sepia-catalog-service-')),root=join(base,'project'),folder=join(base,'catalog');mkdirSync(root);
  const entries=[{path:'.',directory:true}];for(let i=0;i<count;i++){const path=`source${i}.ts`;writeFileSync(join(root,path),'export const value=1;');entries.push({path,directory:false});}
- let valid=true,view=true,held=false,revision='a'.repeat(64),queries=0,classics=0,verifications=0;const authority={key:'session/profile',valid:()=>valid};
+ let valid=true,view=true,held=false,verified:any,revision='a'.repeat(64),queries=0,classics=0,verifications=0,fault:((input:any)=>Error|undefined)|undefined;const authority={key:'session/profile',valid:()=>valid};
  // `held` stands for a file of the native view under a write lease: the manifest and a
  // verification of names alone answer, a verification of contents cannot.
- const native=async(request:any,s:AbortSignal)=>{assert.equal(s.aborted,false);if(!view)return {available:false};if(held&&request.action==='verify'&&request.files===undefined)return {available:false};if(request.action==='manifest')return {available:true,identity:'b'.repeat(64),entries};verifications++;assert.equal(request.identity,'b'.repeat(64));assert.ok(request.indices===undefined||request.indices.every((i:number)=>i>0&&i<entries.length));return {available:true,identity:'b'.repeat(64)};};
- const query=async(input:any)=>{queries++;return {result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'value',kind:13,range:{start:{line:0,character:0},end:{line:0,character:5}}}]}))};};
+ const native=async(request:any,s:AbortSignal)=>{assert.equal(s.aborted,false);if(!view)return {available:false};if(held&&request.action==='verify'&&request.files===undefined)return {available:false};if(request.action==='manifest')return {available:true,identity:'b'.repeat(64),entries};verifications++;assert.equal(request.identity,'b'.repeat(64));assert.ok(request.indices===undefined||request.indices.every((i:number)=>i>0&&i<entries.length));return verified??{available:true,identity:'b'.repeat(64)};};
+ // `fault` stands for the host language service failing a request: what it throws, if anything.
+ const query=async(input:any)=>{queries++;const error=fault?.(input);if(error)throw error;return {result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'value',kind:13,range:{start:{line:0,character:0},end:{line:0,character:5}}}]}))};};
  const services:ReturnType<typeof catalogService>[]=[],bridges:CatalogResume[]=[],indices:MonorepoIndex[]=[],sources:SourceIndex[]=[];
  const start=(key=authority.key,hook?:(request:any)=>void)=>{
   const service=catalogService({root,namespace:'c'.repeat(64),store:new SemanticCatalogStore(folder),native},query);services.push(service);
@@ -33,7 +35,7 @@ function fixture(count=5){
  // The worker's own build, as a strict worker runs it when the host catalog steps aside.
  const classic=async(input:any)=>{classics++;return {result:input.query.targets.map((uri:string)=>({uri,symbols:[{name:'value',kind:13,range:{start:{line:0,character:0},end:{line:0,character:5}}}]}))};};
  const either=async(bridge:CatalogResume)=>{let cursor:string|undefined,result:any,steps=0;do{result=await bridge.refresh(cursor,()=>true,classic,signal());cursor=result.cursor??undefined;assert.ok(++steps<100);}while(cursor);return result;};
- return {base,root,folder,entries,start,refresh,either,classics:()=>classics,hold:(on:boolean)=>held=on,queries:()=>queries,verifications:()=>verifications,revoke:()=>valid=false,changed:()=>view=false,policy:()=>revision='d'.repeat(64),close:()=>{bridges.forEach(v=>v.close());services.forEach(v=>v.close());indices.forEach(v=>v.close());sources.forEach(v=>v.close());rmSync(base,{recursive:true,force:true});}};
+ return {base,root,folder,entries,start,refresh,either,fail:(f?:(input:any)=>Error|undefined)=>{fault=f;},classics:()=>classics,hold:(on:boolean)=>held=on,queries:()=>queries,verifications:()=>verifications,revoke:()=>valid=false,changed:()=>view=false,verifiedAs:(reply:any)=>verified=reply,policy:()=>revision='d'.repeat(64),close:()=>{bridges.forEach(v=>v.close());services.forEach(v=>v.close());indices.forEach(v=>v.close());sources.forEach(v=>v.close());rmSync(base,{recursive:true,force:true});}};
 }
 it('catalog service and worker resume a paginated private generation without discovery or native rebuild',async()=>{
  const f=fixture(250);try{
@@ -45,9 +47,11 @@ it('catalog service and worker resume a paginated private generation without dis
  }finally{f.close();}
 });
 it('restored catalogue checks the current request signal and refuses native or permission revocation',async()=>{
- for(const mode of ['native','policy','authority']){const f=fixture();try{
+ // `identity` and `malformed` stand for a native view of another workspace and an answer
+ // that is neither yes nor no: refused, not taken for a view that cannot attest.
+ for(const mode of ['native','identity','malformed','policy','authority']){const f=fixture();try{
   const {bridge,index}=f.start();await f.refresh(bridge);const done=new AbortController();await index.search('',0,()=>true,done.signal);done.abort();assert.equal((await index.search('',0,()=>true,signal())).total,5);
-  if(mode==='native')f.changed();else if(mode==='policy')f.policy();else f.revoke();await assert.rejects(index.search('',0,()=>true,signal()));
+  if(mode==='native')f.changed();else if(mode==='identity')f.verifiedAs({available:true,identity:'e'.repeat(64)});else if(mode==='malformed')f.verifiedAs({available:'no',identity:'b'.repeat(64)});else if(mode==='policy')f.policy();else f.revoke();await assert.rejects(index.search('',0,()=>true,signal()),mode);
  }finally{f.close();}}
 });
 it('catalogue protocol rejects caller checkpoints wrong cursors malformed masks and stale owners',async()=>{
@@ -282,4 +286,36 @@ it('host catalog store stores no checkpoint of a generation that moved before it
   const binding={namespace:'a'.repeat(64),workspace:'b'.repeat(64),view:'c'.repeat(64),attest:async()=>{}};
   assert.equal(await new SemanticCatalogStore(join(base,'store')).save(index,binding,()=>true,signal()),false);assert.equal(index.holdsTransient(),false);
  }finally{index.close();source.close();rmSync(base,{recursive:true,force:true});}
+});
+it('catalog service answers a native failure of a symbol batch as nativeFailed to the worker',async()=>{
+ const f=fixture(2);try{
+  const {service}=f.start(),authority={key:'session/profile',valid:()=>true};
+  const batch={query:{action:'symbols_batch',path:'source0.ts',targets:['source0.ts']},sources:[{path:'source0.ts',text:'export const value=1;'}]};
+  f.fail(()=>languageFailure());assert.deepEqual(await service.run(batch,signal(),authority),{nativeFailed:true});
+  f.fail();assert.ok(Array.isArray(((await service.run(batch,signal(),authority)) as any).result));
+ }finally{f.close();}
+});
+it('catalog service passes on a native failure of another action and any other error of a symbol batch',async()=>{
+ const f=fixture(2);try{
+  const {service}=f.start(),authority={key:'session/profile',valid:()=>true};
+  const batch={query:{action:'symbols_batch',path:'source0.ts',targets:['source0.ts']},sources:[{path:'source0.ts',text:'export const value=1;'}]};
+  const symbols={query:{action:'symbols',path:'source0.ts'},sources:[{path:'source0.ts',text:'export const value=1;'}]};
+  f.fail(()=>languageFailure());await assert.rejects(service.run(symbols,signal(),authority),/SEPIA_LSP_NATIVE_FAILED/);
+  f.fail(()=>new Error('SEPIA_LSP_REFUSED'));await assert.rejects(service.run(batch,signal(),authority),/SEPIA_LSP_REFUSED/);
+ }finally{f.close();}
+});
+it('catalog service steps aside and stores nothing when a symbol batch failed natively, then serves once it answers',async()=>{
+ const f=fixture(2);try{
+  // The Python root's batch of the host's own index fails natively while the TypeScript
+  // roots are indexed: its catalog holds a transient omission, which it neither stores
+  // nor hands to the worker, which builds its own.
+  writeFileSync(join(f.root,'extra.py'),'value = 1\n');f.entries.push({path:'extra.py',directory:false});
+  f.fail(input=>input?.query?.action==='symbols_batch'&&String(input.query.path).endsWith('.py')?languageFailure():undefined);
+  const first=f.start();const done=await f.either(first.bridge);
+  assert.equal(done.complete,true);assert.equal(done.files,3);assert.ok(f.classics()>0,'the worker built its own catalog');
+  const stored=()=>{try{return readdirSync(f.folder);}catch(error:any){if(error?.code==='ENOENT')return [];throw error;}};
+  assert.deepEqual(stored(),[],'no catalog holding a native failure is stored');
+  f.fail();const used=f.classics();const second=f.start();const after=await f.either(second.bridge);
+  assert.equal(after.files,3);assert.equal(after.omitted,0);assert.equal(f.classics(),used,'the host catalog serves');assert.equal(stored().length,1);
+ }finally{f.close();}
 });

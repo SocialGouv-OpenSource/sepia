@@ -502,8 +502,8 @@ export const mutations = [
 {
   "name": "OMIT restore declares a root's omission",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": ",bytes:0,...(e.omitted?{omitted:e.omitted as OmissionReason}:{})};",
-  "replace": ",bytes:0};",
+  "find": ",bytes:0,...(e.omitted?{omitted:e.omitted as OmissionReason}:{}),",
+  "replace": ",bytes:0,",
   "expect": "semantic catalog checkpoint carries its omissions",
   "tests": [
     "test/lsp-monorepo.test.ts"
@@ -602,8 +602,8 @@ export const mutations = [
 {
   "name": "OMIT2 restore accepts the invalid-content reason",
   "file": "extensions/lsp/source-index.ts",
-  "find": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content'] as const;",
-  "replace": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable'] as const;",
+  "find": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content','native-failure'] as const;",
+  "replace": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','native-failure'] as const;",
   "expect": "semantic catalog leaves out a source that is not UTF-8",
   "tests": [
     "test/lsp-monorepo.test.ts"
@@ -737,6 +737,136 @@ export const mutations = [
   "expect": "host catalog store judges a lease omission on the generation it checkpoints, after its attestation",
   "tests": [
     "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 only a language failure becomes nativeFailed",
+  "file": "supervisor/catalog-service.ts",
+  "find": "if(isLanguageFailure(error)&&(value as any)?.query?.action==='symbols_batch')return {nativeFailed:true};",
+  "replace": "if((value as any)?.query?.action==='symbols_batch')return {nativeFailed:true};",
+  "expect": "catalog service passes on a native failure of another action and any other error of a symbol batch",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 only a symbol batch becomes nativeFailed",
+  "file": "supervisor/catalog-service.ts",
+  "find": "if(isLanguageFailure(error)&&(value as any)?.query?.action==='symbols_batch')return {nativeFailed:true};",
+  "replace": "if(isLanguageFailure(error))return {nativeFailed:true};",
+  "expect": "catalog service passes on a native failure of another action and any other error of a symbol batch",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 the worker's query maps a native failure",
+  "file": "supervisor/catalog-service.ts",
+  "find": "return ask(value,signal,authority);",
+  "replace": "return query(value,signal,authority);",
+  "expect": "catalog service answers a native failure of a symbol batch as nativeFailed to the worker",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 the host index maps a native failure",
+  "file": "supervisor/catalog-service.ts",
+  "find": "request=>ask(request,active,authority)",
+  "replace": "request=>query(request,active,authority)",
+  "expect": "catalog service steps aside and stores nothing when a symbol batch failed natively, then serves once it answers",
+  "tests": [
+    "test/catalog-service.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a native failure is exactly one own key",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "Reflect.ownKeys(answer).length===1&&",
+  "replace": "",
+  "expect": "semantic catalog refuses an answer that only resembles a native failure",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a native failure is exactly true",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "answer.nativeFailed===true",
+  "replace": "!!answer.nativeFailed",
+  "expect": "semantic catalog refuses an answer that only resembles a native failure",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a native failure omission is transient",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "omitted:'native-failure',transient:true});}",
+  "replace": "omitted:'native-failure'});}",
+  "expect": "semantic catalog leaves out every root of a symbol batch whose native session failed, transient, and indexes them once it answers",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a native failure omission names its reason",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "omitted:'native-failure',transient:true});}",
+  "replace": "omitted:'unreadable',transient:true});}",
+  "expect": "semantic catalog leaves out every root of a symbol batch whose native session failed, transient, and indexes them once it answers",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a long symbol name leaves its root out",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(v.name.length>512)throw symbolBound;",
+  "replace": "if(v.name.length>512)throw fail();",
+  "expect": "semantic catalog leaves out a root whose native symbol name passes 512 characters, and still refuses a malformed name",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a restored native failure stays transient",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": ",...(e.omitted==='native-failure'?{transient:true}:{})",
+  "replace": "",
+  "expect": "semantic restore keeps a native-failure omission transient",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 restore accepts the native-failure reason",
+  "file": "extensions/lsp/source-index.ts",
+  "find": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content','native-failure'] as const;",
+  "replace": "export const OMISSION_REASONS=['projection-too-large','work-budget','unreadable','invalid-content'] as const;",
+  "expect": "semantic restore keeps a native-failure omission transient",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 a catalogue of native failures alone is refused",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "    if(nativeAny&&!indexedAny)throw fail();",
+  "replace": "    if(false)throw fail();",
+  "expect": "semantic catalog refuses a catalogue in which every native batch failed and no root is indexed",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
+  ]
+},
+{
+  "name": "BOUND6 an indexed root lets native failures publish",
+  "file": "extensions/lsp/monorepo-index.ts",
+  "find": "if(!entry.omitted)indexedAny=true;else if",
+  "replace": "if(false)indexedAny=true;else if",
+  "expect": "semantic catalog leaves out every root of a symbol batch whose native session failed, transient, and indexes them once it answers",
+  "tests": [
+    "test/lsp-monorepo.test.ts"
   ]
 }
 ];

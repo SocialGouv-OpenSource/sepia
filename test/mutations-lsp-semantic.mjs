@@ -1022,8 +1022,8 @@ export const mutations = [
 {
   "name": "OMIT2 a malformed native answer stays fatal",
   "file": "extensions/lsp/monorepo-index.ts",
-  "find": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))throw fail();",
-  "replace": "if(typeof v?.name!=='string'||v.name.length>512||!Number.isInteger(v.kind))continue;",
+  "find": "if(typeof v?.name!=='string'||!Number.isInteger(v.kind))throw fail();",
+  "replace": "if(typeof v?.name!=='string'||!Number.isInteger(v.kind))continue;",
   "expect": "semantic catalog leaves out a root whose native symbols pass their bounds",
   "tests": [
     "test/lsp-monorepo.test.ts"

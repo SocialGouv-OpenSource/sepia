@@ -430,5 +430,125 @@ export const mutations = [
     "tests": [
       "test/entry-points.test.ts"
     ]
+  },
+  {
+    "name": "BOUND6 a language failure needs a settled native cleanup",
+    "file": "supervisor/language-service.ts",
+    "find": "if(cleaned&&!signal.aborted&&(",
+    "replace": "if(!signal.aborted&&(",
+    "expect": "LSP host limit on an owner that does not settle stays a refusal and blocks reuse",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 a caller abort stays a refusal",
+    "file": "supervisor/language-service.ts",
+    "find": "cleaned&&!signal.aborted&&",
+    "replace": "cleaned&&",
+    "expect": "LSP caller abort during native cleanup stays a refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 the host limit marks a language failure",
+    "file": "supervisor/language-service.ts",
+    "find": "seen.timedOut=true;",
+    "replace": "",
+    "expect": "LSP host limit on a session that never answers is a language failure",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 a session that answered stays a refusal",
+    "file": "supervisor/language-service.ts",
+    "find": "!answered&&channel.endedRemotely&&",
+    "replace": "channel.endedRemotely&&",
+    "expect": "LSP native session that answered then exits with a refusal stays a refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 only a remote end is a language failure",
+    "file": "supervisor/language-service.ts",
+    "find": "channel.endedRemotely&&seen.exit===78",
+    "replace": "seen.exit===78",
+    "expect": "LSP malformed frame stays a refusal even when the controller then exits with a plain refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 only exit status 78 is a language failure",
+    "file": "supervisor/language-service.ts",
+    "find": "seen.exit===78&&nativeFailure",
+    "replace": "nativeFailure",
+    "expect": "LSP native session that ends with another status stays a refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 an admission code stays a refusal",
+    "file": "supervisor/language-service.ts",
+    "find": "nativeFailure(child,78).kind==='REFUSED'",
+    "replace": "true",
+    "expect": "LSP native session ended with an admission code stays a refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 owner time limit bounds",
+    "file": "supervisor/language-service.ts",
+    "find": "if(!Number.isSafeInteger(limit)||limit<1||limit>30000)throw lspFailure();",
+    "replace": "",
+    "expect": "LSP host service refuses an owner time limit outside its bounds",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 the packet carries the owner time limit",
+    "file": "supervisor/language-service.ts",
+    "find": "LimitMS:limit",
+    "replace": "LimitMS:30000",
+    "expect": "LSP native session the controller ends before any answer with a plain refusal is a language failure",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 the host timer uses the owner time limit",
+    "file": "supervisor/language-service.ts",
+    "find": "},limit);",
+    "replace": "},30000);",
+    "expect": "LSP host limit on a session that never answers is a language failure",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 a close of ours is no remote end",
+    "file": "supervisor/lsp-client.ts",
+    "find": "const ended=()=>{if(!this.#closed)this.#remote=true;this.close();};",
+    "replace": "const ended=()=>{this.#remote=true;this.close();};",
+    "expect": "LSP malformed frame stays a refusal even when the controller then exits with a plain refusal",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
+  },
+  {
+    "name": "BOUND6 a remote end is recorded",
+    "file": "supervisor/lsp-client.ts",
+    "find": "const ended=()=>{if(!this.#closed)this.#remote=true;this.close();};",
+    "replace": "const ended=()=>{this.close();};",
+    "expect": "LSP native session the controller ends before any answer with a plain refusal is a language failure",
+    "tests": [
+      "test/lsp-service.test.ts"
+    ]
   }
 ];

@@ -1,7 +1,7 @@
 import {queryWithCache,type SemanticCache,type CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 /** Host-only service: fixed executable/limits, source bytes instead of host paths. */
 import {editResult} from '../extensions/lsp/edit-data.ts';
-import { spawnNativeSession } from './native-session.ts';
+import { spawnNativeSession, nativeFailure } from './native-session.ts';
 import { actions, LspClient, queryLsp, lspFailure, type LspQuery } from './lsp-client.ts';
 import {languageOf,validModule} from '../extensions/lsp/languages.ts';
 import {validTypescriptPaths,type TypescriptPaths} from '../extensions/lsp/ts-config.ts';
@@ -45,21 +45,30 @@ export function languageResult(value:unknown,paths:ReadonlySet<string>,depth=0):
  }));
  return value;
 }
-export function languageService(owner:{program:string;cgroup:string},persistence?:{cache:SemanticCache;namespace:string}){
- const native={...owner};let busy=false,uncertain=false;
+/** A native language session that failed by itself and settled: the host's own time
+ * limit fired, or the controller ended it before any answer with a plain refusal.
+ * Distinct from a refusal of admission, of input or of a malformed answer, which stay
+ * `lspFailure`; a caller may treat this one as a property of the request's sources. */
+class LanguageFailure extends Error {constructor(){super('SEPIA_LSP_NATIVE_FAILED');}}
+export const languageFailure=()=>new LanguageFailure();
+export const isLanguageFailure=(error:unknown):boolean=>error instanceof LanguageFailure;
+export function languageService(owner:{program:string;cgroup:string;limitMs?:number},persistence?:{cache:SemanticCache;namespace:string}){
+ const native={...owner},limit=owner.limitMs??30000;let busy=false,uncertain=false;
+ if(!Number.isSafeInteger(limit)||limit<1||limit>30000)throw lspFailure();
  return async (value:unknown,signal:AbortSignal,authority?:CacheAuthority):Promise<unknown>=>{
   const input=languageInput(value);if(busy||uncertain||signal.aborted)throw lspFailure();busy=true;
   try{
    const compute=async()=>{
-   const child=spawnNativeSession(native.program,Buffer.from(JSON.stringify({Version:1,Operation:'language',Cgroup:native.cgroup,Sources:input.sources,...(input.module===undefined?{}:{LanguageModule:input.module}),...(input.typescriptPaths===undefined?{}:{TypeScriptPaths:input.typescriptPaths.paths}),LimitMS:30000})));
+   const child=spawnNativeSession(native.program,Buffer.from(JSON.stringify({Version:1,Operation:'language',Cgroup:native.cgroup,Sources:input.sources,...(input.module===undefined?{}:{LanguageModule:input.module}),...(input.typescriptPaths===undefined?{}:{TypeScriptPaths:input.typescriptPaths.paths}),LimitMS:limit})));
    child.stderr.resume();const stop=()=>child.kill('SIGTERM');
-   const settled=new Promise<void>((resolve,reject)=>{child.once('error',()=>{});child.once('close',(code)=>code===0?resolve():reject(lspFailure()));});void settled.catch(()=>{});
+   const seen={exit:null as number|null,timedOut:false};let answered=false,cleaned=false;
+   const settled=new Promise<void>((resolve,reject)=>{child.once('error',()=>{});child.once('close',(code)=>{seen.exit=code;code===0?resolve():reject(lspFailure());});});void settled.catch(()=>{});
    const channel=new LspClient(child.stdin,child.stdout);
    let refuse!:()=>void;const cancelled=new Promise<never>((_,reject)=>{refuse=()=>reject(lspFailure());});void cancelled.catch(()=>{});
-   const cancel=()=>{refuse();channel.close();stop();};signal.addEventListener('abort',cancel,{once:true});const timer=setTimeout(cancel,30000);
-   try{
+   const cancel=()=>{refuse();channel.close();stop();};signal.addEventListener('abort',cancel,{once:true});const timer=setTimeout(()=>{seen.timedOut=true;cancel();},limit);
+   try{try{
     if(signal.aborted)cancel();
-    const result=await queryLsp(channel,input.query,input.sources.find(s=>s.path===input.query.path)!.text,input.sources);
+    const result=await queryLsp(channel,input.query,input.sources.find(s=>s.path===input.query.path)!.text,input.sources);answered=true;
     await Promise.race([settled,cancelled]);if(signal.aborted)throw lspFailure();
     const paths=new Set(input.sources.map(s=>s.path));
     const mapped=['rename','formatting','code_actions'].includes(input.query.action)?editResult(input.query.action,result,input.query.path,paths):languageResult(result,paths);if(Buffer.byteLength(JSON.stringify(mapped))>256<<10)throw lspFailure();
@@ -75,6 +84,15 @@ export function languageService(owner:{program:string;cgroup:string},persistence
      uncertain=true;child.kill('SIGKILL');for(const stream of child.stdio)stream?.destroy();
      throw lspFailure();
     }
+    cleaned=true;
+   }
+   }catch(error){
+    // Only a settled native session that failed on its own is a language failure:
+    // the host's limit, or a session whose output the controller ended before any
+    // answer, exiting 78 with no admission or state code. Abort and uncertain
+    // cleanup stay refusals, and so does anything the host's validators refused.
+    if(cleaned&&!signal.aborted&&(seen.timedOut||!answered&&channel.endedRemotely&&seen.exit===78&&nativeFailure(child,78).kind==='REFUSED'))throw languageFailure();
+    throw error;
    }
    };
    if(!persistence||!['symbols','symbols_batch','definition','references','workspace_symbols','incoming_calls','outgoing_calls'].includes(input.query.action))return await compute();

@@ -11,6 +11,7 @@ import {languageOf,representablePath} from '../extensions/lsp/languages.ts';
 import {configName} from '../extensions/lsp/ts-config.ts';
 import type {CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 import {SemanticCatalogStore,type CatalogBinding} from './semantic-catalog.ts';
+import {isLanguageFailure} from './language-service.ts';
 const fail=()=>new Error('SEPIA_CATALOG_REFUSED');
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const hex=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -80,6 +81,13 @@ type State={id:string;owner:string;authority:CacheAuthority;manifest:Manifest;ab
 export function catalogService(options:{root:string;namespace:string;store:SemanticCatalogStore;native:Native},query:(value:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>){
  if(resolve(options.root)!==options.root||!hex(options.namespace))throw fail();
  const states=new Map<string,State>(),owners=new Map<string,string>(),stop=new AbortController();let closed=false;
+ /** A native session that failed by itself on a symbol batch answers `{nativeFailed:true}`:
+  * the catalog leaves that batch's roots out as a transient omission. Another action,
+  * or any other error, reaches the caller unchanged. */
+ const ask=async(value:unknown,signal:AbortSignal,authority?:CacheAuthority)=>{
+  try{return await query(value,signal,authority);}
+  catch(error){if(isLanguageFailure(error)&&(value as any)?.query?.action==='symbols_batch')return {nativeFailed:true};throw error;}
+ };
  const drop=(state:State)=>{clearTimeout(state.timer);state.abort.abort();state.index?.close();state.source?.close();state.text=undefined;states.delete(state.id);if(owners.get(state.owner)===state.id)owners.delete(state.owner);};
  const alive=(state:State,signal:AbortSignal)=>{if(closed||signal.aborted||state.abort.signal.aborted||states.get(state.id)!==state||!state.authority.valid())throw fail();};
  /** The native view cannot attest the contents it is asked about (a file held under
@@ -108,7 +116,7 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
   close(){if(closed)return;closed=true;stop.abort();for(const state of states.values())drop(state);},
   async run(value:unknown,incoming:AbortSignal,authority?:CacheAuthority):Promise<unknown>{
    const signal=AbortSignal.any([incoming,stop.signal]);if(closed||signal.aborted)throw fail();
-   const v=value as any;if(v?.kind!=='catalog')return query(value,signal,authority);
+   const v=value as any;if(v?.kind!=='catalog')return ask(value,signal,authority);
    if(!object(v)||Object.keys(v).some(k=>!['kind','action','cursor','offset','mask','withheld','policy'].includes(k))||!['manifest','index','read','verify'].includes(v.action)||!authority||typeof authority.key!=='string'||authority.key.length>4096||typeof authority.valid!=='function'||!authority.valid())throw fail();
    const owner=hash(authority.key);
    if(v.action==='manifest'&&v.cursor===undefined){
@@ -140,7 +148,7 @@ export function catalogService(options:{root:string;namespace:string;store:Seman
     // Each request owns its cancellation signal; persisted header validity must
     // not retain a previous model request's signal after that request ended.
     state.binding!.attest=()=>current(state,active);
-    await current(state,active);const progress=await state.index!.refresh(state.cursor,state.allowed!,request=>query(request,active,authority),active);state.cursor=progress.cursor??undefined;await current(state,active);
+    await current(state,active);const progress=await state.index!.refresh(state.cursor,state.allowed!,request=>ask(request,active,authority),active);state.cursor=progress.cursor??undefined;await current(state,active);
     return progress.complete?await ready(state,active,true):{available:true,cursor:state.id,complete:false,files:progress.files,discovered:progress.discovered,phase:progress.phase};
    }catch(error){
     // Native attestation unavailable at any step of the build (a lease): step aside.

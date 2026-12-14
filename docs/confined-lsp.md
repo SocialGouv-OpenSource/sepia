@@ -474,7 +474,8 @@ left out silently. The reasons are a closed set of codes, never free text or a p
 - `projection-too-large`: more than 256 files, a file above 256 KiB, more than 1 MiB
   in total, more than 1,024 pending names, a `go.mod` above 64 KiB, a source file
   above the bounds of import discovery (256 specifiers, 512 characters each), or a
-  native symbol answer for the root above 2,048 symbols or 32 levels of nesting;
+  native symbol answer for the root above 2,048 symbols, 32 levels of nesting or a
+  symbol name of 512 characters;
 - `work-budget`: more than 4,096 relative candidates, 16,384 work units, or 8,192
   entries of one Go package folder;
 - `unreadable`: an entry or folder on the projection's way that the file system will
@@ -483,7 +484,10 @@ left out silently. The reasons are a closed set of codes, never free text or a p
   regular file at its own path (a link, a folder), a source that stands but cannot be
   read, or a source or configuration held under another process's write lease;
 - `invalid-content`: a source or `go.mod` that is not UTF-8, or a `go.mod` whose
-  `module` line names no valid module.
+  `module` line names no valid module;
+- `native-failure`: the native language session of the root's symbol batch failed by
+  itself (below). It is the catalogue's own reason, never a projection's, and always
+  transient.
 
 A folder that discovery cannot list is left out the same way, with the reason
 `unreadable`, and discovery goes on with the rest of the tree.
@@ -545,9 +549,51 @@ asked after its download, stays a refusal: a lease that starts between the downl
 and that attestation refuses that one `index` call, and the next starts over. A native answer that is malformed (a symbol without a
 string name or an integer kind, a location of another file) stays fatal.
 
+The roots of one native symbol batch share one native language session: the catalogue
+groups up to 256 sources of one language, base and module into a batch, and at most two
+batches per step. When that session fails by itself, every root of the batch is left
+out as `native-failure`, with what its projection observed, and the rest of the
+catalogue is published. A session fails by itself when the host's own time limit for
+it (30 s) passes, or when the native controller ends it before any answer with its
+plain refusal (exit status 78, no admission or state code), which is how the owner
+reports a language server that crashed or stopped answering. Nothing in the files
+explains such a failure, so it is transient, as a lease omission is: it is never
+reused, never stored, and never handed by the host to a worker (the host steps aside
+and the worker builds its own catalogue, which asks the same host service and may meet
+the same failure); every refresh asks again, and the first one whose session answers
+indexes the roots. The host classifies the failure, after the native cleanup has
+settled; the worker sees only the closed answer `{nativeFailed: true}` to its symbol
+batch, never a reason of the server.
+
+These native failures stay fatal, and refuse the whole refresh: a refusal of admission
+or of state by the controller (capacity, busy, recovery, changed); an answer, a frame
+or a size the host's own validators refuse; an LSP error response; a session that
+answered and then failed; a native cleanup that did not settle within its 3 s (the
+service then refuses every later request); and a caller's cancellation, at any point.
+A native failure of any other request than a catalogue's symbol batch (definition,
+references, rename and the others) is a refusal of that request, as before. A catalogue in which no root is indexed and a symbol batch failed so is
+refused too: it would show the failure of the native service itself, not of one
+shard. A root reused from an earlier refresh counts as indexed, so a refresh that asks
+again only for changed roots still publishes when their batch fails.
+
 What stays fatal, and refuses the whole refresh: cancellation; a change of the policy
-or of its revision during the refresh; a stale cursor or revision; a root or include
-the policy does not admit; and any other failure, which is not classified. A refusal
+or of its revision during the refresh; a stale cursor or revision; a change of the
+files during the refresh (a projection that no longer verifies, a published revision
+that moved); a root or include the policy does not admit; the native failures named
+above (admission refusal, malformed answer, uncertain cleanup); and any other failure,
+which is not classified.
+
+Two bounds are written limits of the catalogue as a whole, not omissions: discovery of
+more than 100,000 names or 8 MiB of path bytes (32 bytes counted per entry), and more
+than 100,000 catalogue entries or 64 MiB of serialized entry metadata. Past either, the
+refresh is refused and no catalogue is published; a repository that size is not
+indexed by `index`. The operations that work on one projection (`definition`,
+`references`, `hover`, `symbols`, `diagnostics`, `workspace_symbols`,
+`incoming_calls`, `outgoing_calls`, `formatting`, `code_actions`, `files`) do not use
+the catalogue and still work there, each within its own projection's bounds; `rename`,
+the `indexed_*` actions and `call_graph` need a published catalogue and are refused. A host catalogue whose
+checkpoint passes the 8 MiB of worker delivery is not handed over: the host steps
+aside, and the worker builds its own under the same written limits. A refusal
 never carries a host path: raw file-system errors are mapped to the omission above, or
 to the generic `SEPIA_LSP_REFUSED`. A restore that meets a file gone since its
 checkpoint refuses with that generic refusal.
