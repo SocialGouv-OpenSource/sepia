@@ -201,7 +201,7 @@ func (v *Vault) inspect(ctx context.Context, name string, archived bool) (Reserv
 	item.Revision = s.revision
 	item.Bytes = s.bytes
 	item.Entries = len(s.entries)
-	if !archived && recoveryState(s) {
+	if !archived && recoveryState(s) || pendingReview(root, s) {
 		item.State = "recovery"
 	}
 	return item, nil
@@ -319,6 +319,9 @@ func (v *Vault) Manage(ctx context.Context, action, id, revision string) (_ Mana
 	current, err := v.snapshot(ctx, source)
 	if err != nil {
 		return out, err
+	}
+	if pendingReview(source, current) {
+		return out, ErrRecovery
 	}
 	if current.revision != revision {
 		return out, ErrStale

@@ -70,3 +70,44 @@ it("task archive inspection distinguishes execution from session publication",as
   assert.ok(p.element("picker").textContent.includes(String(FR["task.result"]).replace("{outcome}",String(FR["task.outcome.completed"]))));
  }
 });
+
+it("task review shows literal diffs and confirms only checked files for the captured thread",async()=>{
+ for(const [mode,failed] of [["apply",false],["undo",false],["apply",true]] as const){
+  const record={task:"t1",native:"task-"+"a".repeat(59),sequence:1,phase:"settled",outcome:"completed",publication:"confirmed"};
+  const requests:any[]=[],revision="b".repeat(64);
+  const changes=[mode,"conflict","blocked","uncertain",mode].map((state,i)=>({state,id:String(i).repeat(64),path:"file"+i+".txt",kind:"modify",diff:"-before\n+<strong>literal</strong>\n"}));
+  const p=await page("",(url,body:any)=>{
+   if(url==="/api/events")return {status:200,body:new Feed()};
+   if(url==="/api/tasks")return {status:200,body:{attempts:[record]}};
+   if(url==="/api/tasks/action"){
+    requests.push(body);
+    if(body.action==="inspect")return {status:200,body:{record}};
+    if(body.action==="review")return {status:200,body:{revision,changes,project:"/demo"}};
+    return failed?{status:409,body:{}}:{status:200,body:{status:"complete",completed:body.files}};
+   }
+   return {status:200,body:{}};
+  });
+  const threads=await p.module("threads.js") as {select(id:string,name:string):Promise<void>};await threads.select("thread","thread");
+  const tasks=await p.module("task-workspaces.js") as {showTaskWorkspaces():Promise<void>};await tasks.showTaskWorkspaces();
+  const elements=()=>within(p.element("picker"));
+  const button=(label:unknown)=>elements().find(e=>e.localName==="button"&&e.textContent===String(label))!;
+  elements().find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·"))!.onclick!();
+  await until(()=>!!button(FR["task.review"]));button(FR["task.review"]).onclick!();
+  const label=FR[mode==="apply"?"task.apply":"task.undo"];
+  await until(()=>!!button(label));
+  assert.ok(elements().some(e=>e.textContent==="+<strong>literal</strong>"));
+  assert.ok(elements().some(e=>e.textContent===FR["task.conflict"]));
+  const inputs=elements().filter(e=>e.localName==="input");assert.equal(inputs.length,2);
+  (inputs[1] as any).checked=true;
+  button(label).onclick!();
+  const confirmation=FR[mode==="apply"?"task.applyConfirm":"task.undoConfirm"];
+  await until(()=>!!button(confirmation));
+  assert.ok(elements().some(e=>e.textContent==="file4.txt"));
+  assert.equal(requests.length,2);
+  button(confirmation).onclick!();await until(()=>requests.length===3);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[2])),{thread:"thread",action:mode,id:record.native,revision,files:["4".repeat(64)],confirm:true});
+  await until(()=>!!button(FR["task.refresh"]));
+  assert.ok(elements().some(e=>e.textContent===FR[failed?"task.reviewAgain":"task.applied"]));
+  assert.equal(requests.length,3);
+ }
+});

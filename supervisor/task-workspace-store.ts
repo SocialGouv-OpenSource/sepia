@@ -53,7 +53,7 @@ function validRecord(v: unknown): v is TaskAttempt {
 export class TaskWorkspaceStore {
  readonly #folder: string;
  constructor(agent: string) { this.#folder = join(agent, "sepia", "task-workspaces-v1"); }
- #transaction<T>(run: (records: TaskAttempt[]) => { result: T; write?: boolean }): T {
+ #transaction<T>(run: (records: TaskAttempt[]) => { result: T; write?: boolean }, observe=false): T {
   mkdirSync(this.#folder, { recursive: true, mode: 0o700 });
   const held = holdFolder(this.#folder), identity = fstatSync(held), key = `${identity.dev}:${identity.ino}`;
   let database: DatabaseSync | undefined, admitted = false;
@@ -69,7 +69,8 @@ export class TaskWorkspaceStore {
    if (before && (before.dev !== after.dev || before.ino !== after.ino)) return refused();
    database.exec("PRAGMA page_size=4096");
    if (database.prepare("PRAGMA page_size").get()?.page_size !== 4096) return refused();
-   database.exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA max_page_count=512; BEGIN IMMEDIATE");
+   if(observe&&before)database.exec("PRAGMA trusted_schema=OFF; BEGIN");
+   else database.exec("PRAGMA trusted_schema=OFF; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA max_page_count=512; BEGIN IMMEDIATE");
    const objects = database.prepare("SELECT name,type,sql FROM sqlite_schema WHERE sql IS NOT NULL").all();
    if (!objects.length) database.exec(SCHEMA);
    else if (objects.length !== 1 || objects[0]!.name !== "attempts" || objects[0]!.type !== "table" || objects[0]!.sql !== SCHEMA) return refused();
@@ -106,7 +107,7 @@ export class TaskWorkspaceStore {
  }
  list(owner: string): TaskAttempt[] {
   if (!uuid(owner)) return refused();
-  return this.#transaction(records => ({ result: records.filter(record => record.owner === owner) }));
+  return this.#transaction(records => ({ result: records.filter(record => record.owner === owner) }),true);
  }
  get(owner: string, binding: TaskBinding): TaskAttempt | undefined {
   const id = taskNativeID(owner, binding);
@@ -114,7 +115,7 @@ export class TaskWorkspaceStore {
    const record = records.find(record => record.owner === owner && record.native === id);
    if (record && record.actor !== binding.actor) return refused();
    return { result: record };
-  });
+  },true);
  }
  async reserve(owner: string, input: TaskBinding, authorize: () => boolean): Promise<TaskAttempt> {
   const binding = structuredClone(input), native = taskNativeID(owner, binding);
@@ -135,6 +136,29 @@ export class TaskWorkspaceStore {
    if (!validRecord(updated)) return refused();
    records[index] = updated; return { result: structuredClone(updated), write: true };
   });
+ }
+ /** Invalidate outstanding storage inspections, then hold a kernel-backed
+  * write transaction while the native controller owns the decision. A dead
+  * operator drops the lock. Recovery of actual effects uses the slot journal. */
+ async withReview<T>(expected:TaskAttempt, run:()=>Promise<T>):Promise<T> {
+  const claimed=this.#replace(expected,record=>{
+   if(record.outcome!=="completed"||record.publication!=="confirmed"||!["settled","archived"].includes(record.phase))return refused();
+   return record;
+  },()=>true);
+  const held=holdFolder(this.#folder);
+  let database:DatabaseSync|undefined;
+  try {
+   const file=`/proc/self/fd/${held}/attempts.sqlite`;
+   const before=lstatSync(file);
+   if(!before.isFile()||before.nlink!==1||before.size>2<<20||(before.mode&0o077)!==0||before.uid!==process.getuid?.())return refused();
+   database=new DatabaseSync(file,{timeout:100});
+   const after=lstatSync(file);
+   if(before.dev!==after.dev||before.ino!==after.ino)return refused();
+   database.exec("PRAGMA trusted_schema=OFF; BEGIN IMMEDIATE");
+   const row=database.prepare("SELECT payload FROM attempts WHERE native=? AND owner=?").get(claimed.native,claimed.owner);
+   if(row?.payload!==JSON.stringify(claimed))return refused();
+   return await run();
+  } finally {try {database?.close();} finally {closeSync(held);}}
  }
  /** Only native execution receipts select outcome. Storage operations preserve it. */
  async transition(expected: TaskAttempt, phase: "running" | "reaped" | "uncertain", outcome: TaskAttempt["outcome"], authorize: () => boolean): Promise<TaskAttempt> {

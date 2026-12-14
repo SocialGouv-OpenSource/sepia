@@ -43,9 +43,10 @@ A new workspace imports only the trusted controller's explicit finite selection
 from its held source directory. The private binding pins source device/inode,
 selection and limits in at most 8 KiB. Resume uses the stored generation, including
 edits, executable bits and deletions; it does not re-import changed host files.
-The original project is never mounted writable or changed by publication. Apply
-back to that project, conflict handling and permission-rule compilation remain
-separate work.
+The original project is never mounted writable or changed by publication.
+[Task file review](task-workspaces.md) keeps the task seed in its reserved
+second generation and adds bounded, operator-only, confirmed host operations.
+Ordinary session workspaces have no such operation.
 
 The sealed namespace init mounts a bounded tmpfs on the runtime's prepared
 `/project` directory. This avoids hiding any host input path before bubblewrap

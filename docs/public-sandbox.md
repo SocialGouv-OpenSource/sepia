@@ -160,7 +160,9 @@ optional `--port <0..65535>` and lists/reopens the same durable sessions.
 
 Source selection is explicit and finite. The first run imports it into a private
 workspace; subsequent runs use that persistent generation. Worker edits do not
-modify the original project. Apply-back and conflict resolution remain separate.
+modify the original project. Only a separate, explicitly confirmed
+[task file review](task-workspaces.md) can write selected task results there.
+No session workspace is refreshed by that operation.
 The default vault reserves logical content/entry budgets for eight slots: each has
 128 MiB transcripts (64 MiB per file, 128 files) and a 16 MiB/4096-entry workspace.
 The aggregate policy is 2 GiB and 131072 entries. These are content quotas, not

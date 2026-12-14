@@ -1,5 +1,7 @@
 import { SessionPaths } from "../gui/session-paths.ts";
-import { TaskService } from "./task-service.ts";
+import { TaskService, reviewAction, reviewTaskFiles, type TaskReviewAction } from "./task-service.ts";
+import { SessionModelStore } from "./session-model-store.ts";
+import { TaskWorkspaceStore } from "./task-workspace-store.ts";
 import { startTaskCLI } from "./task-cli.ts";
 import {catalogService,nativeCatalog} from './catalog-service.ts';
 import {SemanticCatalogStore} from './semantic-catalog.ts';
@@ -32,11 +34,19 @@ const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Ob
 // Reuse the transcript basename grammar used by GUI-created sessions. This is
 // spelling validation only; the prepared controller still owns the actual paths.
 const sessionNames=new SessionPaths("/session","/project");
-export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
+export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
 
  if(args[0]==="self"&&args[1]==="tasks"&&args[2]==="--session"&&typeof args[3]==="string"&&sessionNames.holds("/session/"+args[3])){
   const session=args[3],action=args[4];
+  if(action==="review"||action==="apply"||action==="undo"){
+   // Keep the public bootstrap's eight-word ceiling, including confirmation.
+   if(action==="review"?args.length!==6:args.length!==8||!args[7].startsWith("--confirm="))return refused();
+   try{
+    const request=reviewAction(action==="review"?{action,id:args[5]}:{action,id:args[5],revision:args[6],files:args[7].slice("--confirm=".length).split(","),confirm:true});
+    return {mode:"task-review",session,request};
+   }catch{return refused();}
+  }
   if(action==="list"&&args.length===5)return {mode:"tasks",session,action};
   if(action==="launch"&&args.length===6&&/^t[1-9][0-9]{0,2}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
   if(action==="inspect"&&args.length===6&&/^task-[a-f0-9]{59}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
@@ -99,6 +109,18 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
  const {c,config}=deployment(packet.Configuration,packet.Project);
  const policy={Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}};
  const vault=join(packet.Data,"sandbox-v1");
+ if(action.mode==="task-review"){
+  // Resolve the original persisted identity without opening Pi, a broker or a provider.
+  const agent=join(packet.Data,"agent");
+  const record=new SessionModelStore(agent).get(packet.Project,action.session);
+  if(!record)return refused();
+  const project=c.projects.find((p:{path:string})=>p.path===packet.Project);
+  const report=await reviewTaskFiles("/mnt/opt/sepia/libexec/session-controller",
+   {Vault:vault,Policy:policy,Project:packet.Project,Selection:project.selection},
+   new TaskWorkspaceStore(agent),record.id,action.request,signal);
+  output.write(JSON.stringify(report)+"\n");
+  return report.status==="partial"?3:0;
+ }
  if(action.mode==="manage"){
   const child=spawnNativeSession("/mnt/opt/sepia/libexec/session-controller",Buffer.from(JSON.stringify({Version:1,Operation:"manage",Vault:vault,Policy:policy,Action:action.action,ID:action.id,Revision:action.revision})));
   child.stdin.end();child.stderr.resume();let size=0;const chunks:Buffer[]=[];

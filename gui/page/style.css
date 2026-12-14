@@ -631,3 +631,10 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .profile-editor label{display:grid;gap:.25rem}
 .profile-editor input,.profile-editor select{min-width:0;width:100%;box-sizing:border-box}
 .profile-editor select { background: var(--bg); color: var(--fg); border: 1px solid var(--edge); }
+
+#picker .task-review { display: grid; gap: 12px; margin: 12px 0; min-width: 0; }
+#picker .task-change { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+#picker .task-select { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#picker .task-select input { margin: 0; width: auto; accent-color: var(--accent); }
+#picker .task-select .note { margin-left: auto; }
+#picker .task-change .diff { margin-top: 8px; padding: 8px; background: var(--bg-side); border-radius: 6px; }

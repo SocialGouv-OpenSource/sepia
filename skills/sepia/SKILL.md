@@ -265,9 +265,19 @@ Inspect an attempt before archiving its files. Archive and deletion each require
 fresh native revision and confirmation; deletion leaves a non-replayable history
 record. A result becomes completed only after native shutdown and durable workflow
 publication. Uncertain attempts remain visible after restart and never resume by
-themselves. Files are not copied back to the lead or host, and no Git worktree or
-merge is created. See [the task workspace contract](docs/task-workspaces.md) for
-CLI cleanup commands and storage limits. R1 remains off.
+themselves. No Git worktree or merge is created.
+
+For a completed, published task, choose **Review changes**. Check the files,
+choose Apply or Undo and confirm the original project and paths. Keep editors
+and directories stable during the operation. Only the operator can write to
+the original project. The lead session retains its private copy. Refresh after
+each action, including a partial result. Deleting the archive ends undo.
+
+From the project directory, `sepia-strict self tasks --session <session>.jsonl
+review <task-slot>` prints the diff, revision and file IDs. Use `apply` or
+`undo` followed by the slot, current review revision and
+`--confirm=<file-id>,<file-id>` with the selected IDs separated by commas. See [the task contract](docs/task-workspaces.md) for conflicts,
+recovery, storage limits and cleanup. R1 remains off.
 
 ### Task directory observations
 

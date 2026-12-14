@@ -7,6 +7,14 @@ orchestration, provider switching, Playwright over MCP.
 Commands live in `Taskfile.yml`; run `task` to list them. `devbox install && task` is enough to
 get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
+## GIT2-C operator review and file application
+
+Only the trusted CLI/GUI operator can apply selected task files to the original
+project or undo them. Each operation requires a fresh review, explicit file IDs
+and confirmation. Task workers retain only their private projection. See the
+[contract and recovery boundaries](docs/task-workspaces.md). No main, install,
+push, merge, automatic replay or R1 activation is part of this branch.
+
 ## GIT2-B strict task launch and recovery
 
 Strict CLI and GUI operators can run one ready Ultracode task in a private

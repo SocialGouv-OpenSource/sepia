@@ -3458,10 +3458,22 @@ Inspectez une tentative avant d’archiver ses fichiers. Archivage et suppressio
 nécessitent chacun une révision native fraîche et une confirmation. La suppression
 conserve un historique empêchant le rejeu. Un résultat n’est terminé qu’après
 l’arrêt natif et la publication durable du workflow. Les tentatives incertaines
-restent visibles au redémarrage, sans reprise automatique. Aucun fichier ne revient
-automatiquement dans le workspace parent ou hôte ; aucun worktree Git ni merge
-n’est créé. Voir [le contrat](docs/task-workspaces.md) pour les commandes de nettoyage
-CLI et les limites de stockage. R1 reste désactivé.
+restent visibles au redémarrage, sans reprise automatique. Sepia ne crée ni
+worktree Git ni fusion.
+
+Pour une tâche terminée et publiée, cliquez sur **Examiner les modifications**.
+Cochez les fichiers à appliquer ou à restaurer, puis confirmez le projet d’origine
+et les chemins. Fermez les fichiers ouverts en écriture et ne déplacez pas les
+dossiers pendant l’opération. Seul l’opérateur peut modifier le projet d’origine.
+La copie privée de la session reste inchangée. Actualisez après chaque action,
+même partielle. Supprimer l’archive met fin à la possibilité d’annuler.
+
+Depuis le projet, `sepia-strict self tasks --session <session>.jsonl review
+<task-slot>` affiche les différences, la révision et les identifiants de fichiers.
+Utilisez `apply` ou `undo`, puis l’identifiant de la tentative, la révision de
+la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par des virgules. Voir [le contrat
+des tâches](docs/task-workspaces.md) pour les conflits, la récupération, les
+limites et le nettoyage. R1 reste désactivé.
 
 ### Rattacher un répertoire existant à une tâche
 

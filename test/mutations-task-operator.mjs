@@ -1,6 +1,240 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "name": "GIT2-C package includes the operator policy",
+    "file": "scripts/payload.mjs",
+    "find": "\"supervisor/task-review-policy.ts\", ",
+    "replace": "",
+    "expect": "carries the GUI and shared formatter bytes in the manifest and archive",
+    "tests": ["test/payload.test.ts"]
+  },
+    {
+      "name": "GIT2-C confirm exact selection",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "!q.Confirm || !reviewHash",
+      "replace": "false || !reviewHash",
+      "expect": "TestReviewTaskRequiresExactAuthority",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C refuse duplicate IDs",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "selected[key] || row == nil",
+      "replace": "false || row == nil",
+      "expect": "TestReviewTaskRequiresExactAuthority",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C reject stale preview",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "q.Revision != out.Revision",
+      "replace": "false",
+      "expect": "TestReviewTaskSelectiveApplyAndUndo",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C check recorded undo identity",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "known && strings.TrimPrefix(previous, \"u:\") != stamp(version)",
+      "replace": "false",
+      "expect": "TestReviewTaskRejectsConflictsBeforeAnyWrite",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C gate diff before reading",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "!allowed[c.ID] ||",
+      "replace": "false ||",
+      "expect": "TestReviewTaskPolicyAndReceiptRecovery",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C recheck policy bytes",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "digest != q.Access.Digests[i]",
+      "replace": "digest != q.Access.Digests[i] && false",
+      "expect": "TestReviewTaskPolicyAndReceiptRecovery",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C retain undo receipt",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "receipts[key] = \"u:\" + receipts[key]",
+      "replace": "delete(receipts,key)",
+      "expect": "TestReviewTaskSelectiveApplyAndUndo",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C guard archive recovery",
+      "file": "carrier/sessiond/task_review_linux_amd64.go",
+      "find": "if validIntent(value) {",
+      "replace": "if validIntent(value) && false {",
+      "expect": "TestReviewTaskPolicyAndReceiptRecovery",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C refuse occupied addition",
+      "file": "carrier/sessiond/task_apply_linux_amd64.go",
+      "find": "if missing || syscall.Fstat(n,",
+      "replace": "if false || syscall.Fstat(n,",
+      "expect": "TestReviewTaskRejectsAliasesAndUnselectedOverwrite",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C exclude open writers",
+      "file": "carrier/sessiond/task_apply_linux_amd64.go",
+      "find": "syscall.F_SETLEASE, syscall.F_RDLCK",
+      "replace": "syscall.F_GETLEASE, syscall.F_RDLCK",
+      "expect": "TestReviewTaskWriterAndDirectoryContention",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C exclude hard links",
+      "file": "carrier/sessiond/task_apply_linux_amd64.go",
+      "find": "stat.Nlink != 1",
+      "replace": "false",
+      "expect": "TestReviewTaskRejectsAliasesAndUnselectedOverwrite",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C require directory lock",
+      "file": "carrier/sessiond/task_apply_linux_amd64.go",
+      "find": "syscall.LOCK_EX|syscall.LOCK_NB); err != nil",
+      "replace": "syscall.LOCK_EX|syscall.LOCK_NB); false",
+      "expect": "TestReviewTaskWriterAndDirectoryContention",
+      "runner": "go"
+    },
+    {
+      "name": "GIT2-C explicit operator approval",
+      "file": "supervisor/task-service.ts",
+      "find": "confirm!==true",
+      "replace": "false",
+      "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C distinct operator files",
+      "file": "supervisor/task-service.ts",
+      "find": "new Set(files).size!==files.length",
+      "replace": "false",
+      "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C bounded operator files",
+      "file": "supervisor/task-service.ts",
+      "find": "files.length>24",
+      "replace": "false",
+      "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C no path from operator",
+      "file": "supervisor/task-service.ts",
+      "find": "keys!==\"action,confirm,files,id,revision\"",
+      "replace": "false",
+      "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C exact CLI confirmation",
+      "file": "supervisor/public-start.ts",
+      "find": "!args[7].startsWith(\"--confirm=\")",
+      "replace": "false",
+      "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C include projected aliases",
+      "file": "supervisor/task-review-policy.ts",
+      "find": "[project,\"/project\"].some",
+      "replace": "[project].some",
+      "expect": "task review guards both project spellings and hides denied changes before preview",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C apply deny rules",
+      "file": "supervisor/task-review-policy.ts",
+      "find": "if (!restricted)",
+      "replace": "if (true)",
+      "expect": "task review guards both project spellings and hides denied changes before preview",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C plan mode refuses",
+      "file": "supervisor/task-review-policy.ts",
+      "find": "sources.some(s=>s.plan)",
+      "replace": "false",
+      "expect": "task review guards both project spellings and hides denied changes before preview",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C hide read prompts",
+      "file": "supervisor/task-review-policy.ts",
+      "find": "ask.some(rule=>",
+      "replace": "false && ask.some(rule=>",
+      "expect": "task review guards both project spellings and hides denied changes before preview",
+      "tests": [
+        "test/task-review.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C serialize effects with maintenance",
+      "file": "supervisor/task-workspace-store.ts",
+      "find": "trusted_schema=OFF; BEGIN IMMEDIATE",
+      "replace": "trusted_schema=OFF",
+      "expect": "task effect reserves the binding against storage operations and releases it after failure",
+      "tests": [
+        "test/task-workspace-store.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C send checked files only",
+      "file": "gui/page/task-workspaces.js",
+      "find": "selected.get(row.id)?.checked",
+      "replace": "true",
+      "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+      "tests": [
+        "test/gui-task-workspaces.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C repeat selected path",
+      "file": "gui/page/task-workspaces.js",
+      "find": "...rows.map(row=>row.path)",
+      "replace": "...[]",
+      "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+      "tests": [
+        "test/gui-task-workspaces.test.ts"
+      ]
+    },
+    {
+      "name": "GIT2-C conflict is not selectable",
+      "file": "gui/page/task-workspaces.js",
+      "find": "if(row.state===\"apply\"||row.state===\"undo\")",
+      "replace": "if(row.state!==\"blocked\")",
+      "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+      "tests": [
+        "test/gui-task-workspaces.test.ts"
+      ]
+    },
+  {
     "name": "GIT2-B order selection binding",
     "file": "supervisor/task-orders.ts",
     "find": "JSON.stringify(input) !== JSON.stringify(order.plan)",
@@ -939,8 +1173,8 @@ export const mutations = [
   {
     "name": "GIT2-B picker stale selection",
     "file": "gui/page/task-workspaces.js",
-    "find": "if (selectedThread() !== thread) return;",
-    "replace": "if (false) return;",
+    "find": "const answer = await (await api(\"tasks\", { thread })).json(); if (selectedThread() !== thread) return;",
+    "replace": "const answer = await (await api(\"tasks\", { thread })).json(); if (false) return;",
     "expect": "task workspace picker drops a response after the selected thread changes",
     "tests": [
       "test/gui-task-workspaces.test.ts"

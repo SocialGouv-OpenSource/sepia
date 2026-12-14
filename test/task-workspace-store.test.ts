@@ -152,3 +152,23 @@ it("task archives preserve durable publication separately from native completion
   assert.equal(record.outcome,"completed");assert.equal(record.publication,expected);assert.equal(new TaskWorkspaceStore(f.agent).get(f.owner,f.value)?.publication,expected);
  }
 });
+
+it("task effect reserves the binding against storage operations and releases it after failure",async()=>{
+ const {agent,owner,store,value}=fixture(), peer=new TaskWorkspaceStore(agent);
+ let record=await store.reserve(owner,value,()=>true);
+ record=await store.transition(record,"running",undefined,()=>true);
+ record=await store.transition(record,"reaped","completed",()=>true);
+ record=await store.published(record,()=>true);
+ const revision="b".repeat(64);
+ await assert.rejects(store.withReview(record,async()=>{
+  const seen=peer.list(owner)[0]!;
+  assert.deepEqual(seen,peer.get(owner,value));
+  await assert.rejects(peer.beginRelease(seen,revision,()=>true),/locked/);
+  throw new Error("transport failure");
+ }),/transport failure/);
+ await assert.rejects(peer.beginRelease(record,revision,()=>true),/SEPIA_TASK_BINDING_REFUSED/);
+ const latest=peer.list(owner)[0]!;
+ assert.equal(latest.revision,record.revision+1);
+ assert.equal((await peer.beginRelease(latest,revision,()=>true)).phase,"releasing");
+ await assert.rejects(store.withReview(latest,async()=>assert.fail("stale dispatch")),/SEPIA_TASK_BINDING_REFUSED/);
+});

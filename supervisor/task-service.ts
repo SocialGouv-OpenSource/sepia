@@ -4,6 +4,7 @@ import { mkdtempSync, rmdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { join } from "node:path";
+import { reviewAccess } from "./task-review-policy.ts";
 import { TaskOrders, type TaskLaunchPlan } from "./task-orders.ts";
 import { TaskWorkspaceStore, type TaskBinding, type TaskAttempt } from "./task-workspace-store.ts";
 import { NativeTasks, type NativeTaskEvent } from "./native-tasks.ts";
@@ -33,6 +34,66 @@ export function taskStorageOutcome(record:TaskAttempt,report:Record<string,unkno
  }else if(!archive&&!native)return "deleted";
  return "present";
 }
+/** A review is an operator action. No worker route takes a project path, a patch,
+ * an identity or file contents. The native controller re-derives every change. */
+export type TaskReviewAction =
+ | { action:"review"; id:string }
+ | { action:"apply"|"undo"; id:string; revision:string; files:string[]; confirm:true };
+export function reviewAction(input:unknown):TaskReviewAction {
+ if(!object(input)||typeof input.id!=="string"||!/^task-[a-f0-9]{59}$/.test(input.id))return refused();
+ const {action,id,revision,files,confirm}=input;
+ const keys=Object.keys(input).sort().join(",");
+ if(action==="review"&&keys==="action,id")return {action,id};
+ if((action!=="apply"&&action!=="undo")||keys!=="action,confirm,files,id,revision"||confirm!==true
+    ||typeof revision!=="string"||!/^[a-f0-9]{64}$/.test(revision)||!Array.isArray(files)
+    ||files.length<1||files.length>24||new Set(files).size!==files.length
+    ||files.some(f=>typeof f!=="string"||!/^[a-f0-9]{64}$/.test(f)))return refused();
+ return {action,id,revision,files:[...files],confirm};
+}
+type ReviewSource=Pick<NativeRequest,"Project"|"Policy"|"Vault"|"Selection">;
+export async function reviewTaskFiles(program:string,source:ReviewSource,store:TaskWorkspaceStore,owner:string,input:TaskReviewAction,signal?:AbortSignal) {
+ const op=reviewAction(input);
+ const record=store.list(owner).find(r=>r.native===op.id);
+ if(!record||record.publication!=="confirmed"||record.outcome!=="completed"
+    ||(record.phase!=="settled"&&record.phase!=="archived")||signal?.aborted)return refused();
+ const {Vault,Policy,Project,Selection}=source;
+ const id=record.archive||record.native;
+ const dispatch=async()=>{
+  const base={Version:1,Operation:"task-review",Vault,Policy,Project,Selection,ID:id};
+  const paths=await sendReview(program,{...base,Action:"paths"},id,signal);
+  if(paths.status!=="paths"||paths.completed.length)return refused();
+  const Access=reviewAccess(Vault,Project,id,paths.changes);
+  const packet={...base,Action:op.action,Access,...(op.action==="review"?{}:{Revision:op.revision,Files:op.files,Confirm:op.confirm})};
+  const report=await sendReview(program,packet,id,signal);
+  if(op.action==="review"){
+   if(report.status!=="review"||report.completed.length)return refused();
+  }else if(report.revision!==op.revision||!["complete","partial"].includes(String(report.status))
+    ||!same(report.completed,op.files.slice(0,report.completed.length))
+    ||report.status==="complete"&&report.completed.length!==op.files.length)return refused();
+  return {...report,project:Project};
+ };
+ return op.action==="review"?dispatch():store.withReview(record,dispatch);
+}
+async function sendReview(program:string,packet:object,id:string,signal?:AbortSignal) {
+ if(signal?.aborted)return refused();
+ const child=spawnNativeSession(program,Buffer.from(JSON.stringify(packet)));
+ const stop=()=>{child.kill("SIGTERM");};
+ const timer=setTimeout(stop,120_000);
+ signal?.addEventListener("abort",stop,{once:true});
+ try {
+  child.stdin.end();child.stderr.resume();
+  const chunks:Buffer[]=[];let size=0;
+  child.stdout.on("data",(b:Buffer)=>{size+=b.length;if(size>2<<20)stop();else chunks.push(b);});
+  const [code]=await once(child,"close");
+  if(code!==0)throw nativeFailure(child,code);
+  if(size>2<<20)return refused();
+  const report:unknown=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
+  if(!object(report)||report.version!==1||report.task!==id||typeof report.revision!=="string"
+   ||!/^[a-f0-9]{64}$/.test(report.revision)||!Array.isArray(report.changes)||report.changes.length>128||!Array.isArray(report.completed))return refused();
+  return {...report,status:report.status,revision:report.revision,completed:report.completed,changes:report.changes};
+ }finally{clearTimeout(timer);signal?.removeEventListener("abort",stop);}
+}
+
 export interface TaskOperator {
  readonly order:string;
  request(value:unknown):Promise<unknown>;
@@ -177,6 +238,12 @@ export class TaskService {
   if(outcome==="deleted")return this.#store.deleted(record,()=>!this.#closed);
   return record;
  }
+ async review(op:TaskReviewAction) {
+  if(this.#closed||this.#busy||this.#operator||this.#attempt)return refused();
+  this.#busy=true;
+  try{return await reviewTaskFiles(this.#program,this.#request,this.#store,this.#owner,op);}
+  finally{this.#busy=false;}
+ }
  /** Explicit host actions use a durable binding, never an arbitrary path. */
  async manage(binding:TaskBinding,action:"inspect"|"stop"|"release"|"delete-archive",revision?:string):Promise<unknown>{
   if(this.#closed||this.#busy)return refused();let record=this.#store.get(this.#owner,binding);if(!record)return refused();
@@ -200,12 +267,15 @@ export class TaskService {
    if(action==="release"){
     const expected=record,seen=await this.#manageNative(record,"inspect");
     const item=Array.isArray(seen.reservations)&&seen.reservations.length===1?seen.reservations[0]:undefined;
-    if(!item||item.id!==record.native||item.revision!==revision)return refused();
+    if(!item||item.state==="recovery"&&record.outcome==="completed"||item.id!==record.native||item.revision!==revision)return refused();
     record=await this.#store.beginRelease(record,revision??"",()=>!this.#closed,item.entries===1&&item.bytes===0);
     const result=await this.#manageNative(expected,"release",revision);
     record=await this.#store.released(record,typeof result.archive==="string"?result.archive:"",()=>!this.#closed);
    }else{
-    const expected=record;record=await this.#store.beginDelete(record,revision??"",()=>!this.#closed);
+    const expected=record,seen=await this.#manageNative(record,"inspect");
+    const item=Array.isArray(seen.reservations)&&seen.reservations.length===1?seen.reservations[0]:undefined;
+    if(!item||item.state!=="archive"||item.id!==record.archive||item.revision!==revision)return refused();
+    record=await this.#store.beginDelete(record,revision??"",()=>!this.#closed);
     await this.#manageNative(expected,"delete-archive",revision);record=await this.#store.deleted(record,()=>!this.#closed);
    }
    if(this.#attempt?.record.native===record.native)this.#attempt.record=record;

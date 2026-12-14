@@ -3,7 +3,8 @@
 GIT2-A is the native foundation qualified locally on 2026-12-13, with Sol source
 and evidence review. The [GIT2-B qualification](git2b-qualification.md) covers
 the strict CLI/GUI integration on the feature branch. It is not installed yet.
-R1, automatic replay, Git merges and host copy-back remain disabled.
+GIT2-C adds operator-confirmed, selective file application and undo on this branch.
+R1, automatic replay, Git merges and automatic copy-back remain disabled.
 
 `product.NewTaskOwner` holds a shared session vault, a held project descriptor,
 a finite selection of regular files, an admission capacity (1–16 attempts) and a
@@ -176,8 +177,74 @@ newest first by a persistent creation sequence, without pagination. Use
 CLI `list` and `inspect` for older attempts. Publication verification reads at most the last 8 MiB / 10,000 transcript
 entries. A missing ancestor prevents confirmation.
 
-Files remain in the task’s private projection or archive. No result is copied back
-to the host or lead workspace. GIT2-C integration/review, concurrent task dispatch,
-nested isolated delegates and task-to-task messaging remain separate work. The
+Files remain in the task’s private projection or archive until explicit cleanup.
+Concurrent dispatch, nested isolated delegates and task-to-task messaging remain separate work. The
 existing Ultracode tools count team work. The task pool’s OS quota still excludes
 the lead. No R1 or automatic replay is enabled.
+
+## GIT2-C · Review, apply and undo
+
+A task starts with a private copy of the configured selection. At the final
+checkpoint the task keeps **both** its seed and its result in the two generations
+already reserved. A task created before this change cannot reconstruct its seed.
+It remains inspectable and can be archived, but has no file review.
+
+In **Session → Task workspaces**, choose a completed attempt and **Review changes**.
+Read the diff, check files, choose Apply or Undo, then verify the displayed
+original project and file names on the separate confirmation screen. The CLI
+offers the same operations from the configured project directory.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl review <task-slot>
+sepia-strict self tasks --session <session>.jsonl apply <task-slot> <review-revision> --confirm=<file-id>[,<file-id>...]
+sepia-strict self tasks --session <session>.jsonl undo <task-slot> <new-review-revision> --confirm=<file-id>[,<file-id>...]
+```
+
+Use the original task slot even after archiving. Read the JSON `changes` and use
+the exact `id` of each file (comma-separated, without spaces) and the top-level `revision` of that review. The
+storage revision from `inspect` cannot authorize a file change. Get a fresh
+review after each operation. Only a completed attempt with confirmed session
+publication is eligible. The CLI resolves the stored session without starting a
+model. No worker tool, agent RPC or prompt can confirm these actions.
+
+- **Destination.** Only the trusted host controller changes original files.
+  The lead's private generation stays as it was. Git's index, history, hooks and
+  merge tools are outside this operation. Shell effects, ordinary agents and
+  unrelated files have no undo coverage. There is no automatic replay.
+- **Scope.** The controller derives file IDs from the task paths, modes and
+  content hashes. The preview shows the forward change even for an applied
+  file. Undo restores its seed or removes a task addition. A deletion requires
+  a selected original. Additions need an existing parent and an absent target.
+  New files are private (0600). There is no directory creation or rename action.
+- **Restrictions.** Before requesting contents, the host applies the immutable
+  rules and the current user, original project, published lead, task seed and
+  task result permission files. Read prompts, file denials and a user default
+  plan mode block review. Writing always requires file-specific confirmation.
+  Both host and `/project` spellings count. The native operation binds and
+  rechecks the rule file digests. Session-only tool approvals never grant host
+  access. Private in-memory worker state is outside the operator's authority.
+- **Conflicts.** A changed base, occupied destination, missing parent or
+  unverifiable location blocks the file. Undo also checks the exact installed
+  version. The host checks the entire selection first, takes Linux read leases
+  on existing targets and refuses open writers or unsupported leases. Close
+  writers and keep the directory tree stationary until the action returns.
+  Only the owner can write the target directory or private staging area.
+  Directory locks serialize cooperating operators. Sepia trusts programs running
+  as the same host user to leave its private staging directory alone. Descriptor and path checks
+  cannot prevent a non-cooperating host process from moving an entire directory
+  between system calls. A detected race stops the operation.
+- **Limits.** Up to 128 changes, 64 KiB of UTF-8 text per side, 256 KiB of
+  rendered diffs in total (8,192 rendered lines per file) and 24 distinct file receipts per task, including
+  undone files. Controls and backslashes are escaped. Hidden, sensitive,
+  binary, linked and metadata-changing files, unsupported ownership, extended
+  attributes and mount crossings are refused. No truncated diff is actionable.
+- **Recovery.** Each file commits separately. A durable per-file intent precedes
+  staging. Moves never replace an occupied destination. A partial response
+  (CLI status 3) lists only confirmed file IDs in `completed`. After a lost
+  response, review again and check `lastAction`, state and the original files.
+  A pending outcome shows a private recovery directory beside the target. Preserve its
+  `old` and `new` files if present. An interrupted journal replacement
+  can itself block review. Keep the reservation and compare the files manually.
+  No automatic cleanup or retry is safe for those cases. Unresolved journal
+  entries block archive deletion. Confirmed archive deletion removes the
+  remaining history for undo and leaves the original project unchanged.

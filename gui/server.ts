@@ -1,4 +1,5 @@
 import { GRANTS_STATUS, GrantError } from "../extensions/shared/agent-grants.ts";
+import { reviewAction } from "../supervisor/task-service.ts";
 import { sessionDiagnostic } from "../supervisor/native-session.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
@@ -1049,6 +1050,14 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
     if(forking.has(thread)||fileOf(thread)!==thread.file)throw new GuiError(409,"task.reopen");
     const tasks=options.controller.tasks(thread.folder.path,thread.file);
     if(route === "/api/tasks"){exactly(data,"thread");json(response,200,{version:1,attempts:tasks.list()});return;}
+    if(data.action==="review"||data.action==="apply"||data.action==="undo"){
+     const {thread:ignored,...request}=data;
+     let action;
+     try{action=reviewAction(request);}catch{throw new GuiError(400,"task.unavailable");}
+     try{json(response,200,await tasks.review(action));}
+     catch{throw new GuiError(409,"task.unavailable");}
+     return;
+    }
     if(data.action==="launch"){
      exactly(data,"thread","action","task");if(typeof data.task!=="string"||!/^t[1-9][0-9]{0,2}$/.test(data.task))throw new GuiError(400,"task.unavailable");
      if(forking.has(thread))throw new GuiError(409,"task.unavailable");

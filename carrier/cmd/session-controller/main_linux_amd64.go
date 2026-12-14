@@ -61,6 +61,23 @@ func run() error {
 		return product.TaskControl(ctx, request, commands, events)
 	}
 
+	if request.Operation == "task-review" {
+		vault, err := sessiond.OpenVault(request.Vault, request.Policy)
+		if err != nil {
+			return err
+		}
+		defer vault.Close()
+		deadline, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		report, err := vault.ReviewTask(deadline, sessiond.TaskReviewRequest{
+			ID: request.ID, Action: request.Action, Project: request.Project, Selection: request.Selection,
+			Access: request.Access, Files: request.Files, Revision: request.Revision, Confirm: request.Confirm,
+		})
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
 	if request.Operation == "manage" {
 		vault, err := sessiond.OpenVault(request.Vault, request.Policy)
 		if err != nil {

@@ -265,8 +265,13 @@ func (w *WorkspaceRun) checkpoint(started bool) error {
 	if err = syncDirectory(w.root); err != nil {
 		return err
 	}
-	// Only the old, private, bounded snapshot is removed. Never the original project.
-	if err = w.root.RemoveAll("pending"); err != nil {
+	// A fresh-only task keeps its exact seed in the second reserved generation.
+	// Ordinary sessions need that generation free for the next checkpoint.
+	if w.lease.task != "" {
+		if err = moveExclusive(parent, "pending", "baseline"); err != nil {
+			return err
+		}
+	} else if err = w.root.RemoveAll("pending"); err != nil {
 		return err
 	}
 	if err = syncDirectory(w.root); err != nil {
