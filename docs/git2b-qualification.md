@@ -124,4 +124,23 @@ Sol's source review led to changes in session and fork binding, maintenance
 through the registry, durable attempt ordering, retained publication confirmation,
 GUI transcript names in the task CLI and broker identity lifetime. Separate
 reviews covered the recovery commands, proof collection and final evidence.
-Signing and the final cleanup of the qualification copy follow this report.
+
+## Signed delivery and cleanup
+
+The signed product commit `2af24ca` on `codex/git2b` contains 86 changed paths.
+The 877 tested inputs were checked before the final documentation changes.
+Only four existing Markdown files changed after qualification, and this report
+was added. The commit signature and exact staged contents were verified.
+
+The qualification owner then received an explicit finish bound to the signed
+commit, the composite proof, the system boot and the original directory identity.
+On 14 December at 21:11 Paris time, the owner and both final test units were
+inactive. Their cgroups were absent. Descriptor-based cleanup removed the sole
+temporary copy, its cleanup directory and the admission lock. The shared lock
+was observed available before Claude was notified at 21:11:32. The compact
+receipt `git2b3-evidence/settled-finish.json` has SHA-256
+`97a968efa804ab5e6aa5df27885c46a2150e911baf15e73b7d13393dfdf9128b`.
+
+The feature worktree and compact evidence remain available for integration.
+Main and the installed build stayed at `23646de`. No push, automatic replay,
+R1 activation or copying of task output to the host took place.
