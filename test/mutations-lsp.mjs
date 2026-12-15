@@ -570,5 +570,15 @@ export const mutations = [
   "tests": [
     "test/lsp-service.test.ts"
   ]
+},
+{
+  "name": "BOUND6B the host bounds a source path in bytes, as the owner does",
+  "file": "supervisor/language-service.ts",
+  "find": "Buffer.byteLength(source.path)>PATH_BYTES||",
+  "replace": "source.path.length>PATH_BYTES||",
+  "expect": "LSP bounds a source path in bytes, as the owner and the index do",
+  "tests": [
+    "test/lsp.test.ts"
+  ]
 }
 ];

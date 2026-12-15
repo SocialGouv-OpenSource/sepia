@@ -553,13 +553,14 @@ The roots of one native symbol batch share one native language session: the cata
 groups up to 256 sources of one language, base and module into a batch, and at most two
 batches per step. When that session fails by itself, every root of the batch is left
 out as `native-failure`, with what its projection observed, and the rest of the
-catalogue is published. A session fails by itself when, before any answer, the host's own
-time limit for it (30 s) passes, or the native controller ends its output and exits
-either cleanly (status 0: the owner reports a language server that died, was killed
-or ran to the sandbox's deadline that way, the server's own status being no error of
-the owner's) or with its plain refusal (status 78, no admission or state code, which
-is how the owner reports a failure of its own). Nothing in the files
-explains such a failure, so it is transient, as a lease omission is: it is never
+catalogue is published. A session fails by itself when, before it completes (its answer
+validated, `shutdown` acknowledged and `exit` sent), the host's own time limit for it
+(30 s) passes, or the native controller ends or breaks its pipes and exits either
+cleanly (status 0: the owner exits so whenever its worker was reaped and cleaned, a
+language server that died, was killed, ran to the sandbox's deadline or never started,
+the server's own status being no error of the owner's) or with its plain refusal
+(status 78, no admission or state code, which is how the owner reports a failure of its
+own). Nothing in the files explains such a failure, so it is transient, as a lease omission is: it is never
 reused, never stored, and never handed by the host to a worker (the host steps aside
 and the worker builds its own catalogue, which asks the same host service and may meet
 the same failure); every refresh asks again, and the first one whose session answers
@@ -570,8 +571,8 @@ batch, never a reason of the server.
 These native failures stay fatal, and refuse the whole refresh: a refusal of admission
 or of state by the controller (capacity, busy, recovery, changed); an answer, a frame
 or a size the host's own validators refuse; an LSP error response; a session that
-answered and then failed, its controller's exit or the host's limit coming after its
-answer; a native cleanup that did not settle within its 3 s (the
+completed and then failed, its controller's exit or the host's limit coming after
+`exit` was sent; a native cleanup that did not settle within its 3 s (the
 service then refuses every later request); and a caller's cancellation, at any point.
 A native failure of any other request than a catalogue's symbol batch (definition,
 references, rename and the others) is a refusal of that request, as before. A catalogue in which no root is indexed and a symbol batch failed so is

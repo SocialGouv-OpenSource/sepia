@@ -27,6 +27,12 @@ it('LSP closes pending requests on pipe end, cancellation and output budgets',{t
  for(const event of ['end','close','bytes','frames']){const {client,output}=pair();const request=client.request('wait');const rejected=refusedWithin(request,client);
   if(event==='end')output.end();else if(event==='close')client.close();else if(event==='bytes')for(let i=0;i<18;i++)output.write(frame({jsonrpc:'2.0',method:'window/logMessage',params:{message:'x'.repeat(500000)}}));else for(let i=0;i<4097;i++)output.write(frame({jsonrpc:'2.0',method:'window/logMessage'}));await rejected;client.close();}
 });
+it('LSP bounds a source path in bytes, as the owner and the index do',()=>{
+ // A path of two-byte letters fits 512 UTF-16 units long before 512 bytes; the owner counts bytes.
+ const input=(path:string)=>({query:{action:'symbols' as const,path},sources:[{path,text:''}]});
+ for(const path of ['é'.repeat(254)+'.ts','é'.repeat(254)+'a.ts'])assert.equal(languageInput(input(path)).query.path,path);
+ for(const path of ['é'.repeat(254)+'ab.ts','é'.repeat(300)+'.ts'])assert.throws(()=>languageInput(input(path)),/^Error: SEPIA_LSP_REFUSED$/);
+});
 it('LSP validates source closure, positions and result locations',()=>{
  const good={query:{action:'definition',path:'a.ts',line:0,character:2},sources:[{path:'a.ts',text:'😀x'}]};assert.deepEqual(languageInput(good),good);
  for(const bad of [{...good,command:'evil'},{...good,query:{...good.query,action:'__proto__'}},{...good,query:{...good.query,line:1}},{...good,query:{...good.query,character:4}},{...good,sources:[...good.sources,...good.sources]},{...good,sources:Array.from({length:257},(_,i)=>({path:i===0?'a.ts':i+'.ts',text:'😀x'}))},{...good,sources:[{path:'a.ts',text:'x'.repeat((256<<10)+1)}]}])assert.throws(()=>languageInput(bad),/SEPIA_LSP_REFUSED/);

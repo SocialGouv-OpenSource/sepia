@@ -3,7 +3,7 @@ import {queryWithCache,type SemanticCache,type CacheAuthority} from '../extensio
 import {editResult} from '../extensions/lsp/edit-data.ts';
 import { spawnNativeSession, nativeFailure } from './native-session.ts';
 import { actions, LspClient, queryLsp, lspFailure, type LspQuery } from './lsp-client.ts';
-import {languageOf,validModule} from '../extensions/lsp/languages.ts';
+import {languageOf,validModule,PATH_BYTES} from '../extensions/lsp/languages.ts';
 import {validTypescriptPaths,type TypescriptPaths} from '../extensions/lsp/ts-config.ts';
 type Source={path:string;text:string};
 export type LanguageInput={query:LspQuery;sources:Source[];module?:string;typescriptPaths?:TypescriptPaths};
@@ -18,7 +18,7 @@ export function languageInput(value:unknown):LanguageInput {
  if(v.query.action==='rename'){if(typeof v.query.newName!=='string'||v.query.newName.length>128||!/^[$_\p{ID_Start}][$_\u200c\u200d\p{ID_Continue}]*$/u.test(v.query.newName))throw lspFailure();}else if(v.query.newName!==undefined)throw lspFailure();
  const paths=new Set<string>();let bytes=0;
  for(const source of v.sources){
-  if(!object(source)||Object.keys(source).sort().join(',')!=='path,text'||typeof source.path!=='string'||source.path.length>512||!source.path||/[\\\x00-\x1f\x7f]/.test(source.path)||source.path.split('/').length>24||source.path.split('/').some((p:string)=>!p||p.startsWith('.')||p==='node_modules')||languageOf(source.path)!==language||paths.has(source.path)||typeof source.text!=='string'||Buffer.byteLength(source.text)>256<<10)throw lspFailure();
+  if(!object(source)||Object.keys(source).sort().join(',')!=='path,text'||typeof source.path!=='string'||Buffer.byteLength(source.path)>PATH_BYTES||!source.path||/[\\\x00-\x1f\x7f]/.test(source.path)||source.path.split('/').length>24||source.path.split('/').some((p:string)=>!p||p.startsWith('.')||p==='node_modules')||languageOf(source.path)!==language||paths.has(source.path)||typeof source.text!=='string'||Buffer.byteLength(source.text)>256<<10)throw lspFailure();
   paths.add(source.path);bytes+=Buffer.byteLength(source.text)+Buffer.byteLength(source.path);if(bytes>1<<20)throw lspFailure();
  }
  if(v.query.action==='symbols_batch'){if(!Array.isArray(v.query.targets)||v.query.targets.length<1||v.query.targets.length>32||new Set(v.query.targets).size!==v.query.targets.length||v.query.targets.some((p:unknown)=>typeof p!=='string'||!paths.has(p)))throw lspFailure();}else if(v.query.targets!==undefined)throw lspFailure();
@@ -45,9 +45,9 @@ export function languageResult(value:unknown,paths:ReadonlySet<string>,depth=0):
  }));
  return value;
 }
-/** A native language session that failed by itself before any answer and settled:
- * the host's own time limit fired, or the controller ended its output, then exited
- * cleanly or with a plain refusal.
+/** A native language session that failed by itself before it completed and settled:
+ * the host's own time limit fired, or the controller ended or broke its pipes, then
+ * exited cleanly or with a plain refusal.
  * Distinct from a refusal of admission, of input or of a malformed answer, which stay
  * `lspFailure`; a caller may treat this one as a property of the request's sources. */
 class LanguageFailure extends Error {constructor(){super('SEPIA_LSP_NATIVE_FAILED');}}
@@ -88,12 +88,14 @@ export function languageService(owner:{program:string;cgroup:string;limitMs?:num
     cleaned=true;
    }
    }catch(error){
-    // Only a settled native session that failed on its own before any answer is a
-    // language failure: the host's limit, or output the controller ended. The owner
-    // exits 0 when the language server died or ran to the sandbox's deadline (the
-    // server's status is no error of its), and 78 with no admission or state code
-    // when it failed itself. A session that answered, an abort, an uncertain cleanup
-    // and anything the host's validators refused stay refusals.
+    // Only a settled native session that failed on its own before it completed (its
+    // answer validated, `shutdown` acknowledged and `exit` sent) is a language failure:
+    // the host's limit, or the controller ending or breaking its pipes. The owner exits
+    // 0 whenever its worker was reaped and cleaned (the language server died, was
+    // killed, ran to the sandbox's deadline or never started; the server's status is
+    // no error of its), and 78 with no admission or state code when it failed itself.
+    // A completed session, an abort, an uncertain cleanup and anything the host's
+    // validators refused stay refusals.
     if(cleaned&&!signal.aborted&&!answered&&(seen.timedOut||channel.endedRemotely&&(seen.exit===0||seen.exit===78&&nativeFailure(child,78).kind==='REFUSED')))throw languageFailure();
     throw error;
    }
