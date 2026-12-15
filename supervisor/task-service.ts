@@ -191,6 +191,7 @@ export class TaskService {
  readonly #orders=new TaskOrders();readonly #store:TaskWorkspaceStore;readonly #owner:string;readonly #models:LiveModels;
  readonly #program:string;readonly #request:NativeRequest;readonly #language:"en"|"fr";readonly #file:string;
  readonly #known=new Set<string>();
+ #wakePreview?:()=>void;
  #native?:NativeTasks;#closed=false;#busy=false;#operator=false;readonly #attempts=new Map<string,Attempt>();
  constructor(agent:string,owner:string,models:LiveModels,program:string,request:NativeRequest,language:"en"|"fr",file:string){
   this.#store=new TaskWorkspaceStore(agent);this.#owner=owner;this.#models=models;this.#program=program;this.#request=structuredClone(request);this.#language=language;this.#file=file;
@@ -312,14 +313,18 @@ export class TaskService {
    close:()=>{if(closed)return;closed=true;signal.abort();this.#operator=false;
     for(const attempt of attempts){
      attempt.port.close();
-     void attempt.done.finally(()=>this.#attempts.delete(attempt.record.native)).catch(()=>{});
+     void attempt.done.finally(()=>{
+      this.#attempts.delete(attempt.record.native);
+      if(!this.#attempts.size)this.#wakePreview?.();
+     }).catch(()=>{});
     }
    },
   });
  }
+ #retireAuthority(){this.#closed=true;this.#wakePreview?.();this.#orders.close();}
  async #nativeOwner():Promise<NativeTasks>{
   if(this.#closed)return refused();
-  if(!this.#native)this.#native=new NativeTasks(this.#program,this.#request,()=>{this.#closed=true;this.#orders.close();for(const a of this.#attempts.values())a.worker.lost();});
+  if(!this.#native)this.#native=new NativeTasks(this.#program,this.#request,()=>{this.#retireAuthority();for(const a of this.#attempts.values())a.worker.lost();});
   await this.#native.ready;if(this.#closed)return refused();return this.#native;
  }
  async #start(order:string,plan:TaskLaunchPlan,definition:TaskDefinition,current:()=>boolean,signal:AbortSignal,ended:()=>void,observe:(attempt:Attempt)=>void,dispatch:()=>void,prompts:Array<(gate?:ReturnType<typeof pairedReadiness>)=>void>):Promise<Attempt>{
@@ -426,10 +431,24 @@ export class TaskService {
   return record;
  }
  async review(op:TaskReviewAction) {
-  if(this.#closed||this.#busy||this.#operator||this.#attempts.size)return refused();
+  if(this.#closed||this.#busy)return refused();
+  op=reviewAction(op);
   this.#busy=true;
-  try{return await reviewTaskFiles(this.#program,this.#request,this.#store,this.#owner,op);}
-  finally{this.#busy=false;}
+  try{
+   // Publication is durable before the lead returns its final acknowledgement.
+   // Hold at most one read-only preview across that gap. Never queue a write,
+   // wait for a running sibling or dispatch before the operator actually drains.
+   if(this.#operator||this.#attempts.size){
+    if(op.action!=="review"||!this.#attempts.has(op.id)
+     ||[...this.#attempts.values()].some(a=>a.record.phase!=="settled"||a.record.publication!=="confirmed"))return refused();
+    await new Promise<void>(resolve=>{
+     const timer=setTimeout(resolve,5_000);
+     this.#wakePreview=()=>{clearTimeout(timer);resolve();};
+    });
+    if(this.#closed||this.#operator||this.#attempts.size)return refused();
+   }
+   return await reviewTaskFiles(this.#program,this.#request,this.#store,this.#owner,op);
+  }finally{this.#wakePreview=undefined;this.#busy=false;}
  }
  /** Explicit host actions use a durable binding, never an arbitrary path. */
  async manage(binding:TaskBinding,action:"inspect"|"stop"|"release"|"delete-archive",revision?:string):Promise<unknown>{
@@ -438,7 +457,7 @@ export class TaskService {
   const attempt=this.#attempts.get(record.native);
   // A sibling may still be preparing. The admitted worker already belongs
   // to this operator and can be inspected or stopped independently.
-  if(this.#busy&&(!this.#operator||!attempt||action!=="inspect"&&action!=="stop"))return refused();
+  if(this.#wakePreview||this.#busy&&(!this.#operator||!attempt||action!=="inspect"&&action!=="stop"))return refused();
   if(action==="stop"){
    if(!this.#native||!attempt)return refused();
    await this.#stopAttempt(attempt);return {record:structuredClone(attempt.record),stopped:true};
@@ -474,7 +493,7 @@ export class TaskService {
    return {record};
   }finally{this.#busy=false;}
  }
- async close(){this.#closed=true;this.#orders.close();const attempts=[...this.#attempts.values()];
+ async close(){this.#retireAuthority();const attempts=[...this.#attempts.values()];
   for(const a of attempts)a.port.close();
   try{await this.#native?.close();}finally{
    const drained=await Promise.allSettled(attempts.map(async a=>{try{await a.done;}finally{await a.close();}}));

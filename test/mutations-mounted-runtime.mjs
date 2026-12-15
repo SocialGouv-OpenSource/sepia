@@ -1,5 +1,45 @@
 export const mutations = [
   {
+    "name": "GIT2-D private mount marker missing",
+    "file": "carrier/sessiond/runtime_linux_amd64.go",
+    "find": "args = append(args, taskRuntimeWord)",
+    "replace": "// marker removed",
+    "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D ordinary workspace gets task mount",
+    "file": "carrier/sessiond/runtime_linux_amd64.go",
+    "find": "w.lease.task != \"\"",
+    "replace": "true",
+    "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private runtime without workspace accepted",
+    "file": "carrier/sessiond/runtime_linux_amd64.go",
+    "find": "len(tail) < 2 || tail[1] != workspaceWord",
+    "replace": "false",
+    "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private runtime projects full image",
+    "file": "carrier/sessiond/runtime_linux_amd64.go",
+    "find": "expand = archive.ExpandTask",
+    "replace": "expand = archive.Expand",
+    "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private runtime consumes workspace marker",
+    "file": "carrier/sessiond/runtime_linux_amd64.go",
+    "find": "tail = tail[1:]",
+    "replace": "tail = tail[2:]",
+    "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
+    "runner": "go"
+  },
+  {
     "name": "S1 mounted omits tmpfs mount",
     "file": "carrier/sessiond/runtime_linux_amd64.go",
     "find": "syscall.Mount(\"sepia-runtime\", runtimeMount, \"tmpfs\", syscall.MS_NOSUID|syscall.MS_NODEV, options)",
@@ -26,8 +66,8 @@ export const mutations = [
   {
     "name": "S1 mounted selects wrong launcher",
     "file": "carrier/sessiond/runtime_linux_amd64.go",
-    "find": "return runtimeMount + \"/libexec/bwrap\", words[6:], nil",
-    "replace": "return runtimeMount + \"/other\", words[6:], nil",
+    "find": "return runtimeMount + \"/libexec/bwrap\", tail, nil",
+    "replace": "return runtimeMount + \"/other\", tail, nil",
     "expect": "TestRuntimeMountIsReadOnlyBeforeLauncher",
     "runner": "go"
   },

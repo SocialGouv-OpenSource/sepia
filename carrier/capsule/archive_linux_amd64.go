@@ -169,11 +169,12 @@ func inspect(file *os.File, size int64, limits Limits) ([]entry, int64, error) {
 	var bytes int64
 	bootstrap := false
 	var nextHeader int64
+	block := make([]byte, 512)
+	padding := make([]byte, 32<<10)
 	for {
 		// Inspect every physical header before tar.Reader can consume extensions.
 		// This format accepts only USTAR regular files and directories; no PAX,
 		// GNU long names, sparse records, or hidden metadata members.
-		block := make([]byte, 512)
 		if _, err := file.ReadAt(block, nextHeader); err != nil {
 			return nil, 0, ErrArchive
 		}
@@ -188,7 +189,7 @@ func inspect(file *os.File, size int64, limits Limits) ([]entry, int64, error) {
 			if size-nextHeader < 1024 {
 				return nil, 0, ErrArchive
 			}
-			if !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader)) {
+			if !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader), padding) {
 				return nil, 0, ErrArchive
 			}
 			break
@@ -241,7 +242,7 @@ func inspect(file *os.File, size int64, limits Limits) ([]entry, int64, error) {
 		if nextHeader > size-1024 {
 			return nil, 0, ErrArchive
 		}
-		if !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size)) {
+		if !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size), padding) {
 			return nil, 0, ErrArchive
 		}
 		if name == "libexec/bwrap" {
@@ -259,8 +260,7 @@ func inspect(file *os.File, size int64, limits Limits) ([]entry, int64, error) {
 	return entries, bytes, nil
 }
 
-func zeroTail(reader io.Reader) bool {
-	buffer := make([]byte, 32<<10)
+func zeroTail(reader io.Reader, buffer []byte) bool {
 	for {
 		n, err := reader.Read(buffer)
 		for _, b := range buffer[:n] {
@@ -358,6 +358,25 @@ func (a *Archive) Descriptor() (*os.File, error) {
 // stays private on error. No source path, symlink or special object is recreated.
 // The caller must mount the completed filesystem read-only before execution.
 func (a *Archive) Expand(output *os.Root) error {
+	return a.expand(output, false)
+}
+
+// ExpandTask applies the same checks to the same fully validated archive. Only
+// private file-editing tasks omit the language servers from their own tmpfs.
+func (a *Archive) ExpandTask(output *os.Root) error {
+	return a.expand(output, true)
+}
+
+func languageAsset(name string) bool {
+	relative, ok := strings.CutPrefix(name, "opt/sepia/libexec/")
+	if !ok {
+		return false
+	}
+	component, _, _ := strings.Cut(relative, "/")
+	return component == "typescript" || component == "pyright" || component == "gopls"
+}
+
+func (a *Archive) expand(output *os.Root, task bool) error {
 	if a == nil || output == nil {
 		return ErrArchive
 	}
@@ -379,7 +398,11 @@ func (a *Archive) Expand(output *os.Root) error {
 	if len(names) != 0 || (readErr != nil && readErr != io.EOF) {
 		return ErrArchive
 	}
+	buffer := make([]byte, 32<<10)
 	for _, e := range a.entries {
+		if task && languageAsset(e.name) {
+			continue
+		}
 		if e.directory {
 			if err := output.Mkdir(e.name, 0700); err != nil {
 				return err
@@ -393,7 +416,8 @@ func (a *Archive) Expand(output *os.Root) error {
 		if err != nil {
 			return err
 		}
-		n, err := io.Copy(f, io.NewSectionReader(a.file, e.offset, e.size))
+		// Hide File.ReadFrom so CopyBuffer reuses one buffer for the whole archive.
+		n, err := io.CopyBuffer(struct{ io.Writer }{f}, io.NewSectionReader(a.file, e.offset, e.size), buffer)
 		if err == nil && n != e.size {
 			err = ErrArchive
 		}
@@ -413,7 +437,7 @@ func (a *Archive) Expand(output *os.Root) error {
 	}
 	for i := len(a.entries) - 1; i >= 0; i-- {
 		e := a.entries[i]
-		if e.directory {
+		if e.directory && !(task && languageAsset(e.name)) {
 			if err := output.Chmod(e.name, e.mode); err != nil {
 				return err
 			}

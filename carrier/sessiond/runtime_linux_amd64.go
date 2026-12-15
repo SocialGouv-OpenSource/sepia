@@ -15,6 +15,7 @@ import (
 
 const capsuleEntry = "/.sepia-internal-capsule-v1"
 const runtimeMount = "/mnt"
+const taskRuntimeWord = "/.sepia-task-runtime-v1"
 
 func runtimeArguments(spec WorkerSpec) ([]string, *os.File, error) {
 	if spec.Runtime == nil {
@@ -29,6 +30,11 @@ func runtimeArguments(spec WorkerSpec) ([]string, *os.File, error) {
 		return nil, nil, err
 	}
 	args := []string{hex.EncodeToString(identity.Digest[:]), strconv.FormatInt(identity.Size, 10), strconv.Itoa(identity.Limits.Entries), strconv.FormatInt(identity.Limits.Bytes, 10), strconv.Itoa(identity.Limits.Depth), strconv.FormatInt(spec.RuntimeBytes, 10)}
+	// Only the supervisor can supply a private task lease. Its ownership is
+	// checked by WorkspaceRun.transfer before init receives these arguments.
+	if w := spec.Workspace; w != nil && w.lease != nil && w.lease.task != "" {
+		args = append(args, taskRuntimeWord)
+	}
 	return args, fd, nil
 }
 
@@ -83,7 +89,16 @@ func prepareRuntime(words []string) (string, []string, error) {
 		return "", nil, err
 	}
 	defer root.Close()
-	if err := archive.Expand(root); err != nil {
+	tail := words[6:]
+	expand := archive.Expand
+	if len(tail) > 0 && tail[0] == taskRuntimeWord {
+		if len(tail) < 2 || tail[1] != workspaceWord {
+			return "", nil, ErrUnsafe
+		}
+		tail = tail[1:]
+		expand = archive.ExpandTask
+	}
+	if err := expand(root); err != nil {
 		return "", nil, err
 	}
 	if err := root.Chmod(".", 0555); err != nil {
@@ -102,5 +117,5 @@ func prepareRuntime(words []string) (string, []string, error) {
 	if err := syscall.Fstatfs(int(directory.Fd()), &state); err != nil || state.Flags&1 == 0 {
 		return "", nil, errors.Join(ErrUnsafe, err)
 	}
-	return runtimeMount + "/libexec/bwrap", words[6:], nil
+	return runtimeMount + "/libexec/bwrap", tail, nil
 }

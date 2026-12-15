@@ -1,6 +1,96 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "name": "GIT2-D isolate the pending preview",
+    "file": "supervisor/task-service.ts",
+    "find": "if(this.#wakePreview||this.#busy&&",
+    "replace": "if(this.#busy&&",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D wait only for preview",
+    "file": "supervisor/task-service.ts",
+    "find": "op.action!==\"review\"||!this.#attempts.has(op.id)",
+    "replace": "!this.#attempts.has(op.id)",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D wait only for an attached publication",
+    "file": "supervisor/task-service.ts",
+    "find": "!this.#attempts.has(op.id)",
+    "replace": "false",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D require both publications before waiting",
+    "file": "supervisor/task-service.ts",
+    "find": "a.record.phase!==\"settled\"||a.record.publication!==\"confirmed\"",
+    "replace": "false",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D reject concurrent preview",
+    "file": "supervisor/task-service.ts",
+    "find": "if(this.#closed||this.#busy)return refused();\n  op=reviewAction(op);",
+    "replace": "if(this.#closed)return refused();\n  op=reviewAction(op);",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D snapshot the preview request",
+    "file": "supervisor/task-service.ts",
+    "find": "op=reviewAction(op);",
+    "replace": "// preview not copied",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D hand preview to idle service",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!this.#attempts.size)this.#wakePreview?.();",
+    "replace": "// wake omitted",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D retain the preview barrier",
+    "file": "supervisor/task-service.ts",
+    "find": "if(this.#operator||this.#attempts.size){",
+    "replace": "if(false){",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D cancel preview on shutdown",
+    "file": "supervisor/task-service.ts",
+    "find": "if(this.#closed||this.#operator||this.#attempts.size)return refused();",
+    "replace": "if(this.#operator||this.#attempts.size)return refused();",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
     "name": "GIT2-D reconcile unconfirmed terminal",
     "file": "supervisor/task-service.ts",
     "find": "if(same(current,attempt.record))attempt.record=",

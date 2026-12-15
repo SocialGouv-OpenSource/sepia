@@ -144,8 +144,11 @@ fetches the live parent's bounded deny/ask policy through that operator, combine
 it with local restrictions, and caps the mode at `default` or stricter `plan`.
 No inherited allow grant is imported. A missing, locked or oversized policy blocks
 even reads. A changed policy or path after pending approval blocks that call.
-Shell, search, LSP and nested delegation await separate qualification. Ordinary
-agents retain their existing tools. Budget questions and permission dialogs use the active,
+Shell, search, LSP and nested delegation await separate qualification. Each
+private task still verifies the entire sealed archive and enforces the full
+size and entry limits. Its private read-only mount omits the TypeScript,
+Pyright and gopls trees under `/opt/sepia/libexec/` to avoid duplicating
+them for each simultaneous task. Ordinary sessions retain the complete runtime. Budget questions and permission dialogs use the active,
 proven operator command, with correlated request IDs, sequences and question
 handles. Stopping cancels that attempt’s pending dialogs. Headless CLI questions
 are cancelled. Interrupt the foreground CLI `launch` with Ctrl-C. A separate CLI

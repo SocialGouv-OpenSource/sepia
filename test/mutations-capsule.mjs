@@ -1,6 +1,78 @@
 // Sealed runtime capsule admission and private expansion.
 export const mutations = [
   {
+    "name": "GIT2-D ordinary mount drops language assets",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "return a.expand(output, false)",
+    "replace": "return a.expand(output, true)",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount keeps language assets",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "return a.expand(output, true)",
+    "replace": "return a.expand(output, false)",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount omits non-runtime paths",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "if !ok {\n\t\treturn false\n\t}\n\tcomponent",
+    "replace": "if !ok {\n\t\treturn true\n\t}\n\tcomponent",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount drops similarly named programs",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "component == \"gopls\"",
+    "replace": "strings.HasPrefix(component, \"gopls\")",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount includes TypeScript",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "component == \"typescript\"",
+    "replace": "false",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount includes Pyright",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "component == \"pyright\"",
+    "replace": "false",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount includes Go tools",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "component == \"gopls\"",
+    "replace": "false",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount changes missing directory modes",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "if e.directory && !(task && languageAsset(e.name)) {",
+    "replace": "if e.directory {",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-D private mount skips parents only",
+    "file": "carrier/capsule/archive_linux_amd64.go",
+    "find": "if task && languageAsset(e.name) {",
+    "replace": "if task && e.directory && languageAsset(e.name) {",
+    "expect": "TestArchiveTaskProjectionRetainsOrdinaryRuntime",
+    "runner": "go"
+  },
+  {
     "name": "S1 capsule ignores trusted digest",
     "file": "carrier/capsule/archive_linux_amd64.go",
     "find": "if string(hash.Sum(nil)) != string(expected[:]) {",
@@ -35,8 +107,8 @@ export const mutations = [
   {
     "name": "S1 capsule accepts nonzero trailing data",
     "file": "carrier/capsule/archive_linux_amd64.go",
-    "find": "if !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader)) {",
-    "replace": "if false && !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader)) {",
+    "find": "if !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader), padding) {",
+    "replace": "if false && !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader), padding) {",
     "expect": "TestArchiveRefusesNonClosedLayouts",
     "runner": "go"
   },
@@ -203,8 +275,8 @@ export const mutations = [
   {
     "name": "S1 capsule accepts one terminator block",
     "file": "carrier/capsule/archive_linux_amd64.go",
-    "find": "\t\tif zero {\n\t\t\tif size-nextHeader < 1024 {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tif !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader)) {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tbreak\n\t\t}\n\t\tif block[156] != tar.TypeReg && block[156] != tar.TypeDir {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\th, err := reader.Next()\n\t\tif err != nil {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif input.n != nextHeader+512 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tdirectory := h.Typeflag == tar.TypeDir\n\t\tif !directory && h.Typeflag != tar.TypeReg {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tname := h.Name\n\t\tif directory {\n\t\t\tname = strings.TrimSuffix(name, \"/\")\n\t\t}\n\t\tif name == \"\" || name == \".\" || name == \"..\" || len(name) > 4096 || !utf8.ValidString(name) || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, \"../\") || strings.ContainsAny(name, \"\\x00\\\\\") {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif _, exists := seen[name]; exists || !seen[path.Dir(name)] {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif strings.Count(name, \"/\")+1 > limits.Depth || len(entries) >= limits.Entries {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Linkname != \"\" || len(h.Xattrs) != 0 || h.Devmajor != 0 || h.Devminor != 0 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Format != tar.FormatUSTAR {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Mode != 0444 && h.Mode != 0555 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif directory && (h.Mode != 0555 || h.Size != 0) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Size < 0 || h.Size > limits.Bytes-bytes {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tseen[name] = directory\n\t\te := entry{name: name, mode: os.FileMode(h.Mode), size: h.Size, offset: input.n, directory: directory}\n\t\tnextHeader = e.offset + (h.Size+511)/512*512\n\t\tif nextHeader > size-1024 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size)) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}",
-    "replace": "\t\tif zero {\n\t\t\tif false && size-nextHeader < 1024 {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tif !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader)) {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tbreak\n\t\t}\n\t\tif block[156] != tar.TypeReg && block[156] != tar.TypeDir {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\th, err := reader.Next()\n\t\tif err != nil {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif input.n != nextHeader+512 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tdirectory := h.Typeflag == tar.TypeDir\n\t\tif !directory && h.Typeflag != tar.TypeReg {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tname := h.Name\n\t\tif directory {\n\t\t\tname = strings.TrimSuffix(name, \"/\")\n\t\t}\n\t\tif name == \"\" || name == \".\" || name == \"..\" || len(name) > 4096 || !utf8.ValidString(name) || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, \"../\") || strings.ContainsAny(name, \"\\x00\\\\\") {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif _, exists := seen[name]; exists || !seen[path.Dir(name)] {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif strings.Count(name, \"/\")+1 > limits.Depth || len(entries) >= limits.Entries {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Linkname != \"\" || len(h.Xattrs) != 0 || h.Devmajor != 0 || h.Devminor != 0 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Format != tar.FormatUSTAR {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Mode != 0444 && h.Mode != 0555 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif directory && (h.Mode != 0555 || h.Size != 0) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Size < 0 || h.Size > limits.Bytes-bytes {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tseen[name] = directory\n\t\te := entry{name: name, mode: os.FileMode(h.Mode), size: h.Size, offset: input.n, directory: directory}\n\t\tnextHeader = e.offset + (h.Size+511)/512*512\n\t\tif false && nextHeader > size-1024 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size)) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}",
+    "find": "\t\tif zero {\n\t\t\tif size-nextHeader < 1024 {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tif !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader), padding) {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tbreak\n\t\t}\n\t\tif block[156] != tar.TypeReg && block[156] != tar.TypeDir {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\th, err := reader.Next()\n\t\tif err != nil {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif input.n != nextHeader+512 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tdirectory := h.Typeflag == tar.TypeDir\n\t\tif !directory && h.Typeflag != tar.TypeReg {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tname := h.Name\n\t\tif directory {\n\t\t\tname = strings.TrimSuffix(name, \"/\")\n\t\t}\n\t\tif name == \"\" || name == \".\" || name == \"..\" || len(name) > 4096 || !utf8.ValidString(name) || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, \"../\") || strings.ContainsAny(name, \"\\x00\\\\\") {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif _, exists := seen[name]; exists || !seen[path.Dir(name)] {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif strings.Count(name, \"/\")+1 > limits.Depth || len(entries) >= limits.Entries {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Linkname != \"\" || len(h.Xattrs) != 0 || h.Devmajor != 0 || h.Devminor != 0 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Format != tar.FormatUSTAR {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Mode != 0444 && h.Mode != 0555 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif directory && (h.Mode != 0555 || h.Size != 0) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Size < 0 || h.Size > limits.Bytes-bytes {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tseen[name] = directory\n\t\te := entry{name: name, mode: os.FileMode(h.Mode), size: h.Size, offset: input.n, directory: directory}\n\t\tnextHeader = e.offset + (h.Size+511)/512*512\n\t\tif nextHeader > size-1024 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size), padding) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}",
+    "replace": "\t\tif zero {\n\t\t\tif false && size-nextHeader < 1024 {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tif !zeroTail(io.NewSectionReader(file, nextHeader, size-nextHeader), padding) {\n\t\t\t\treturn nil, 0, ErrArchive\n\t\t\t}\n\t\t\tbreak\n\t\t}\n\t\tif block[156] != tar.TypeReg && block[156] != tar.TypeDir {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\th, err := reader.Next()\n\t\tif err != nil {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif input.n != nextHeader+512 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tdirectory := h.Typeflag == tar.TypeDir\n\t\tif !directory && h.Typeflag != tar.TypeReg {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tname := h.Name\n\t\tif directory {\n\t\t\tname = strings.TrimSuffix(name, \"/\")\n\t\t}\n\t\tif name == \"\" || name == \".\" || name == \"..\" || len(name) > 4096 || !utf8.ValidString(name) || path.IsAbs(name) || path.Clean(name) != name || strings.HasPrefix(name, \"../\") || strings.ContainsAny(name, \"\\x00\\\\\") {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif _, exists := seen[name]; exists || !seen[path.Dir(name)] {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif strings.Count(name, \"/\")+1 > limits.Depth || len(entries) >= limits.Entries {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Linkname != \"\" || len(h.Xattrs) != 0 || h.Devmajor != 0 || h.Devminor != 0 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Format != tar.FormatUSTAR {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Mode != 0444 && h.Mode != 0555 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif directory && (h.Mode != 0555 || h.Size != 0) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif h.Size < 0 || h.Size > limits.Bytes-bytes {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tseen[name] = directory\n\t\te := entry{name: name, mode: os.FileMode(h.Mode), size: h.Size, offset: input.n, directory: directory}\n\t\tnextHeader = e.offset + (h.Size+511)/512*512\n\t\tif false && nextHeader > size-1024 {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}\n\t\tif !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size), padding) {\n\t\t\treturn nil, 0, ErrArchive\n\t\t}",
     "expect": "TestArchiveRejectsUnterminatedAndHiddenHeaders",
     "runner": "go"
   },
@@ -219,8 +291,8 @@ export const mutations = [
   {
     "name": "S1 capsule accepts nonzero member padding",
     "file": "carrier/capsule/archive_linux_amd64.go",
-    "find": "if !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size)) {",
-    "replace": "if false && !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size)) {",
+    "find": "if !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size), padding) {",
+    "replace": "if false && !zeroTail(io.NewSectionReader(file, e.offset+e.size, nextHeader-e.offset-e.size), padding) {",
     "expect": "TestArchiveRejectsUnterminatedAndHiddenHeaders",
     "runner": "go"
   },

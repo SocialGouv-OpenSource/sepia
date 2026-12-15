@@ -163,7 +163,8 @@ it("paired publication retains the confirmed sibling when registry acknowledgeme
   if(args[0].task==="t1"&&fault==="publish")throw new Error("busy");
   return published.apply(this,args);
  });
- for(fault of ["before","after","publish","transcript","locked"]){
+ for(fault of ["before","after","publish","transcript","locked","handoff","closing"]){
+  const handoff=fault==="handoff"||fault==="closing";
   const root=mkdtempSync(join(tmpdir(),"task-pair-registry-")),program=join(root,"controller");
   const endpoint={valid:()=>true,revoke:()=>{},resolve:()=>()=>({settled:Promise.resolve(),events:(async function*(){})()}),lease:{target:{model:"fake/main"}},configuration:{settings:"{}",broker:"{}",profiles:"{}"}};
   const f=serviceFixture({closed:false,prepareTask:async()=>endpoint},program);
@@ -203,7 +204,7 @@ readline.createInterface({input:new net.Socket({fd:6,readable:true,writable:fals
     const response=await op.request({op:"next",index,sequence:1}) as any;
     assert.equal(response.kind,"result");
     const {publication,nativeOK,checkpoint}=response.result,entry="step"+index;
-    assert.equal(nativeOK,index===1||fault==="publish"||fault==="transcript");
+    assert.equal(nativeOK,handoff||index===1||fault==="publish"||fault==="transcript");
     assert.equal(checkpoint.text,nativeOK?plan.task:"");
     assert.equal(checkpoint.outcome,nativeOK?"completed":"failed");
     const {task,run,actor,claim}=plan;
@@ -213,7 +214,59 @@ readline.createInterface({input:new net.Socket({fd:6,readable:true,writable:fals
      teamDelta:[{id:actor,status:nativeOK?"completed":"interrupted",checkpoint}]}});
     writeFileSync(f.file,rows.map(row=>JSON.stringify(row)).join("\n")+"\n");
     const receipt={entry:index===0&&fault==="transcript"?"absent":entry,publication};receipts.push(receipt);
-    assert.deepEqual(await op.request({op:"published",index,receipt}),{confirmed:index===1});
+    assert.deepEqual(await op.request({op:"published",index,receipt}),{confirmed:handoff||index===1});
+    if(handoff&&index===0){
+     let answer:unknown;
+     void f.service.review({action:"review",id:ids.t1!}).catch(e=>{answer=e;});
+     await new Promise(yes=>setImmediate(yes));
+     assert.match(String(answer),/SEPIA_TASK_REFUSED/);
+    }
+   }
+   if(handoff){
+    assert.deepEqual(f.service.list().map(r=>r.phase),["settled","settled"]);
+    // Freeze the lead before finish. An admitted preview must not even read
+    // the registry until the final acknowledgement and both handles drain.
+    const preview={action:"review" as const,id:ids.t1!};
+    const dispatched=new Error("preview reached registry");
+    const list=t.mock.method(TaskWorkspaceStore.prototype,"list",():TaskAttempt[]=>{throw dispatched;});
+    try{
+     const probe=async(request:Parameters<TaskService["review"]>[0])=>{
+      let outcome:unknown;
+      const done=f.service.review(request).then(()=>{outcome="unexpected";},e=>{outcome=e;});
+      await new Promise(yes=>setImmediate(yes));
+      return {outcome:()=>outcome,done};
+     };
+     const rejected=async(request:Parameters<TaskService["review"]>[0])=>{
+      assert.match(String((await probe(request)).outcome()),/SEPIA_TASK_REFUSED/);
+     };
+     await rejected({...preview,id:"task-"+"f".repeat(59)});
+     for(const action of ["apply","undo"] as const){
+      await rejected({action,id:preview.id,revision:"a".repeat(96),files:["b".repeat(64)],confirm:true});
+     }
+     const request={...preview};
+     const pending=await probe(request);
+     request.id="foreign";
+     assert.equal(pending.outcome(),undefined);
+     await rejected(preview);
+     const {run,task,claim,actor}=f.plan;
+     await assert.rejects(f.service.manage({run,task,claim,actor},"inspect"),/SEPIA_TASK_REFUSED/);
+     await op.finish({receipts});
+     assert.equal(list.mock.callCount(),0);
+     op.close();
+     if(fault==="closing")await f.service.close();
+     await new Promise(yes=>setImmediate(yes));
+     assert.notEqual(pending.outcome(),undefined);
+     await pending.done;
+     if(fault==="closing"){
+      assert.match(String(pending.outcome()),/SEPIA_TASK_REFUSED/);
+      assert.equal(list.mock.callCount(),0);
+     }else{
+      assert.equal(pending.outcome(),dispatched);
+      assert.equal(list.mock.callCount(),1);
+      await assert.rejects(f.service.review(preview),dispatched);
+     }
+    }finally{list.mock.restore();}
+    continue;
    }
    if(fault!=="publish"&&fault!=="transcript"){
     assert.deepEqual(await op.request({op:"cancel"}),{stopped:true});

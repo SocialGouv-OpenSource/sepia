@@ -3,6 +3,8 @@
 package sessiond
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,7 +25,7 @@ import (
 	"sepia/carrier/workerpolicy"
 )
 
-func runtimeFixture(t *testing.T) (*capsule.Archive, *immutable.Executable, *resource.Group) {
+func runtimeArchive(t *testing.T) *capsule.Archive {
 	t.Helper()
 	name := os.Getenv("SEPIA_TEST_RUNTIME_ARCHIVE")
 	parent := os.Getenv("SEPIA_TEST_CGROUP")
@@ -52,6 +54,12 @@ func runtimeFixture(t *testing.T) (*capsule.Archive, *immutable.Executable, *res
 	archive, e := capsule.Snapshot(f, expected, receipt.Size, capsule.Limits{Entries: receipt.Entries, Bytes: receipt.DataBytes, Depth: 64})
 	must(t, e)
 	t.Cleanup(func() { must(t, archive.Close()) })
+	return archive
+}
+
+func runtimeFixture(t *testing.T) (*capsule.Archive, *immutable.Executable, *resource.Group) {
+	t.Helper()
+	archive := runtimeArchive(t)
 	init := initBinary(t)
 	body, e := os.ReadFile(init)
 	must(t, e)
@@ -61,13 +69,18 @@ func runtimeFixture(t *testing.T) (*capsule.Archive, *immutable.Executable, *res
 	image, e := immutable.Seal(source, sha256.Sum256(body), int64(len(body)))
 	must(t, e)
 	t.Cleanup(func() { must(t, image.Close()) })
-	directory, e := os.Open(parent)
+	return archive, image, runtimeGroup(t)
+}
+
+func runtimeGroup(t *testing.T) *resource.Group {
+	t.Helper()
+	directory, e := os.Open(os.Getenv("SEPIA_TEST_CGROUP"))
 	must(t, e)
 	defer directory.Close()
 	group, e := resource.New(directory, "runtime-capsule", resource.Limits{MemoryBytes: 512 << 20, Pids: 128, CPUQuotaMicros: 200000})
 	must(t, e)
 	t.Cleanup(func() { must(t, group.Close()) })
-	return archive, image, group
+	return group
 }
 
 func TestRuntimeCapsuleIsReadOnlyAndDelegatesOnlyAssignedSocket(t *testing.T) {
@@ -191,6 +204,41 @@ func TestRuntimeAdmissionRequiresSealedInitBudgetAndBoundedFilesystem(t *testing
 	}
 }
 
+// A small sealed image exercises both mounts even when the test capsule
+// itself contains no language servers. Reuse its validated static launcher.
+func mountFixture(t *testing.T, archive *capsule.Archive) *capsule.Archive {
+	t.Helper()
+	fd, err := archive.Descriptor()
+	must(t, err)
+	defer fd.Close()
+	reader := tar.NewReader(fd)
+	var body bytes.Buffer
+	w := tar.NewWriter(&body)
+	for _, name := range []string{"libexec/", "opt/", "opt/sepia/", "opt/sepia/libexec/", "opt/sepia/libexec/gopls/"} {
+		must(t, w.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeDir, Mode: 0555, Format: tar.FormatUSTAR}))
+	}
+	for {
+		h, err := reader.Next()
+		must(t, err)
+		if h.Name == "libexec/bwrap" {
+			must(t, w.WriteHeader(h))
+			_, err = io.Copy(w, reader)
+			must(t, err)
+			break
+		}
+	}
+	must(t, w.Close())
+	path := filepath.Join(t.TempDir(), "mount.tar")
+	must(t, os.WriteFile(path, body.Bytes(), 0600))
+	source, err := os.Open(path)
+	must(t, err)
+	defer source.Close()
+	fixture, err := capsule.Snapshot(source, sha256.Sum256(body.Bytes()), int64(body.Len()), capsule.Limits{Entries: 8, Bytes: 16 << 20, Depth: 8})
+	must(t, err)
+	t.Cleanup(func() { must(t, fixture.Close()) })
+	return fixture
+}
+
 // Exercise the trusted init mount before bubblewrap can impose its own ro-bind.
 func TestRuntimeMountIsReadOnlyBeforeLauncher(t *testing.T) {
 	if os.Getenv("SEPIA_RUNTIME_MOUNT_HELPER") == "1" {
@@ -209,7 +257,28 @@ func TestRuntimeMountIsReadOnlyBeforeLauncher(t *testing.T) {
 			t.Fatal("missing metadata")
 		}
 		program, args, err := prepareRuntime(os.Args[at+1:])
+		mode := os.Getenv("SEPIA_MOUNT_CASE")
+		if mode == "detached" {
+			if !errors.Is(err, ErrUnsafe) {
+				t.Fatal("task mount accepted without workspace", err)
+			}
+			return
+		}
 		must(t, err)
+		_, statErr := os.Stat("/mnt/opt/sepia/libexec/gopls")
+		if mode == "task" {
+			if !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatal("task mounted language assets", statErr)
+			}
+		} else {
+			must(t, statErr)
+		}
+		if mode != "ordinary" {
+			if len(args) == 0 || args[0] != workspaceWord {
+				t.Fatal("workspace metadata lost")
+			}
+			args = args[1:]
+		}
 		if program != "/mnt/libexec/bwrap" || len(args) != 1 || args[0] != "sentinel" {
 			t.Fatal("launcher selection", program, args)
 		}
@@ -224,27 +293,42 @@ func TestRuntimeMountIsReadOnlyBeforeLauncher(t *testing.T) {
 		}
 		return
 	}
-	archive, _, group := runtimeFixture(t)
-	args, fd, err := runtimeArguments(WorkerSpec{Runtime: archive, RuntimeBytes: 512 << 20})
-	must(t, err)
-	defer fd.Close()
-	dummy, err := os.Open(os.DevNull)
-	must(t, err)
-	defer dummy.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestRuntimeMountIsReadOnlyBeforeLauncher$", "--"}, append(args, "sentinel")...)...)
-	command.Env = []string{"SEPIA_RUNTIME_MOUNT_HELPER=1"}
-	command.ExtraFiles = []*os.File{dummy, fd}
-	command.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS, UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}, GidMappingsEnableSetgroups: false}
-	output, err := os.CreateTemp(t.TempDir(), "mount-output")
-	must(t, err)
-	defer output.Close()
-	command.Stdout = output
-	command.Stderr = output
-	must(t, group.Start(command, (*exec.Cmd).Start))
-	if err := command.Wait(); err != nil {
-		body, _ := os.ReadFile(output.Name())
-		t.Fatalf("mount helper: %v: %s", err, body)
+	fixture := mountFixture(t, runtimeArchive(t))
+	for _, mode := range []string{"ordinary", "workspace", "task", "detached"} {
+		t.Run(mode, func(t *testing.T) {
+			group := runtimeGroup(t)
+			spec := WorkerSpec{Runtime: fixture, RuntimeBytes: 512 << 20}
+			if mode != "ordinary" {
+				spec.Workspace = &WorkspaceRun{lease: &TranscriptLease{}}
+				if mode != "workspace" {
+					spec.Workspace.lease.task = "task-test"
+				}
+			}
+			args, fd, err := runtimeArguments(spec)
+			must(t, err)
+			defer fd.Close()
+			dummy, err := os.Open(os.DevNull)
+			must(t, err)
+			defer dummy.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if mode == "task" || mode == "workspace" {
+				args = append(args, workspaceWord)
+			}
+			command := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestRuntimeMountIsReadOnlyBeforeLauncher$", "--"}, append(args, "sentinel")...)...)
+			command.Env = []string{"SEPIA_RUNTIME_MOUNT_HELPER=1", "SEPIA_MOUNT_CASE=" + mode}
+			command.ExtraFiles = []*os.File{dummy, fd}
+			command.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS, UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}, GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}, GidMappingsEnableSetgroups: false}
+			output, err := os.CreateTemp(t.TempDir(), "mount-output")
+			must(t, err)
+			defer output.Close()
+			command.Stdout = output
+			command.Stderr = output
+			must(t, group.Start(command, (*exec.Cmd).Start))
+			if err := command.Wait(); err != nil {
+				body, _ := os.ReadFile(output.Name())
+				t.Fatalf("mount helper: %v: %s", err, body)
+			}
+		})
 	}
 }

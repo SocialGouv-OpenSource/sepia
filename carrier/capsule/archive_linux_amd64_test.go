@@ -93,6 +93,59 @@ func outputRoot(t *testing.T) *os.Root {
 
 var limits = Limits{Entries: 100, Bytes: 32 << 20, Depth: 10}
 
+func TestArchiveTaskProjectionRetainsOrdinaryRuntime(t *testing.T) {
+	const prefix = "opt/sepia/libexec/"
+	members := fixture(t)
+	for _, name := range []string{"opt/", "opt/sepia/", prefix, prefix + "typescript/", prefix + "typescript/lib/", prefix + "pyright/", prefix + "gopls/"} {
+		members = append(members, member{name: name, kind: tar.TypeDir, mode: 0555})
+	}
+	omitted := []string{prefix + "typescript/lib/tsc", prefix + "pyright/server", prefix + "gopls/gopls"}
+	kept := []string{prefix + "typescript-old", prefix + "pyright2", prefix + "gopls-extra", prefix + "session-init", "pkg/gopls", "pyright"}
+	for _, name := range append(kept, omitted...) {
+		members = append(members, member{name: name, body: []byte(name), kind: tar.TypeReg, mode: 0444})
+	}
+	body := encoded(t, members)
+	a, err := Snapshot(stored(t, body), sha256.Sum256(body), int64(len(body)), limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	task, full := outputRoot(t), outputRoot(t)
+	if err := a.ExpandTask(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Expand(full); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"typescript", "pyright", "gopls"} {
+		if _, err := task.Stat(prefix + name); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("task retained %s: %v", name, err)
+		}
+	}
+	for _, root := range []*os.Root{task, full} {
+		for _, name := range []string{"libexec/bwrap", "opt/sepia/libexec"} {
+			if info, err := root.Stat(name); err != nil || info.Mode().Perm() != 0555 {
+				t.Fatalf("missing or writable %s: %v", name, err)
+			}
+		}
+		for _, name := range kept {
+			if data, err := root.ReadFile(name); err != nil || string(data) != name {
+				t.Fatalf("runtime lost %s: %v", name, err)
+			}
+		}
+	}
+	for _, name := range omitted {
+		if data, err := full.ReadFile(name); err != nil || string(data) != name {
+			t.Fatalf("ordinary runtime lost %s: %v", name, err)
+		}
+	}
+	members = append(members, member{name: prefix + "gopls/bad", kind: tar.TypeReg, mode: 0777})
+	body = encoded(t, members)
+	if _, err := Snapshot(stored(t, body), sha256.Sum256(body), int64(len(body)), limits); !errors.Is(err, ErrArchive) {
+		t.Fatal("omitted assets must still pass inspection", err)
+	}
+}
+
 func TestArchiveSnapshotSurvivesInputReplacementAndClosesAuthority(t *testing.T) {
 	m := append(fixture(t), member{name: "pkg/empty", kind: tar.TypeReg, mode: 0444})
 	b := encoded(t, m)
