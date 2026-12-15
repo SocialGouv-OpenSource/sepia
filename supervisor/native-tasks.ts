@@ -14,7 +14,7 @@ export class NativeTasks {
  readonly #pending=new Map<number,{key:ReturnType<typeof taskNativeKey>;resolve:(value:NativeTaskEvent)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
  readonly closed:Promise<void>; readonly ready:Promise<void>;
  #sequence=0;#failed=false;#finished=false;#retired=false;#closing=false;#data=Buffer.alloc(0);
- #turn?:{id:string;key:ReturnType<typeof taskNativeKey>;sequence:number;event:(value:NativeTaskEvent)=>void};
+ readonly #turns=new Map<number,{id:string;key:ReturnType<typeof taskNativeKey>;event:(value:NativeTaskEvent)=>void}>();
  constructor(program:string,request:NativeRequest,onEnd:()=>void){
   if(!isAbsolute(program))throw new SessionFailure("REFUSED");
   const control=Buffer.from(JSON.stringify({...request,Operation:"tasks",Args:[]}));if(control.length>2<<20)throw new SessionFailure("REFUSED");
@@ -42,10 +42,10 @@ export class NativeTasks {
      const pending=this.#pending.get(event.sequence!);if(!pending||JSON.stringify(event.key)!==JSON.stringify(pending.key)||event.data!==undefined||event.id!==undefined||event.ok&&event.code!==undefined)return refused();
      this.#pending.delete(event.sequence!);clearTimeout(pending.timer);pending.resolve(event);continue;
     }
-    const turn=this.#turn;
-    if(!turn||event.sequence!==turn.sequence||JSON.stringify(event.key)!==JSON.stringify(turn.key)||!["stdout","stderr","settled"].includes(event.kind))return refused();
+    const turn=this.#turns.get(event.sequence!);
+    if(!turn||JSON.stringify(event.key)!==JSON.stringify(turn.key)||!["stdout","stderr","settled"].includes(event.kind))return refused();
     if(event.kind!=="settled"&&(typeof event.data!=="string"||Buffer.from(event.data,"base64").length>16384||Buffer.from(event.data,"base64").toString("base64")!==event.data))return refused();
-    if(event.kind==="settled"){if(event.data!==undefined||event.report!==undefined||event.ok&&event.code!==undefined||event.ok&&event.id!==turn.id||event.id!==undefined&&event.id!==turn.id)return refused();this.#turn=undefined;}
+    if(event.kind==="settled"){if(event.data!==undefined||event.report!==undefined||event.ok&&event.code!==undefined||event.ok&&event.id!==turn.id||event.id!==undefined&&event.id!==turn.id)return refused();this.#turns.delete(event.sequence!);}
     turn.event(event);
    }
   }catch{fail();}});
@@ -72,9 +72,10 @@ export class NativeTasks {
  }
  /** Synchronous admission boundary; the result promise only observes its receipt. */
  start(owner:string,binding:TaskBinding,start:NativeTaskStart,event:(value:NativeTaskEvent)=>void):Promise<NativeTaskEvent>{
-  if(this.#turn)return refused();const key=taskNativeKey(owner,binding);
-  const sent=this.#send("start",key,{Start:start});this.#turn={id:taskNativeID(owner,binding),key,sequence:sent.sequence,event};
-  return sent.answer.then(answer=>{if(!answer.ok&&this.#turn?.sequence===sent.sequence)this.#turn=undefined;return answer;});
+  const key=taskNativeKey(owner,binding),id=taskNativeID(owner,binding);
+  if(this.#turns.size>=2||[...this.#turns.values()].some(t=>t.id===id||t.key.Run!==key.Run||t.key.Task===key.Task))return refused();
+  const sent=this.#send("start",key,{Start:start});this.#turns.set(sent.sequence,{id,key,event});
+  return sent.answer.then(answer=>{if(!answer.ok)this.#turns.delete(sent.sequence);return answer;});
  }
  async command(owner:string,binding:TaskBinding,action:"input"|"eof"|"stop"|"inspect"|"release"|"delete-archive"|"retry-cleanup",extra:{data?:Buffer;revision?:string}={}):Promise<NativeTaskEvent>{
   if(action==="stop"&&(this.#pending.size>=8||this.#commands.writableLength>64<<10)){this.#fail();return refused();}

@@ -109,12 +109,13 @@ lot. GIT2-B activation, host copy-back, automatic replay and R1 remain outside i
 
 ## GIT2-B operator integration
 
-A configured strict session can explicitly launch one ready shared task. In the GUI,
-use **Session → Task workspaces**, enter its task ID and confirm. The strict CLI supports the same workflow.
+A configured strict session can explicitly launch one or two ready shared tasks. In the GUI,
+use **Session → Task workspaces**, enter the task IDs separated by a comma and confirm. The strict CLI supports the same workflow.
 
 ```sh
 sepia-strict self tasks --session <session>.jsonl list
 sepia-strict self tasks --session <session>.jsonl launch t1
+sepia-strict self tasks --session <session>.jsonl launch t1,t2
 sepia-strict self tasks --session <session>.jsonl inspect <task-slot>
 sepia-strict self tasks --session <session>.jsonl release <task-slot> <revision> --confirm
 sepia-strict self tasks --session <session>.jsonl delete-archive <task-slot> <revision> --confirm
@@ -122,11 +123,12 @@ sepia-strict self tasks --session <session>.jsonl delete-archive <task-slot> <re
 
 The existing workflow must be idle and resumable. Dependencies must already be
 completed. Reconcile any interrupted claim explicitly through the
-shared task board. The command creates a new run/actor/claim, atomically reserves
-its team budget and publishes that binding before admission. A host-owned one-use
-order binds the current session, branch, generation, task and brief. It expires
-after 30 seconds before admission and is rechecked after preparation. One task
-worker can run at a time per session owner. Each attempt lasts at most one hour
+shared task board. The command resumes the workflow once. Each task charges one
+agent and publishes a distinct actor and claim before any worker starts.
+A host-owned one-use order binds the current session, branch, generation, task
+and brief. It expires after 30 seconds before admission and is rechecked after
+preparation. Up to two workers share one session owner and its OS limits.
+Each attempt lasts at most one hour
 and is also bounded by the workflow’s remaining elapsed-time budget.
 
 The supervisor owns the native command/event pipes and all worker RPC input. It
@@ -248,3 +250,47 @@ model. No worker tool, agent RPC or prompt can confirm these actions.
   No automatic cleanup or retry is safe for those cases. Unresolved journal
   entries block archive deletion. Confirmed archive deletion removes the
   remaining history for undo and leaves the original project unchanged.
+
+## GIT2-D · Two independent tasks
+
+One explicit launch can name two distinct pending tasks with completed dependencies.
+No scheduler starts the next task. The supervisor prepares the two model endpoints
+in order and waits for both native admissions before sending prompts. Each worker
+has its own task directory, model socket, OS resource group, poll sequence and
+publication receipt. The parent charges tools against the same team budget.
+A partial start can leave an interrupted claim or an unconfirmed attempt.
+Check the task board and registry before any further action. No task is replayed.
+
+The strict CLI returns both attempts in `records` in request order. Its `record`
+field contains the first attempt for compatibility. GUI stop targets the selected
+attempt. A loss of the shared owner interrupts the pair. An unconfirmed
+terminal attempt offers no applicable files. It does not prevent reviewing
+the other task once its result has been confirmed.
+
+If recording a terminal result fails, the supervisor withholds that result
+and checks shutdown against the native controller independently. It can
+reconcile a temporary registry failure to an unconfirmed attempt without
+rerunning the task. The CLI reports both records and exits with status 3
+for a partial pair. If storage remains unavailable, inspect the affected
+reservation once access returns. Until that inspection, a stale running state
+blocks file review. A missing transcript entry cannot confirm an outcome
+even when the other task has published. A lost publication acknowledgement may
+require refreshing the list to see what the registry actually committed.
+
+When the pair has two reviewable results, each file also touched by the other
+task has a `competingTask` field. The comparison includes ancestor paths and
+ignores redacted entries. Review each task separately and choose one version
+per common path. Before dispatch, the supervisor compares the confirmation
+against both review revisions while holding the registry write transaction.
+A paired preview uses a domain-separated SHA-384 digest (96 lowercase hex
+characters) over the selected review revision, the other slot and its revision.
+Only a fresh match can translate it to the selected native revision. Native
+v1 single reviews and file IDs retain SHA-256 (64 hex characters) for
+compatibility with the controller and existing journals. Migrate these
+when a new journal and controller version can read both formats.
+
+The native controller revalidates the selected proposal and its permissions
+at application time. A later change exclusive to the other proposal is outside
+this final check. After applying one version, refresh both previews. The other proposal cannot
+overwrite a changed base. Undo still requires a separate confirmation.
+This comparison is scoped to the same launch and operates on whole files.

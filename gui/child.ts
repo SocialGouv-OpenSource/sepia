@@ -1,5 +1,5 @@
 import type { TaskService, TaskOperator } from "../supervisor/task-service.ts";
-import { TASK_COMMAND, TASK_STATUS, TASK_OPERATOR, validTaskDefinition } from "../extensions/shared/task-workspace-protocol.ts";
+import { TASK_COMMAND, TASK_STATUS, TASK_OPERATOR, taskSelection, validTaskDefinition } from "../extensions/shared/task-workspace-protocol.ts";
 import type { TaskLaunchPlan } from "../supervisor/task-orders.ts";
 import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
 import type { SessionPaths } from "./session-paths.ts";
@@ -114,7 +114,7 @@ export class ThreadChild {
 	refreshCommand: string | undefined;
 	profileCommand: string | undefined;
  private readonly taskDialogs=new Set<string>();private taskDialogsEnded=false;
- private taskOperator:TaskOperator|undefined;private taskRouting:symbol|undefined;private taskCancelling:symbol|undefined;
+ private taskOperator:TaskOperator|undefined;private taskRouting:symbol|undefined;private taskSecond:symbol|undefined;private taskCancelling:symbol|undefined;
  private taskCommand:string|undefined;private taskReply:RecordData|undefined;private taskRequest:string|undefined;
 	private profiling: Promise<void> = Promise.resolve();
 	grantCommand: string | undefined;
@@ -249,12 +249,14 @@ export class ThreadChild {
    if(!operator||!request||this.closing||!this.strictChanging||typeof record.id!=="string"||typeof record.placeholder!=="string"||Buffer.byteLength(record.placeholder)>64<<10){reject();return;}
    let value:RecordData;try{value=JSON.parse(record.placeholder);if(!object(value)||value.request!==request)throw new Error();}catch{reject();return;}
    const {request:_,...body}=value,cancelling=body.op==="cancel"&&Object.keys(body).join(",")==="op";
-   if(cancelling?this.taskCancelling:this.taskRouting){reject();return;}
-   const ticket=Symbol();if(cancelling)this.taskCancelling=ticket;else this.taskRouting=ticket;
+   const second=body.index===1;
+   if(second){if(this.taskSecond){reject();return;}}
+   else if(cancelling?this.taskCancelling:this.taskRouting){reject();return;}
+   const ticket=Symbol();if(cancelling)this.taskCancelling=ticket;else if(second)this.taskSecond=ticket;else this.taskRouting=ticket;
    void operator.request(body).then(answer=>{
     if(this.taskOperator!==operator||this.taskRequest!==request||this.closing)return reject();
     this.write({type:"extension_ui_response",id:record.id,value:JSON.stringify(answer)});
-   },reject).finally(()=>{if(cancelling){if(this.taskCancelling===ticket)this.taskCancelling=undefined;}else if(this.taskRouting===ticket)this.taskRouting=undefined;});
+   },reject).finally(()=>{if(cancelling){if(this.taskCancelling===ticket)this.taskCancelling=undefined;}else if(this.taskSecond===ticket)this.taskSecond=undefined;else if(this.taskRouting===ticket)this.taskRouting=undefined;});
   } else if (record.type === "extension_ui_request" && this.taskOperator && QUESTIONS.has(String(record.method))) {
    if(typeof record.id!=="string")return;
    if(this.taskDialogsEnded){this.write({type:"extension_ui_response",id:record.id,cancelled:true});return;}
@@ -453,8 +455,15 @@ export class ThreadChild {
   const close=()=>{this.taskOperator?.close();this.cancelTaskDialogs();this.taskOperator=undefined;this.strictChanging=false;this.taskRequest=undefined;this.taskReply=undefined;};
   try{
    const prepared=await invoke({op:"prepare",task},15_000);
-   if(!object(prepared.plan)||prepared.plan.task!==task||prepared.plan.agent!=="general"||!validTaskDefinition(prepared.definition))throw new GuiError(409,"task.unavailable");
-   const operator=this.taskOperator=tasks.operator(prepared.plan as unknown as TaskLaunchPlan,prepared.definition,current,()=>this.cancelTaskDialogs());
+   const ids=taskSelection(task);
+   if(!ids||!object(prepared.plan)||prepared.plan.task!==ids[0]||prepared.plan.agent!=="general"||!validTaskDefinition(prepared.definition))throw new GuiError(409,"task.unavailable");
+   const partner=prepared.partner;
+   if(ids.length===2){
+    if(!object(partner)||Object.keys(partner).sort().join(",")!=="definition,plan"||!object(partner.plan)
+      ||partner.plan.task!==ids[1]||partner.plan.agent!=="general"||!validTaskDefinition(partner.definition))throw new GuiError(409,"task.unavailable");
+   }else if(partner!==undefined)throw new GuiError(409,"task.unavailable");
+   const operator=this.taskOperator=tasks.operator(prepared.plan as unknown as TaskLaunchPlan,prepared.definition,current,
+    open=>{if(open)this.taskDialogsEnded=false;else this.cancelTaskDialogs();},partner as import("../supervisor/task-service.ts").TaskProposal|undefined);
    const finished=invoke({op:"execute",plan:prepared.plan,order:operator.order},prepared.definition.limitMS+120_000).then(reply=>operator.finish(reply)).finally(close);
    void finished.catch(()=>{});return {finished};
   }catch(error){close();throw error;}

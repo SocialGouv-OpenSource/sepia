@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { TaskTransport } from "../extensions/shared/task-transport.ts";
 import { TaskPort } from "../supervisor/task-port.ts";
-import { TaskWorker } from "../supervisor/task-worker.ts";
+import { TaskWorker, pairedReadiness } from "../supervisor/task-worker.ts";
 function fixture(holdModel=false){
  let input="",stops=0;let held:Record<string,unknown>|undefined;const prompts:string[]=[];
  const transport=new TaskTransport({input:async bytes=>{
@@ -57,4 +57,24 @@ it("task worker cancellation remains stopped after a clean native receipt",async
  f.send({type:"message_end",message:{role:"assistant",content:[{type:"text",text:"complete text"}],stopReason:"stop"}});
  f.worker.stop();f.send({type:"agent_settled",aborted:false});const result=await f.worker.result;
  assert.equal(result.nativeOK,true);assert.equal(result.checkpoint.outcome,"stopped");f.port.close();
+});
+
+it("paired prompts wait for both worker models and refuse a failed or stopped peer",{timeout:5000},async()=>{
+ for(const mode of ["success","refused","stopped"]){
+  const first=fixture(),second=fixture(true),gate=pairedReadiness();
+  const a=first.worker.prompt("fake/main","one",gate);
+  const b=second.worker.prompt(mode==="refused"?"fake/other":"fake/main","two",gate);
+  const result=Promise.allSettled([a,b]);
+  for(let i=0;i<100&&!second.modelWaiting();i++)await new Promise(yes=>setTimeout(yes,2));
+  assert.equal(second.modelWaiting(),true);
+  await new Promise(yes=>setImmediate(yes));assert.deepEqual(first.prompts,[]);
+  if(mode==="stopped")first.worker.stop();
+  second.modelReply();
+  const outcomes=await result;
+  assert.ok(outcomes.every(o=>o.status===(mode==="success"?"fulfilled":"rejected")));
+  assert.deepEqual(first.prompts,mode==="success"?["one"]:[]);
+  assert.deepEqual(second.prompts,mode==="success"?["two"]:[]);
+  first.port.close();second.port.close();second.transport.receive({kind:"settled",ok:false});
+  await Promise.all([first.worker.result,second.worker.result]);
+ }
 });

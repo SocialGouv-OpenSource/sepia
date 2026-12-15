@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { randomUUID } from "node:crypto";
 import { taskStorageOutcome } from "../supervisor/task-service.ts";
-import { taskNativeID, type TaskAttempt } from "../supervisor/task-workspace-store.ts";
+import { TaskWorkspaceStore, taskNativeID, type TaskAttempt } from "../supervisor/task-workspace-store.ts";
 const record=():TaskAttempt=>({owner:randomUUID(),run:randomUUID(),task:"t1",actor:randomUUID(),claim:randomUUID(),native:"task-"+"a".repeat(59),sequence:1,publication:"unconfirmed",revision:3,phase:"releasing",releaseRevision:"b".repeat(64),outcome:"completed"});
 it("lost task archive receipts reconcile only the exact native revision",()=>{
  const r=record(),archive={id:r.native+"."+r.releaseRevision,state:"archive"};
@@ -32,7 +32,8 @@ function serviceFixture(models:any,program="/not-a-native-program"){
  const owner=randomUUID(),definition={prompt:"owned task",limitMS:1000};
  const plan={owner,run:randomUUID(),task:"t1",claim:randomUUID(),actor:randomUUID(),branch:"before",generation:1,agent:"general",definition:createHash("sha256").update(JSON.stringify(definition)).digest("hex")};
  const agent=mkdtempSync(join(tmpdir(),"task-service-"));
- return {service:new TaskService(agent,owner,models,program,{} as any,"en",join(agent,"session.jsonl")),plan,definition};
+ const file=join(agent,"session.jsonl");
+ return {service:new TaskService(agent,owner,models,program,{} as any,"en",file),plan,definition,file};
 }
 it("task operator validates the exact host order before persisting admission and retains failed preparation",async()=>{
  let prepared=0;const f=serviceFixture({closed:false,prepareTask:async()=>{prepared++;throw new Error("preparation refused");}}),s=f.service;
@@ -56,10 +57,16 @@ it("task operator cancellation after provider preparation cannot construct a nat
 });
 
 it("task stop waits for its native receipt and exact cleanup inspection",{timeout:30000},async()=>{
- for(const [state,holdAck] of [["idle",false],["recovery",false],["lost",false],["foreign",false],["missing",false],["bad-version",false],["idle",true]] as const){
+ for(const [state,holdAck,paired,loseModel] of [["idle",true,false,true],["idle",false,true],["idle",false],["recovery",false],["lost",false],["foreign",false],["missing",false],["bad-version",false],["idle",true]] as const){
   const root=mkdtempSync(join(tmpdir(),"task-stop-receipt-")),program=join(root,"controller"),released=join(root,"release"),requested=join(root,"requested"),inspected=join(root,"inspected"),started=join(root,"started"),trace=join(root,"trace"),ack=join(root,"ack");
-  const endpoint={valid:()=>true,revoke:()=>{},resolve:()=>()=>({settled:Promise.resolve(),events:(async function*(){})()}),lease:{target:{model:"fake/main"}},configuration:{settings:"{}",broker:"{}",profiles:"{}"}};
-  const f=serviceFixture({closed:false,prepareTask:async()=>endpoint},program),id=taskNativeID(f.plan.owner,{run:f.plan.run,task:f.plan.task,claim:f.plan.claim,actor:f.plan.actor});
+  let modelAvailable=true;
+  const endpoint={valid:()=>modelAvailable,revoke:()=>{},resolve:()=>()=>({settled:Promise.resolve(),events:(async function*(){})()}),lease:{target:{model:"fake/main"}},configuration:{settings:"{}",broker:"{}",profiles:"{}"}};
+  let preparations=0;
+  const waiting=Promise.withResolvers<void>(),ready=Promise.withResolvers<void>();
+  const f=serviceFixture({closed:false,prepareTask:async()=>{
+   if(++preparations===2){waiting.resolve();await ready.promise;}
+   return endpoint;
+  }},program),id=taskNativeID(f.plan.owner,{run:f.plan.run,task:f.plan.task,claim:f.plan.claim,actor:f.plan.actor});
   writeFileSync(program,`#!${process.execPath}
 const fs=require('node:fs'),net=require('node:net'),readline=require('node:readline');fs.readFileSync(3);
 setTimeout(()=>process.exit(93),10000).unref();let turn,input='',stopping=false,settled=false,heldReply;
@@ -83,17 +90,50 @@ readline.createInterface({input:new net.Socket({fd:6,readable:true,writable:fals
 });
 setInterval(()=>{if(heldReply&&fs.existsSync(${JSON.stringify(ack)})){send(heldReply);heldReply=undefined;}if(stopping&&!settled&&fs.existsSync(${JSON.stringify(released)})){settled=true;if(${JSON.stringify(state)}==='lost')process.exit(1);send({kind:'settled',sequence:turn.Sequence,key:turn.Key,id:${JSON.stringify(id)},ok:false,code:'REFUSED'});}},5).unref();
 `,{mode:0o700});
-  const op=f.service.operator(f.plan,f.definition,()=>true);let stopping:Promise<unknown>|undefined;
+  const partner=paired?{definition:f.definition,plan:{...f.plan,claim:randomUUID(),actor:randomUUID(),task:"t2"}}:undefined;
+  const op=f.service.operator(f.plan,f.definition,()=>true,undefined,partner);let stopping:Promise<unknown>|undefined;
   try{
-   const start=op.request({op:"start",order:op.order,plan:f.plan,definition:f.definition});void start.catch(()=>{});
+   const start=op.request({op:"start",order:op.order,plan:f.plan,definition:f.definition,...(partner?{partner}:{})});void start.catch(()=>{});
+   if(paired){
+    await waiting.promise;
+    const {run,task,claim,actor}=f.plan,binding={run,task,claim,actor};
+    assert.equal((await f.service.manage(binding,"inspect") as any).busy,true);
+    stopping=f.service.manage(binding,"stop");void stopping.catch(()=>{});
+    writeFileSync(released,"yes");
+    assert.equal((await stopping as any).stopped,true);
+    assert.ok(existsSync(inspected));
+    op.close();ready.resolve();await assert.rejects(start);
+    assert.equal(readFileSync(trace,"utf8").trim().split("\n").map(line=>JSON.parse(line)).filter(e=>e.action==="input").length,0);
+    continue;
+   }
    if(!holdAck)await start;else{for(let i=0;i<400&&!existsSync(started);i++)await new Promise(yes=>setTimeout(yes,5));assert.ok(existsSync(started));}
+   if(loseModel){
+    // Revoke only the model while the native acknowledgement is withheld.
+    // The global cancellation check cannot mask an accepted stale admission.
+    modelAvailable=false;
+    writeFileSync(ack,"yes");
+    await assert.rejects(start,/SEPIA_TASK_REFUSED/);
+    for(let i=0;i<200&&!existsSync(requested);i++)await new Promise(yes=>setTimeout(yes,5));
+    assert.ok(existsSync(requested));
+    stopping=op.request({op:"cancel"});
+    let ended=false;
+    void stopping.then(()=>ended=true,()=>ended=true);
+    await new Promise(yes=>setImmediate(yes));
+    assert.equal(ended,false);
+    assert.equal(existsSync(inspected),false);
+    writeFileSync(released,"yes");
+    assert.deepEqual(await stopping,{stopped:true});
+    assert.ok(existsSync(inspected));
+    assert.equal(readFileSync(trace,"utf8").trim().split("\n").map(line=>JSON.parse(line)).filter(e=>e.action==="input").length,0);
+    continue;
+   }
    const next=holdAck?undefined:op.request({op:"next",sequence:1});stopping=op.request({op:"cancel"});void stopping.catch(()=>{});let ended=false;void stopping.then(()=>ended=true,()=>ended=true);
    for(let i=0;i<200&&!existsSync(requested);i++)await new Promise(yes=>setTimeout(yes,5));assert.ok(existsSync(requested));
    await new Promise(yes=>setTimeout(yes,20));assert.equal(ended,false);assert.equal(existsSync(inspected),false);if(next)assert.deepEqual(await next,{kind:"cancelled"});
    if(holdAck){writeFileSync(ack,"yes");assert.deepEqual(await start,{accepted:false,cancelled:true});await new Promise(yes=>setTimeout(yes,100));assert.equal(ended,false);assert.equal(readFileSync(trace,"utf8").trim().split("\n").map(line=>JSON.parse(line)).filter(e=>e.action==="input").length,0,"late admission sent worker RPC before settlement");}
    writeFileSync(released,"yes");if(state==="idle")assert.deepEqual(await stopping,{stopped:true});else await assert.rejects(stopping);
    if(holdAck){assert.deepEqual(await start,{accepted:false,cancelled:true});assert.equal(readFileSync(trace,"utf8").trim().split("\n").map(line=>JSON.parse(line)).filter(e=>e.action==="input").length,0,"late admission sent worker RPC after cancellation");}else await start;assert.equal(existsSync(inspected),state!=="lost");assert.equal(f.service.list()[0]?.phase,"uncertain");
-  }catch(error){throw new Error(JSON.stringify({state,holdAck,events:existsSync(trace)?readFileSync(trace,"utf8"):"none"}),{cause:error});}finally{writeFileSync(ack,"yes");writeFileSync(released,"yes");op.close();await stopping?.catch(()=>{});await f.service.close().catch(()=>{});}
+  }catch(error){throw new Error(JSON.stringify({state,holdAck,loseModel,events:existsSync(trace)?readFileSync(trace,"utf8"):"none"}),{cause:error});}finally{writeFileSync(ack,"yes");writeFileSync(released,"yes");op.close();ready.resolve();await stopping?.catch(()=>{});await f.service.close().catch(()=>{});}
  }
 });
 
@@ -107,4 +147,90 @@ it("task cancellation during preparation waits for proof that no native dispatch
   ready({valid:()=>true,revoke:()=>revoked++,resolve:()=>{resolved++;throw new Error("must not construct broker");}});
   assert.deepEqual(await stopped,{stopped:true});assert.deepEqual(await start,{accepted:false,cancelled:true});assert.equal(revoked,1);assert.equal(resolved,0);
  }finally{op.close();await f.service.close();}
+});
+
+it("paired publication retains the confirmed sibling when registry acknowledgements fail",{timeout:30000},async t=>{
+ const transition=TaskWorkspaceStore.prototype.transition,published=TaskWorkspaceStore.prototype.published;
+ let fault="",misses=0;
+ t.mock.method(TaskWorkspaceStore.prototype,"transition",async function(this:TaskWorkspaceStore,...args:Parameters<typeof transition>){
+  const [record,phase]=args;
+  if(record.task==="t1"&&phase!=="running"&&(fault==="locked"||fault==="before"&&misses++<2))throw new Error("busy");
+  const saved=await transition.apply(this,args);
+  if(record.task==="t1"&&phase==="reaped"&&fault==="after")throw new Error("lost acknowledgement");
+  return saved;
+ });
+ t.mock.method(TaskWorkspaceStore.prototype,"published",async function(this:TaskWorkspaceStore,...args:Parameters<typeof published>){
+  if(args[0].task==="t1"&&fault==="publish")throw new Error("busy");
+  return published.apply(this,args);
+ });
+ for(fault of ["before","after","publish","transcript","locked"]){
+  const root=mkdtempSync(join(tmpdir(),"task-pair-registry-")),program=join(root,"controller");
+  const endpoint={valid:()=>true,revoke:()=>{},resolve:()=>()=>({settled:Promise.resolve(),events:(async function*(){})()}),lease:{target:{model:"fake/main"}},configuration:{settings:"{}",broker:"{}",profiles:"{}"}};
+  const f=serviceFixture({closed:false,prepareTask:async()=>endpoint},program);
+  const partner={definition:f.definition,plan:{...f.plan,claim:randomUUID(),actor:randomUUID(),task:"t2"}};
+  const plans=[f.plan,partner.plan],ids=Object.fromEntries(plans.map(({owner,run,task,claim,actor})=>[task,taskNativeID(owner,{run,task,claim,actor})]));
+  writeFileSync(program,`#!${process.execPath}
+const fs=require("node:fs"),net=require("node:net"),readline=require("node:readline");fs.readFileSync(3);
+const output=new net.Socket({fd:7,readable:false,writable:true}),send=e=>output.write(JSON.stringify({version:1,ok:true,...e})+"\\n");
+const ids=${JSON.stringify(ids)},turns=new Map();
+new net.Socket({fd:4,readable:true,writable:false}).on("end",()=>process.exit(0)).resume();
+setTimeout(()=>process.exit(93),12000).unref();
+send({kind:"ready"});
+readline.createInterface({input:new net.Socket({fd:6,readable:true,writable:false})}).on("line",line=>{
+ const q=JSON.parse(line),key=q.Key,id=ids[key.Task];
+ if(q.Action==="start")turns.set(id,{sequence:q.Sequence,key});
+ const turn=turns.get(id),report=q.Action==="inspect"?{version:1,reservations:[{id,state:"idle"}]}:undefined;
+ if(report)fs.appendFileSync(${JSON.stringify(join(root,"inspected"))},key.Task+"\\n");
+ send({kind:"reply",sequence:q.Sequence,key,report});
+ const deliver=value=>send({...turn,kind:"stdout",data:Buffer.from(JSON.stringify(value)+"\\n").toString("base64")});
+ if(q.Action==="input"){
+  const req=JSON.parse(Buffer.from(q.Data,"base64").toString());
+  const data=req.type==="get_commands"?{commands:[{name:"permissions",sourceInfo:{path:"/opt/sepia/pkg/extensions/permissions/index.ts"}},{name:"sepia-ultracode-team"}]}:req.type==="get_state"?{model:{provider:"fake",id:"main"}}:{disposition:"started"};
+  deliver({type:"response",id:req.id,success:true,data});
+  if(req.type==="prompt")setTimeout(()=>{
+   deliver({type:"message_end",message:{role:"assistant",content:[{type:"text",text:key.Task}],stopReason:"stop"}});
+   deliver({type:"agent_settled",aborted:false});
+  },key.Task==="t1"?10:60);
+ }
+ if(q.Action==="eof")send({...turn,kind:"settled",id});
+});
+`,{mode:0o700});
+  const op=f.service.operator(f.plan,f.definition,()=>true,undefined,partner);
+  try{
+   assert.deepEqual(await op.request({op:"start",order:op.order,plan:f.plan,definition:f.definition,partner}),{accepted:true});
+   const receipts=[],rows:any[]=[{type:"session"},{id:"before",type:"custom",parentId:null}];
+   for(const [index,plan] of plans.entries()){
+    const response=await op.request({op:"next",index,sequence:1}) as any;
+    assert.equal(response.kind,"result");
+    const {publication,nativeOK,checkpoint}=response.result,entry="step"+index;
+    assert.equal(nativeOK,index===1||fault==="publish"||fault==="transcript");
+    assert.equal(checkpoint.text,nativeOK?plan.task:"");
+    assert.equal(checkpoint.outcome,nativeOK?"completed":"failed");
+    const {task,run,actor,claim}=plan;
+    rows.push({id:entry,parentId:rows.at(-1).id,type:"custom",customType:"sepia-ultracode-run-v1",data:{
+     id:run,taskPublication:{version:1,plan,publication,nativeOK,checkpoint},
+     taskDelta:[{id:task,owner:actor,claim,isolation:{run,actor,claim},status:nativeOK?"completed":"interrupted",result:nativeOK?task:undefined}],
+     teamDelta:[{id:actor,status:nativeOK?"completed":"interrupted",checkpoint}]}});
+    writeFileSync(f.file,rows.map(row=>JSON.stringify(row)).join("\n")+"\n");
+    const receipt={entry:index===0&&fault==="transcript"?"absent":entry,publication};receipts.push(receipt);
+    assert.deepEqual(await op.request({op:"published",index,receipt}),{confirmed:index===1});
+   }
+   if(fault!=="publish"&&fault!=="transcript"){
+    assert.deepEqual(await op.request({op:"cancel"}),{stopped:true});
+    assert.deepEqual(readFileSync(join(root,"inspected"),"utf8").trim().split("\n").sort(),["t1","t2"]);
+   }
+   const result=await op.finish({receipts}),entries=f.service.list();
+   assert.deepEqual(result.records,entries);
+   assert.equal(entries[0]?.phase,fault==="locked"?"running":fault==="before"?"uncertain":"reaped");
+   assert.equal(entries[0]?.publication,"unconfirmed");
+   assert.equal(entries[1]?.phase,"settled");assert.equal(entries[1]?.publication,"confirmed");assert.equal(entries[1]?.outcome,"completed");
+   if(fault==="locked"){
+    op.close();await new Promise(yes=>setImmediate(yes));fault="released";
+    const {run,task,claim,actor}=f.plan;
+    const seen=await f.service.manage({run,task,claim,actor},"inspect") as any;
+    assert.equal(seen.record.phase,"uncertain");assert.equal(seen.record.publication,"unconfirmed");
+    assert.deepEqual(f.service.list()[1],entries[1]);
+   }
+  }finally{op.close();await f.service.close();}
+ }
 });

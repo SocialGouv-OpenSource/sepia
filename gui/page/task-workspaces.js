@@ -21,12 +21,13 @@ export async function showTaskWorkspaces() {
  const answer = await (await api("tasks", { thread })).json(); if (selectedThread() !== thread) return;
  const attempts = (answer.attempts ?? []).filter(record => record.phase !== "deleted").toSorted((a,b)=>priority(a)-priority(b)||b.sequence-a.sequence).slice(0,32);
  openPicker(t("task.title"), attempts.map(record => ({label: `${record.task} · ${phaseText(record.phase)}`, choose: () => inspect(thread, record)})), [t("task.note")]);
- const input = make("input", { "aria-label": t("task.id"), placeholder: "t1", maxlength: "4", autocomplete: "off" });
+ const input = make("input", { "aria-label": t("task.id"), placeholder: "t1, t2", maxlength: "10", autocomplete: "off" });
  const row = make("div", { class: "choices" });row.append(input, button(t("task.launch"), async () => {
-  const task = input.value.trim();if(selectedThread() !== thread || !/^t[1-9][0-9]{0,2}$/.test(task))return;
-  openPicker(t("task.launchTitle", { task }), [{label: t("task.confirm"),choose:async()=>{
+  const ids=input.value.split(",").map(id=>id.trim()),task=ids.join(",");
+  if(selectedThread()!==thread||ids.length>2||ids.some(id=>!/^t[1-9][0-9]{0,2}$/.test(id)||Number(id.slice(1))>128)||new Set(ids).size!==ids.length)return;
+  openPicker(t(ids.length===2?"task.pairTitle":"task.launchTitle", { task }), [{label: t("task.confirm"),choose:async()=>{
    if(selectedThread()!==thread)return;await action(thread,{action:"launch",task});await showTaskWorkspaces();
-  }}], [t("task.launchNote")]);
+  }}], [t(ids.length===2?"task.pairNote":"task.launchNote")]);
  }));
  const children=[...$("picker").children];
  $("picker").replaceChildren(...children.slice(0,-1),row,button(t("task.refresh"),showTaskWorkspaces),children.at(-1));
@@ -89,7 +90,7 @@ async function review(thread, record) {
     keepPicker(refresh);
    }},
    { label:t("task.returnReview"), choose:refresh },
-  ],[t("task.project",{path:answer.project}),...rows.map(row=>row.path)]);
+  ],[t("task.project",{path:answer.project}),...rows.map(row=>op==="apply"&&row.competingTask?t("task.chooseVersion",{path:row.path,task:record.task,other:row.competingTask}):row.path)]);
   keepPicker(refresh);
  };
  const choices=[];
@@ -112,6 +113,7 @@ async function review(thread, record) {
    item.append(caption,make("p",{class:"note"},t(row.state==="conflict"?"task.conflict":row.state==="uncertain"?"task.uncertainChange":"task.blockedChange")));
    if(row.recovery)item.append(make("code",{},row.recovery+"/old · "+row.recovery+"/new"));
   }
+  if(row.competingTask)item.append(make("p",{class:"note"},t("task.competing",{task:row.competingTask})));
   if(row.diff){
    const diff=make("pre",{class:"diff"});
    const lines=row.diff.split("\n");

@@ -5,6 +5,24 @@ import { TEAM_COMMAND } from "../extensions/shared/ultracode-team.ts";
 import { recoveryText, type AgentCheckpoint } from "../extensions/shared/ultracode-recovery.ts";
 import type { TaskPort } from "./task-port.ts";
 export interface TaskResult { nativeOK:boolean; checkpoint:AgentCheckpoint }
+/** Both workers must answer through their private channels before either
+ * receives the task. Native queue acknowledgements alone prove no readiness. */
+export function pairedReadiness(){
+ const gate=Promise.withResolvers<void>();
+ void gate.promise.catch(()=>{});
+ const checks:Array<()=>boolean>=[];
+ return {
+  ready:(current:()=>boolean)=>{
+   checks.push(current);
+   if(checks.length===2){
+    if(checks.every(check=>check()))gate.resolve();
+    else gate.reject(new Error("SEPIA_TASK_REFUSED"));
+   }
+   return gate.promise;
+  },
+  failed:()=>gate.reject(new Error("SEPIA_TASK_REFUSED")),
+ };
+}
 export class TaskWorker {
  readonly #process:AgentProcess;readonly #transport:TaskTransport;readonly #current:()=>boolean;
  readonly result:Promise<TaskResult>;
@@ -27,14 +45,19 @@ export class TaskWorker {
    }});
  }
  start(){this.#process.start();}
- async prompt(model:string,prompt:string){
+ async prompt(model:string,prompt:string,gate?:ReturnType<typeof pairedReadiness>){
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{await Promise.race([(async()=>{
    const commands=await this.#process.commands();
    if(!loadedPermissions(commands,"/opt/sepia/pkg")||!commands.some(c=>c.name===TEAM_COMMAND)||await this.#process.model()!==model||!this.#current()||this.#cancelled)throw new Error("SEPIA_TASK_REFUSED");
+   if(gate){
+    const live=()=>this.#current()&&!this.#cancelled&&!this.#transport.receivedNative&&!this.#settled;
+    await gate.ready(live);
+    if(!live())throw new Error("SEPIA_TASK_REFUSED");
+   }
    this.#prompted=true;if(!(await this.#process.prompt(prompt)).started)throw new Error("SEPIA_TASK_REFUSED");this.#accepted=true;
   })(),new Promise<never>((_,no)=>{timer=setTimeout(()=>no(new Error("SEPIA_TASK_REFUSED")),15_000);})]);}
-  catch(error){this.#failed=true;this.stop();throw error;}finally{clearTimeout(timer);}
+  catch(error){gate?.failed();this.#failed=true;this.stop();throw error;}finally{clearTimeout(timer);}
  }
  stop(){this.#cancelled=true;this.#transport.kill();}
  lost(){this.#cancelled=true;this.#transport.fail();}

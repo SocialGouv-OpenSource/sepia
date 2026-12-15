@@ -1,6 +1,326 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "name": "GIT2-D reconcile unconfirmed terminal",
+    "file": "supervisor/task-service.ts",
+    "find": "if(same(current,attempt.record))attempt.record=",
+    "replace": "if(false)attempt.record=",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D never publish a lost transition",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!attempt.lostTransition&&attempt.record.phase===\"reaped\")",
+    "replace": "if(attempt.record.phase===\"reaped\")",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D keep failed worker text private",
+    "file": "supervisor/task-service.ts",
+    "find": "owned.result={nativeOK:false,checkpoint:{turn:1,outcome:\"failed\",text:\"\",truncated:false}};",
+    "replace": "owned.result=result;",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D return partial paired receipts",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!pair||!valid())throw error;",
+    "replace": "throw error;",
+    "expect": "paired publication retains the confirmed sibling when registry acknowledgements fail",
+    "tests": [
+      "test/task-service.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D refuse duplicate task IDs",
+    "file": "extensions/shared/task-workspace-protocol.ts",
+    "find": "new Set(ids).size!==ids.length",
+    "replace": "false",
+    "expect": "paired launch names one or two distinct bounded tasks and no selector",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D require available task IDs",
+    "file": "extensions/shared/task-workspace-protocol.ts",
+    "find": "Number(id.slice(1))>128",
+    "replace": "false",
+    "expect": "paired launch names one or two distinct bounded tasks and no selector",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D refuse third selection",
+    "file": "extensions/shared/task-workspace-protocol.ts",
+    "find": "ids.length>2",
+    "replace": "false",
+    "expect": "paired launch names one or two distinct bounded tasks and no selector",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired run",
+    "file": "supervisor/task-service.ts",
+    "find": "a.run!==b.run",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired generation",
+    "file": "supervisor/task-service.ts",
+    "find": "a.generation!==b.generation",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired branch",
+    "file": "supervisor/task-service.ts",
+    "find": "a.branch!==b.branch",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired actor",
+    "file": "supervisor/task-service.ts",
+    "find": "a.actor===b.actor",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired task",
+    "file": "supervisor/task-service.ts",
+    "find": "a.task===b.task",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D bind paired claim",
+    "file": "supervisor/task-service.ts",
+    "find": "a.claim===b.claim",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D match companion brief",
+    "file": "supervisor/task-service.ts",
+    "find": "!same(value.partner,partner)",
+    "replace": "false",
+    "expect": "paired orders share branch, run and generation but never actor, claim or task",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D per-port backpressure",
+    "file": "supervisor/task-service.ts",
+    "find": "this.#routing.has(index)",
+    "replace": "false",
+    "expect": "paired ports keep a live sibling polling during a dialog and never cross answer tickets",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D keep dialog ownership",
+    "file": "supervisor/task-service.ts",
+    "find": "this.#visible===index)this.#dialogs()",
+    "replace": "true)this.#dialogs()",
+    "expect": "paired ports keep a live sibling polling during a dialog and never cross answer tickets",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D exact answer tickets",
+    "file": "supervisor/task-service.ts",
+    "find": "body.ticket!==this.#tickets.get(index))return refused();\n    this.#tickets.delete",
+    "replace": "false)return refused();\n    this.#tickets.delete",
+    "expect": "paired ports keep a live sibling polling during a dialog and never cross answer tickets",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D use full paired revision",
+    "file": "supervisor/task-service.ts",
+    "find": "createHash(\"sha384\")",
+    "replace": "createHash(\"sha256\")",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D accept only exact single or paired lengths",
+    "file": "supervisor/task-service.ts",
+    "find": "{64}(?:[a-f0-9]{32})?",
+    "replace": "{64,96}",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D compare peer revision",
+    "file": "supervisor/task-service.ts",
+    "find": "peer.slot,peer.revision",
+    "replace": "peer.slot",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D compare peer slot",
+    "file": "supervisor/task-service.ts",
+    "find": "peer.slot,peer.revision",
+    "replace": "peer.revision",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D include descendant collisions",
+    "file": "supervisor/task-service.ts",
+    "find": "path.startsWith(row.path+\"/\")",
+    "replace": "false",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D redact blocked peer paths",
+    "file": "supervisor/task-service.ts",
+    "find": "row.state!==\"blocked\"&&typeof row.path",
+    "replace": "typeof row.path",
+    "expect": "paired previews mark common paths and ancestors without undoing redaction",
+    "tests": [
+      "test/paired-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D restrict native batch",
+    "file": "supervisor/native-tasks.ts",
+    "find": "this.#turns.size>=2",
+    "replace": "false",
+    "expect": "native task turns admit two distinct tasks and bind out-of-order output to the exact start",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D same native run",
+    "file": "supervisor/native-tasks.ts",
+    "find": "t.key.Run!==key.Run",
+    "replace": "false",
+    "expect": "native task turns admit two distinct tasks and bind out-of-order output to the exact start",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D different native tasks",
+    "file": "supervisor/native-tasks.ts",
+    "find": "t.key.Task===key.Task",
+    "replace": "false",
+    "expect": "native task turns admit two distinct tasks and bind out-of-order output to the exact start",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D pin output to native key",
+    "file": "supervisor/native-tasks.ts",
+    "find": "JSON.stringify(event.key)!==JSON.stringify(turn.key)",
+    "replace": "false",
+    "expect": "native task turns reject an output key borrowed from the other worker",
+    "tests": [
+      "test/native-tasks.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D await both channels",
+    "file": "supervisor/task-worker.ts",
+    "find": "await gate.ready(live);",
+    "replace": "void gate.ready(live);",
+    "expect": "paired prompts wait for both worker models and refuse a failed or stopped peer",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D recheck sibling liveness",
+    "file": "supervisor/task-worker.ts",
+    "find": "checks.every(check=>check())",
+    "replace": "true",
+    "expect": "paired prompts wait for both worker models and refuse a failed or stopped peer",
+    "tests": [
+      "test/task-worker.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D count both agents before resume",
+    "file": "extensions/shared/task-workspace-runner.ts",
+    "find": "source.agents+ids.length>source.budget.agents",
+    "replace": "false",
+    "expect": "task runner cancels only its admitted incarnation and requires cleanup evidence",
+    "tests": [
+      "test/task-runner.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D preserve pair selection",
+    "file": "gui/page/task-workspaces.js",
+    "find": "task=ids.join(\",\")",
+    "replace": "task=ids[0]",
+    "expect": "task workspace picker requires launch and archive confirmation and uses the inspected revision",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-D show competing task on confirmation",
+    "file": "gui/page/task-workspaces.js",
+    "find": "op===\"apply\"&&row.competingTask",
+    "replace": "false",
+    "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
     "name": "GIT2-C package includes the operator policy",
     "file": "scripts/payload.mjs",
     "find": "\"supervisor/task-review-policy.ts\", ",
@@ -217,7 +537,7 @@ export const mutations = [
     {
       "name": "GIT2-C repeat selected path",
       "file": "gui/page/task-workspaces.js",
-      "find": "...rows.map(row=>row.path)",
+      "find": "...rows.map(row=>op===\"apply\"&&row.competingTask?t(\"task.chooseVersion\",{path:row.path,task:record.task,other:row.competingTask}):row.path)",
       "replace": "...[]",
       "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
       "tests": [

@@ -1,3 +1,4 @@
+import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
 import { TaskService, reviewAction, reviewTaskFiles, type TaskReviewAction } from "./task-service.ts";
 import { SessionModelStore } from "./session-model-store.ts";
@@ -48,7 +49,7 @@ export function invocation(args:unknown):{mode:"cli";prompt:string;session?:stri
    }catch{return refused();}
   }
   if(action==="list"&&args.length===5)return {mode:"tasks",session,action};
-  if(action==="launch"&&args.length===6&&/^t[1-9][0-9]{0,2}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
+  if(action==="launch"&&args.length===6&&taskSelection(args[5]))return {mode:"tasks",session,action,id:args[5]};
   if(action==="inspect"&&args.length===6&&/^task-[a-f0-9]{59}$/.test(args[5]))return {mode:"tasks",session,action,id:args[5]};
   if(["release","delete-archive"].includes(action)&&args.length===8&&/^task-[a-f0-9]{59}$/.test(args[5])&&/^[a-f0-9]{64}$/.test(args[6])&&args[7]==="--confirm")return {mode:"tasks",session,action,id:args[5],revision:args[6]};
   return refused();

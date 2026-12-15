@@ -19,8 +19,12 @@ it("task workspace picker requires launch and archive confirmation and uses the 
  assert.ok(p.element("session-menu").contains(p.element("task-workspaces")));
  p.element("task-workspaces").onclick!();await until(()=>!p.element("picker").hidden);
  const button=(label:unknown)=>within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent===String(label))!;
- const input=within(p.element("picker")).find(e=>e.localName==="input")!;input.value="t1";button(FR["task.launch"]).onclick!();await until(()=>!!button(FR["task.confirm"]));assert.equal(calls.length,0);
- button(FR["task.confirm"]).onclick!();await until(()=>calls.some(c=>c.action==="launch"));assert.equal(calls.find(c=>c.action==="launch").task,"t1");
+ const input=within(p.element("picker")).find(e=>e.localName==="input")!;
+ for(const wrong of ["t1,t1","t1,t2,t3","t2,t129"]){
+  input.value=wrong;button(FR["task.launch"]).onclick!();assert.equal(button(FR["task.confirm"]),undefined);
+ }
+ input.value="t1, t2";button(FR["task.launch"]).onclick!();await until(()=>!!button(FR["task.confirm"]));assert.equal(calls.length,0);
+ button(FR["task.confirm"]).onclick!();await until(()=>calls.some(c=>c.action==="launch"));assert.equal(calls.find(c=>c.action==="launch").task,"t1,t2");
  await until(()=>!!within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·")));
  within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·"))!.onclick!();await until(()=>!!button(FR["task.delete"]));
  assert.equal(button(FR["task.stop"]),undefined,"stale running list must not replace inspected archive state");
@@ -75,7 +79,7 @@ it("task review shows literal diffs and confirms only checked files for the capt
  for(const [mode,failed] of [["apply",false],["undo",false],["apply",true]] as const){
   const record={task:"t1",native:"task-"+"a".repeat(59),sequence:1,phase:"settled",outcome:"completed",publication:"confirmed"};
   const requests:any[]=[],revision="b".repeat(64);
-  const changes=[mode,"conflict","blocked","uncertain",mode].map((state,i)=>({state,id:String(i).repeat(64),path:"file"+i+".txt",kind:"modify",diff:"-before\n+<strong>literal</strong>\n"}));
+  const changes=[mode,"conflict","blocked","uncertain",mode].map((state,i)=>({state,...(i===4?{competingTask:"t2"}:{}),id:String(i).repeat(64),path:"file"+i+".txt",kind:"modify",diff:"-before\n+<strong>literal</strong>\n"}));
   const p=await page("",(url,body:any)=>{
    if(url==="/api/events")return {status:200,body:new Feed()};
    if(url==="/api/tasks")return {status:200,body:{attempts:[record]}};
@@ -102,7 +106,8 @@ it("task review shows literal diffs and confirms only checked files for the capt
   button(label).onclick!();
   const confirmation=FR[mode==="apply"?"task.applyConfirm":"task.undoConfirm"];
   await until(()=>!!button(confirmation));
-  assert.ok(elements().some(e=>e.textContent==="file4.txt"));
+  if(mode==="apply")assert.ok(elements().some(e=>e.textContent.includes("file4.txt")&&e.textContent.includes("t2")&&e.textContent.includes("t1")));
+  else assert.ok(elements().some(e=>e.textContent==="file4.txt"));
   assert.equal(requests.length,2);
   button(confirmation).onclick!();await until(()=>requests.length===3);
   assert.deepEqual(JSON.parse(JSON.stringify(requests[2])),{thread:"thread",action:mode,id:record.native,revision,files:["4".repeat(64)],confirm:true});

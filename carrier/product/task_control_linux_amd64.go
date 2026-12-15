@@ -20,8 +20,8 @@ import (
 )
 
 // A private host channel, never mounted in a worker. Worker bytes are framed as
-// data; only this owner emits receipts, after native reap and publication. There
-// is one active turn and at most eight retained attempts per root session.
+// data. This owner emits receipts after native reap and publication. A session
+// can run two independent turns in one batch and retain up to eight attempts.
 type TaskCommand struct {
 	Version  int
 	Sequence uint64
@@ -172,7 +172,7 @@ func TaskControl(parentContext context.Context, r ControlRequest, commands, even
 		}
 	}
 	var mu sync.Mutex
-	var active *taskTurn
+	active := make(map[TaskKey]*taskTurn)
 	var workers sync.WaitGroup
 	defer func() { cancel(); workers.Wait() }()
 	if !emit(TaskEvent{Kind: "ready", OK: true}) {
@@ -195,18 +195,19 @@ func TaskControl(parentContext context.Context, r ControlRequest, commands, even
 		}
 		reply := TaskEvent{Sequence: c.Sequence, Key: c.Key, Kind: "reply", OK: true}
 		mu.Lock()
-		turn := active
+		turn := active[c.Key]
+		full := len(active) >= 2
 		mu.Unlock()
 		switch c.Action {
 		case "start":
-			if turn != nil {
+			if turn != nil || full {
 				err = sessiond.ErrBusy
 				break
 			}
 			runContext, stop := context.WithCancel(ctx)
 			current := &taskTurn{key: c.Key, cancel: stop, input: make(chan []byte, 4)}
 			mu.Lock()
-			active = current
+			active[c.Key] = current
 			mu.Unlock()
 			if !emit(reply) {
 				return sessiond.ErrUnsafe
@@ -255,7 +256,7 @@ func TaskControl(parentContext context.Context, r ControlRequest, commands, even
 					event.Code = ControlCode(runErr)
 				}
 				mu.Lock()
-				active = nil
+				delete(active, command.Key)
 				emit(event)
 				mu.Unlock()
 			}(c)

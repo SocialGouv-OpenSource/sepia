@@ -1,3 +1,4 @@
+import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { GRANTS_STATUS, GrantError } from "../extensions/shared/agent-grants.ts";
 import { reviewAction } from "../supervisor/task-service.ts";
 import { sessionDiagnostic } from "../supervisor/native-session.ts";
@@ -1059,7 +1060,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
      return;
     }
     if(data.action==="launch"){
-     exactly(data,"thread","action","task");if(typeof data.task!=="string"||!/^t[1-9][0-9]{0,2}$/.test(data.task))throw new GuiError(400,"task.unavailable");
+     exactly(data,"thread","action","task");if(typeof data.task!=="string"||!taskSelection(data.task))throw new GuiError(400,"task.unavailable");
      if(forking.has(thread))throw new GuiError(409,"task.unavailable");
      const job=await thread.child.taskWorkspace(data.task,tasks);
      void job.finished.then(()=>refresh(thread,()=>noticed(thread)),()=>{noticed(thread);});json(response,202,{accepted:true});return;

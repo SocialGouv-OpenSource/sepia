@@ -8,6 +8,7 @@ export class TaskPort {
  #questions:Array<{ticket:string;question:RpcExtensionUIRequest;resolve:(v:RpcExtensionUIResponse|undefined)=>void;timer:ReturnType<typeof setTimeout>}>=[];
  #wake?:()=>void;#result:unknown;#finished=false;#closed=false;#sequence=0;#asking=false;
  constructor(current:()=>boolean,stop:()=>void,ended:()=>void=()=>{}){this.#current=current;this.#stop=stop;this.#ended=ended;}
+ get closed(){return this.#closed;}
  ask(question:RpcExtensionUIRequest):Promise<RpcExtensionUIResponse|undefined>{
   if(!["select","confirm","input","editor"].includes(question.method))return Promise.resolve(undefined);
   if(this.#closed||!this.#current()||this.#questions.length>=8||Buffer.byteLength(JSON.stringify(question))>64<<10){this.close();return Promise.resolve({type:"extension_ui_response",id:question.id,cancelled:true});}

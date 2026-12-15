@@ -3575,15 +3575,24 @@ are immutable in this first version. R1 remains disabled.
 ### Launch a task in its own confined workspace
 
 In a configured strict session, **Session → Task workspaces** opens the attempt
-registry. Enter a ready task ID and confirm its launch. From the project directory,
+registry. Enter one ready task ID or two separated by a comma and confirm. From the project directory,
 `sepia-strict self tasks --session <session>.jsonl launch t1` runs the same action;
 replace `launch t1` with `list` to inspect the registry. The workflow must be idle
 and resumable, its dependencies completed and its team budget available. Interrupt
 the foreground CLI launch with Ctrl-C. GUI stop waits for native cleanup evidence;
 a missing receipt or uncertain cleanup remains visible as unconfirmed.
 
-This first increment runs one task at a time with `read`, `edit` and `write` inside
-its private projection of the configured files. It inherits the parent's current
+Use `launch t1,t2` to run two independent tasks together. Both must already be
+ready. Two agents count against one team budget. Each agent can use `read`,
+`edit` and `write` inside its private projection of the configured files.
+The CLI returns the attempts in selection order in `records` and exits successfully
+only if both results are confirmed. If both proposals touch the same path,
+compare the reviews before selecting a version. The confirmation names the other
+task. Sepia rechecks both previews before handing the selection to the native
+controller. During the write, the controller rechecks the selected proposal.
+Changes outside that proposal after handoff do not cancel the write.
+
+Each agent inherits the parent's current
 interdictions and confirmation rules, capped at `default` (or `plan` when stricter).
 A missing parent policy refuses every call. GUI writes require explicit approval;
 headless CLI questions are cancelled. Shell, search, LSP and nested delegation are

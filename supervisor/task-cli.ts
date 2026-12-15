@@ -19,7 +19,9 @@ export async function startTaskCLI(options:{controller:SessionController;project
   const tasks=controller.tasks(project,file);
   if(action.action==="launch"){
    const launched=await child.taskWorkspace(action.id!,tasks);const result=await launched.finished;
-   options.output.write(JSON.stringify(result)+"\n");return result.record&&typeof result.record==="object"&&(result.record as {outcome?:unknown}).outcome==="completed"&&(result.record as {phase?:unknown}).phase==="settled"?0:3;
+   options.output.write(JSON.stringify(result)+"\n");
+   const records=Array.isArray(result.records)?result.records:[result.record];
+   return records.length===action.id!.split(",").length&&records.every(record=>record?.outcome==="completed"&&record.phase==="settled"&&record.publication==="confirmed")?0:3;
   }
   if(action.action==="list"){options.output.write(JSON.stringify({version:1,attempts:tasks.list()})+"\n");return 0;}
   const record=tasks.list().find(r=>r.native===action.id);if(!record)throw new Error("SEPIA_TASK_REFUSED");

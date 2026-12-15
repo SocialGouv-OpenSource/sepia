@@ -3447,7 +3447,7 @@ Les définitions et dépendances sont immuables dans cette version. R1 reste dé
 ### Lancer une tâche dans son propre workspace confiné
 
 Dans une session stricte configurée, **Session → Workspaces des tâches** ouvre le
-registre des tentatives. Saisissez une tâche prête puis confirmez son lancement.
+registre des tentatives. Indiquez une ou deux tâches prêtes, séparées par une virgule, puis confirmez.
 Depuis le répertoire du projet, `sepia-strict self tasks --session <session>.jsonl
 launch t1` réalise la même action ; remplacez `launch t1` par `list` pour consulter
 le registre. Le workflow doit être inactif et reprenable, ses dépendances terminées
@@ -3455,8 +3455,18 @@ et son budget d’équipe disponible. Interrompez le lancement CLI au premier pl
 avec Ctrl-C. L’arrêt GUI attend la preuve du nettoyage natif ; un reçu manquant
 ou un nettoyage incertain reste signalé comme non confirmé.
 
-Ce premier incrément exécute une seule tâche à la fois avec `read`, `edit` et `write`
-dans une projection privée des fichiers configurés. Il reprend les interdictions
+Utilisez `launch t1,t2` pour lancer deux tâches indépendantes ensemble. Toutes
+deux doivent déjà être prêtes. Chaque agent compte dans le budget commun et
+dispose de `read`, `edit` et `write` dans sa copie privée des fichiers configurés.
+La CLI renvoie les deux tentatives dans `records`, dans l’ordre choisi. Elle ne
+signale un succès que si les deux résultats sont confirmés. Si les propositions
+touchent le même chemin, comparez les deux versions avant d’en sélectionner une.
+La confirmation rappelle l’autre tâche. Sepia revérifie les deux aperçus avant
+de transmettre le choix au contrôleur natif. Pendant l’écriture, le contrôleur
+revérifie la proposition choisie. Les changements ultérieurs propres à l’autre
+proposition n’annulent pas l’écriture.
+
+Chaque agent reprend les interdictions
 et demandes de confirmation courantes du parent, avec un plafond `default` (ou
 `plan` si plus strict). Une politique parentale indisponible bloque tous les appels.
 Les écritures GUI demandent un accord explicite ; les questions CLI sans interface

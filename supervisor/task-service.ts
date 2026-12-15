@@ -9,7 +9,7 @@ import { TaskOrders, type TaskLaunchPlan } from "./task-orders.ts";
 import { TaskWorkspaceStore, type TaskBinding, type TaskAttempt } from "./task-workspace-store.ts";
 import { NativeTasks, type NativeTaskEvent } from "./native-tasks.ts";
 import { TaskPort } from "./task-port.ts";
-import { TaskWorker, type TaskResult } from "./task-worker.ts";
+import { TaskWorker, pairedReadiness, type TaskResult } from "./task-worker.ts";
 import { TaskTransport } from "../extensions/shared/task-transport.ts";
 import { taskPublication } from "./task-publication.ts";
 import { modelLease } from "./model-channel.ts";
@@ -45,11 +45,25 @@ export function reviewAction(input:unknown):TaskReviewAction {
  const keys=Object.keys(input).sort().join(",");
  if(action==="review"&&keys==="action,id")return {action,id};
  if((action!=="apply"&&action!=="undo")||keys!=="action,confirm,files,id,revision"||confirm!==true
-    ||typeof revision!=="string"||!/^[a-f0-9]{64}$/.test(revision)||!Array.isArray(files)
+    ||typeof revision!=="string"||!/^[a-f0-9]{64}(?:[a-f0-9]{32})?$/.test(revision)||!Array.isArray(files)
     ||files.length<1||files.length>24||new Set(files).size!==files.length
     ||files.some(f=>typeof f!=="string"||!/^[a-f0-9]{64}$/.test(f)))return refused();
  return {action,id,revision,files:[...files],confirm};
 }
+/** Compare only previews already filtered by the native permission checks.
+ * A sibling slot is never accepted from a page, a command line or a worker. */
+export function pairedPreview(primary:{revision:string;changes:unknown[]},peer:{task:string;slot:string;revision:string;changes:unknown[]}) {
+ const visible=(row:unknown):row is Record<string,unknown>&{path:string}=>object(row)&&row.state!=="blocked"&&typeof row.path==="string"&&row.path.length>0;
+ const paths=peer.changes.filter(visible).map(r=>r.path);
+ const changes=primary.changes.map(row=>{
+  if(!visible(row)||!paths.some(path=>row.path===path||row.path.startsWith(path+"/")||path.startsWith(row.path+"/")))return row;
+  return {...row,competingTask:peer.task};
+ });
+ // The same confirmation becomes stale even when only the other review changed.
+ const revision=createHash("sha384").update(JSON.stringify(["task-pair-sha384-v1",primary.revision,peer.slot,peer.revision])).digest("hex");
+ return {changes,revision};
+}
+
 type ReviewSource=Pick<NativeRequest,"Project"|"Policy"|"Vault"|"Selection">;
 export async function reviewTaskFiles(program:string,source:ReviewSource,store:TaskWorkspaceStore,owner:string,input:TaskReviewAction,signal?:AbortSignal) {
  const op=reviewAction(input);
@@ -57,20 +71,46 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
  if(!record||record.publication!=="confirmed"||record.outcome!=="completed"
     ||(record.phase!=="settled"&&record.phase!=="archived")||signal?.aborted)return refused();
  const {Vault,Policy,Project,Selection}=source;
- const id=record.archive||record.native;
- const dispatch=async()=>{
-  const base={Version:1,Operation:"task-review",Vault,Policy,Project,Selection,ID:id};
-  const paths=await sendReview(program,{...base,Action:"paths"},id,signal);
+ const prepare=async(attempt:TaskAttempt)=>{
+  const ID=attempt.archive||attempt.native;
+  const base={Version:1,Operation:"task-review",Vault,Policy,Project,Selection,ID};
+  const paths=await sendReview(program,{...base,Action:"paths"},ID,signal);
   if(paths.status!=="paths"||paths.completed.length)return refused();
-  const Access=reviewAccess(Vault,Project,id,paths.changes);
-  const packet={...base,Action:op.action,Access,...(op.action==="review"?{}:{Revision:op.revision,Files:op.files,Confirm:op.confirm})};
-  const report=await sendReview(program,packet,id,signal);
-  if(op.action==="review"){
-   if(report.status!=="review"||report.completed.length)return refused();
-  }else if(report.revision!==op.revision||!["complete","partial"].includes(String(report.status))
+  return {...base,Access:reviewAccess(Vault,Project,ID,paths.changes)};
+ };
+ const preview=async(packet:Awaited<ReturnType<typeof prepare>>)=>{
+  const report=await sendReview(program,{...packet,Action:"review"},packet.ID,signal);
+  if(report.status!=="review"||report.completed.length)return refused();
+  return report;
+ };
+ const dispatch=async()=>{
+  // On writes this read is inside withReview's immediate transaction. An
+  // archive, deletion or late publication cannot overtake the comparison.
+  const siblings=store.list(owner).filter(r=>r.run===record.run&&r.native!==record.native);
+  if(siblings.length>1)return refused();
+  const sibling=siblings[0];
+  // A terminal unconfirmed attempt has no actionable proposal. Never
+  // manufacture a result for it, or block the independently confirmed peer.
+  if(sibling&&["reserved","running","releasing","deleting"].includes(sibling.phase))return refused();
+  const packet=await prepare(record);
+  let revision=op.action==="review"?"":op.revision;
+  if(sibling?.publication==="confirmed"&&sibling.outcome==="completed"&&["settled","archived"].includes(sibling.phase)){
+   const other=await prepare(sibling);
+   const rival=await preview(other);
+   const current=await preview(packet);
+   const combined=pairedPreview(current,{task:sibling.task,slot:other.ID,revision:rival.revision,changes:rival.changes});
+   if(op.action==="review")return {...current,...combined,project:Project};
+   if(op.revision!==combined.revision)return refused();
+   revision=current.revision;
+  }
+  if(op.action==="review")return {...await preview(packet),project:Project};
+  // Only a native v1 revision can reach the controller, including after a sibling was deleted.
+  if(revision.length!==64)return refused();
+  const report=await sendReview(program,{...packet,Action:op.action,Revision:revision,Files:op.files,Confirm:op.confirm},packet.ID,signal);
+  if(report.revision!==revision||!["complete","partial"].includes(String(report.status))
     ||!same(report.completed,op.files.slice(0,report.completed.length))
     ||report.status==="complete"&&report.completed.length!==op.files.length)return refused();
-  return {...report,project:Project};
+  return {...report,revision:op.revision,project:Project};
  };
  return op.action==="review"?dispatch():store.withReview(record,dispatch);
 }
@@ -94,71 +134,196 @@ async function sendReview(program:string,packet:object,id:string,signal?:AbortSi
  }finally{clearTimeout(timer);signal?.removeEventListener("abort",stop);}
 }
 
+export interface TaskProposal {plan:TaskLaunchPlan;definition:TaskDefinition}
+/** The lead may wait on both channels. Each port still owns its own sequence
+ * and answer tickets. Only a visible operator dialog is serialized. */
+export class PairedTaskPorts {
+ readonly #routing=new Set<number>();
+ readonly #tickets=new Map<number,string>();
+ readonly #ended=new Set<number>();
+ #visible?:number;
+ readonly #dialogs:(open?:boolean)=>void;
+ constructor(dialogs:(open?:boolean)=>void){this.#dialogs=dialogs;}
+ ended(index:number){
+  this.#ended.add(index);
+  if(this.#visible===index)this.#dialogs();
+ }
+ async request(value:Record<string,unknown>,send:(index:number,body:Record<string,unknown>)=>Promise<unknown>){
+  const {index,...body}=value;
+  if((index!==0&&index!==1)||this.#routing.has(index))return refused();
+  this.#routing.add(index);
+  try{
+   if(body.op==="dialog"||body.op==="dismiss"){
+    if(Object.keys(body).sort().join(",")!=="op,ticket"||typeof body.ticket!=="string"||body.ticket!==this.#tickets.get(index))return refused();
+    if(body.op==="dismiss"){
+     if(this.#visible!==index)return refused();
+     this.#visible=undefined;return {active:false};
+    }
+    if(this.#visible!==undefined)return refused();
+    if(this.#ended.has(index))return {active:false};
+    this.#visible=index;this.#dialogs(true);return {active:true};
+   }
+   if(this.#visible===index||body.op!=="next"&&body.op!=="answer")return refused();
+   if(body.op==="answer"){
+    if(typeof body.ticket!=="string"||body.ticket!==this.#tickets.get(index))return refused();
+    this.#tickets.delete(index);
+   }else if(this.#tickets.has(index))return refused();
+   const message=await send(index,body);
+   if(object(message)&&message.kind==="question"){
+    if(typeof message.ticket!=="string")return refused();
+    this.#tickets.set(index,message.ticket);
+   }
+   return message;
+  }finally{this.#routing.delete(index);}
+ }
+}
 export interface TaskOperator {
  readonly order:string;
  request(value:unknown):Promise<unknown>;
- finish(reply:unknown):Promise<{record:TaskAttempt}>;
+ finish(reply:unknown):Promise<{record:TaskAttempt;records?:TaskAttempt[]}>;
  close():void;
 }
 interface Attempt {
  binding:TaskBinding;record:TaskAttempt;worker:TaskWorker;port:TaskPort;publication:string;
- result?:TaskResult;done:Promise<void>;close:()=>Promise<void>;stopping?:Promise<{stopped:true}>;
+ result?:TaskResult;lostTransition?:boolean;done:Promise<void>;close:()=>Promise<void>;stopping?:Promise<{stopped:true}>;
 }
 export class TaskService {
  readonly #orders=new TaskOrders();readonly #store:TaskWorkspaceStore;readonly #owner:string;readonly #models:LiveModels;
  readonly #program:string;readonly #request:NativeRequest;readonly #language:"en"|"fr";readonly #file:string;
  readonly #known=new Set<string>();
- #native?:NativeTasks;#closed=false;#busy=false;#operator=false;#attempt?:Attempt;
+ #native?:NativeTasks;#closed=false;#busy=false;#operator=false;readonly #attempts=new Map<string,Attempt>();
  constructor(agent:string,owner:string,models:LiveModels,program:string,request:NativeRequest,language:"en"|"fr",file:string){
   this.#store=new TaskWorkspaceStore(agent);this.#owner=owner;this.#models=models;this.#program=program;this.#request=structuredClone(request);this.#language=language;this.#file=file;
  }
  list(){return this.#store.list(this.#owner);}
  /** Only ThreadChild can own this handle, during its proven operator command. */
- operator(input:TaskLaunchPlan,definitionInput:TaskDefinition,current:()=>boolean,ended:()=>void=()=>{}):TaskOperator{
-  const plan=structuredClone(input),definition=structuredClone(definitionInput);
-  if(this.#closed||this.#busy||this.#operator||this.#attempt||plan.owner!==this.#owner||plan.agent!=="general"||!validTaskDefinition(definition)
-   ||createHash("sha256").update(JSON.stringify(definition)).digest("hex")!==plan.definition)return refused();
-  let closed=false,started=false,finished=false,accepted=false,dispatched=false;let attempt:Attempt|undefined,starting:Promise<Attempt>|undefined,cancelling:Promise<{stopped:true}>|undefined;
+ operator(input:TaskLaunchPlan,definitionInput:TaskDefinition,current:()=>boolean,ended:(open?:boolean)=>void=()=>{},companion?:TaskProposal):TaskOperator{
+  const primary=structuredClone({plan:input,definition:definitionInput}),partner=structuredClone(companion);
+  const items=partner?[primary,partner]:[primary];
+  if(this.#closed||this.#busy||this.#operator||this.#attempts.size)return refused();
+  for(const {plan,definition} of items){
+   if(plan.owner!==this.#owner||plan.agent!=="general"||!validTaskDefinition(definition)
+    ||createHash("sha256").update(JSON.stringify(definition)).digest("hex")!==plan.definition)return refused();
+  }
+  if(partner){
+   const a=primary.plan,b=partner.plan;
+   if(a.run!==b.run||a.branch!==b.branch||a.generation!==b.generation||a.task===b.task||a.actor===b.actor||a.claim===b.claim
+    ||primary.definition.limitMS!==partner.definition.limitMS)return refused();
+  }
+  let closed=false,finished=false,accepted=false;
+  const attempts:Attempt[]=[],dispatched=new Set<number>();
+  let starting:Promise<void>|undefined,cancelling:Promise<{stopped:true}>|undefined;
   const signal=new AbortController(),valid=()=>!closed&&!this.#closed&&!this.#models.closed&&current();
-  const order=this.#orders.issue(plan,valid);this.#operator=true;
+  const orders=items.map(item=>this.#orders.issue(item.plan,valid)),order=orders[0]!;
+  const pair=partner?new PairedTaskPorts(ended):undefined;
+  this.#operator=true;
+  const start=async()=>{
+   // Prepare the two isolated model leases in order while the session is idle.
+   // No provider prompt starts until both native admissions have answered.
+   const prompts:Array<(gate?:ReturnType<typeof pairedReadiness>)=>void>=[];
+   for(const [index,{plan,definition}] of items.entries()){
+    if(signal.signal.aborted)return refused();
+    await this.#start(orders[index]!,plan,definition,valid,signal.signal,pair?()=>pair.ended(index):ended,
+     owned=>{attempts[index]=owned;},()=>dispatched.add(index),prompts);
+   }
+   if(signal.signal.aborted||prompts.length!==items.length||!valid())return refused();
+   const gate=pair?pairedReadiness():undefined;
+   for(const launch of prompts)launch(gate);
+  };
+  const route=async(index:number,body:Record<string,unknown>)=>{
+   const attempt=attempts[index]!;
+   try{return await attempt.port.request(body);}catch(error){
+    if(cancelling)return {kind:"cancelled"};
+    if(!pair){if(attempt.stopping)return {kind:"cancelled"};throw error;}
+    if(!attempt.port.closed)throw error;
+    // A port timeout is local. Drain its native result before proceeding.
+    // The operator still requires independent idle proof for a stop.
+    await attempt.done;
+    if(!attempt.result)return refused();
+    // An individually stopped sibling cannot discard the other's publication.
+    return body.op==="next"?{kind:"result",result:{publication:attempt.publication,...attempt.result}}:{kind:"cancelled"};
+   }
+  };
+  // Verify a receipt as soon as the lead publishes it. A later interruption
+  // or a missing sibling receipt cannot roll this task back to unconfirmed.
+  const receipts=new Map<number,unknown>();
+  const publish=async(index:number,receipt:unknown)=>{
+   const attempt=attempts[index],item=items[index];
+   if(!attempt||!item||!attempt.result||!object(receipt)||receipts.has(index)||receipt.publication!==attempt.publication)return refused();
+   await attempt.done;
+   if(!valid()||receipts.has(index)||Object.keys(receipt).sort().join(",")!=="entry,publication"
+    ||typeof receipt.entry!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(receipt.entry))return refused();
+   if(!taskPublication(this.#file,item.plan,attempt.result,attempt.publication,receipt.entry)){
+    if(!pair)return refused();
+    // The operator may report both states. The transcript alone authorizes
+    // confirmation, so this receipt can only describe a partial result.
+    receipts.set(index,structuredClone(receipt));return false;
+   }
+   if(!attempt.lostTransition&&attempt.record.phase==="reaped"){
+    try{attempt.record=await this.#store.published(attempt.record,valid);}
+    catch(error){
+     if(!pair||!valid())throw error;
+     // Keep the unconfirmed snapshot. A lost commit acknowledgement is
+     // insufficient to report a successful publication to the operator.
+     receipts.set(index,structuredClone(receipt));return false;
+    }
+   }
+   receipts.set(index,structuredClone(receipt));
+   return attempt.record.publication==="confirmed";
+  };
   return Object.freeze({order,
    request:async(value:unknown)=>{
     if(!valid()||!object(value))return refused();
     if(value.op==="start"){
-     if(started||Object.keys(value).sort().join(",")!=="definition,op,order,plan"||value.order!==order||!same(value.plan,plan)||!same(value.definition,definition))return refused();
-     started=true;starting=this.#start(order,plan,definition,valid,signal.signal,ended,owned=>{attempt=owned;},()=>{dispatched=true;});
-     try{attempt=await starting;accepted=true;return cancelling?{accepted:false,cancelled:true}:{accepted:true};}
+     if(starting||Object.keys(value).sort().join(",")!==(partner?"definition,op,order,partner,plan":"definition,op,order,plan")
+       ||value.order!==order||!same(value.plan,primary.plan)||!same(value.definition,primary.definition)||!same(value.partner,partner))return refused();
+     starting=start();
+     try{await starting;accepted=true;return cancelling?{accepted:false,cancelled:true}:{accepted:true};}
      catch(error){if(cancelling)return {accepted:false,cancelled:true};throw error;}
     }
     if(value.op==="cancel"){
      if(Object.keys(value).join(",")!=="op"||!starting)return refused();
      const admission=starting;return cancelling??=(async()=>{signal.abort();await admission.catch(()=>{});
-      if(!dispatched)return {stopped:true as const};
-      if(!attempt)return refused();return this.#stopAttempt(attempt);
+      const results=await Promise.allSettled([...dispatched].map(i=>{
+       const attempt=attempts[i];if(!attempt)return refused();
+       return this.#stopAttempt(attempt);
+      }));
+      if(results.some(r=>r.status==="rejected"))return refused();
+      return {stopped:true as const};
      })();
     }
-    if(!attempt||!accepted)return refused();
-    try{return await attempt.port.request(value);}catch(error){if(cancelling||attempt.stopping)return {kind:"cancelled"};throw error;}
+    if(!accepted)return refused();
+    if(value.op==="published"){
+     if(!pair||Object.keys(value).sort().join(",")!=="index,op,receipt"||typeof value.index!=="number"||!Number.isSafeInteger(value.index))return refused();
+     try{return {confirmed:await publish(value.index,value.receipt)};}
+     catch{return {confirmed:false};}
+    }
+    return pair?pair.request(value,route):route(0,value);
    },
    finish:async(reply:unknown)=>{
-    if(finished||!valid()||!attempt||!object(reply)||reply.publication!==attempt.publication)return refused();finished=true;
-    await attempt.done;
-    if(!valid()||!attempt.result||!taskPublication(this.#file,plan,attempt.result,attempt.publication,reply.entry))return refused();
-    if(attempt.record.phase==="reaped")attempt.record=await this.#store.published(attempt.record,valid);
-    return {record:structuredClone(attempt.record)};
+    if(finished||!valid()||!accepted||!object(reply))return refused();finished=true;
+    if(!pair)await publish(0,{entry:reply.entry,publication:reply.publication});
+    else if(!Array.isArray(reply.receipts)||reply.receipts.length!==2||receipts.size!==2
+     ||!same(reply.receipts,[receipts.get(0),receipts.get(1)]))return refused();
+    for(const a of attempts)if(a.lostTransition)await this.#markUnconfirmed(a);
+    const records=attempts.map(a=>structuredClone(a.record));
+    return {record:records[0]!,...(pair?{records}:{})};
    },
-   close:()=>{if(closed)return;closed=true;signal.abort();this.#operator=false;attempt?.port.close();
-    if(attempt)void attempt.done.finally(()=>{if(this.#attempt===attempt)this.#attempt=undefined;}).catch(()=>{});
+   close:()=>{if(closed)return;closed=true;signal.abort();this.#operator=false;
+    for(const attempt of attempts){
+     attempt.port.close();
+     void attempt.done.finally(()=>this.#attempts.delete(attempt.record.native)).catch(()=>{});
+    }
    },
   });
  }
  async #nativeOwner():Promise<NativeTasks>{
   if(this.#closed)return refused();
-  if(!this.#native)this.#native=new NativeTasks(this.#program,this.#request,()=>{this.#closed=true;this.#orders.close();this.#attempt?.worker.lost();});
+  if(!this.#native)this.#native=new NativeTasks(this.#program,this.#request,()=>{this.#closed=true;this.#orders.close();for(const a of this.#attempts.values())a.worker.lost();});
   await this.#native.ready;if(this.#closed)return refused();return this.#native;
  }
- async #start(order:string,plan:TaskLaunchPlan,definition:TaskDefinition,current:()=>boolean,signal:AbortSignal,ended:()=>void,observe:(attempt:Attempt)=>void,dispatch:()=>void):Promise<Attempt>{
-  if(this.#closed||this.#busy||this.#attempt)return refused();
+ async #start(order:string,plan:TaskLaunchPlan,definition:TaskDefinition,current:()=>boolean,signal:AbortSignal,ended:()=>void,observe:(attempt:Attempt)=>void,dispatch:()=>void,prompts:Array<(gate?:ReturnType<typeof pairedReadiness>)=>void>):Promise<Attempt>{
+  if(this.#closed||this.#busy||this.#attempts.size>=2)return refused();
   const permit=this.#orders.consume(order,plan);this.#busy=true;
   let record:TaskAttempt|undefined,dispose:(()=>Promise<void>)|undefined,sent=false,attempt:Attempt|undefined;
   const authorized=()=>permit.current()&&current()&&!signal.aborted;
@@ -174,14 +339,20 @@ export class TaskService {
    const native=await this.#nativeOwner();record=await this.#store.transition(record,"running",undefined,authorized);
    const command=async(action:"input"|"eof"|"stop",data?:Buffer)=>{const response=await native.command(this.#owner,binding,action,{data});if(!response.ok)return refused();};
    const transport=new TaskTransport({input:data=>command("input",data),eof:()=>command("eof"),stop:()=>command("stop")});
-   const port=new TaskPort(authorized,()=>worker.stop(),ended),worker=new TaskWorker(transport,port,authorized);
-   attempt={binding,record,worker,port,publication:randomUUID(),done:Promise.resolve(),close:dispose};this.#attempt=attempt;
+   const port=new TaskPort(authorized,()=>worker.stop(),ended),worker=new TaskWorker(transport,port,()=>authorized()&&endpoint.valid());
+   attempt={binding,record,worker,port,publication:randomUUID(),done:Promise.resolve(),close:dispose};this.#attempts.set(record.native,attempt);
    const owned=attempt;observe(owned);
    owned.done=worker.result.then(async result=>{
     owned.result=result;
     try{owned.record=await this.#store.transition(owned.record,transport.nativeOK&&transport.nativeCode===undefined?"reaped":"uncertain",transport.nativeOK&&transport.nativeCode===undefined?result.checkpoint.outcome:undefined,()=>true);}
-    finally{await owned.close();}
-    port.settle({publication:owned.publication,...result});
+    catch{
+     // A terminal worker can still prove it stopped even when its outcome
+     // could not be committed. Never offer that outcome for publication.
+     owned.lostTransition=true;
+     owned.result={nativeOK:false,checkpoint:{turn:1,outcome:"failed",text:"",truncated:false}};
+     await this.#markUnconfirmed(owned);
+    }finally{await owned.close();}
+    port.settle({publication:owned.publication,...owned.result});
    });void owned.done.catch(()=>{port.close();});
    const cancel=()=>{port.close();};signal.addEventListener("abort",cancel,{once:true});
    void owned.done.finally(()=>signal.removeEventListener("abort",cancel)).catch(()=>{});
@@ -194,13 +365,28 @@ export class TaskService {
    });
    const accepted=await answer;if(!accepted.ok){worker.lost();return refused();}
    if(!authorized()||!endpoint.valid()||transport.receivedNative){worker.stop();return owned;}
-   void worker.prompt(endpoint.lease.target.model,definition.prompt).catch(()=>{});return owned;
+   prompts.push(gate=>{
+    if(!authorized()||!endpoint.valid()||transport.receivedNative||owned.stopping){gate?.failed();worker.stop();return;}
+    void worker.prompt(endpoint.lease.target.model,definition.prompt,gate).catch(()=>{});
+   });return owned;
   }catch(error){
    permit.revoke();attempt?.port.close();if(attempt&&!sent)attempt.worker.lost();
-   if(attempt){await attempt.done.catch(()=>{});if(this.#attempt===attempt)this.#attempt=undefined;}
+   if(attempt){await attempt.done.catch(()=>{});this.#attempts.delete(attempt.record.native);}
    else{await dispose?.();if(record)await this.#store.transition(record,"uncertain",undefined,()=>true).catch(()=>{});}
    throw error;
   }finally{this.#busy=false;}
+ }
+ /** An interrupted registry write may have committed before losing its
+  * acknowledgement. Accept only the same unconfirmed attempt. Retry only
+  * the bookkeeping, never the task or a successful publication. */
+ async #markUnconfirmed(attempt:Attempt){
+  if(attempt.record.phase!=="running")return;
+  try{
+   const current=this.#store.get(this.#owner,attempt.binding);
+   if(!current||current.sequence!==attempt.record.sequence||current.publication!=="unconfirmed")return;
+   if(same(current,attempt.record))attempt.record=await this.#store.transition(current,"uncertain",undefined,()=>true);
+   else if(current.revision===attempt.record.revision+1&&["reaped","uncertain"].includes(current.phase))attempt.record=current;
+  }catch{/* Still busy. Keep the reservation for the next inspection. */}
  }
  /** Stop acknowledgement proves native quiescence, independently of model success.
   * Inspect runs through the same retained owner: a lost receipt or cleanup
@@ -212,6 +398,7 @@ export class TaskService {
    const report=await this.#manageNative(attempt.record,"inspect");
    if(report.version!==1||!Array.isArray(report.reservations)||report.reservations.length!==1
     ||report.reservations[0]?.id!==attempt.record.native||report.reservations[0]?.state!=="idle")return refused();
+   if(attempt.lostTransition)await this.#markUnconfirmed(attempt);
    return {stopped:true as const};
   })();
  }
@@ -239,28 +426,33 @@ export class TaskService {
   return record;
  }
  async review(op:TaskReviewAction) {
-  if(this.#closed||this.#busy||this.#operator||this.#attempt)return refused();
+  if(this.#closed||this.#busy||this.#operator||this.#attempts.size)return refused();
   this.#busy=true;
   try{return await reviewTaskFiles(this.#program,this.#request,this.#store,this.#owner,op);}
   finally{this.#busy=false;}
  }
  /** Explicit host actions use a durable binding, never an arbitrary path. */
  async manage(binding:TaskBinding,action:"inspect"|"stop"|"release"|"delete-archive",revision?:string):Promise<unknown>{
-  if(this.#closed||this.#busy)return refused();let record=this.#store.get(this.#owner,binding);if(!record)return refused();
+  if(this.#closed)return refused();
+  let record=this.#store.get(this.#owner,binding);if(!record)return refused();
+  const attempt=this.#attempts.get(record.native);
+  // A sibling may still be preparing. The admitted worker already belongs
+  // to this operator and can be inspected or stopped independently.
+  if(this.#busy&&(!this.#operator||!attempt||action!=="inspect"&&action!=="stop"))return refused();
   if(action==="stop"){
-   if(!this.#native||this.#attempt?.record.native!==record.native)return refused();
-   const attempt=this.#attempt;await this.#stopAttempt(attempt);return {record:structuredClone(attempt.record),stopped:true};
+   if(!this.#native||!attempt)return refused();
+   await this.#stopAttempt(attempt);return {record:structuredClone(attempt.record),stopped:true};
   }
   if(action==="inspect"){
    record=await this.#reconcile(record);if(record.phase==="deleted")return {record};
-   if(this.#attempt?.record.native===record.native&&!this.#attempt.result)return {record,busy:true};
+   if(attempt&&!attempt.result)return {record,busy:true};
    const report=await this.#manageNative(record,"inspect");
    // Observation can mark a lost execution acknowledgement uncertain; an idle
    // native slot never manufactures a positive task result.
-   if(!this.#attempt&&["reserved","running"].includes(record.phase))record=await this.#store.transition(record,"uncertain",undefined,()=>!this.#closed);
+   if(!attempt&&["reserved","running"].includes(record.phase))record=await this.#store.transition(record,"uncertain",undefined,()=>!this.#closed);
    return {record,native:report};
   }
-  if(this.#operator&&this.#attempt?.record.native===record.native)return refused();
+  if(this.#operator&&attempt)return refused();
   this.#busy=true;
   try{
    record=await this.#reconcile(record);
@@ -278,9 +470,14 @@ export class TaskService {
     record=await this.#store.beginDelete(record,revision??"",()=>!this.#closed);
     await this.#manageNative(expected,"delete-archive",revision);record=await this.#store.deleted(record,()=>!this.#closed);
    }
-   if(this.#attempt?.record.native===record.native)this.#attempt.record=record;
+   if(attempt)attempt.record=record;
    return {record};
   }finally{this.#busy=false;}
  }
- async close(){this.#closed=true;this.#orders.close();this.#attempt?.port.close();try{await this.#native?.close();}finally{await this.#attempt?.done;await this.#attempt?.close();}}
+ async close(){this.#closed=true;this.#orders.close();const attempts=[...this.#attempts.values()];
+  for(const a of attempts)a.port.close();
+  try{await this.#native?.close();}finally{
+   const drained=await Promise.allSettled(attempts.map(async a=>{try{await a.done;}finally{await a.close();}}));
+   if(drained.some(r=>r.status==="rejected"))return refused();
+  }}
 }
