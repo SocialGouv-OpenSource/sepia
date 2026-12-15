@@ -7,13 +7,22 @@ orchestration, provider switching, Playwright over MCP.
 Commands live in `Taskfile.yml`; run `task` to list them. `devbox install && task` is enough to
 get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
+## GIT2-D paired task launch
+
+On `codex/git2d`, a strict operator can select two ready tasks in the GUI or
+run `sepia-strict self tasks --session <session>.jsonl launch t1,t2`. Both
+consume the same team budget. Each keeps its own workspace, GUI stop control
+and publication receipt. The review identifies paths touched by both.
+See the [qualification and limits](docs/git2d-qualification.md).
+The local installation at `1714266` includes GIT2-A/B/C and runs one task per launch.
+
 ## GIT2-C operator review and file application
 
 Only the trusted CLI/GUI operator can apply selected task files to the original
 project or undo them. Each operation requires a fresh review, explicit file IDs
 and confirmation. Task workers retain only their private projection. See the
-[contract and recovery boundaries](docs/task-workspaces.md). No main, install,
-push, merge, automatic replay or R1 activation is part of this branch.
+[contract and recovery boundaries](docs/task-workspaces.md). Automatic replay
+and R1 remain disabled.
 
 ## GIT2-B strict task launch and recovery
 

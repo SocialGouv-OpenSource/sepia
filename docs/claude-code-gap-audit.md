@@ -1,6 +1,6 @@
 # Sepia / Claude Code gap audit
 
-## Current parity backlog — 2026-12-14
+## Current parity backlog — 2026-12-15
 
 Jo requests that all identified gaps be retained here and revisited after the current
 Ultracode scheduler lot. The target is the best practical behavior of Claude Code and
@@ -12,7 +12,10 @@ After [UDM/NAV](integration-udm-wave.md), [GIT1 and the provider and LSP
 corrections](integration-git1.md) reached signed main `23646de`. The linked
 GIT1 report describes the pre-installation checks. Subsequent local acceptance
 passed 14 installed CLI/GUI checks, five strict checks and an installed desktop
-scenario. GIT2-A/B/C remain on feature branches. Sepia now has a separate strict
+scenario. The local update to signed main `1714266` added GIT2-A/B/C and the
+LSP omission fixes. It passed 14 installed CLI/GUI checks, six strict checks and
+one desktop scenario covering 44 assertions. GIT2-D is qualified on its own
+branch. Sepia now has a separate strict
 Linux launcher with immutable runtime, OS quotas and a provider broker; persistent
 sessions and explicit workflow continuation; confined TS/JS, Python and Go navigation,
 a persistent authorized catalog and call graph; nested agents, messaging, codemode,
@@ -27,8 +30,8 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 | UDR / installed | Delegate-context recovery and shared results | Preserve useful bounded results/checkpoints; explicit recovery reconstitutes approved context and accounts for spent budgets; uncertain effects are reconciled, never blindly retried. Completed labels are not exactly-once proof. Integrated and locally installed at `3e309df`; bounded results, current grants and explicit recovery pass installed CLI/GUI tests. |
 | UDM / installed | Durable inter-agent delivery | Message identity, bounded mailbox retention, durable delivery/acknowledgement state, duplicate handling, cancellation and clear unknown outcomes across restart. Integrated and locally installed in the UDM/NAV wave; installed CLI/GUI acceptance passed. |
 | UDM-NAV / installed | Recover availability after branch detachment | The outgoing attempt drains before current-branch tools recover; real recording/shutdown failures remain blocking. Concurrent text prompts are explicitly refused before persistence. Integrated and locally installed after the full standalone gate and installed acceptance; no replay/R1. [Contract and boundaries](ultracode-navigation.md). |
-| GIT / P1 | Review and apply isolated task results | GIT1 directory attachment and inspection are installed. GIT2-A/B on `codex/git2b` add explicit strict task launch, one private writer, quotas, inspection and cleanup. [Branch qualification](git2b-qualification.md) covers read, edit and write. GIT2-C on `codex/git2c` adds per-task diffs, conflict detection, file selection and confirmed apply/undo on the original project. GIT2-D on `codex/git2d` adds an explicit pair of ready tasks, shared team budget, independent workspace and result tracking, and file overlap warnings. Larger batches and hunk selection remain open. [Contract](task-workspaces.md). |
-| UNDO / P1 | File checkpoints and conflict-aware restoration | Reviewable preview and explicit restore of captured edits, including declared shell/subagent coverage; concurrent human edits cause a conflict rather than silent replacement. Conversation forks are not file undo. |
+| GIT / P1 | Review and apply isolated task results | GIT1 directory attachment and inspection are installed. The local installation includes [GIT2-A/B](git2b-qualification.md) for a single isolated task with quotas, inspection and cleanup, and [GIT2-C](git2c-qualification.md) for per-task diffs, conflict detection and confirmed file application and undo. [GIT2-D](git2d-qualification.md) on `codex/git2d` runs two explicitly selected tasks with a shared budget, independent workspaces and result tracking, and file overlap warnings. Larger batches and hunk selection remain open. [Contract](task-workspaces.md). |
+| UNDO / P1 | File checkpoints and conflict-aware restoration | GIT2-C covers selected files applied from isolated tasks. General checkpoints still need a reviewable restore with explicit shell and subagent coverage. Preserve concurrent human edits and show conflicts. |
 | COST / P1 | Team token and spend budgets | Per-task/agent/provider accounting, pre-request reservation with conservative bounds, reconciliation of actual usage and visible uncertainty; no hidden overspend or refund of ambiguous requests. Existing tool/time budgets remain distinct. |
 | MEM / P1 | Reliable long-task memory | Source-linked decisions, requirements and task evidence survive compaction/restart; provenance, edit/delete and bounded retention; evaluate stale and contradictory memories. Existing instructions/compaction are not a measured memory guarantee. |
 | SAFE / P1 | Everyday strict product workflow | CLI pre-bootstrap checks and typed refusals are available; automatic cgroup probing, full setup assistance and GUI diagnostics remain to extend; qualify supported tool, browser, MCP, hook, Git and dependency layouts under the declared boundary, plus real OAuth/profile flows. Keep unsupported routes explicit; no silent fallback. |
@@ -57,7 +60,7 @@ completed acceptance result): strict print/JSON `--session` and its result trail
 still accept UUID-only transcript basenames, while the GUI generates timestamped
 names. Extend that pair together using the mapped-session grammar and qualify a
 GUI-created transcript resumed through strict print/JSON, including its returned
-session name and durable prefix. GIT2-B accepts GUI transcript names for task maintenance on the feature branch.
+session name and durable prefix. The installed GIT2-B task controls accept GUI transcript names.
 Strict print/JSON remains an AUTO/SAFE cross-surface gap.
 See `supervisor/public-start.ts`, `supervisor/headless-result.ts` and
 `gui/session-paths.ts`.

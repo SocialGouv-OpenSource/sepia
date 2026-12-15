@@ -1,9 +1,11 @@
 # Task workspace ownership
 
-GIT2-A is the native foundation qualified locally on 2026-12-13, with Sol source
-and evidence review. The [GIT2-B qualification](git2b-qualification.md) covers
-the strict CLI/GUI integration on the feature branch. It is not installed yet.
-[GIT2-C](git2c-qualification.md) adds operator-confirmed, selective file application and undo on this branch.
+The local installation at `1714266` includes the GIT2-A native foundation,
+[GIT2-B strict CLI/GUI launch](git2b-qualification.md) and
+[GIT2-C review, selective file application and undo](git2c-qualification.md).
+It runs one isolated task per launch. [GIT2-D](git2d-qualification.md) on
+`codex/git2d` extends the same controls to two ready tasks per launch.
+The two-task examples below require that branch.
 R1, automatic replay, Git merges and automatic copy-back remain disabled.
 
 `product.NewTaskOwner` holds a shared session vault, a held project descriptor,
@@ -107,7 +109,7 @@ No global gate, package/install test or live-provider call was run for this nati
 lot. GIT2-B activation, host copy-back, automatic replay and R1 remain outside it.
 
 
-## GIT2-B operator integration
+## Strict CLI and GUI controls
 
 A configured strict session can explicitly launch one or two ready shared tasks. In the GUI,
 use **Session → Task workspaces**, enter the task IDs separated by a comma and confirm. The strict CLI supports the same workflow.
@@ -180,7 +182,8 @@ CLI `list` and `inspect` for older attempts. Publication verification reads at m
 entries. A missing ancestor prevents confirmation.
 
 Files remain in the task’s private projection or archive until explicit cleanup.
-Concurrent dispatch, nested isolated delegates and task-to-task messaging remain separate work. The
+Larger batches, nested isolated delegates and direct communication between
+isolated workers remain open. The
 existing Ultracode tools count team work. The task pool’s OS quota still excludes
 the lead. No R1 or automatic replay is enabled.
 
