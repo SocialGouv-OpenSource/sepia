@@ -4476,13 +4476,15 @@ restore. A symbol name above 512 characters is `projection-too-large`; discovery
 "mix 2+2", 14 December). Accepted by Jo by name: a checkpoint handed straight to
 `MonorepoIndex.restore` in memory keeps a lease omission until the next refresh (no
 product path does so). The owner's real exit contract (status 0 when its worker was
-reaped and cleaned, whatever the language server did) is read from the Go code and its
-unit test; the native tests of the wave gate exercise it. See `docs/confined-lsp.md`,
-"Declared omissions".
+reaped and cleaned, whatever the language server did) was read from the Go code and its
+unit test, then held by that test against the real owner in the wave's native acceptance.
+See `docs/confined-lsp.md`, "Declared omissions".
 
 The lots went through rounds of confined adversarial review (GLM 5.4 through
 opencode-go, variant max); the last, a bounded round on the final fix, found no high.
 Every finding was replayed before its fix, and each fix has a test seen red and its
 mutations killed. Integrated over GIT2-C on `claude/integration-wave`: Codex's five
 commits unchanged, these six replayed on top (the same tree as a three-way merge of the
-two lines).
+two lines). Codex's controller qualified `1714266` (native acceptance, 295 affected
+mutations, the full standalone gate as a composite of three runs) and Claude recomputed its
+evidence; main was fast-forwarded to it. See `docs/integration-lsp-git2c.md`.
