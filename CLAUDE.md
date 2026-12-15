@@ -4447,3 +4447,33 @@ and its admission lock removed. Release was signalled directly to Claude. Compac
 `docs/integration-git1.md` for limits, the initial export-path correction and cleanup proofs.
 The integration branch remains unmerged; main and installation did not advance. No push,
 automatic replay, R1 or GIT2 activation occurred.
+
+## Declared LSP omissions and native shard failures — 13–15 December 2026
+
+The strict semantic catalog publishes with declared omissions (Jo, 13 December): a root
+whose projection passes its bounds, meets an entry it cannot read or list, or a source
+that is not UTF-8 is left out with a reason of a closed set; the completed `index`
+answer carries `partial`, `omitted` and the first 64 `omissions`, and a query on an
+omitted file answers `notIndexed`. An omitted root records no symbols and no
+dependencies. A lease omission is never persisted; where the native view cannot attest
+what it is asked about, the host steps aside (`{available:false}`) and the worker
+builds its own catalog. A symbol batch whose native session failed by itself, before it
+completed (the host's 30 s limit, or the owner ending or breaking its pipes and exiting
+0 or with its plain refusal 78), leaves every root of the batch out as the transient
+`native-failure`: never reused, stored or handed to a worker, asked again at every
+refresh. A catalog with such a failure and no indexed root is refused, at refresh and at
+restore. A symbol name above 512 characters is `projection-too-large`; discovery above
+100,000 entries or 8 MiB of names and a catalog above 64 MiB stay written limits (Jo's
+"mix 2+2", 14 December). Accepted by Jo by name: a checkpoint handed straight to
+`MonorepoIndex.restore` in memory keeps a lease omission until the next refresh (no
+product path does so). The owner's real exit contract (status 0 when its worker was
+reaped and cleaned, whatever the language server did) is read from the Go code and its
+unit test; the native tests of the wave gate exercise it. See `docs/confined-lsp.md`,
+"Declared omissions".
+
+The lots went through rounds of confined adversarial review (GLM 5.4 through
+opencode-go, variant max); the last, a bounded round on the final fix, found no high.
+Every finding was replayed before its fix, and each fix has a test seen red and its
+mutations killed. Integrated over GIT2-C on `claude/integration-wave`: Codex's five
+commits unchanged, these six replayed on top (the same tree as a three-way merge of the
+two lines).

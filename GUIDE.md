@@ -3491,7 +3491,15 @@ a file or folder it cannot read or list (`unreadable`), or a source that is not 
 published: the completed `index` answer has `partial`, `omitted` and the first 64
 `omissions` by path with their reason, and a query on an omitted file answers
 `notIndexed` with the reason. An omission is tried again once what it read changes.
-See `docs/confined-lsp.md`, "Declared omissions".
+A native language session that fails by itself (its server died, never started, or
+did not finish within 30 s) leaves every root of its batch out as `native-failure`:
+such an omission is never saved, and every `index` tries it again. A catalog in which
+no root is indexed and a native session failed so is refused. A symbol name longer than
+512 characters leaves its root out as `projection-too-large`. Two limits still refuse
+the whole catalog: more than 100,000 files and folders (or 8 MiB of names) to
+discover, and more than 64 MiB of catalog metadata. In a strict session a lease never
+refuses the catalog: the host steps aside and the worker builds its own catalog from
+its copy of the workspace. See `docs/confined-lsp.md`, "Declared omissions".
 
 `index` reconstructs the live authorized catalog after restart using persistent
 native semantic artifacts. `reused` counts roots reused from session memory;

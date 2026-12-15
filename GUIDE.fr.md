@@ -3355,7 +3355,16 @@ pas en UTF-8 (`invalid-content`), est laissée de côté et le
 reste est publié : la réponse `index` terminée porte `partial`, `omitted` et les 64
 premières `omissions` par chemin avec leur raison, et une requête sur un fichier omis
 répond `notIndexed` avec la raison. Une omission est retentée dès que ce qu’elle a lu
-change. Voir `docs/confined-lsp.md`, « Declared omissions ».
+change. Une session de langage native qui échoue d’elle-même (son serveur est mort, n’a
+jamais démarré ou n’a pas fini en 30 s) laisse de côté toutes les racines de son lot,
+avec la raison `native-failure` : une telle omission n’est jamais enregistrée, et chaque
+`index` la retente. Un catalogue dont aucune racine n’est indexée et dont une session
+native a échoué ainsi est refusé. Un nom de symbole de plus de 512 caractères laisse sa
+racine de côté avec `projection-too-large`. Deux limites refusent encore le catalogue
+entier : plus de 100 000 fichiers et dossiers (ou 8 Mio de noms) à découvrir, et plus de
+64 Mio de métadonnées de catalogue. Dans une session stricte, un bail ne refuse jamais
+le catalogue : l’hôte s’efface et le worker construit le sien depuis sa copie de
+l’espace de travail. Voir `docs/confined-lsp.md`, « Declared omissions ».
 
 `index` reconstitue le catalogue autorisé après redémarrage à partir de fragments
 sémantiques natifs persistants. `reused` compte les fichiers réutilisés en mémoire
