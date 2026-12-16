@@ -9,12 +9,18 @@ get going. The user guides are `GUIDE.md` (English) and `GUIDE.fr.md` (French).
 
 ## GIT2-D paired task launch
 
-On `codex/git2d`, a strict operator can select two ready tasks in the GUI or
+Since signed main `7743910`, a strict operator can select two ready tasks in the GUI or
 run `sepia-strict self tasks --session <session>.jsonl launch t1,t2`. Both
 consume the same team budget. Each keeps its own workspace, GUI stop control
 and publication receipt. The review identifies paths touched by both.
 See the [qualification and limits](docs/git2d-qualification.md).
-The local installation at `1714266` includes GIT2-A/B/C and runs one task per launch.
+The installed strict launcher passed the two-task CLI and browser checks.
+
+## UNDO-A private checkpoints
+
+The [checkpoint and preview](docs/workspace-checkpoints.md) require a
+controller that explicitly owns the slot across openings. There is no
+public restore command. Ordinary launches keep their current behavior.
 
 ## GIT2-C operator review and file application
 

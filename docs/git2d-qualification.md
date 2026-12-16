@@ -5,7 +5,38 @@ On 15 December 2026 the signed product commit `c999008` on
 installed main `1714266`. The branch has its own focused checks. The earlier
 standalone and installation results apply only to `1714266`.
 
-## What the tests established
+## Integration on 16 December 2026
+
+Signed main `7743910` includes the shared qualification report and two
+integration fixes. File-only task workers omit the three language tools
+from their private mounts after complete archive validation. This keeps
+the pair within the existing memory budget. After both results are
+published, the first read-only review can wait up to five seconds for
+operator shutdown. The operator still refuses competing writes.
+
+The standalone gate combined nine verified receipts with a fresh run of
+all 70 end-to-end groups after an interrupted run and a host restart.
+The 887 sources and six artifacts matched across the two boots. Neither
+interrupted end-to-end attempt contributed to the totals. Sol verified
+the assembled evidence.
+
+- Unit tests passed 3,699 cases with one Devbox exclusion.
+- End-to-end tests passed 421 cases across 33 files with nine expected exclusions.
+- All 48 samples passed. Fourteen full guarantee families executed 1,045,904
+  lines with zero reported violations. There were 212 timeouts, including
+  12 unjudged cases in `started`.
+- The package passed 34 checks. Two host inventory checks were excluded.
+  The native desktop passed 26 scenarios with 326 assertions.
+- Six installed strict cases passed. A separate Chromium test held two
+  synthetic provider calls open together, saw both tasks running and
+  checked both publications. The extracted Debian binaries passed 14
+  CLI/GUI cases and one desktop scenario with 44 assertions.
+
+These checks used synthetic data and a local provider. The package checks
+above refer to the extracted binaries. They do not establish which version
+is installed under `/usr/bin`.
+
+## What the branch tests established
 
 - Type checking and all 367 selected tests passed. The native packages
   passed 115 tests. The namespace helper skips when invoked directly.

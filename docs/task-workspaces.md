@@ -1,11 +1,10 @@
 # Task workspace ownership
 
-The local installation at `1714266` includes the GIT2-A native foundation,
+Signed main `1714266` introduced the GIT2-A native foundation,
 [GIT2-B strict CLI/GUI launch](git2b-qualification.md) and
 [GIT2-C review, selective file application and undo](git2c-qualification.md).
-It runs one isolated task per launch. [GIT2-D](git2d-qualification.md) on
-`codex/git2d` extends the same controls to two ready tasks per launch.
-The two-task examples below require that branch.
+[GIT2-D](git2d-qualification.md) reached signed main `7743910` and the
+local strict launcher. It extends those controls to two ready tasks per launch.
 R1, automatic replay, Git merges and automatic copy-back remain disabled.
 
 `product.NewTaskOwner` holds a shared session vault, a held project descriptor,
