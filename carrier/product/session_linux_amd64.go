@@ -141,7 +141,7 @@ func runWithResources(ctx context.Context, spec Spec, lease *sessiond.Transcript
 	}
 	var working *sessiond.WorkspaceRun
 	if task == "" {
-		working, err = lease.PrepareWorkspace(spec.Source, spec.Selection)
+		working, err = lease.PrepareProductWorkspace(spec.Source, spec.Selection)
 	} else {
 		working, err = lease.PrepareTaskWorkspace(spec.Source, spec.Selection, task)
 	}

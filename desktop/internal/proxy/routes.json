@@ -51,7 +51,8 @@
 		"/gui/page/words.js",
 		"/gui/page/en.js",
 		"/gui/page/fr.js",
-		"/task-workspaces.js"
+		"/task-workspaces.js",
+		"/checkpoints.js"
 	],
 	"api": [
 		"/api/about",
@@ -92,7 +93,8 @@
 		"/api/grants/list",
 		"/api/grants/change",
 		"/api/tasks",
-		"/api/tasks/action"
+		"/api/tasks/action",
+		"/api/checkpoints"
 	],
 	"mostBody": 10205952
 }

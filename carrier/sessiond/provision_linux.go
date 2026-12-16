@@ -174,6 +174,10 @@ func (v *Vault) AcquireFresh(id string) (*TranscriptLease, bool, error) {
 }
 
 func (v *Vault) acquire(id string, fresh bool) (*TranscriptLease, bool, error) {
+	return v.openLease(id, fresh, false)
+}
+
+func (v *Vault) openLease(id string, fresh, existingOnly bool) (*TranscriptLease, bool, error) {
 	created := false
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -210,6 +214,9 @@ func (v *Vault) acquire(id string, fresh bool) (*TranscriptLease, bool, error) {
 		return nil, created, ErrBusy
 	}
 	if !exists {
+		if existingOnly {
+			return nil, false, os.ErrNotExist
+		}
 		archives, err := v.archiveNames()
 		if err != nil {
 			return nil, created, err

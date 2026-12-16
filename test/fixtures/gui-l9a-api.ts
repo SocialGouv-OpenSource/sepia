@@ -91,7 +91,7 @@ export const MIGRATION: Shape = maybe({ object: { folders: { array: { object: { 
 export const START: Shape = maybe({ object: { path: "string", label: "string" } });
 
 /** `/api/folders` `{}`, and the body of the stream's `folders` record. */
-export const FOLDERS: Shape = { object: { folders: { array: FOLDER }, private: PRIVATE_GROUP, home: "string", start: START, proposals: { array: PROPOSAL }, migration: MIGRATION, notice: maybe({ array: "said" }) } };
+export const FOLDERS: Shape = { object: { folders: { array: FOLDER }, private: PRIVATE_GROUP, home: "string", start: START, proposals: { array: PROPOSAL }, migration: MIGRATION, notice: maybe({ array: "said" }), checkpoints: { array: FOLDER_ID } }, optional: ["checkpoints"] };
 /** `/api/folders/check` `{ path }`: one path, real, checked; `confirm` is the question to put before using it (the home folder, F12). */
 export const CHECKED: Shape = { object: { path: "string", label: "string", known: maybe(FOLDER_ID), confirm: maybe("said") } };
 /** `/api/folders/change` `{ id, name }` | `{ id, pinned }` | `{ id, order }` | `{ id, folded }` (exactly one besides the id). */

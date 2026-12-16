@@ -1,3 +1,4 @@
+import { checkpointCommand, type CheckpointAction } from "./checkpoints.ts";
 import type { TaskService } from "./task-service.ts";
 import type { LiveModels, Consent } from "./live-models.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -61,6 +62,16 @@ export class SessionController {
   const owned=this.#projects.get(project);if(!owned?.grants)return refused();
   owned.paths.arguments(["--session-dir",owned.paths.sessions,"--session",file]);
   return owned.grants(file,change===undefined?undefined:{...change});
+ }
+
+ readonly #checkpointing=new Set<string>();
+ async checkpoints(project:string,op:CheckpointAction,signal?:AbortSignal) {
+  const owned=this.#projects.get(project);
+  if(!owned)return refused();
+  if(this.#checkpointing.has(project))return {status:"busy"} as const;
+  this.#checkpointing.add(project);
+  try{return await checkpointCommand(this.#program,owned.request,op,signal);}
+  finally{this.#checkpointing.delete(project);}
  }
 
  tasks(project:string,file:string):TaskService {

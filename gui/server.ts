@@ -2,6 +2,7 @@ import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { GRANTS_STATUS, GrantError } from "../extensions/shared/agent-grants.ts";
 import { reviewAction } from "../supervisor/task-service.ts";
 import { sessionDiagnostic } from "../supervisor/native-session.ts";
+import { checkpointAction } from "../supervisor/checkpoints.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
 import { Profiles } from "./profiles.ts";
@@ -85,6 +86,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/question-presentation.js", { file: new URL("./page/question-presentation.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
+ ["/checkpoints.js", { file: new URL("page/checkpoints.js", import.meta.url), type: SCRIPT }],
  ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
@@ -121,7 +123,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
-	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action",
+	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -487,7 +489,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	/** Sends every attention stream a record. */
 	const toAttention = (record: RecordData): void => { for (const page of attention) stream(page, record); };
 	/** Sends the attention streams the folders: on a change of their structure alone. */
-	const foldersChanged = (): void => toAttention({ type: "folders", folders: folders.view() });
+	const folderView = () => {
+  const view = folders.view();
+  const controller = options.controller;
+  if (!controller) return view;
+  return { ...view, checkpoints: view.folders.filter(folder => controller.has(folder.path)).map(folder => folder.id) };
+ };
+ const foldersChanged = (): void => toAttention({ type: "folders", folders: folderView() });
 	/** Looks at the folders without blocking, and sends them when an `exists` changed. */
 	const lookAtFolders = (): void => { void folders.look().then((changed) => { if (changed) foldersChanged(); }, () => {}); };
 	/** When each folder last had its activity sent, and the activity that waits for its second. */
@@ -763,9 +771,23 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				exactly(data);
 				// Each folder is looked at without blocking, within a bound of time.
 				if (await folders.look()) foldersChanged();
-				json(response, 200, folders.view()); return;
+				json(response, 200, folderView()); return;
 			}
-			if (route === "/api/folders/check") {
+			if (route === "/api/checkpoints") {
+     const {folder,...input}=data;
+     const project=folders.view().folders.find(item=>item.id===folder)?.path;
+     if(!project || !options.controller?.has(project))throw new GuiError(409,"sandbox.project");
+     let op;
+     try{op=checkpointAction(input);}catch{throw new GuiError(400,ERRORS.badRequest);}
+     if(liveIn(folder as string)){json(response,200,{status:"busy"});return;}
+     const stop=new AbortController();
+     const close=()=>stop.abort();
+     response.once("close",close);
+     try{json(response,200,await options.controller.checkpoints(project,op,stop.signal));}
+     finally{response.off("close",close);}
+     return;
+    }
+				if (route === "/api/folders/check") {
 				exactly(data, "path");
 				json(response, 200, await folders.check(data.path)); return;
 			}
@@ -1037,7 +1059,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (attention.size >= MAX_PAGES) throw new GuiError(429, "pages.tooMany");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				attention.add(response);
-				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folders.view(), atWork: atWorkOf(threads.values(), pending) });
+				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folderView(), atWork: atWorkOf(threads.values(), pending) });
 				lookAtFolders();
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); attention.delete(response); });

@@ -1,3 +1,4 @@
+import { mutations as checkpointOperatorMutations } from "./mutations-checkpoints-ui.mjs";
 import { mutations as checkpointRestoreMutations } from "./mutations-checkpoint-restore.mjs";
 import { mutations as checkpointMutations } from "./mutations-checkpoints.mjs";
 import { mutations as taskOperatorMutations } from "./mutations-task-operator.mjs";
@@ -100,6 +101,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 export const mutations = [
  ...checkpointMutations,
  ...checkpointRestoreMutations,
+ ...checkpointOperatorMutations,
  ...taskOperatorMutations,
  ...ultracodeMutations,
  ...teamMutations,

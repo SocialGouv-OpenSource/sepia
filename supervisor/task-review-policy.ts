@@ -20,11 +20,28 @@ function layer(file:string, user=false, required=false) {
 }
 
 export function reviewAccess(vault:string, project:string, slot:string, changes:unknown[]) {
+ const task=join(vault,slot.includes(".")?"archives":"slots",slot,"control/workspace");
+ const roots=[project,join(vault,"slots",digest(project),"control/workspace/current"),join(task,"baseline"),join(task,"current")];
+ return evaluate(vault,project,roots,changes,false);
+}
+
+// Only the private controller supplies candidate names. A grant for a file
+// never implicitly grants creation of its missing ancestors.
+export function checkpointAccess(vault:string,project:string,id:string,paths:string[]) {
+ const root=join(vault,"slots",id,"control/workspace");
+ const roots=[project,join(root,"current"),join(root,"previous")];
+ const names=new Set<string>();
+ for(const path of paths){
+  if(typeof path!=="string"||!path||path.startsWith("/")||normalize(path)!==path||path.split("/").some(part=>!part||part.startsWith(".")))return refuse();
+  for(let name=path;name!==".";name=dirname(name))names.add(name);
+ }
+ return evaluate(vault,project,roots,[...names].sort().map(path=>({path,id:path})),true);
+}
+
+function evaluate(vault:string,project:string,roots:string[],changes:unknown[],checkpoint:boolean) {
  try {
   return withNoLeaseWait(()=>{
    const data=dirname(vault);
-   const task=join(vault,slot.includes(".")?"archives":"slots",slot,"control/workspace");
-   const roots=[project,join(vault,"slots",digest(project),"control/workspace/current"),join(task,"baseline"),join(task,"current")];
    const sources=[layer(userConfigPath(join(data,"agent")),true),...roots.map(root=>layer(projectConfigPath(root,".pi")))];
    const shipped=layer(join(import.meta.dirname,"../config/permissions.json"),false,true);
    const rules=[...sources,shipped];
@@ -35,7 +52,7 @@ export function reviewAccess(vault:string, project:string, slot:string, changes:
    const Allowed:string[]=[];
    for (const change of changes) {
     if (!change || typeof change!=="object" || !("id" in change) || !("path" in change)
-        || typeof change.id!=="string" || !/^[a-f0-9]{64}$/.test(change.id) || typeof change.path!=="string") return refuse();
+        || typeof change.id!=="string" || (!checkpoint && !/^[a-f0-9]{64}$/.test(change.id)) || typeof change.path!=="string") return refuse();
     const name=change.path;
     if (name.length>512 || !name || normalize(name)!==name || name.startsWith("/") || name.split("/").some(part=>part.startsWith("."))) continue;
     if (sources.some(s=>s.plan)) continue;

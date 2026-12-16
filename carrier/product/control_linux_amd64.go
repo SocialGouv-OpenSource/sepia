@@ -33,7 +33,7 @@ type ControlRequest struct {
 	TypeScriptPaths                             map[string][]string
 	Version                                     int
 	Operation                                   string
-	Action, Revision                            string
+	Action, Revision, Pair, Epoch               string
 	Files                                       []string
 	Confirm                                     bool
 	Vault, ID, Project, Cgroup, Broker, Catalog string
@@ -72,7 +72,7 @@ func DecodeControl(reader io.Reader) (ControlRequest, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return request, sessiond.ErrUnsafe
 	}
-	if request.Version != 1 || (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider" && request.Operation != "language" && request.Operation != "tasks" && request.Operation != "task-review") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 || len(request.Profiles) > 512<<10 {
+	if request.Version != 1 || request.Operation != "checkpoint" && (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider" && request.Operation != "language" && request.Operation != "tasks" && request.Operation != "task-review") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 || len(request.Profiles) > 512<<10 {
 		return request, sessiond.ErrUnsafe
 	}
 	return request, nil
@@ -204,7 +204,7 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		if err != nil {
 			return nil, err
 		}
-		_, err = lease.PrepareWorkspace(project, r.Selection)
+		_, err = lease.PrepareProductWorkspace(project, r.Selection)
 		err = errors.Join(err, lease.Close())
 		if err != nil {
 			return nil, err

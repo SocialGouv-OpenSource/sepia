@@ -61,6 +61,19 @@ func run() error {
 		return product.TaskControl(ctx, request, commands, events)
 	}
 
+	if request.Operation == "checkpoint" {
+		deadline, stop := context.WithTimeout(ctx, 90*time.Second)
+		defer stop()
+		report, err := product.CheckpointControl(deadline, request)
+		// Distinguish a definite pre-publication refusal from a lost receipt.
+		if err == sessiond.ErrUnsafe {
+			return json.NewEncoder(os.Stdout).Encode(sessiond.CheckpointReport{Status: "refused"})
+		}
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
 	if request.Operation == "task-review" {
 		vault, err := sessiond.OpenVault(request.Vault, request.Policy)
 		if err != nil {

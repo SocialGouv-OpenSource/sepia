@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -42,6 +43,9 @@ func (p CheckpointPolicy) version(ctx context.Context) (string, error) {
 		return "", ErrUnsafe
 	}
 	version, err := p.Revision(ctx)
+	if errors.Is(err, ErrStale) {
+		return "", ErrStale
+	}
 	if err != nil || version == "" || len(version) > 256 {
 		return "", ErrUnsafe
 	}

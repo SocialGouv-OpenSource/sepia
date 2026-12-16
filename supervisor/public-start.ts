@@ -1,3 +1,4 @@
+import { checkpointInvocation, runCheckpointCLI, type CheckpointAction } from "./checkpoints.ts";
 import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
 import { TaskService, reviewAction, reviewTaskFiles, type TaskReviewAction } from "./task-service.ts";
@@ -35,9 +36,12 @@ const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Ob
 // Reuse the transcript basename grammar used by GUI-created sessions. This is
 // spelling validation only; the prepared controller still owns the actual paths.
 const sessionNames=new SessionPaths("/session","/project");
-export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
+export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"checkpoints";request:CheckpointAction}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
 
+ if(args[0]==="self"&&args[1]==="checkpoints"){
+  try{return {mode:"checkpoints",request:checkpointInvocation(args)};}catch{return refused();}
+ }
  if(args[0]==="self"&&args[1]==="tasks"&&args[2]==="--session"&&typeof args[3]==="string"&&sessionNames.holds("/session/"+args[3])){
   const session=args[3],action=args[4];
   if(action==="review"||action==="apply"||action==="undo"){
@@ -110,6 +114,15 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
  const {c,config}=deployment(packet.Configuration,packet.Project);
  const policy={Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}};
  const vault=join(packet.Data,"sandbox-v1");
+ if(action.mode==="checkpoints"){
+  // Strict sessions share one slot per configured project. Use the same
+  // persisted identity as a launch and never start a model or worker here.
+  const project=c.projects.find((p:{path:string})=>p.path===packet.Project);
+  const ID=createHash("sha256").update(packet.Project).digest("hex");
+  try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
+  return runCheckpointCLI("/mnt/opt/sepia/libexec/session-controller",
+    {Vault:vault,Policy:policy,Project:packet.Project,Selection:project.selection,ID},action.request,output,signal);
+ }
  if(action.mode==="task-review"){
   // Resolve the original persisted identity without opening Pi, a broker or a provider.
   const agent=join(packet.Data,"agent");

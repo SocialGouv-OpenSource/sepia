@@ -25,6 +25,7 @@ import { openSession, renameSession } from "/sessions.js";
 import { BY_THE_PAGE, openDraft, select } from "/threads.js";
 import { DRAFT } from "/composer.js";
 import { NEW_KEY } from "/desktop.js";
+import { showCheckpoints } from "/checkpoints.js";
 
 /** The milliseconds the search waits for the typing to pause before it asks the server. */
 export const SEARCH_DELAY = 250;
@@ -480,6 +481,14 @@ function groupMenu(group) {
 	if (!group.private) box.append(entry(t("html.rename"), () => { menu = null; startRenaming(group); draw(); }));
 	box.append(entry(t(group.pinned ? "panel.unpin" : "panel.pin"), () => change(group.id, { pinned: !group.pinned })));
 	box.append(entry(t(group.folded ? "panel.unfold" : "html.fold"), () => change(group.id, { folded: !group.folded })));
+	const available = () => !group.private && typeof group.path === "string" && foldersNow()?.checkpoints?.includes(group.id)
+		&& foldersNow().folders.some((folder) => folder.id === group.id && folder.path === group.path);
+	if (available()) box.append(entry(t("checkpoint.title"), () => {
+		menu = null;
+		closeSheet();
+		draw();
+		return showCheckpoints(group.id, group.path, available);
+	}));
 	if (!group.private) box.append(entry(t("panel.forget"), () => forget(group.id)));
 	return box;
 }

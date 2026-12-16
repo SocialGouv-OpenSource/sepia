@@ -1,3 +1,4 @@
+import { checkpointInvocation, runCheckpointCLI } from "../../supervisor/checkpoints.ts";
 import { dataRootOf } from "../../extensions/shared/data-root.ts";
 import { spawnNativeSession } from "../../supervisor/native-session.ts";
 import { SessionController, type NativeRequest } from "../../supervisor/session-controller.ts";
@@ -266,6 +267,122 @@ function authorityOf(first:Awaited<ReturnType<typeof fixture>>) {
  const request:NativeRequest={Version:1,Vault:first.box.vault,ID:first.id,Project:first.box.project,Cgroup:process.env.SEPIA_TEST_CGROUP!,Policy:{Slots:4,Bytes:2**31,Entries:65536,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:32},Workspace:{Bytes:8<<20,Entries:1024,Depth:32}},Runtime:{Path:archive!,SHA256:info.sha256,Size:info.size},RuntimeLimits:{Bytes:info.dataBytes,Entries:info.entries,Depth:64},Init:{Path:init,SHA256:createHash("sha256").update(initBody).digest("hex"),Size:initBody.length},Selection:[],Settings:JSON.stringify(settings),Models:'{"version":1,"models":[]}',LimitMS:90000};
  return {request,program};
 }
+
+it("strict checkpoint CLI and GUI restore the private project only after fresh consent", { timeout: 180_000 }, async t => {
+ if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built capsule and owned cgroup"); return; }
+ const first = await fixture(t);
+ const { project, vault } = first.box;
+ const counter = "workspace-generation.txt", keep = "keep.txt";
+ // Give absent user rules a dedicated, stable parent, as in a provisioned deployment.
+ mkdirSync(path.join(first.box.root,"agent/sepia"),{recursive:true});
+ writeFileSync(path.join(project, counter), "41");
+ writeFileSync(path.join(project, keep), "selected");
+ const { request, program } = authorityOf(first);
+ request.Selection = [counter, keep];
+ const current = path.join(vault, "slots", first.id, "control/workspace/current");
+ const read = (file:string) => readFileSync(path.join(current, file), "utf8");
+ let launches = 0;
+ const prepare = (scope:typeof first) => SessionController.prepare(program, [{
+  request,
+  live: () => ({ consent() {} } as any),
+  broker: () => { launches++; return { directory:scope.broker, models:scope.lease }; },
+ }]);
+ const cli = async (...words:string[]) => {
+  let text = "";
+  const output = new Writable({ write(chunk, _encoding, done) { text += chunk; done(); } });
+  const action = checkpointInvocation(["self", "checkpoints", ...words]);
+  const code = await runCheckpointCLI(program, request, action, output);
+  const report = JSON.parse(text);
+  assert.equal(code, 0, report.status);
+  return report;
+ };
+ const controller = await prepare(first);
+ assert.equal((await cli("review")).enabled, false);
+ assert.equal((await cli("enable", "--confirm")).status, "enabled");
+ assert.equal((await cli("review")).pair, "");
+ assert.equal(launches, 0);
+ const sink = new Writable({ write(_chunk, _encoding, done) { done(); } });
+ const result = await startControllerCLI({ controller, project, prompt:"checkpoint CLI", stdout:sink, stderr:sink });
+ assert.equal(result.code, 0);
+ assert.equal(read(counter), "42");
+ const initial = await cli("review");
+ assert.equal(initial.enabled, true);
+ assert.equal(initial.changes.length, 1);
+ const change = initial.changes[0];
+ assert.equal(change.path, counter);
+ assert.equal(change.kind, "modify");
+ assert.match(change.diff, /\n-42\n/);
+ assert.match(change.diff, /\n\+41\n/);
+
+ // Reopening the catalog must preserve the pair and never import human edits.
+ writeFileSync(path.join(project, counter), "700");
+ writeFileSync(path.join(project, keep), "external");
+ const second = await fixture(t, false, first.box);
+ const gui = await startGui({ controller:await prepare(second), cwd:project,
+  env:{ ...homeBeside(project), SEPIA_LANGUAGE:"en", LANG:"C.UTF-8" }, packageRoot:REPO_ROOT, commandMs:30_000 });
+ t.after(async () => gui.close());
+ const api = async (route:string, data:unknown, expected=200) => {
+  const response = await fetch(gui.origin + "/api/" + route, {
+   method:"POST", headers:{ Origin:gui.origin, "X-Sepia-Key":gui.key, "Content-Type":"application/json" },
+   body:JSON.stringify(data), signal:AbortSignal.timeout(60_000),
+  });
+  assert.equal(response.status, expected, route);
+  return await response.json() as any;
+ };
+ const groups = await api("folders", {});
+ const folder = groups.folders.find((item:any) => item.path === project)?.id;
+ assert.ok(folder && groups.checkpoints.includes(folder));
+ const review = () => api("checkpoints", { folder, action:"review" });
+ const restore = (revision:string, id:string) => api("checkpoints", { folder, action:"restore", revision, files:[id], confirm:true });
+ const reopened = await review();
+ assert.equal(reopened.project, project);
+ assert.equal(reopened.revision, initial.revision);
+ assert.deepEqual(reopened.changes, initial.changes);
+
+ // A newly denied file disappears even if the page still has its old ID.
+ const rules = path.join(project, ".pi/sepia");
+ mkdirSync(rules, { recursive:true });
+ writeFileSync(path.join(rules, "permissions.json"), JSON.stringify({ deny:["read(" + counter + ")"] }));
+ const hidden = await review();
+ assert.equal(hidden.blocked, 1);
+ assert.deepEqual(hidden.changes, []);
+ assert.ok(!JSON.stringify(hidden).includes(counter));
+ assert.equal((await restore(initial.revision, change.id)).status, "conflict");
+ assert.equal(read(counter), "42");
+ writeFileSync(path.join(rules, "permissions.json"), "{}");
+ const granted = await review();
+ assert.notEqual(granted.revision, initial.revision);
+ const applied = await restore(granted.revision, granted.changes[0].id);
+ assert.equal(applied.status, "restored");
+ assert.deepEqual(applied.restored, [granted.changes[0].id]);
+ assert.equal(read(counter), "41");
+ assert.equal(read(keep), "selected");
+ assert.equal(launches, 1, "review or restoration started a worker");
+
+ // A real GUI worker starts from the restored seed. Even an identical diff
+ // belongs to a different checkpoint and cannot reuse the previous approval.
+ const made = await api("new", { path:project }, 201);
+ try { assert.equal((await review()).status, "busy"); }
+ finally { await api("end", { thread:made.id }); }
+ assert.equal(read(counter), "42");
+ const next = await review();
+ assert.notEqual(next.revision, granted.revision);
+ assert.equal(next.changes[0].diff, change.diff);
+ assert.equal((await restore(granted.revision, granted.changes[0].id)).status, "conflict");
+ assert.equal(read(counter), "42");
+ const final = await cli("restore", next.revision, "--confirm=" + next.changes[0].id);
+ assert.equal(final.status, "restored");
+ assert.deepEqual(final.restored, [next.changes[0].id]);
+ const done = await review();
+ assert.deepEqual(done.changes, []);
+ assert.equal((await api("checkpoints", { folder, action:"disable", revision:done.pair, confirm:true })).status, "disabled");
+ assert.equal((await cli("review")).enabled, false);
+ assert.equal(launches, 2);
+ assert.equal(read(counter), "41");
+ assert.equal(read(keep), "selected");
+ assert.equal(readFileSync(path.join(project, counter), "utf8"), "700");
+ assert.equal(readFileSync(path.join(project, keep), "utf8"), "external");
+});
 
 for (const ending of ["owner loss","deadline"]) it(`native controller ${ending} cancels the real worker before releasing its slot`,async t=>{
  if(!archive||!process.env.SEPIA_TEST_CGROUP){t.skip("requires a built capsule and owned cgroup");return;}
