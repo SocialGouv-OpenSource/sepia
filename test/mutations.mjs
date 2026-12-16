@@ -1,3 +1,4 @@
+import { mutations as checkpointMutations } from "./mutations-checkpoints.mjs";
 import { mutations as taskOperatorMutations } from "./mutations-task-operator.mjs";
 import { mutations as taskWorkspaceMutations } from "./mutations-task-workspaces.mjs";
 import { mutations as workspaceMutations } from "./mutations-ultracode-workspaces.mjs";
@@ -96,6 +97,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...checkpointMutations,
  ...taskOperatorMutations,
  ...ultracodeMutations,
  ...teamMutations,

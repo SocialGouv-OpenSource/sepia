@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ type WorkspaceRun struct {
 	catalogRequested bool
 	catalogStopped   atomic.Bool
 	limits           sandbox.Limits
+	history          *checkpointHistory
 	poisoned         bool
 	finished         bool
 }
@@ -57,7 +59,7 @@ func (l *TranscriptLease) OpenStorage() (*transcriptstore.Store, error) {
 // selection. Later runs resume its private snapshot, preserving edits/deletions;
 // they never silently re-import the original project. No copy-back is performed.
 func (l *TranscriptLease) PrepareWorkspace(source *os.File, selection []string) (*WorkspaceRun, error) {
-	return l.prepareWorkspace(source, selection, "")
+	return l.prepareWorkspace(source, selection, "", false)
 }
 
 // PrepareTaskWorkspace binds a task attempt to a separate workspace mode.
@@ -73,10 +75,10 @@ func (l *TranscriptLease) PrepareTaskWorkspace(source *os.File, selection []stri
 			}
 		}
 	}
-	return l.prepareWorkspace(source, selection, key)
+	return l.prepareWorkspace(source, selection, key, false)
 }
 
-func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, task string) (*WorkspaceRun, error) {
+func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, task string, retain bool) (*WorkspaceRun, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.data == nil {
@@ -111,7 +113,7 @@ func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, 
 			root.Close()
 		}
 	}()
-	entries, err := boundedNames(root, 3)
+	entries, err := boundedNames(root, 4)
 	if err != nil {
 		return nil, err
 	}
@@ -153,13 +155,11 @@ func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, 
 			return nil, err
 		}
 	} else {
-		if len(entries) != 2 {
+		sort.Strings(entries)
+		ordinary := slices.Equal(entries, []string{"binding.json", "current"})
+		withHistory := retain && slices.Equal(entries, []string{"binding.json", "current", "previous", checkpointReceipt})
+		if !ordinary && !withHistory {
 			return nil, ErrRecovery
-		}
-		for _, name := range entries {
-			if name != "binding.json" && name != "current" {
-				return nil, ErrRecovery
-			}
 		}
 		actual, err := privateBytes(root, "binding.json", 8192)
 		if err != nil || !bytes.Equal(binding, actual) {
@@ -175,6 +175,13 @@ func (l *TranscriptLease) prepareWorkspace(source *os.File, selection []string, 
 		return nil, err
 	}
 	w := &WorkspaceRun{lease: l, root: root, seed: seed, limits: l.provision.Workspace}
+	if retain {
+		w.history = &checkpointHistory{binding: binding}
+		if err := w.loadCheckpoint(len(entries) == 4); err != nil {
+			seed.Close()
+			return nil, err
+		}
+	}
 	l.workspace = w
 	keep = true
 	return w, nil
@@ -233,17 +240,27 @@ func (w *WorkspaceRun) checkpoint(started bool) error {
 		return ErrRecovery
 	}
 	mount := w.mounted
-	pending, err := directory(w.root, "pending")
+	// Do not expire a checkpoint for a launch that never handed off its mount.
+	if w.history != nil {
+		if err := w.retireCheckpoint(); err != nil {
+			return err
+		}
+	}
+	pending, made, err := directoryWithCreation(w.root, "pending")
 	if err != nil {
 		return err
+	}
+	if !made {
+		pending.Close()
+		return ErrRecovery
 	}
 	target, err := pending.Open(".")
 	pending.Close()
 	if err != nil {
 		return err
 	}
+	defer target.Close()
 	view, err := sandbox.Capture(fdPath(mount), fdPath(target), w.limits)
-	target.Close()
 	if err != nil {
 		return err
 	}
@@ -256,19 +273,20 @@ func (w *WorkspaceRun) checkpoint(started bool) error {
 		return err
 	}
 	defer parent.Close()
-	old, _ := syscall.BytePtrFromString("current")
-	next, _ := syscall.BytePtrFromString("pending")
-	_, _, errno := syscall.Syscall6(316, parent.Fd(), uintptr(rawunsafe.Pointer(old)), parent.Fd(), uintptr(rawunsafe.Pointer(next)), 2, 0) // renameat2 RENAME_EXCHANGE
-	if errno != 0 {
-		return errno
+	if err = w.exchangeGeneration(parent, target); err != nil {
+		return err
 	}
 	if err = syncDirectory(w.root); err != nil {
 		return err
 	}
 	// A fresh-only task keeps its exact seed in the second reserved generation.
-	// Ordinary sessions need that generation free for the next checkpoint.
+	// Opted-in sessions keep it only until the next capture needs the space.
 	if w.lease.task != "" {
 		if err = moveExclusive(parent, "pending", "baseline"); err != nil {
+			return err
+		}
+	} else if w.history != nil {
+		if err = w.publishCheckpoint(parent); err != nil {
 			return err
 		}
 	} else if err = w.root.RemoveAll("pending"); err != nil {
@@ -397,4 +415,31 @@ func prepareWorkspace(words []string, first, count int) ([]string, *os.File, int
 		return nil, nil, 0, err
 	}
 	return rest, mounted, index, nil
+}
+
+// Keep the staged descriptor pinned across the exchange. For an opted-in
+// checkpoint, verify the seed at the last pre-exchange boundary and remember
+// the staged image for the post-exchange check before writing the receipt.
+func (w *WorkspaceRun) exchangeGeneration(parent, target *os.File) error {
+	if w.history != nil {
+		held, e := target.Stat()
+		named, err := w.root.Lstat("pending")
+		if e != nil || err != nil || !os.SameFile(held, named) {
+			return ErrStale
+		}
+		_, w.history.staged, err = checkpointGeneration(context.Background(), parent, "pending", w.limits)
+		if err != nil {
+			return err
+		}
+		if err := verifyGeneration(context.Background(), parent, "current", w.limits, w.history.seed); err != nil {
+			return err
+		}
+	}
+	old, _ := syscall.BytePtrFromString("current")
+	next, _ := syscall.BytePtrFromString("pending")
+	_, _, errno := syscall.Syscall6(316, parent.Fd(), uintptr(rawunsafe.Pointer(old)), parent.Fd(), uintptr(rawunsafe.Pointer(next)), 2, 0) // renameat2 RENAME_EXCHANGE
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }
