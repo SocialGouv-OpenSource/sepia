@@ -194,7 +194,14 @@ func (w *WorkspaceRun) Seed() (*os.File, error) {
 	if w.seed == nil {
 		return nil, ErrClosed
 	}
-	return os.Open(fdPath(w.seed))
+	if w.poisoned {
+		return nil, ErrRecovery
+	}
+	seed, err := os.Open(fdPath(w.seed))
+	if err == nil && w.history != nil {
+		w.history.exported = true
+	}
+	return seed, err
 }
 
 func (w *WorkspaceRun) transfer(lease *TranscriptLease, file *os.File) (*os.File, error) {
@@ -435,6 +442,10 @@ func (w *WorkspaceRun) exchangeGeneration(parent, target *os.File) error {
 			return err
 		}
 	}
+	return swapWorkspace(parent)
+}
+
+func swapWorkspace(parent *os.File) error {
 	old, _ := syscall.BytePtrFromString("current")
 	next, _ := syscall.BytePtrFromString("pending")
 	_, _, errno := syscall.Syscall6(316, parent.Fd(), uintptr(rawunsafe.Pointer(old)), parent.Fd(), uintptr(rawunsafe.Pointer(next)), 2, 0) // renameat2 RENAME_EXCHANGE

@@ -20,7 +20,7 @@ import (
 
 // Only the trusted owner opts in. Tasks own a different second generation.
 // Use only for slots whose owner will keep using this entry point. A regular
-// opener refuses retained history. No checkpoint is applied or replayed.
+// opener refuses retained history. Only an explicit restore may change files.
 func (l *TranscriptLease) PrepareCheckpointWorkspace(source *os.File, selection []string) (*WorkspaceRun, error) {
 	return l.prepareWorkspace(source, selection, "", true)
 }
@@ -31,6 +31,7 @@ type checkpointHistory struct {
 	binding                []byte
 	revision               string
 	seed, previous, staged string
+	exported               bool
 }
 
 // CheckpointPreview counts regular files. Mode and content changes can overlap.
@@ -46,31 +47,40 @@ func (w *WorkspaceRun) PreviewCheckpoint(ctx context.Context) (CheckpointPreview
 	l := w.lease
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.data == nil {
-		return CheckpointPreview{}, ErrClosed
-	}
-	if l.running {
-		return CheckpointPreview{}, ErrBusy
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if err := w.checkpointReady(); err != nil {
+		return CheckpointPreview{}, err
+	}
+	return w.verifyCheckpoint(ctx)
+}
+
+// Caller holds the transcript lease and then the workspace mutex.
+func (w *WorkspaceRun) checkpointReady() error {
+	l := w.lease
+	if l.data == nil {
+		return ErrClosed
+	}
+	if l.running {
+		return ErrBusy
+	}
 	if w.history == nil || w != l.workspace {
-		return CheckpointPreview{}, ErrUnsafe
+		return ErrUnsafe
 	}
 	if w.poisoned || w.finished || w.receive != nil {
-		return CheckpointPreview{}, ErrRecovery
+		return ErrRecovery
 	}
 	if _, err := l.control.Lstat("active"); !os.IsNotExist(err) {
-		return CheckpointPreview{}, ErrRecovery
+		return ErrRecovery
 	}
 	fd, err := syscall.Openat(int(l.data.Fd()), ".pending-transcript", pathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if err == nil {
 		syscall.Close(fd)
 	}
 	if err != syscall.ENOENT {
-		return CheckpointPreview{}, ErrRecovery
+		return ErrRecovery
 	}
-	return w.verifyCheckpoint(ctx)
+	return nil
 }
 
 func (w *WorkspaceRun) loadCheckpoint(retained bool) error {
@@ -206,17 +216,22 @@ func (w *WorkspaceRun) publishCheckpoint(parent *os.File) error {
 	if err != nil {
 		return err
 	}
-	f, err := w.root.OpenFile(checkpointReceipt, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
+	return w.writeCheckpointReceipt(checkpointReceipt, summary.Revision)
+}
+
+func (w *WorkspaceRun) writeCheckpointReceipt(name, revision string) error {
+	f, err := w.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
 	}
 	if err = f.Chmod(0600); err == nil {
-		_, err = f.WriteString(summary.Revision)
+		_, err = f.WriteString(revision)
 	}
 	return errors.Join(err, f.Sync(), f.Close())
 }
 
 type checkpointFile struct {
+	size    int64
 	mode    os.FileMode
 	content [sha512.Size384]byte
 }
@@ -261,6 +276,10 @@ func (w *WorkspaceRun) compareCheckpoint(ctx context.Context, publishing bool) (
 // Each generation has its own budget, including its root. Directory identity
 // and empty directories affect freshness even though the counts are file-only.
 func checkpointFiles(ctx context.Context, parent *os.File, tree string, limits sandbox.Limits, digest hash.Hash) (map[string]checkpointFile, error) {
+	return scanCheckpoint(ctx, parent, tree, limits, digest, nil)
+}
+
+func scanCheckpoint(ctx context.Context, parent *os.File, tree string, limits sandbox.Limits, digest hash.Hash, dirs map[string]os.FileMode) (map[string]checkpointFile, error) {
 	files := make(map[string]checkpointFile)
 	remaining := limits.Entries
 	budget := limits.Bytes
@@ -301,6 +320,9 @@ func checkpointFiles(ctx context.Context, parent *os.File, tree string, limits s
 		}
 		fmt.Fprintf(digest, "%q %d %d %d %d %d %d %d %d\n", name[len(tree):], st.Dev, st.Ino, st.Mode, st.Size, st.Mtim.Sec, st.Mtim.Nsec, changed.Sec, changed.Nsec)
 		if dir {
+			if dirs != nil && depth > 0 {
+				dirs[name[len(tree)+1:]] = os.FileMode(st.Mode & 0777)
+			}
 			names, err := f.Readdirnames(remaining + 1)
 			if err != nil && err != io.EOF {
 				return ErrUnsafe
@@ -324,7 +346,7 @@ func checkpointFiles(ctx context.Context, parent *os.File, tree string, limits s
 				return ErrStale
 			}
 			budget -= n
-			row := checkpointFile{mode: os.FileMode(st.Mode & 0777)}
+			row := checkpointFile{size: n, mode: os.FileMode(st.Mode & 0777)}
 			copy(row.content[:], h.Sum(nil))
 			digest.Write(row.content[:])
 			files[name[len(tree)+1:]] = row
