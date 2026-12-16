@@ -1,4 +1,4 @@
-# UNDO-A — One private checkpoint for a strict workspace
+# UNDO-A and UNDO-B — Private workspace checkpoints
 
 This is an internal Linux/amd64 controller API. The installed CLI and GUI
 still use ordinary workspace admission. A launch, a conversation fork or
@@ -55,14 +55,90 @@ a freshness check within that trust boundary.
    evidence. Its explicit restore copies the committed workspace and binding
    into a clean slot. The original archive keeps the previous generation.
 
+## UNDO-B — Review and restore selected files
+
+Call `ReviewCheckpoint(ctx, policy)` on an idle, opted-in slot before
+exporting its seed or requesting the catalog. An empty revision means
+there is no checkpoint. A pair with no remaining changes still has a
+revision. The owner shows the operator the following information.
+
+- Each visible regular file has a path, an opaque ID, current and previous
+  modes and a text diff in the direction of the proposed restoration.
+  **Add** recreates a missing file. **Delete** removes a file that appeared
+  after the checkpoint. **Modify** restores content, permissions or both.
+  Review both sides of a rename separately. Removing a file leaves its
+  parent directories in place.
+- A missing parent appears in `createParents` in creation order and
+  requires its own grant. It will be private (0700). Existing directories,
+  including empty ones, keep their current modes. A file replacing a
+  directory or a directory replacing a file blocks the affected paths.
+- The owner sees only a count for blocked files. Built-in path exclusions
+  from task review apply before policy callbacks. The owner must also
+  authorize reading both versions and the proposed write. It must keep
+  the paths and diff away from workers and logs. A policy error discards
+  the entire result.
+- Review refuses more than 128 changed files. Each version must be UTF-8
+  text without NUL and at most 64 KiB. Only complete diffs fit, within
+  8,192 rendered lines per file and 256 KiB across the review. Paths are
+  sorted. The owner must display the modes even for an empty text diff.
+
+### Consent and conflicts
+
+Supply the review revision and a nonempty selection of distinct IDs in
+`CheckpointSelection`. Set `Confirm` only after the operator has confirmed
+the specific changes. `RestoreCheckpoint` takes no replacement content or
+destination paths. It refuses to run on a lease that exported a seed or
+requested a catalog. Close and reopen the opted-in slot before reviewing
+again in that case.
+
+The SHA-384 review revision binds the pair, policy version, visible IDs
+and proposed parent creation. Any change in **either generation**,
+even to an unselected file, invalidates the review. The binding, receipt,
+workspace state and permissions are checked again before the exchange.
+On a stale review, show a fresh preview and ask again. Never resubmit the
+selection automatically. The returned revision identifies the resulting
+pair for `PreviewCheckpoint`. Further changes require another review.
+
+The owner supplies a coherent version of all rules. Pin that snapshot
+or advance its revision on every change, including a revoke and regrant.
+Callbacks must be local, side-effect free and independent of the slot
+locks. The final successful policy version check authorizes publication.
+An owner that must serialize revocation with the filesystem exchange
+takes its policy read lock **before** calling the API and holds it through
+return. All writers to this slot must honor the same slot lock.
+
+### Publication, space and interruption
+
+1. Build a full private image in `pending`. Copy the selected files from
+   `previous` and everything else from `current`, omitting selected
+   deletions. The live project is never a source or destination. Each
+   image must fit its own limits. Together the three trees must fit the
+   existing two-generation reservation in both entries and bytes, roots
+   included. A large pair can therefore return a capacity error even for
+   one small edit. No older checkpoint is evicted to make room.
+2. Sync the image, recheck it against the plan, revalidate the two inputs
+   and publish with one directory exchange. Cancellation before publication
+   discards the private copy if it can be identified safely. Cancellation
+   after exchange cannot interrupt completion. The previous checkpoint is
+   retained for further selections.
+3. Recheck all three trees. Publish the new receipt through `undo-v1.next`,
+   synchronize the directory, remove the displaced generation by verified
+   identity and update the worker seed. A failure during publication
+   leaves the handle unusable. **A recovery error can mean the selected
+   files already changed.** Inspect the slot before taking further action.
+4. An interrupted transaction with staging still present requires explicit
+   maintenance. Release archives the slot with the evidence still on disk.
+   Maintenance restore copies only the generation named `current` and its
+   binding into a clean workspace. Depending on the interruption point
+   this can be the pre-exchange or post-exchange image. The archive keeps
+   the other evidence. Recovery never replays a selection or command.
+
 ## Remaining work
 
-Before enabling this in the product, provide an explicit slot migration
-and exit policy, a permission-filtered file preview, selective restoration
-with a fresh conflict check, and crash recovery for that transaction.
-Qualify real edits from the shell and subagents in both interfaces. A
-checkpoint must never authorize command replay or writes to the original
-project.
+Before enabling this in the product, define slot migration and exit,
+connect the CLI and GUI to the trusted policy and confirmation flow,
+and qualify shell and subagent edits through both interfaces. The native
+API grants no authority to replay a command or change the original project.
 
 ## Focused qualification of `816a024`
 
@@ -79,3 +155,23 @@ All 42 affected mutations were detected, including 29 new cases. All
 7,034 mutation anchors matched once before and after the run. Sol
 reviewed the changes in three rounds. This branch has no standalone
 release qualification yet.
+
+## Focused UNDO-B qualification of `d0ccbdc`
+
+Sol reviewed the implementation in three rounds. Native tests exercise
+the preview, concurrent edits to either generation, revocation during
+preparation, exact quota boundaries and failures before and after the
+exchange. An injected receipt collision also checks that a failed handle
+cannot supply the next worker with a seed.
+
+TypeScript passed. The carrier suite reported 406 passes and 11 skips
+before the capsule build. With the rebuilt capsule, 107 sessiond tests
+passed without skips, including all 29 checkpoint tests. The ten
+end-to-end cases used a scripted provider and covered ordinary CLI and GUI
+sessions. Checkpoint selection itself has native coverage only. All 91
+affected mutations were detected, including 49 new ones. The full catalog
+had 7,083 unique matches before and after the run. The first pass caught
+89 of 91. The second pass fixed an unused import in a mutation and tested
+that a refused file never triggers a grant request for a missing parent.
+Only the test and its mutation catalog changed between passes. The full
+standalone gate and live provider tests remain outside this qualification.
