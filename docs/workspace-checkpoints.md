@@ -196,8 +196,18 @@ resolution sufficient to observe changes. It provides no lock on a
 concurrent external policy editor.
 
 The checkpoint spans a worker lifetime. It has no per-prompt timeline
-or automatic replay. Further qualification should exercise shell and
-delegated edits through both interfaces and the native desktop WebView.
+or automatic replay. The strict GUI saves pending folder activity on
+session end so that its own delayed write does not invalidate a review.
+Changes by another session or an external editor can still require
+a fresh preview and explicit confirmation.
+
+The public launcher scenarios exercise shell edits and delegated writes
+with a scripted provider. The unattended CLI refuses unapproved writes.
+The GUI can approve them for that session, and the CLI can review and
+restore the results. A separate browser scenario approves both changes
+and restores each file independently, including a confirmation left open
+past the folder activity timer. These scenarios use the private workspace
+and check that the original project stays untouched.
 
 ## Focused qualification of `816a024`
 

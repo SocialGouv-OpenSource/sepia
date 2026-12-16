@@ -385,5 +385,15 @@ export const mutations = [
     "tests": [
       "test/payload.test.ts"
     ]
+  },
+  {
+    "name": "UNDO-C settle folder activity on strict end",
+    "file": "gui/server.ts",
+    "find": "\t\t\t\t\ttry { folders.flush(); } catch {\n\t\t\t\t\t\tconsole.error(tr(\"said.notice.activityNotWritten\", { detail: \"GUI_ACTIVITY_WRITE\" }));\n\t\t\t\t\t}",
+    "replace": "",
+    "expect": "strict checkpoint CLI and GUI restore the private project only after fresh consent",
+    "tests": [
+      "test/e2e/runtime-session.e2e.ts"
+    ]
   }
 ];

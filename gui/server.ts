@@ -1164,6 +1164,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/answer") { thread.child.dialogs.answer(data.response); active(thread); noticed(thread); json(response, 200, {}); return; }
 			if (route === "/api/end") {
 				await thread.child.stop();
+				// A deferred folder write changes the directory witnessing the user
+				// policy. Finish it before the operator can review this checkpoint.
+				if (options.controller) {
+					try { folders.flush(); } catch {
+						console.error(tr("said.notice.activityNotWritten", { detail: "GUI_ACTIVITY_WRITE" }));
+					}
+				}
 				for (const client of thread.clients) client.end();
 				threads.delete(thread.id);
 				toAttention({ type: "gone", id: thread.id });

@@ -4,6 +4,7 @@ import { spawnNativeSession } from "../../supervisor/native-session.ts";
 import { SessionController, type NativeRequest } from "../../supervisor/session-controller.ts";
 import { startControllerCLI } from "../../supervisor/cli-start.ts";
 import { startGui } from "../../gui/server.ts";
+import { Folders } from "../../gui/folders.ts";
 import { homeBeside } from "../fixtures/gui-home.ts";
 import { createHash } from "node:crypto";
 import { Writable } from "node:stream";
@@ -119,13 +120,24 @@ it("complete immutable runtime runs real CLI sessions and resumes their private 
 it("complete immutable runtime carries real GUI RPC and revokes its broker before native cleanup", async t => {
  if (!archive || !process.env.SEPIA_TEST_CGROUP) { t.skip("requires a built session capsule and an owned cgroup delegation"); return; }
  const f = await fixture(t, true); let log = "";
- const child = new ThreadChild({ launch: words => f.launch([...words, ...args]), cwd: f.box.project, env: env(), emit: () => {}, log: line => { log += line; }, requestMs: 30_000 });
+ // Use the strict control channel so stop() supervises native cleanup, just
+ // as in the GUI. A plain argv helper gets the ordinary child's kill timer.
+ const { request, program } = authorityOf(f);
+ const controller = await SessionController.prepare(program, [{ request, broker: () => ({ directory:f.broker, models:f.lease }) }]);
+ const paths = controller.paths(f.box.project);
+ const session = ["--session-dir", paths.sessions, "--session", path.join(paths.sessions, "current.jsonl")];
+ const child = new ThreadChild({ launch: controller.gui(f.box.project), session, cwd: f.box.project, env: env(), emit: () => {}, log: line => { log += line; }, requestMs: 30_000 });
  t.after(async () => { await child.stop(); });
  await child.trust("/opt/sepia/pkg").catch(error => { throw new Error(`${error} ${log}`); });
  await child.command({ type: "prompt", message: "capsule GUI" }); await bounded(f.requested);
  await bounded(child.stop()); await bounded(f.aborted); await bounded(f.settled);
- observedLauncher(log, ["--mode", "rpc", "--no-mcp", ...args]);
- assert.equal(f.calls(), 1); assert.equal(existsSync(path.join(f.box.vault, "slots", f.id, "control/active")), false, log);
+ observedLauncher(log, ["--mode", "rpc", "--no-mcp", ...paths.arguments(session)]);
+ assert.equal(f.calls(), 1);
+ assert.equal(child.exitSignal, null, "native cleanup interrupted");
+ const control = path.join(f.box.vault, "slots", f.id, "control");
+ assert.equal(existsSync(path.join(control, "active")), false);
+ assert.equal(readFileSync(path.join(control, "workspace/current/workspace-generation.txt"), "utf8"), "1");
+ assert.equal(existsSync(path.join(f.box.project, "workspace-generation.txt")), false);
 });
 
 
@@ -361,9 +373,13 @@ it("strict checkpoint CLI and GUI restore the private project only after fresh c
 
  // A real GUI worker starts from the restored seed. Even an identical diff
  // belongs to a different checkpoint and cannot reuse the previous approval.
+ const flush = t.mock.method(Folders.prototype, "flush");
  const made = await api("new", { path:project }, 201);
  try { assert.equal((await review()).status, "busy"); }
  finally { await api("end", { thread:made.id }); }
+ assert.equal(flush.mock.callCount(), 1, "settle deferred folder activity before returning from end");
+ const saved = JSON.parse(readFileSync(path.join(homeBeside(project).PI_CODING_AGENT_DIR, "sepia/gui-folders.json"), "utf8"));
+ assert.equal(typeof saved.folders.find((item:any) => item.path === project)?.lastUsed, "number");
  assert.equal(read(counter), "42");
  const next = await review();
  assert.notEqual(next.revision, granted.revision);
