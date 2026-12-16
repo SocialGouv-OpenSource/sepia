@@ -16,13 +16,14 @@ and publication receipt. The review identifies paths touched by both.
 See the [qualification and limits](docs/git2d-qualification.md).
 The installed strict launcher passed the two-task CLI and browser checks.
 
-## UNDO-A and UNDO-B private checkpoints
+## UNDO — Private project checkpoints
 
-A trusted owner can [review and restore selected files](docs/workspace-checkpoints.md)
-within an opted-in strict workspace before handing it to a worker. The
-review binds live grants, both generations and any parents to create.
-An interrupted publication can require explicit maintenance. There is
-no public restore command. Ordinary launches keep their current behavior.
+From an idle strict project use `sepia-strict self checkpoints review` or
+**Workspace checkpoint** in the GUI folder menu. Enable before a session,
+then [review and restore selected files](docs/workspace-checkpoints.md)
+after it ends. The previous image is shared across the project's sessions.
+Restoring requires a fresh selection and explicit confirmation. The
+original project and conversation history remain unchanged.
 
 ## GIT2-C operator review and file application
 

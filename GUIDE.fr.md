@@ -3501,6 +3501,36 @@ la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par de
 des tâches](docs/task-workspaces.md) pour les conflits, la récupération, les
 limites et le nettoyage. R1 reste désactivé.
 
+### Restaurer des fichiers dans l’espace privé strict
+
+Ouvrez **Point de restauration** dans le menu du dossier du projet.
+Activez la fonction et confirmez avant de lancer une session. Une fois la
+session terminée, revenez dans ce menu pour comparer les fichiers privés
+à leur état au démarrage. Vérifiez les chemins, les changements de mode
+et les dossiers à créer. Cochez de 1 à 24 fichiers, choisissez **Restaurer
+la sélection…** puis **Confirmer la restauration**.
+
+Toutes les sessions du projet partagent le même point de restauration.
+La prochaine session le remplacera à sa fermeture. Vérifiez les écarts
+avant de redémarrer. Le projet d’origine, les fichiers des tâches isolées
+et l’historique des conversations restent intacts.
+
+Dans le dossier du projet configuré, les commandes équivalentes sont
+
+```sh
+sepia-strict self checkpoints enable --confirm
+# Lancez puis terminez une session stricte avant de lire l’aperçu JSON.
+sepia-strict self checkpoints review
+sepia-strict self checkpoints restore REVISION --confirm=ID_FICHIER,ID_FICHIER
+```
+
+Utilisez la dernière `revision` et les identifiants `changes[].id` choisis.
+En cas de conflit, actualisez l’aperçu et refaites la sélection. Pour
+supprimer l’état précédent et arrêter les captures, lancez
+`sepia-strict self checkpoints disable PAIR --confirm` avec la dernière
+valeur de `pair` ou le mot `empty` si elle est vide.
+Consultez les [limites et procédures de récupération](docs/workspace-checkpoints.md).
+
 ### Rattacher un répertoire existant à une tâche
 
 Après avoir arrêté le workflow, `/ultracode workspace attach t1 tasks/one`

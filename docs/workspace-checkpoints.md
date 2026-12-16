@@ -1,9 +1,57 @@
-# UNDO-A and UNDO-B — Private workspace checkpoints
+# UNDO — Private workspace checkpoints
 
-This is an internal Linux/amd64 controller API. The installed CLI and GUI
-still use ordinary workspace admission. A launch, a conversation fork or
-a session resume never requests a file restore. GIT2-C task application and
-undo keep their separate operator confirmation and host file checks.
+The Linux/amd64 strict launcher supports an opt-in checkpoint shared by
+all sessions of a configured project. Use the CLI or the GUI between
+sessions. A launch, a conversation fork or a session resume never requests
+a file restore. GIT2-C task application and undo keep their separate
+operator confirmation and host file checks.
+
+## UNDO-C — Operator workflow
+
+In the GUI, open **Workspace checkpoint** in the project folder menu.
+Enable and confirm, run a strict session and end it. Reopen the menu
+before starting another session to review the changes. Select up to
+24 files. Check the direction, paths, modes and missing directories on
+the confirmation screen, then confirm. Returning to the preview clears
+the selection. Disabling requires a separate confirmation and discards
+the previous image, including changes hidden by policy. It keeps the
+current private files.
+
+The same operations are available from the configured project directory.
+The command writes JSON. Keep the output private because it can contain
+source text. Replace the uppercase placeholders with the values from the
+latest review.
+
+```sh
+sepia-strict self checkpoints review
+sepia-strict self checkpoints enable --confirm
+# Run a session and end it, then read the current preview.
+sepia-strict self checkpoints review
+sepia-strict self checkpoints restore REVISION --confirm=FIRST_ID,SECOND_ID
+# Review the result before optionally discarding the retained image.
+sepia-strict self checkpoints review
+sepia-strict self checkpoints disable PAIR --confirm
+```
+
+- A review on a new project leaves the slot unallocated. Activation can
+  import the configured selection once. An existing workspace retains
+  its current files. Before the first capture, `pair` is blank. Use
+  `disable empty --confirm` in that state.
+- A restoration needs the latest `revision` and 1–24 distinct
+  `changes[].id` values. Check `blocked` for the number of hidden files.
+  If `limited` is true the preview exceeded the limit and no files can
+  be selected. A nonempty `pair` identifies both images for deactivation.
+- All actions require an idle project. Exit 80 means it is busy. End the
+  session and review again. Exit 82 means the review has expired or the
+  state has changed. Recheck permissions and select again. Exit 78 means
+  refusal, 79 means insufficient capacity and 81 means recovery may be
+  necessary. After an uncertain response inspect the state before taking
+  any other action. No request is automatically repeated.
+
+The product follows a durable mode marker bound to the workspace and
+its binding. Disabling retires the receipt and previous image before
+removing that marker. Maintenance restoration of an archive starts
+with capture disabled. Task workspaces have a separate lifecycle.
 
 ## Ownership and lifetime
 
@@ -133,12 +181,23 @@ return. All writers to this slot must honor the same slot lock.
    this can be the pre-exchange or post-exchange image. The archive keeps
    the other evidence. Recovery never replays a selection or command.
 
-## Remaining work
+## Current limits
 
-Before enabling this in the product, define slot migration and exit,
-connect the CLI and GUI to the trusted policy and confirmation flow,
-and qualify shell and subagent edits through both interfaces. The native
-API grants no authority to replay a command or change the original project.
+The trusted host evaluates the user rules, project rules and both
+private versions. It checks read and write authority, including any
+directories that must be created. Before rendering or restoring, the
+controller checks policy contents and the identity and timestamps of
+the files and their containing directories. A missing rule is witnessed
+by its nearest existing parent. Changing that directory can require a
+new review even when the policy text is unchanged. The last policy
+check before publication is the authorization point. This assumes
+stable trusted roots, cooperative access and filesystem timestamp
+resolution sufficient to observe changes. It provides no lock on a
+concurrent external policy editor.
+
+The checkpoint spans a worker lifetime. It has no per-prompt timeline
+or automatic replay. Further qualification should exercise shell and
+delegated edits through both interfaces and the native desktop WebView.
 
 ## Focused qualification of `816a024`
 
@@ -175,3 +234,23 @@ had 7,083 unique matches before and after the run. The first pass caught
 that a refused file never triggers a grant request for a missing parent.
 Only the test and its mutation catalog changed between passes. The full
 standalone gate and live provider tests remain outside this qualification.
+
+## Focused UNDO-C qualification of `d68c7db`
+
+Sol reviewed three rounds and the final test changes. The controller
+checks now cover replacing rules with the same contents and moving a
+parent directory away and back. The tests exercise a stale confirmation,
+a newly forbidden file, unselected changes and a new session seeded
+from restored files. A separate Chromium case drives the packaged
+strict launcher. It restores one file through the wide GUI and two
+through the CLI. The original project keeps a concurrent human edit.
+
+TypeScript, 415 focused JavaScript tests, 427 carrier tests and 38 desktop
+proxy tests passed. Two subprocess helpers skipped their direct invocations.
+All 12 end-to-end cases passed with scripted providers. The test package
+now carries the operator module and checks its archived bytes alongside
+the panel. Three GUI mutations initially lacked a usable failure signal.
+After limiting assertions to boolean results the new group passed 44/44.
+All 575 affected mutations were detected, including two rebuilt public
+launchers. All 7,127 anchors matched exactly once. The full standalone
+release gate, native WebView and live providers remain unqualified here.

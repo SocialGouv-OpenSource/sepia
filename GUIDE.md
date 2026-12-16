@@ -3622,6 +3622,34 @@ review <task-slot>` prints the diff, revision and file IDs. Use `apply` or
 `--confirm=<file-id>,<file-id>` with the selected IDs separated by commas. See [the task contract](docs/task-workspaces.md) for conflicts,
 recovery, storage limits and cleanup. R1 remains off.
 
+### Restore selected files in the strict workspace
+
+Open **Workspace checkpoint** in the project folder menu. Enable it and
+confirm before starting a session. After ending the session, return to that
+menu to compare the private files with their state at startup. Check the
+paths, mode changes and any directories to create. Select 1–24 files,
+choose **Restore selection…**, then **Confirm restoration**.
+
+The checkpoint belongs to the project. Every session shares it. Ending
+another session replaces it, so review before restarting. Changes to the
+original project, isolated task files and conversation history are outside
+this operation.
+
+From the configured project directory, the equivalent commands are
+
+```sh
+sepia-strict self checkpoints enable --confirm
+# Run and end a strict session, then inspect the JSON preview.
+sepia-strict self checkpoints review
+sepia-strict self checkpoints restore REVISION --confirm=FILE_ID,FILE_ID
+```
+
+Substitute the latest `revision` and the selected `changes[].id` values.
+After a conflict, review and select again. To discard the previous image
+and stop capturing, run `sepia-strict self checkpoints disable PAIR --confirm`
+using the latest `pair` or the word `empty` if it is blank.
+See [checkpoint limits and recovery](docs/workspace-checkpoints.md).
+
 ### Attach an existing task directory
 
 After stopping the workflow, use `/ultracode workspace attach t1 tasks/one`
