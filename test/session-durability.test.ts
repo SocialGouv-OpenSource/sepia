@@ -241,10 +241,19 @@ it('session durability refuses unowned files and externally writable publication
   assert.throws(() => foreign.publish(join(dir, 'foreign.jsonl'), entries, false), /UNSAFE_DIRECTORY/);
   const nested = join(dir, 'nested'); fs.mkdirSync(nested); fs.chmodSync(nested, 0o775);
   sessionStorage().publish(join(nested, 'protected-by-private-ancestor.jsonl'), entries, false);
-  const exposed = fs.mkdtempSync('/tmp/sepia-shared-session-');
-  fs.chmodSync(exposed, 0o777);
-  try { assert.throws(() => sessionStorage().publish(join(exposed, 'shared.jsonl'), entries, false), /UNSAFE_DIRECTORY/); }
-  finally { fs.rmdirSync(exposed); }
+  // A private /tmp can protect even a 0777 child. Model traversable ancestors
+  // on the actual directory descriptors without opening the test tree to others.
+  const exposed = sessionStorage({ ...fs, fstatSync(fd: number) {
+    const stat = fs.fstatSync(fd);
+    if (stat.isDirectory()) stat.mode |= 0o011;
+    return stat;
+  } });
+  for (const mode of [0o775, 0o757, 0o777]) {
+    fs.chmodSync(nested, mode);
+    const target = join(nested, 'shared.jsonl');
+    assert.throws(() => exposed.publish(target, entries, false), /UNSAFE_DIRECTORY/);
+    assert.equal(fs.existsSync(target), false);
+  }
 });
 
 it('session durability preserves ordinary branches and static forks with the pinned writer', () => {
