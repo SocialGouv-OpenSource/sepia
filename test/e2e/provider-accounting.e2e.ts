@@ -10,6 +10,10 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { providerBudget, providerCalls } from "../../supervisor/provider-accounting.ts";
+import { brokerArm } from "../../eval/arm-broker.ts";
+import { emptySeen, readRecord, reportedOf } from "../../eval/arm-session.ts";
+import { loadCorpus } from "../../eval/corpus/schema.ts";
+import { CORPUS } from "../eval-support.ts";
 
 type Calls = ReturnType<typeof providerCalls>;
 type Message = { role: string; content: unknown; tool_call_id?: string };
@@ -163,12 +167,10 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 	}), { mode: 0o600 });
 	writeFileSync(join(agent, "auth.json"), JSON.stringify({ fixture: { type: "api_key", key: credential } }), { mode: 0o600 });
 
-	let session: ReturnType<typeof binding> | undefined;
-	let prior: Calls = [];
-	for (const [turn, prompt] of prompts.entries()) {
+	const launch = async (prompt: string, session?: ReturnType<typeof binding>, signal?: AbortSignal) => {
 		const args: string[] = ["--mode", "json", "-p", ...(session ? ["--session", session.file] : []), "--", prompt];
 		const child = spawn(binary, args, {
-			cwd: project, stdio: ["ignore", "pipe", "pipe"], timeout: 65_000,
+			cwd: project, stdio: ["ignore", "pipe", "pipe"], timeout: 65_000, signal,
 			env: { HOME: root, XDG_DATA_HOME: join(root, "data"), SEPIA_SANDBOX: "required", SEPIA_LANGUAGE: "en", PATH: "/no/ambient/programs" },
 		});
 		t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
@@ -176,6 +178,40 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 		child.stdout.setEncoding("utf8").on("data", (chunk: string) => { out += chunk; });
 		child.stderr.setEncoding("utf8").on("data", (chunk: string) => { err += chunk; });
 		const exit: unknown = (await once(child, "close"))[0];
+		return { exit, out, err };
+	};
+
+	// Only the first launch is a new EVAL trial. The remaining launches
+	// exercise resume separately and must never be charged to that trial.
+	const loaded = loadCorpus(CORPUS);
+	if ("problems" in loaded) assert.fail("Missing synthetic trial");
+	let first!: Awaited<ReturnType<typeof launch>>;
+	const trial = brokerArm(() => agent, async ({ signal }) => {
+		first = await launch(prompts[0]!, undefined, signal);
+		const lines = first.out.trimEnd().split("\n"), trailer = parse(lines.at(-1)!);
+		assert.ok(trailer.type === "sepia_result" && trailer.status === "completed" && first.exit === 0);
+		const seen = emptySeen();
+		for (const line of lines) readRecord(seen, line);
+		return {
+			session: trailer.session,
+			result: { stop: { kind: "completed" }, model: "fixture/main", interventions: 0, ...reportedOf(seen, "default") },
+		};
+	});
+	const metered = await trial.run({
+		runId: "strict-team", task: loaded.corpus.tasks[0]!, workspace: project, signal: new AbortController().signal,
+	});
+	assert.ok(metered.usageComplete && metered.usage);
+	const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens, costSource, costUsd } = metered.usage;
+	assert.deepEqual([inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens], [330, 24, 6, 0, 360]);
+	assert.equal(costSource, "catalog");
+	assert.ok(Math.abs(costUsd - 0.003792) < 1e-10);
+	assert.equal(metered.tokenLowerBound, undefined);
+	assert.equal(requests.length, 3);
+
+	let session: ReturnType<typeof binding> | undefined;
+	let prior: Calls = [];
+	for (const [turn, prompt] of prompts.entries()) {
+		const { exit, out, err } = turn === 0 ? first : await launch(prompt, session);
 		// Read immediately, without a grace period for asynchronous publication.
 		const owner = binding();
 		const calls = providerCalls(agent, owner.id);

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "claude-code-same-model",
+  "arm": "claude-code",
+  "track": "same-model",
+  "model": "claude-sonnet-5-5",
+  "declared": {
+    "version": "to be stated: Claude Code version",
+    "model": "to be stated",
+    "permissions": "to be stated",
+    "sandbox": "to be stated",
+    "tools": "to be stated",
+    "limits": "to be stated",
+    "cache": "to be stated"
+  }
+}

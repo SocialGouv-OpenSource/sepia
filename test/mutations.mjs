@@ -1,3 +1,7 @@
+import { mutations as brokerEvalMutations } from "./mutations-eval-broker.mjs";
+import { mutations as classifierEvalMutations } from "./mutations-eval-classifier.mjs";
+import { mutations as integrationEvalMutations } from "./mutations-eval-integration.mjs";
+import { mutations as evalMutations } from "./mutations-eval.mjs";
 import { mutations as forecastMutations } from "./mutations-budget-catalog.mjs";
 import { budgetCLIMutations } from "./mutations-budget-cli.mjs";
 import { mutations as panelBudgetMutations } from "./mutations-budget-panel.mjs";
@@ -107,6 +111,10 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+ ...evalMutations,
+ ...brokerEvalMutations,
+ ...classifierEvalMutations,
+ ...integrationEvalMutations,
  ...checkpointMutations,
  ...checkpointRestoreMutations,
  ...providerBudgetMutations,

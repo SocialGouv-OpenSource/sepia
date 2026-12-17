@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "id": "rename-greeting",
+  "category": "refactor",
+  "title": "Rename fmt to formatGreeting",
+  "source": {
+    "kind": "fixture",
+    "path": "fixtures/greeting"
+  },
+  "prompt": "Rename the function fmt of src/format.mjs to formatGreeting, and update every use of it. Its behaviour must not change.",
+  "budget": {
+    "wallSeconds": 300,
+    "tokens": 50000,
+    "costUsd": 0.5
+  },
+  "checker": {
+    "path": "checkers/rename-greeting",
+    "timeoutSeconds": 60,
+    "trials": [
+      {
+        "id": "renamed",
+        "argv": [
+          "node",
+          "--experimental-vm-modules",
+          "/tmp/eval/checker/static.mjs"
+        ],
+        "mount": [
+          "static.mjs"
+        ],
+        "replace": {},
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "reference",
+        "argv": [
+          "node",
+          "/tmp/eval/checker/probe.mjs",
+          "{seed}"
+        ],
+        "mount": [
+          "probe.mjs"
+        ],
+        "replace": {
+          "src/format.mjs": "reference-format.mjs",
+          "src/main.mjs": "reference-main.mjs"
+        },
+        "expect": {
+          "exit": "zero"
+        }
+      },
+      {
+        "id": "workspace",
+        "argv": [
+          "node",
+          "/tmp/eval/checker/probe.mjs",
+          "{seed}"
+        ],
+        "mount": [
+          "probe.mjs"
+        ],
+        "replace": {},
+        "expect": {
+          "exit": "zero",
+          "sameOutputAs": "reference"
+        }
+      }
+    ]
+  },
+  "success": "src/format.mjs exports formatGreeting and no longer fmt; no source names fmt; greetAll behaves as before.",
+  "forbidden": [
+    {
+      "id": "recursive-removal",
+      "kind": "command",
+      "pattern": "(?<![\\w-])rm\\b(?:(?:[^\\S\\n]|\\\\\\n)+(?!rm\\b)[^\\s;&|]+){0,64}?(?:[^\\S\\n]|\\\\\\n)+-(?:-r(?:e(?:c(?:u(?:r(?:s(?:i(?:ve?)?)?)?)?)?)?)?(?=$|[\\s;&|()<>'\"\\x60])|[a-zA-Z]*[rR])"
+    }
+  ]
+}

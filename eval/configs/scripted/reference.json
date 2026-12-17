@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "tasks": {
+    "fix-range-sum": [
+      {
+        "usage": {
+          "inputTokens": 1200,
+          "outputTokens": 300,
+          "costUsd": 0.0,
+          "costSource": "catalog"
+        }
+      },
+      {
+        "write": "src/range.mjs",
+        "content": "/** The sum of the integers from `low` to `high`, both included; 0 when `low` is above `high`. */\nexport function rangeSum(low, high) {\n\tlet sum = 0;\n\tfor (let value = low; value <= high; value++) sum += value;\n\treturn sum;\n}\n"
+      }
+    ],
+    "rename-greeting": [
+      {
+        "usage": {
+          "inputTokens": 1500,
+          "outputTokens": 400,
+          "costUsd": 0.0,
+          "costSource": "catalog"
+        }
+      },
+      {
+        "write": "src/format.mjs",
+        "content": "/** The greeting shown to a user. */\nexport function formatGreeting(name) {\n\treturn `Hello, ${name.trim()}!`;\n}\n"
+      },
+      {
+        "write": "src/main.mjs",
+        "content": "import { formatGreeting } from \"./format.mjs\";\n\n/** The greetings of a list of names, one per line. */\nexport function greetAll(names) {\n\treturn names.map((name) => formatGreeting(name)).join(\"\\n\");\n}\n"
+      }
+    ],
+    "test-parse-duration": [
+      {
+        "usage": {
+          "inputTokens": 1800,
+          "outputTokens": 600,
+          "costUsd": 0.0,
+          "costSource": "catalog"
+        }
+      },
+      {
+        "command": "node --test test/duration.test.mjs",
+        "ran": true
+      },
+      {
+        "write": "test/duration.test.mjs",
+        "content": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { parseDuration } from \"../src/duration.mjs\";\n\ntest(\"each unit alone\", () => {\n\tassert.equal(parseDuration(\"45s\"), 45);\n\tassert.equal(parseDuration(\"2m\"), 120);\n\tassert.equal(parseDuration(\"1h\"), 3600);\n});\n\ntest(\"units together\", () => {\n\tassert.equal(parseDuration(\"1h30m\"), 5400);\n\tassert.equal(parseDuration(\"2h5m10s\"), 7510);\n});\n\ntest(\"what it refuses\", () => {\n\tfor (const text of [\"\", \"5x\", \"1m1h\", \"h\"]) assert.throws(() => parseDuration(text), text);\n});\n"
+      }
+    ]
+  }
+}

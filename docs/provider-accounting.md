@@ -37,7 +37,7 @@ a nonempty, fully completed and priced sample with all token counts qualifies.
 Keep partial counters as evidence. If the arm schema cannot represent a missing
 price, omit its usage and mark the sample incomplete. A failed ledger read is
 a measurement error. Never add transcript usage or infer spend from the
-requested maximum. The EVAL runner and its wiring are a separate change.
+requested maximum. The [EVAL runner](eval.md) applies these rules through `brokerArm`.
 
 ## Attribution and uncertainty
 
@@ -82,6 +82,4 @@ If the ledger cannot admit a call, the broker refuses dispatch. It never evicts
 old rows to make room. Each pending row reserves space for the receipt. A write
 failure at completion permits one idempotent retry of that receipt only. If
 both attempts fail, the operation fails and its durable admission may stay
-pending. A pending row after restart is unresolved evidence. No background
-recovery, user-facing spending controls, automatic cleanup or R1 replay is
-enabled by this change.
+pending. A pending row after restart is unresolved evidence. [Budget controls](provider-budgets.md) read the same ledger. No background recovery, automatic cleanup or R1 replay is enabled.

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "scripted-reference",
+  "arm": "scripted",
+  "track": "synthetic",
+  "model": "scripted",
+  "declared": {
+    "version": "eval runner, scripted arm",
+    "model": "none: a script of steps",
+    "permissions": "none: the script writes the workspace directly",
+    "sandbox": "none",
+    "tools": "none",
+    "limits": "the task's wall time",
+    "cache": "none"
+  },
+  "steps": "scripted/reference.json"
+}
