@@ -1,3 +1,7 @@
+import { budgetInvocation, runBudgetCLI, type BudgetCLIAction } from "./budget-cli.ts";
+import { budgetReport } from "./provider-monitor.ts";
+import { withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { SessionCatalog } from "./session-catalog.ts";
 import { checkpointInvocation, runCheckpointCLI, type CheckpointAction } from "./checkpoints.ts";
 import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { SessionPaths } from "../gui/session-paths.ts";
@@ -36,9 +40,12 @@ const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Ob
 // Reuse the transcript basename grammar used by GUI-created sessions. This is
 // spelling validation only; the prepared controller still owns the actual paths.
 const sessionNames=new SessionPaths("/session","/project");
-export function invocation(args:unknown):{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"checkpoints";request:CheckpointAction}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
+export function invocation(args:unknown):BudgetCLIAction|{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"checkpoints";request:CheckpointAction}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
 
+ if(args[0]==="self"&&args[1]==="budget"){
+  try{return budgetInvocation(args);}catch{return refused();}
+ }
  if(args[0]==="self"&&args[1]==="checkpoints"){
   try{return {mode:"checkpoints",request:checkpointInvocation(args)};}catch{return refused();}
  }
@@ -114,6 +121,21 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
  const {c,config}=deployment(packet.Configuration,packet.Project);
  const policy={Slots:8,Bytes:2**31,Entries:131072,Transcript:{Bytes:128<<20,FileBytes:64<<20,Files:128},Workspace:{Bytes:16<<20,Entries:4096,Depth:32}};
  const vault=join(packet.Data,"sandbox-v1");
+ if(action.mode==="budget"){
+  // This route also works while a different controller owns the project slot.
+  // Never start a worker, resolve credentials for use or contact a provider.
+  const agent=join(packet.Data,"agent"),store=new SessionModelStore(agent);
+  const owner=withNoLeaseWait(()=>store.get(packet.Project,action.session));
+  if(!owner)return refused();
+  return runBudgetCLI(action,change=>withNoLeaseWait(()=>{
+   const record=store.get(packet.Project,action.session);
+   if(!record||record.id!==owner.id)return refused();
+   let quote=null;
+   try{quote=new SessionCatalog(agent,c.provider.model,c.provider.credential).forecast(record.model);}
+   catch{/* Keep the ledger accessible even after model removal. */}
+   return budgetReport(agent,owner.id,quote,change);
+  }),output,signal);
+ }
  if(action.mode==="checkpoints"){
   // Strict sessions share one slot per configured project. Use the same
   // persisted identity as a launch and never start a model or worker here.
@@ -203,6 +225,8 @@ function returnTooLarge():never{return refused();}
 /** What the host says on its error output when it ends with a refusal: a controller's localized
  * code, a deployment's closed code, or the bare refusal; never an error's own text otherwise. */
 export function refusalText(error:unknown):string{
+ if(error instanceof Error && error.message==="SEPIA_BUDGET_STALE")return "SEPIA_BUDGET_STALE: "+tr("said.budget.stale")+" (self budget --session FILE show)\n";
+ if(error instanceof Error && error.message==="SEPIA_BUDGET_UNCONFIRMED")return "SEPIA_BUDGET_UNCONFIRMED: "+tr("said.budget.unconfirmed")+" (self budget --session FILE show)\n";
  const detail=sessionDiagnostic(error);
  return detail?`${(error as Error).message}: ${tr("said."+detail.code)}\n`:error instanceof DeploymentRefusal?error.message+"\n":"SEPIA_BOOTSTRAP_REFUSED\n";
 }

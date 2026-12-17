@@ -1,4 +1,67 @@
-# Shared provider budgets in strict sessions (COST-B)
+# Shared provider budgets in strict sessions (COST-B and COST-C)
+
+## Watching and changing a session (COST-C)
+
+From the configured project, use the basename of a strict session already
+bound by the host. A path or an agent-selected identifier is refused. No
+worker, model request or login starts when you inspect a session.
+
+```sh
+sepia-strict self budget --session "$session" show
+sepia-strict self budget --session "$session" watch
+```
+
+`show` prints one JSON record. `watch` prints it immediately, then checks
+every two seconds and writes one line per changed snapshot. Stop with Ctrl+C.
+Short-lived calls may finish between samples. Totals include those calls.
+The first read accounts for earlier receipts. Subsequent reads revisit pending
+calls and newly appended receipts. An update checks the ledger independently
+inside the same write transaction used for admission.
+
+In the strict GUI, select a running session and open the budget section in
+the side panel. Alerts remain visible when the section is collapsed. Changing
+threads cancels the previous view. The regular launcher has no such panel.
+The dashboard includes the lead, classifier and delegates, including workers
+running isolated tasks. It reveals no requests, credentials or account IDs.
+
+| Reading | Interpretation |
+| --- | --- |
+| `providerUsd` and `estimatedUsd` | Separate sums of known reported and catalog amounts. A null sum is unavailable. Neither sum should be added to the holds to infer an invoice. |
+| `totalTokens`, `missingTokens`, `missingCost` | Known usage and counts without a usable observation, including open calls. A null total is unknown. |
+| `pending` and `uncertain` | Admissions without a final receipt, and admissions whose final outcome is uncertain. |
+| `committed`, `held` and `remaining` | Local admission accounting in tokens and microdollars. A null remaining amount indicates an uncapped dimension. |
+| `forecast` | Full conservative reservation for the next primary call. `calls` is the number of such calls that fit without refunds or other activity. It is null without a ceiling. Delegates and classifiers may have different tariffs. |
+
+A missing model can make the forecast unavailable. The GUI uses the active
+primary model. The CLI projects the stored model against the current catalog
+without looking up an account. A catalog change can affect this projection
+before an already running controller switches models. The broker always makes
+the binding admission decision at dispatch.
+
+Alerts identify the affected dimension. `near` starts at 80% of a ceiling
+including open holds. `insufficient` means the next full reservation cannot
+fit. `exhausted` means nothing remains. `unpriced` means a required forecast
+is unavailable. `unknown`, `overrun` and `overflow` mean unresolved exposure,
+a call exceeding its reservation, or counters beyond safe arithmetic.
+Overrun and overflow block further admissions for a capped dimension.
+Treat its counters as incomplete on overflow.
+
+To set a new ceiling or lower one, copy `revision` from the last report.
+The example sets 500,000 tokens and USD 2.50. Omit an assignment to keep
+that dimension. Use whole decimal digits without separators in the CLI.
+
+```sh
+sepia-strict self budget --session "$session" set "$revision" tokens=500000,microUsd=2500000 --confirm
+```
+
+The GUI accepts dollars with up to six decimal places and a point or comma.
+Review the resulting limits, then confirm or cancel. Zero stops new calls.
+Changes cannot raise or remove a ceiling, refund existing calls or cancel
+work already admitted. They apply only to this session. The host checks both
+limits together. A competing edit to either effective limit invalidates the
+review. Ordinary spending does not invalidate it. After `SEPIA_BUDGET_STALE`
+or `SEPIA_BUDGET_UNCONFIRMED`, use `show` to read the latest limits before
+deciding again. The operator never retries a write automatically. For new sessions, configure the defaults below.
 
 ## Setting a ceiling
 
@@ -93,8 +156,7 @@ its counters as incomplete. `providerCalls` exposes the original reservation or
 null for an older call without a forecast. See [the accounting contract](provider-accounting.md)
 for `providerTotals`. EVAL should keep the actual observations separate from
 the amounts reserved. A refusal is still surfaced as a generic broker error in
-the worker. Detailed spending controls and remaining-credit displays are
-separate work.
+the worker. The host supplies the independent budget report and alerts described above.
 
 ## Upgrading a development COST-A store
 

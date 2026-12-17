@@ -280,7 +280,7 @@ describe("the routes of the GUI server", () => {
 	it("are a closed list of exact paths: no route takes a prefix of an address or lists a folder", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		assert.deepEqual([...ROUTES].sort(), [
-			"/api/about", "/api/answer", "/api/attention", "/api/checkpoints", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
+			"/api/about", "/api/answer", "/api/attention", "/api/budget", "/api/checkpoints", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
 			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/grants/change", "/api/grants/list", "/api/key", "/api/new", "/api/open",
 			"/api/profile", "/api/profiles", "/api/profiles/default", "/api/profiles/remove", "/api/profiles/save",
 			"/api/providers", "/api/providers/catalog", "/api/providers/credential", "/api/providers/discover",

@@ -192,6 +192,9 @@ export const CODES = Object.freeze({
 	// Providers (providers.ts, extensions/shared/discovery.ts, the refresh of a thread: child.ts).
 	"profiles.invalid": [],
 	"profiles.unavailable": [],
+ "budget.refused": [],
+ "budget.stale": [],
+ "budget.unconfirmed": [],
  "task.unavailable": [],
  "task.reopen": [],
 	"grants.unavailable": [],

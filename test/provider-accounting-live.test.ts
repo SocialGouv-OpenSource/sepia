@@ -258,6 +258,7 @@ it("live token budget covers the lead delegate and switched classifier across re
 	const id = await delegate(f.live);
 	await invoke(f.live, leased(id));
 	assert.equal(balance().committed.tokens, 30);
+	assert.equal(f.live.budget().forecast?.calls, 1);
 	await f.live.change({ profile, overrides: {} }, async () => {});
 	await invoke(f.live, other);
 	assert.equal(balance().remaining.tokens, reservation);
@@ -265,16 +266,20 @@ it("live token budget covers the lead delegate and switched classifier across re
 	const before = f.rows();
 	assert.deepEqual(before.map((r) => r.role), ["primary", "delegate", "primary", "classifier"]);
 	assert.equal(balance().committed.tokens, 90);
+	assert.equal(f.live.budget().forecast?.tokens, reservation);
+	assert.deepEqual(f.live.budget().alerts, [{ dimension: "tokens", reason: "insufficient" }]);
 	assert.equal(balance().remaining.tokens, reservation - 35);
 	// The request asks for only ten output tokens. Admission must still
 	// reserve the output ceiling of the model on the host.
 	await assert.rejects(invoke(f.live, other), /SEPIA_PROVIDER_BUDGET_REFUSED/);
 	f.live.revoke();
+	assert.throws(() => f.live.budget());
 	writeFileSync(file, JSON.stringify({ version: 1, maxTokens: 2 * maxTokens }), { mode: 0o600 });
 	const reopened = new LiveModels(f.product, await f.product.prepare(f.project, f.file));
 	t.after(() => reopened.revoke());
 	assert.equal(reopened.identity, f.session);
 	assert.equal(balance().limits.maxTokens, maxTokens);
+	assert.equal(reopened.budget().remaining.tokens, reservation - 35);
 	await assert.rejects(invoke(reopened, judge), /SEPIA_PROVIDER_BUDGET_REFUSED/);
 	assert.deepEqual(f.dispatched, [primary, primary, other, judge]);
 	assert.deepEqual(f.rows(), before);

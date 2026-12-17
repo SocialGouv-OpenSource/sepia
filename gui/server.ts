@@ -2,6 +2,7 @@ import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
 import { GRANTS_STATUS, GrantError } from "../extensions/shared/agent-grants.ts";
 import { reviewAction } from "../supervisor/task-service.ts";
 import { sessionDiagnostic } from "../supervisor/native-session.ts";
+import { budgetChange } from "../supervisor/provider-monitor.ts";
 import { checkpointAction } from "../supervisor/checkpoints.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
@@ -86,6 +87,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/question-presentation.js", { file: new URL("./page/question-presentation.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
+ ["/budget-panel.js", { file: new URL("page/budget-panel.js", import.meta.url), type: SCRIPT }],
  ["/checkpoints.js", { file: new URL("page/checkpoints.js", import.meta.url), type: SCRIPT }],
  ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
@@ -123,7 +125,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
-	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints",
+	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -1068,6 +1070,22 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
 			if (!thread) throw new GuiError(404, "thread.notFound");
 
+   if (route === "/api/budget") {
+    if (!options.controller || forking.has(thread) || fileOf(thread) !== thread.file || thread.child.exited)
+     throw new GuiError(409, "budget.refused");
+    const { thread: ignored, ...input } = data;
+    let change;
+    try { change = Object.keys(input).length ? budgetChange(input) : undefined; }
+    catch { throw new GuiError(400, "budget.refused"); }
+    try {
+     const live = options.controller.live(thread.folder.path, thread.file);
+     json(response, 200, live.budget(change));
+    } catch (error) {
+     if (error instanceof Error && error.message === "SEPIA_BUDGET_UNCONFIRMED") throw new GuiError(503, "budget.unconfirmed");
+     throw new GuiError(409, error instanceof Error && error.message === "SEPIA_BUDGET_STALE" ? "budget.stale" : "budget.refused");
+    }
+    return;
+   }
    if(route === "/api/tasks"||route === "/api/tasks/action"){
     if(!options.controller)throw new GuiError(409,"task.unavailable");
     if(forking.has(thread)||fileOf(thread)!==thread.file)throw new GuiError(409,"task.reopen");

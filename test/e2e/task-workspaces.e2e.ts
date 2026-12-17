@@ -11,7 +11,7 @@ import { providerBudget, providerCalls } from "../../supervisor/provider-account
 import { SessionModelStore } from "../../supervisor/session-model-store.ts";
 import { TaskWorkspaceStore } from "../../supervisor/task-workspace-store.ts";
 const sleep=(ms:number)=>new Promise(yes=>setTimeout(yes,ms));
-async function bounded<T>(promise:Promise<T>,child?:ChildProcess):Promise<T>{let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>{child?.kill("SIGTERM");no(new Error("task workspace deadline"));},60000);})]);}finally{clearTimeout(timer!);}}
+async function bounded<T>(promise:Promise<T>,child:ChildProcess,phase:string):Promise<T>{let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>{child?.kill("SIGTERM");no(new Error("task workspace deadline: "+phase));},60000);})]);}finally{clearTimeout(timer!);}}
 it("strict task workspaces connect CLI and GUI with exclusive claims, permissions and explicit cleanup",{timeout:240000},async t=>{
  const binary=process.env.SEPIA_TEST_PUBLIC_CARRIER;
  if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip("requires immutable strict runtime and owned cgroup");return;}
@@ -46,6 +46,16 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    // Observe their simultaneous holds before releasing either task.
    try{
     checkBudget(ownerID,rootCalls+workerTools.length);
+    if(index===1){
+     const live=await post("budget",{thread});
+     assert.equal(live.status,200);
+     assert.equal(live.body.pending,2);
+     assert.equal(live.body.held.tokens,(rootCalls+workerTools.length)*reservation);
+     assert.equal(live.body.forecast.tokens,reservation);
+     assert.equal(live.body.forecast.microUsd,null);
+     assert.equal(live.body.forecast.calls,24-rootCalls-workerTools.length);
+     assert.ok(!JSON.stringify(live.body).includes(ownerID));
+    }
     const pending=providerCalls(agent,ownerID).filter(r=>r.state==="pending");
     assert.equal(pending.length,2);
     assert.ok(pending.every(r=>r.task&&r.role==="delegate"));
@@ -98,13 +108,13 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  writeFileSync(join(data,"sandbox.json"),JSON.stringify({version:1,cgroup:process.env.SEPIA_TEST_CGROUP,projects:[{path:project,selection:["seed.txt"]}],provider:{model,credential:"fixture"}}),{mode:0o600});
  writeFileSync(join(data,"agent/auth.json"),JSON.stringify({fixture:{type:"api_key",key:"SYNTHETIC_TASK_KEY"}}),{mode:0o600});
  const start=(args:string[])=>{const child=spawn(binary,args,{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,"data"),SEPIA_SANDBOX:"required",SEPIA_LANGUAGE:"en",PATH:"/no/ambient/programs"},stdio:["ignore","pipe","pipe"]});let out="",err="";child.stdout!.on("data",b=>out+=b);child.stderr!.on("data",b=>err+=b);const done=once(child,"close");t.after(()=>child.kill("SIGKILL"));return {child,done,out:()=>out,err:()=>err};};
- const initial=start(["--mode","json","-p","--","ultracode: prepare the six shared tasks"]);const [initialCode]=await bounded(initial.done,initial.child);assert.ok([0,3].includes(initialCode as number),initial.err());assert.match(initial.out(),/workflow prepared/);assert.equal(errors.length,0,errors.join("; "));
+ const initial=start(["--mode","json","-p","--","ultracode: prepare the six shared tasks"]);const [initialCode]=await bounded(initial.done,initial.child,"prepare");assert.ok([0,3].includes(initialCode as number),initial.err());assert.match(initial.out(),/workflow prepared/);assert.equal(errors.length,0,errors.join("; "));
  const slot=join(data,"sandbox-v1/slots",createHash("sha256").update(project).digest("hex")),sessions=readdirSync(join(slot,"data"));assert.equal(sessions.length,1);const session=sessions[0]!;
  const owner=new SessionModelStore(agent).get(project,session);
  assert.ok(owner);
  const ownerID=owner.id;
  checkBudget(ownerID,rootCalls);
- const cli=async(action:string[],file=session)=>{const run=start(["self","tasks","--session",file,...action]);const [code]=await bounded(run.done,run.child);return {code,out:run.out(),err:run.err()};};
+ const cli=async(action:string[],file=session)=>{const run=start(["self","tasks","--session",file,...action]);const [code]=await bounded(run.done,run.child,action[0]!);return {code,out:run.out(),err:run.err()};};
  const dependency=await cli(["launch","t2"]);assert.notEqual(dependency.code,0);assert.equal(taskTwo,0);
  const unready=await cli(["launch","t1,t2"]);assert.notEqual(unready.code,0);assert.equal(providerArrivals.size,0);
  const first=await cli(["launch","t1,t5"]);assert.equal(first.code,0,first.err+first.out+JSON.stringify(errors));const record=JSON.parse(first.out).record;assert.equal(record.phase,"settled");assert.equal(record.outcome,"completed");assert.equal(taskOne,2);
@@ -139,12 +149,21 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const saved=readFileSync(join(slot,"data",session),"utf8");assert.match(saved,/taskPublication/);assert.match(saved,/task one verified/);
  const gui=start(["self","gui"]);let address="";for(let i=0;i<1200&&!address&&gui.child.exitCode===null;i++){address=gui.out().match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??"";if(!address)await sleep(25);}assert.ok(address,gui.err());
  const url=new URL(address);let key="";
- const post=async(route:string,body:any)=>{const response=await fetch(url.origin+"/api/"+route,{method:"POST",signal:AbortSignal.timeout(15000),headers:{Origin:url.origin,"Content-Type":"application/json",...(key?{"X-Sepia-Key":key}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
+ const post=async(route:string,body:any)=>{
+  try{
+   const response=await fetch(url.origin+"/api/"+route,{method:"POST",signal:AbortSignal.timeout(15000),headers:{Origin:url.origin,"Content-Type":"application/json",...(key?{"X-Sepia-Key":key}:{})},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};
+  }catch(error){
+   // Distinguish a closed transport from a dead GUI without logging request data.
+   const code=(error as {cause?:{code?:unknown}})?.cause?.code;
+   const kind=typeof code==="string"&&/^[A-Z_]{1,48}$/.test(code)?code:"unknown";
+   throw new Error(`GUI POST ${route} failed (${kind}, exit=${gui.child.exitCode}, signal=${gui.child.signalCode})`);
+  }
+ };
  key=(await post("key",{code:url.hash.slice(1)})).body.key;
  const catalog=await post("sessions",{}),entries=catalog.body.groups.flatMap((g:any)=>g.sessions);assert.equal(entries.length,1);
  const opened=await post("open",{handle:entries[0].handle});assert.equal(opened.status,201,JSON.stringify(opened.body));const thread=opened.body.id;
  const list=await post("tasks",{thread});assert.equal(list.status,200);assert.equal(list.body.attempts.find((r:any)=>r.native===record.native).phase,"settled");
- const stream=await fetch(url.origin+"/api/events",{method:"POST",headers:{Origin:url.origin,"Content-Type":"application/json","X-Sepia-Key":key},body:JSON.stringify({thread})});assert.equal(stream.status,200);
+ const stream=await fetch(url.origin+"/api/events",{method:"POST",headers:{Origin:url.origin,"Content-Type":"application/json","X-Sepia-Key":key},body:JSON.stringify({thread})}).catch(()=>{throw new Error(`GUI events failed (exit=${gui.child.exitCode}, signal=${gui.child.signalCode})`);});assert.equal(stream.status,200);
  const reader=stream.body!.getReader(),decoder=new TextDecoder(),asked=new Set<string>();let questions=0,cancelQuestion="";let openDialogs=new Set<string>();
  const watch=(async()=>{let buffer="";for(;;){const chunk=await reader.read();if(chunk.done)return;buffer+=decoder.decode(chunk.value,{stream:true});let at:number;while((at=buffer.indexOf("\n"))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const event=JSON.parse(line);if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));for(const question of event.dialogs??[]){if(asked.has(question.id))continue;asked.add(question.id);if(question.title.includes("cancelled.txt")){assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;}assert.match(question.title,/proof.txt/);assert.ok(question.options.includes("Allow once"));questions++;assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value:"Allow once"}})).status,200);}}}})();void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t2,t4"})).status,202);
@@ -231,6 +250,18 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  for(const row of cancelledEntries){assert.notEqual(row.data.status,"completed");if(row.data.taskPublication?.plan.task==="t3")assert.notEqual(row.data.taskPublication.checkpoint.outcome,"completed");for(const task of row.data.taskDelta??[])if(task.id==="t3")assert.notEqual(task.status,"completed");}
  const peerReview=await cli(["review",sixth.native]);assert.equal(peerReview.code,0,peerReview.err);
  assert.deepEqual(JSON.parse(peerReview.out).changes,[]);
+ const beforeBudget=await post("budget",{thread});
+ assert.equal(beforeBudget.status,200);
+ const lower={thread,action:"set",revision:beforeBudget.body.revision,maxTokens:"0"};
+ assert.equal((await post("budget",lower)).status,400);
+ assert.equal((await post("budget",{...lower,confirm:true,session:ownerID})).status,400);
+ const closed=await post("budget",{...lower,confirm:true});
+ assert.equal(closed.status,200);
+ assert.equal(closed.body.remaining.tokens,0);
+ assert.deepEqual(closed.body.alerts,[{dimension:"tokens",reason:"exhausted"}]);
+ assert.equal(closed.body.calls,beforeBudget.body.calls);
+ assert.equal((await post("budget",{...lower,confirm:true})).body.error,"budget.stale");
+ assert.equal(providerBudget(agent,ownerID).limits.maxTokens,0);
  assert.equal((await post("end",{thread})).status,200);await reader.cancel();await watch;
  const made=await post("new",{path:project});assert.equal(made.status,201,JSON.stringify(made.body));
  assert.equal((await post("command",{thread:made.body.id,command:{type:"prompt",message:"GUI transcript lookup"}})).status,200);
@@ -242,10 +273,11 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
   }
   await sleep(25);
  }
+ assert.equal((await post("budget",{thread:made.body.id})).body.limits.maxTokens,maxTokens);
  assert.ok(guiSession);assert.match(guiSession,/^\d{4}-.*_.*\.jsonl$/);
  assert.equal((await post("end",{thread:made.body.id})).status,200);
  const callsBeforeList=rootCalls,listedGUI=await cli(["list"],guiSession);assert.equal(listedGUI.code,0,listedGUI.err);assert.deepEqual(JSON.parse(listedGUI.out).attempts,[]);assert.equal(rootCalls,callsBeforeList);
- gui.child.kill("SIGTERM");await bounded(gui.done,gui.child);
+ gui.child.kill("SIGTERM");await bounded(gui.done,gui.child,"shutdown");
  assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP).filter(name=>name.startsWith("tasks-")||name.startsWith("task-")).length,0,"task scopes left after owned shutdown");
  assert.ok(workerTools.length>=5);assert.equal(errors.length,0,errors.join("; "));
 });

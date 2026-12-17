@@ -1,3 +1,4 @@
+import type { BudgetChange } from "./provider-monitor.ts";
 import {workerConfiguration} from "./worker-config.ts";
 import type {CacheAuthority} from '../extensions/lsp/semantic-cache.ts';
 /** Session-local host control. Workers can request capabilities, never approve
@@ -20,6 +21,10 @@ export class LiveModels {
  #abort=new AbortController(); #consent?:Consent; #consents=new Map<string,Promise<"session"|"project"|undefined>>();
  #languageWork=new Set<{parent:unknown;cancel:AbortController}>();
  get identity(){return this.#policy.identity;}
+ budget(change?:BudgetChange){
+  if(this.#revoked||this.#changing)return refused();
+  return this.#policy.budget(change);
+ }
  #language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>;
  constructor(product:ProductModels,policy:Policy,language?: (request:unknown,signal:AbortSignal,authority?:CacheAuthority)=>Promise<unknown>){this.#product=product;this.#policy=policy;this.#language=language;}
  get closed(){return this.#revoked;}

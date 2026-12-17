@@ -7,6 +7,7 @@ import { readModels, isPlainEndpoint } from "../extensions/shared/provider-store
 import { BROKER_APIS, workerConfiguration } from "./worker-config.ts";
 import { resolvedModelAuth } from "./session-models.ts";
 import { StoredModelAuth } from "./stored-model-auth.ts";
+import { reserveProvider, type Reservation } from "./provider-budget.ts";
 const refused = (): never => { throw new Error("SEPIA_SESSION_CATALOG_REFUSED"); };
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value) ?? "absent").digest("hex");
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -30,6 +31,9 @@ function headers(value: unknown): Record<string,string> {
   return [name,literal(value)];
  }));
 }
+function mergeHeaders(providerHeaders:Record<string,string>|undefined,modelHeaders:Record<string,string>|undefined) {
+ return resolvedModelAuth({} as Model<Api>,{headers:providerHeaders},modelHeaders).headers as Record<string,string>|undefined;
+}
 export class SessionCatalog {
  readonly #agent:string;
  readonly #fallback:Model<Api>;
@@ -47,7 +51,11 @@ export class SessionCatalog {
   const id=definition?(Array.isArray(definition.models)&&object(definition.models[0])?definition.models[0].id:undefined):this.#builtins.getModels(provider).find(m=>BROKER_APIS.includes(m.api))?.id;
   if(typeof id!=="string")return refused();return id;
  }
- resolve(reference:string):{model:Model<Api>;auth:StoredModelAuth;live:()=>boolean;custom:boolean;configuredHeaders?:Record<string,string>} {
+ /** A quote validates the same model without opening an account or resolving auth. */
+ forecast(reference:string):Reservation {
+  return reserveProvider(this.#selection(reference).model);
+ }
+ #selection(reference:string,combine?:typeof mergeHeaders) {
   const slash=reference.indexOf("/");if(slash<1)return refused();
   const provider=reference.slice(0,slash),id=reference.slice(slash+1),definition=this.#definitions[provider];
   let model:Model<Api>,configuredHeaders:Record<string,string>|undefined;
@@ -58,11 +66,15 @@ export class SessionCatalog {
    if(found.api!==undefined&&found.api!==definition.api||found.baseUrl!==undefined&&found.baseUrl!==definition.baseUrl||found.compat!==undefined)return refused();
    const providerHeaders=definition.headers===undefined?undefined:headers(definition.headers);
    const modelHeaders=found.headers===undefined?undefined:headers(found.headers);
-   configuredHeaders=resolvedModelAuth({} as Model<Api>,{headers:providerHeaders},modelHeaders).headers as Record<string,string>|undefined;
+   configuredHeaders=combine?.(providerHeaders,modelHeaders);
    model={provider,id,name:typeof found.name==="string"?found.name:id,api:definition.api as Api,baseUrl:definition.baseUrl,headers:undefined,reasoning:found.reasoning===true,input:found.input===undefined?["text"]:found.input as Model<Api>["input"],contextWindow:found.contextWindow as number??128000,maxTokens:found.maxTokens as number??16384,cost:found.cost as Model<Api>["cost"]??{input:0,output:0,cacheRead:0,cacheWrite:0}};
   }else if(reference===this.#fallback.provider+"/"+this.#fallback.id)model=structuredClone(this.#fallback);
   else{const found=this.#builtins.getModel(provider,id);if(!found||!BROKER_APIS.includes(found.api))return refused();model=structuredClone(found) as Model<Api>;}
   workerConfiguration([model],reference);
+  return {model,provider,id,definition,configuredHeaders};
+ }
+ resolve(reference:string):{model:Model<Api>;auth:StoredModelAuth;live:()=>boolean;custom:boolean;configuredHeaders?:Record<string,string>} {
+  const {model,provider,id,definition,configuredHeaders}=this.#selection(reference,mergeHeaders);
   const credential=provider===this.#fallback.provider?this.#credential:provider;
   const accountKey=provider+"/"+credential;
   let auth=this.#accounts.get(accountKey);if(!auth){auth=new StoredModelAuth(this.#agent,credential,provider);this.#accounts.set(accountKey,auth);}

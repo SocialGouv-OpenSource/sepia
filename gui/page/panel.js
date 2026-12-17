@@ -26,6 +26,7 @@ import { BY_THE_PAGE, openDraft, select } from "/threads.js";
 import { DRAFT } from "/composer.js";
 import { NEW_KEY } from "/desktop.js";
 import { showCheckpoints } from "/checkpoints.js";
+import { budgetThread } from "/budget-panel.js";
 
 /** The milliseconds the search waits for the typing to pause before it asks the server. */
 export const SEARCH_DELAY = 250;
@@ -766,6 +767,7 @@ function drawRail(triage) {
 
 /** The panel drawn anew from what the page knows. */
 export function draw() {
+	budgetThread(current && current !== DRAFT && Array.isArray(foldersNow()?.checkpoints) ? current : undefined);
 	model = panel({ folders: followed.folders, threads: followed.threads, sessions: listing, view, filter: [...filter], current, shown });
 	const refocus = inTree;
 	// Where the caret of the name being written was, as the field drawn last holds it; its text is kept as it is typed (`renameText`).

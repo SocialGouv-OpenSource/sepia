@@ -9,6 +9,8 @@ import { readProfiles, sameProfile } from "../extensions/shared/profiles.ts";
 import { SessionCatalog } from "./session-catalog.ts";
 import { SessionModelStore, type SessionModelRecord } from "./session-model-store.ts";
 import { sessionModels, resolvedModelAuth, type SessionModelChoice } from "./session-models.ts";
+import { budgetReport, type BudgetChange } from "./provider-monitor.ts";
+import { reserveProvider } from "./provider-budget.ts";
 import { accountedAdapter } from "./provider-accounting.ts";
 import { providerAdapter, type ProviderAuthority } from "./provider-process.ts";
 import type { ModelAdapter } from "./model-channel.ts";
@@ -72,7 +74,9 @@ export class ProductModels {
   // Public immutable metadata only. Account fingerprints, grants and leases stay on the host.
   const profiles=record.selection.profile?[record.selection.profile]:[];
   const configuration={...policy.configuration,profiles:JSON.stringify({version:1,default:record.selection.profile?.id??null,profiles})};
-  return {...policy,configuration,selection:structuredClone(record.selection),identity:record.id,record,primary:record.model,classifier:classifierRef};
+  const forecast=reserveProvider(primary.model);
+  const budget=(change?:BudgetChange)=>budgetReport(this.#agent,record.id,forecast,change);
+  return {...policy,budget,configuration,selection:structuredClone(record.selection),identity:record.id,record,primary:record.model,classifier:classifierRef};
  }
  async candidate(record:SessionModelRecord,selection:Selection) {
   const captured=selectionOf(structuredClone(selection));if(!captured)return refused();

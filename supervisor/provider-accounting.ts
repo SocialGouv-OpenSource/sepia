@@ -1,6 +1,6 @@
 /** Host ledger for strict broker admissions. No worker message, provider
  * authority, lease handle or transcript is a storage or attribution input. */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -51,10 +51,11 @@ function checkFile(path: string) {
 
 // Separate SQLite connections so that concurrent CLI/GUI controllers share
 // one admission order. No transaction or descriptor spans a provider await.
-function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish" | "migrate", run: (db: DatabaseSync, legacy: boolean) => T): T | undefined {
+function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish" | "migrate", run: (db: DatabaseSync, legacy: boolean, file: string) => T, allowUpgrade = true): T | undefined {
 	const read = access === "read";
 	const held: number[] = [];
 	let db: DatabaseSync | undefined;
+	let publishingBudget = false;
 	try {
 		try {
 			let path = agentDirectory;
@@ -96,13 +97,15 @@ function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish" |
 			let legacy = schema.length === 2 && schema[0]!.sql === index && schema[1]!.sql === table;
 			if (fresh) db.exec(currentTable + ";" + index + ";" + budgets);
 			else if (legacy && access === "admit") {
+				if (!allowUpgrade) return refused();
 				// Old controllers require the exact COST-A schema to finish.
 				// BEGIN IMMEDIATE excludes another admission during this check.
 				if (db.prepare("SELECT 1 FROM calls WHERE state = 'pending' LIMIT 1").get()) return refused();
 				upgrade(db);
 				legacy = false;
 			} else if (!legacy && (schema.length !== 3 || schema[0]!.sql !== budgets || schema[1]!.sql !== index || schema[2]!.sql !== currentTable)) return refused();
-			const result = run(db, legacy);
+			const result = run(db, legacy, file);
+			publishingBudget = access === "admit" && !allowUpgrade && result !== null;
 			db.exec("COMMIT");
 			if (access === "admit") for (const fd of held.toReversed()) fsyncSync(fd);
 			return result;
@@ -114,7 +117,10 @@ function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish" |
 				}
 			} finally { for (const fd of held) closeSync(fd); }
 		}
-	} catch { return refused(); }
+	} catch {
+		if (publishingBudget) throw new Error("SEPIA_BUDGET_UNCONFIRMED");
+		return refused();
+	}
 }
 
 type Cutover = { pending: number; lastId: number };
@@ -268,6 +274,111 @@ export function providerBudget(dir: string, session: string) {
 		return budgetView(b, readProviderLimits(dir));
 	});
 	return value ?? budgetView(emptyBalance(), readProviderLimits(dir));
+}
+
+// A receipt is appended once and can settle once. Keep only the high-water
+// mark, aggregate counters and IDs still awaiting settlement, never messages.
+// A write always rebuilds its own balance. No polling cache authorizes spending.
+function readings() {
+	return { pending: 0, uncertain: 0, missingCost: 0, missingTokens: 0,
+		providerUsd: null as number | null, estimatedUsd: null as number | null, totalTokens: null as number | null };
+}
+function aggregate() {
+	return { amounts: readings(), balance: emptyBalance(), through: 0, pending: new Set<number>() };
+}
+type Aggregate = ReturnType<typeof aggregate>;
+function observe(data: Aggregate, call: ProviderCall) {
+	const { amounts, balance, pending } = data;
+	const { id, usage, state, reservation: quote } = call;
+	if (id > data.through) {
+		reserve(balance, unbounded, quote);
+		data.through = id;
+		if (state === "pending") pending.add(id);
+	} else {
+		if (!pending.has(id)) return refused();
+		if (state === "pending") return;
+		pending.delete(id);
+		amounts.missingTokens--;
+		amounts.missingCost--;
+	}
+	amounts.pending = pending.size;
+	if (state !== "pending") reconcile(balance, quote, state === "completed", call.usage);
+	if (state === "uncertain") amounts.uncertain++;
+	if (!usage?.totalTokens) amounts.missingTokens++;
+	else amounts.totalTokens = (amounts.totalTokens ?? 0) + usage.totalTokens;
+	if (!usage?.cost) amounts.missingCost++;
+	else if (usage.cost.source === "provider") amounts.providerUsd = (amounts.providerUsd ?? 0) + usage.cost.usd;
+	else amounts.estimatedUsd = (amounts.estimatedUsd ?? 0) + usage.cost.usd;
+}
+
+const polls = new Map<string, { file: string; tail: string; data: Aggregate }>();
+function measure(db: DatabaseSync, session: string, legacy: boolean, readFile?: string) {
+	const columns = columnsFor(legacy);
+	const st = readFile ? lstatSync(readFile, { bigint: true }) : undefined;
+	const file = st && [st.dev, st.ino, legacy].join("/");
+	const previous = file && polls.get(session);
+	// A replaced ledger or a missing append fence requires a fresh pass.
+	const tail = (id: number) => db.prepare("SELECT attempt FROM calls WHERE id=? AND session=?").get(id, session)?.attempt;
+	const data = previous && previous.file === file && previous.tail === tail(previous.data.through)
+		? structuredClone(previous.data) : aggregate();
+	const ids = [...data.pending];
+	for (let start = 0; start < ids.length; start += 128) {
+		const part = ids.slice(start, start + 128);
+		const rows = db.prepare(columns + " AND id IN (" + part.map(() => "?").join(",") + ")").all(session, ...part);
+		if (rows.length !== part.length) return refused();
+		for (const row of rows) observe(data, receipt(row));
+	}
+	for (const row of db.prepare(columns + " AND id > ? ORDER BY id").iterate(session, data.through)) observe(data, receipt(row));
+	const pinned = legacy ? undefined : cached(db, session);
+	if (pinned && pinned.calls !== data.balance.calls) return refused();
+	if (file && data.through) {
+		const last = tail(data.through);
+		if (typeof last !== "string") return refused();
+		if (polls.size >= 32 && !polls.has(session)) polls.delete(polls.keys().next().value!);
+		polls.set(session, { file, tail: last, data });
+	}
+	const amounts = { ...data.amounts };
+	if (!Number.isSafeInteger(amounts.totalTokens)) amounts.totalTokens = null;
+	if (!Number.isFinite(amounts.providerUsd)) amounts.providerUsd = null;
+	if (!Number.isFinite(amounts.estimatedUsd)) amounts.estimatedUsd = null;
+	return { amounts, balance: pinned ?? data.balance };
+}
+
+// The revision binds an explicit operator decision to one session and its
+// displayed limits. Settling an unrelated call does not invalidate the form.
+function versionOf(session: string, limits: Limits) {
+	return createHash("sha384").update(JSON.stringify([session, limits.maxTokens, limits.maxMicroUsd])).digest("hex");
+}
+export function budgetSnapshot(dir: string, session: string, change?: { revision: string; limits: Limits }) {
+	if (!uuid(session)) return refused();
+	const snapshot = (data: ReturnType<typeof measure>) => {
+		const view = budgetView(data.balance, readProviderLimits(dir));
+		return { view, amounts: data.amounts, revision: versionOf(session, view.limits) };
+	};
+	const result = ledger(dir, change ? "admit" : "read", (db, legacy, file) => {
+		if (!change) return snapshot(measure(db, session, legacy, file));
+		const data = measure(db, session, legacy);
+		const current = snapshot(data);
+		if (change.revision !== current.revision) return null;
+		const limits = { ...current.view.limits };
+		let lowered = false;
+		for (const key of ["maxTokens", "maxMicroUsd"] as const) {
+			const next = change.limits[key], prior = limits[key];
+			if (next === null) continue;
+			if (!Number.isSafeInteger(next) || next < 0 || (prior !== null && next > prior)) return refused();
+			if (next !== prior) lowered = true;
+			limits[key] = next;
+		}
+		if (!lowered) return refused();
+		data.balance.limits = limits;
+		save(db, session, data.balance);
+		polls.delete(session);
+		return { view: budgetView(data.balance, limits), amounts: data.amounts, revision: versionOf(session, limits) };
+	}, false);
+	if (result === null) throw new Error("SEPIA_BUDGET_STALE");
+	if (result !== undefined) return structuredClone(result);
+	if (change) return refused();
+	return snapshot({ amounts: readings(), balance: emptyBalance() });
 }
 
 function admit(dir: string, a: Attribution, maxTokens: number, quote: Reservation | null) {

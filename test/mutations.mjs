@@ -1,3 +1,7 @@
+import { mutations as forecastMutations } from "./mutations-budget-catalog.mjs";
+import { budgetCLIMutations } from "./mutations-budget-cli.mjs";
+import { mutations as panelBudgetMutations } from "./mutations-budget-panel.mjs";
+import { mutations as monitorMutations } from "./mutations-budget-monitor.mjs";
 import { providerBudgetMutations } from "./mutations-provider-budget.mjs";
 import { teamBudgetMutations } from "./mutations-team-budget.mjs";
 import { mutations as accountingMutations } from "./mutations-provider-accounting.mjs";
@@ -106,6 +110,10 @@ export const mutations = [
  ...checkpointMutations,
  ...checkpointRestoreMutations,
  ...providerBudgetMutations,
+ ...forecastMutations,
+ ...budgetCLIMutations,
+ ...panelBudgetMutations,
+ ...monitorMutations,
  ...teamBudgetMutations,
  ...accountingMutations,
  ...providerUsageMutations,

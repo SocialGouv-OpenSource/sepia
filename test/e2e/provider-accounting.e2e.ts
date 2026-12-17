@@ -220,4 +220,48 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 		}
 		prior = calls;
 	}
+
+	// The authenticated operator can inspect and tighten the same durable
+	// session without starting a new model call or revealing its contents.
+	const owner = binding();
+	const budgetCommand = async (args: string[], stale = false) => {
+		const child = spawn(binary, ["self", "budget", "--session", owner.file, ...args], {
+			cwd: project, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000,
+			env: { HOME: root, XDG_DATA_HOME: join(root, "data"), SEPIA_SANDBOX: "required", SEPIA_LANGUAGE: "en", PATH: "/no/ambient/programs" },
+		});
+		t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
+		let out = "", err = "";
+		child.stdout.setEncoding("utf8").on("data", (chunk: string) => { out += chunk; });
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => { err += chunk; });
+		const [exit] = await once(child, "close");
+		for (const value of [credential, diagnostic, owner.id, root, model.baseUrl, ...prompts, task, ...reply.slice(1), "ledgerWriter"]) {
+			assert.ok(!out.includes(value) && !err.includes(value), "Private session data reached the budget command");
+		}
+		if (stale) {
+			assert.ok(exit === 78 || exit === 82);
+			assert.ok(err.includes("SEPIA_BUDGET_STALE") && err.includes("self budget --session FILE show"));
+			assert.equal(out.length, 0);
+			return;
+		}
+		assert.equal(exit, 0);
+		assert.ok(/^[^\n]+\n$/.test(out), "Expected a single budget record");
+		return parse(out);
+	};
+	const shown = await budgetCommand(["show"]);
+	assert.equal(shown.version, 1);
+	assert.ok(/^[a-f0-9]{96}$/.test(shown.revision));
+	assert.deepEqual([shown.calls, shown.pending, shown.uncertain, shown.missingTokens, shown.missingCost], [6, 0, 1, 2, 2]);
+	assert.deepEqual(shown.limits, limits);
+	assert.ok(shown.estimatedUsd > 0 && shown.providerUsd === null);
+	assert.equal(shown.remaining.microUsd, 0);
+	assert.ok(shown.alerts.some((alert: { dimension: string; reason: string }) => alert.dimension === "microUsd" && alert.reason === "exhausted"));
+	const maxTokens = limits.maxTokens - 1;
+	const changed = await budgetCommand(["set", shown.revision, "tokens=" + maxTokens, "--confirm"]);
+	assert.notEqual(changed.revision, shown.revision);
+	assert.deepEqual(changed.limits, { ...limits, maxTokens });
+	assert.equal(changed.remaining.tokens, shown.remaining.tokens - 1);
+	await budgetCommand(["set", shown.revision, "tokens=0", "--confirm"], true);
+	assert.ok(isDeepStrictEqual(await budgetCommand(["show"]), changed), "An obsolete revision changed the session budget");
+	assert.equal(requests.length, 6);
+	assert.ok(isDeepStrictEqual(providerCalls(agent, owner.id), prior), "Budget commands changed a settled receipt");
 });

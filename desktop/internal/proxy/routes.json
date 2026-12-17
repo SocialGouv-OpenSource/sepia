@@ -52,7 +52,8 @@
 		"/gui/page/en.js",
 		"/gui/page/fr.js",
 		"/task-workspaces.js",
-		"/checkpoints.js"
+		"/checkpoints.js",
+		"/budget-panel.js"
 	],
 	"api": [
 		"/api/about",
@@ -94,7 +95,8 @@
 		"/api/grants/change",
 		"/api/tasks",
 		"/api/tasks/action",
-		"/api/checkpoints"
+		"/api/checkpoints",
+		"/api/budget"
 	],
 	"mostBody": 10205952
 }
