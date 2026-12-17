@@ -101,7 +101,8 @@ describe("a trial's namespace", () => {
 	it("leaves nothing a later trial sees, whatever it tries: a folder of any mount it may write, the cgroups the runner runs in, a keyring", async () => {
 		for (const program of ["/usr/bin/unshare", "/usr/bin/keyctl"]) assert.ok(existsSync(program), `this test needs ${program}`);
 		// The places a trial may write are read from its own table of mounts, not listed here: every folder of a mount that is not read-only.
-		const walk = `const fs = require("node:fs"), { spawnSync } = require("node:child_process");
+		const walk = `import * as fs from "node:fs";
+import { spawnSync } from "node:child_process";
 const mounts = fs.readFileSync("/proc/self/mountinfo", "utf8").split("\\n").filter(Boolean).map((line) => { const [before, after] = line.split(" - "); const fields = before.split(" "); return { at: fields[4], options: fields[5].split(","), type: after.split(" ")[0] }; });
 const open = mounts.filter((mount) => mount.options.includes("rw") && !["proc", "sysfs", "devpts", "mqueue"].includes(mount.type)).map((mount) => mount.at);
 const folders = [];
@@ -123,11 +124,11 @@ const inCgroups = cgroup("if [ -d /tmp/cg/sepia-eval-left ]; then rmdir /tmp/cg/
 const keys = [keyctl("search", "@s", "user", "sepia-eval-left"), keyctl("search", "@u", "user", "sepia-eval-left")].filter(Boolean);
 process.stdout.write(JSON.stringify({ found, inCgroups, keys }));`;
 		const { workspace } = folders("");
-		const first = await confinement.run(["node", "-e", leave], workspace, [], 60);
+		const first = await confinement.run(["node", "--input-type=module", "-e", leave], workspace, [], 60);
 		assert.equal(first.exit, 0, first.stderr);
 		// What the first trial could write, it wrote: its own /tmp and /dev/shm at least, so the walk reached the places it may write.
 		assert.ok(Number(first.stdout.toString("utf8")) >= 2, first.stdout.toString("utf8"));
-		const second = await confinement.run(["node", "-e", look], workspace, [], 60);
+		const second = await confinement.run(["node", "--input-type=module", "-e", look], workspace, [], 60);
 		assert.equal(second.exit, 0, second.stderr);
 		assert.deepEqual(JSON.parse(second.stdout.toString("utf8")), { found: [], inCgroups: "", keys: [] });
 	});
