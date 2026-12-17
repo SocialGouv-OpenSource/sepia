@@ -312,9 +312,9 @@ function observe(data: Aggregate, call: ProviderCall) {
 }
 
 const polls = new Map<string, { file: string; tail: string; data: Aggregate }>();
-function measure(db: DatabaseSync, session: string, legacy: boolean, readFile?: string) {
+function measure(db: DatabaseSync, session: string, legacy: boolean, ledgerPath?: string) {
 	const columns = columnsFor(legacy);
-	const st = readFile ? lstatSync(readFile, { bigint: true }) : undefined;
+	const st = ledgerPath ? lstatSync(ledgerPath, { bigint: true }) : undefined;
 	const file = st && [st.dev, st.ino, legacy].join("/");
 	const previous = file && polls.get(session);
 	// A replaced ledger or a missing append fence requires a fresh pass.
