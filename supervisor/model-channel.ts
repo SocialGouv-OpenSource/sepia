@@ -19,7 +19,9 @@ export interface ModelOperation {
 	/** Resolves/rejects only when all underlying provider work has stopped, not just its iterator. */
 	readonly settled: Promise<void>;
 }
-export type ModelAdapter = (request: ModelRequest, signal: AbortSignal) => ModelOperation;
+/** The optional host guard survives synchronous work that delays abort timers.
+ * It must never enter the wire request or provider process. */
+export type ModelAdapter = (request: ModelRequest, signal: AbortSignal, current?: () => boolean) => ModelOperation;
 
 export interface ModelScope {
 	readonly models: ReadonlyMap<string, ModelAdapter>;
@@ -69,6 +71,7 @@ export function modelLease(scope: ModelScope): ModelLease {
 	let revoked = false;
 	let attached = 0;
 	const active = new Set<{ socket: Socket; abort: AbortController }>();
+	const expiresAt = performance.now() + leaseMs;
 	const expiry = setTimeout(revoke, leaseMs);
 	expiry.unref();
 	function revoke(): void {
@@ -99,6 +102,7 @@ export function modelLease(scope: ModelScope): ModelLease {
 		let pending = Buffer.alloc(requestBytes);
 		let received = 0;
 		let sent = 0;
+		const dispatchBy = Math.min(expiresAt, performance.now() + requestMs);
 		const deadline = setTimeout(() => fail("deadline"), requestMs);
 		deadline.unref();
 		function release(): void {
@@ -186,7 +190,13 @@ export function modelLease(scope: ModelScope): ModelLease {
 		async function stream(adapter: ModelAdapter, request: ModelRequest): Promise<void> {
 			let settled: Promise<boolean> | undefined;
 			try {
-				const operation = adapter(request, abort.signal);
+				const operation = adapter(request, abort.signal, () => {
+					if (ended || revoked) return false;
+					if (performance.now() < dispatchBy) return true;
+					if (dispatchBy === expiresAt) revoke();
+					else fail("deadline");
+					return false;
+				});
 				// Observe rejection immediately, even while the iterator is stalled.
 				settled = operation.settled.then(() => true, () => { fail("provider"); return false; });
 				for await (const event of operation.events) await write({ type: "event", event });

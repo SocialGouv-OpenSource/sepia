@@ -68,7 +68,7 @@ export function sessionModels(options: {
    } catch { return false; }
   };
   if (!eligible()) return refused();
-  adapters.set(name, (request, incoming): ModelOperation => {
+  adapters.set(name, (request, incoming, current): ModelOperation => {
    if (incoming.aborted || request.model !== name || !eligible()) return refused();
    const cancel = new AbortController(); active.add(cancel);
    const abort = () => cancel.abort(); incoming.addEventListener("abort", abort, { once: true }); if (incoming.aborted) abort();
@@ -83,7 +83,7 @@ export function sessionModels(options: {
     if(auth.headers&&Object.values(auth.headers).some(value=>typeof value!=="string"))return refused();
     const authority: ProviderAuthority = { model: { ...choice.model, baseUrl: auth.baseUrl ?? choice.model.baseUrl, headers: auth.headers as Record<string,string>|undefined }, apiKey: auth.apiKey!, reasoning: choice.thinking === "off" ? undefined : choice.thinking };
     const adapter = buildAdapter(authority);
-    return adapter(request, cancel.signal);
+    return adapter(request, cancel.signal, () => eligible(actual) && (current?.() ?? true));
    })();
    const settled = (async () => {
     try { const operation = await start; await operation.settled; if(cancel.signal.aborted)return refused(); }

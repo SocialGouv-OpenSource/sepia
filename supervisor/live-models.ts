@@ -38,7 +38,7 @@ export class LiveModels {
   for(const work of this.#languageWork)if(work.parent===id)work.cancel.abort();
   this.#delegates.get(id)?.policy.revoke();this.#delegates.delete(id);this.#parents.delete(id);
  }
- async #control(input:unknown,signal:AbortSignal):Promise<unknown>{
+ async #control(input:unknown,signal:AbortSignal,task?:string):Promise<unknown>{
   if(!object(input)||Object.keys(input).some(k=>!['action','parent','request','id'].includes(k))||!this.#valid(input.parent)||typeof input.parent==='string'&&this.#boundTasks.has(input.parent)||typeof input.id==='string'&&this.#boundTasks.has(input.id))return refused();
   if(input.action==='language'){
    if(!this.#language||this.#changing||this.#active>=4||signal.aborted)return refused();
@@ -66,7 +66,7 @@ export class LiveModels {
     const key=JSON.stringify(target);let pending=this.#consents.get(key);
     if(!pending){pending=this.#consent({provider:target.provider,model:target.model,profile:target.profile},signal).finally(()=>this.#consents.delete(key));this.#consents.set(key,pending);}
     return pending;
-   });
+   },task);
    if(signal.aborted||this.#revoked||generation!==this.#policy||!this.#valid(input.parent)||!delegate.valid())return refused();
    this.#issued++;this.#delegates.set(delegate.lease.id,delegate);this.#parents.set(delegate.lease.id,input.parent as string|null);
    return {model:delegate.lease.target.model,thinking:delegate.thinking,profile:delegate.lease.target.profile,lease:publicLease(delegate.lease),catalog:delegate.models};
@@ -89,16 +89,16 @@ export class LiveModels {
   }else if(!this.#changing&&(name===this.#policy.primary||name===this.#policy.classifier))adapter=this.#policy.models.get(name);
   if(!adapter)return undefined;
   const selected=adapter;
-  return (request,signal):ModelOperation=>{
+  return (request,signal,current):ModelOperation=>{
    if(this.#revoked||this.#changing||handle&&(!this.#valid(handle)||!taskEndpoint&&this.#boundTasks.has(handle))||this.#active>=4)return refused();this.#active++;
    const cancel=new AbortController();const timer=handle?setInterval(()=>{if(!this.#valid(handle))cancel.abort();},100):undefined;timer?.unref();
-   try{const operation=selected({...request,model:requested},AbortSignal.any([signal,cancel.signal]));const settled=operation.settled.finally(()=>{clearInterval(timer);this.#active--;});void settled.catch(()=>{});return {...operation,settled};}
+   try{const operation=selected({...request,model:requested},AbortSignal.any([signal,cancel.signal]),()=> (!handle||this.#valid(handle))&&(current?.()??true));const settled=operation.settled.finally(()=>{clearInterval(timer);this.#active--;});void settled.catch(()=>{});return {...operation,settled};}
    catch(error){clearInterval(timer);this.#active--;throw error;}
   };
  };
  /** Host preparation never publishes the isolated lease on the lead socket. */
- async prepareTask(request:{model?:string;profile?:string;thinking?:string},signal:AbortSignal){
-  const prepared=await this.#control({action:"prepare",parent:null,request},signal) as {lease:GrantLease};
+ async prepareTask(request:{model?:string;profile?:string;thinking?:string},signal:AbortSignal,task?:string){
+  const prepared=await this.#control({action:"prepare",parent:null,request},signal,task) as {lease:GrantLease};
   try{return this.taskEndpoint(prepared.lease.id);}catch(error){this.#release(prepared.lease.id);throw error;}
  }
  /** A host-only endpoint for one direct delegate. The socket determines its
@@ -133,9 +133,9 @@ export class LiveModels {
    const model=name.slice(prefix.length);
    if(model!==lease.target.model&&model!==delegate.classifier)return undefined;
    const adapter=this.#resolve(name,true);if(!adapter)return undefined;
-   return (request,incoming)=>{
+   return (request,incoming,current)=>{
     if(!valid())return refused();
-    return adapter(request,AbortSignal.any([incoming,abort.signal]));
+    return adapter(request,AbortSignal.any([incoming,abort.signal]),current);
    };
   };
   return Object.freeze({lease:structuredClone(lease),configuration:Object.freeze(configuration),valid,resolve,revoke:()=>{abort.abort();this.#release(id);}});

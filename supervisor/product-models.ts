@@ -9,7 +9,8 @@ import { readProfiles, sameProfile } from "../extensions/shared/profiles.ts";
 import { SessionCatalog } from "./session-catalog.ts";
 import { SessionModelStore, type SessionModelRecord } from "./session-model-store.ts";
 import { sessionModels, resolvedModelAuth, type SessionModelChoice } from "./session-models.ts";
-import type { ProviderAuthority } from "./provider-process.ts";
+import { accountedAdapter } from "./provider-accounting.ts";
+import { providerAdapter, type ProviderAuthority } from "./provider-process.ts";
 import type { ModelAdapter } from "./model-channel.ts";
 const refused = (): never => { throw new Error("SEPIA_SESSION_MODEL_REFUSED"); };
 export class ProductModels {
@@ -22,6 +23,18 @@ export class ProductModels {
  constructor(options: { agent: string; fallback: Model<Api>; credential: string; native: {program:string;cgroup:string}; adapter?: (authority:ProviderAuthority)=>ModelAdapter }) {
   this.#agent=options.agent; this.#fallback=structuredClone(options.fallback); this.#credential=options.credential;
   this.#native={...options.native}; this.#store=new SessionModelStore(options.agent); this.#adapter=options.adapter;
+ }
+ private accounted(session:string,primary:string,classifier:string|null|undefined,delegate?:{agent:string;task:string|null}) {
+  const identities=new Map<string,string>();
+  return (authority:ProviderAuthority):ModelAdapter=>{
+   const model=authority.model.provider+"/"+authority.model.id;
+   const role=model===classifier&&model!==primary?"classifier":delegate||model!==primary?"delegate":"primary";
+   // Root policies can also carry a pre-approved grant for a distinct model.
+   if(!delegate&&role==="delegate"&&!identities.has(model))identities.set(model,randomUUID());
+   const agent=delegate?.agent??identities.get(model)??null;
+   const account=(adapter:ModelAdapter)=>accountedAdapter(this.#agent,{session,model,role,agent,task:delegate?.task??null},adapter);
+   return this.#adapter?account(this.#adapter(authority)):providerAdapter(authority,undefined,this.#native,account);
+  };
  }
  private catalog() { return new SessionCatalog(this.#agent,this.#fallback,this.#credential); }
  async prepare(project:string,file:string,initial?:Selection) {
@@ -55,7 +68,7 @@ export class ProductModels {
    const lease:GrantLease={id:randomUUID(),version:1,project,session:record.id,baseline:grant.authority,target:{profile:grant.profile,provider:grant.provider,model:grant.model,authority:grant.authority},grant:{id:grant.id,generation:grant.generation}};
    delegates.push({...resolved,profile:grant.profile,thinking:grant.profile?.thinking??undefined,grant:lease}); names.add(grant.model);
   }
-  const policy=sessionModels({agent:this.#agent,project,session:record.id,primary,classifier,classifierRef,delegates,native:this.#native,adapter:this.#adapter});
+  const policy=sessionModels({agent:this.#agent,project,session:record.id,primary,classifier,classifierRef,delegates,native:this.#native,adapter:this.accounted(record.id,record.model,classifierRef)});
   // Public immutable metadata only. Account fingerprints, grants and leases stay on the host.
   const profiles=record.selection.profile?[record.selection.profile]:[];
   const configuration={...policy.configuration,profiles:JSON.stringify({version:1,default:record.selection.profile?.id??null,profiles})};
@@ -81,7 +94,7 @@ export class ProductModels {
    return {model:reference,provider:resolved.model.provider,profile:structuredClone(profile),authority:authorityFingerprint(resolved.model.provider,resolved.model.baseUrl,{ok:true,...auth},resolved.model.headers)};
   }finally{await resolved.auth.settled();}
  }
- async delegate(record:SessionModelRecord,parent:GrantLease|undefined,request:{model?:string;profile?:string;thinking?:string},approve:(target:GrantTarget)=>Promise<"session"|"project"|undefined>) {
+ async delegate(record:SessionModelRecord,parent:GrantLease|undefined,request:{model?:string;profile?:string;thinking?:string},approve:(target:GrantTarget)=>Promise<"session"|"project"|undefined>,task?:string) {
   const profiles=this.publicProfiles();
   const profile=request.profile===undefined?null:profiles.find(p=>p.name===request.profile);
   if(profile===undefined)return refused();
@@ -107,7 +120,7 @@ export class ProductModels {
   if(thinking!==undefined&&!['off','minimal','low','medium','high','xhigh'].includes(thinking))return refused();
   const classifierRef=namedClassifier({profile,overrides:{}});
   const classifier=classifierRef&&classifierRef!==reference?{...catalog.resolve(classifierRef),profile:null}:undefined;
-  const policy=sessionModels({agent:this.#agent,project:record.project,session:record.id,primary:sentinel,classifier,classifierRef:classifierRef??undefined,delegates:[{...selected,profile,grant:lease,thinking:thinking as any}],native:this.#native,adapter:this.#adapter});
+  const policy=sessionModels({agent:this.#agent,project:record.project,session:record.id,primary:sentinel,classifier,classifierRef:classifierRef??undefined,delegates:[{...selected,profile,grant:lease,thinking:thinking as any}],native:this.#native,adapter:this.accounted(record.id,reference,classifierRef,{agent:randomUUID(),task:task??null})});
   return {lease,policy,classifier:classifierRef,models:JSON.parse(policy.configuration.broker).models.filter((m:any)=>m.id!=="__strict_control_root__"),model:JSON.parse(policy.configuration.broker).models.find((m:any)=>m.provider+"/"+m.id===reference),thinking,
    valid:()=>leaseAllowed(this.#agent,lease,lease.target,this.publicProfiles())&&selected.auth.live()&&selected.live()};
  }

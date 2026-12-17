@@ -7,6 +7,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, readFileSync, readdi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { providerCalls } from "../../supervisor/provider-accounting.ts";
+import { SessionModelStore } from "../../supervisor/session-model-store.ts";
+import { TaskWorkspaceStore } from "../../supervisor/task-workspace-store.ts";
 const sleep=(ms:number)=>new Promise(yes=>setTimeout(yes,ms));
 async function bounded<T>(promise:Promise<T>,child?:ChildProcess):Promise<T>{let timer:ReturnType<typeof setTimeout>;try{return await Promise.race([promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>{child?.kill("SIGTERM");no(new Error("task workspace deadline"));},60000);})]);}finally{clearTimeout(timer!);}}
 it("strict task workspaces connect CLI and GUI with exclusive claims, permissions and explicit cleanup",{timeout:240000},async t=>{
@@ -79,6 +82,30 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal(taskFive,1);assert.deepEqual(pair.map((r:any)=>r.task),["t1","t5"]);assert.equal(pair[1].run,record.run);
  assert.notEqual(pair[1].actor,record.actor);assert.notEqual(pair[1].native,record.native);
  assert.equal(pair[1].publication,"confirmed");assert.equal(pair[1].outcome,"completed");
+ // Attribute by the two host registries, independently of dispatch order. The
+ // unequal request counts of t1 and t5 also detect swapped task identities.
+ const agent=join(data,"agent"),owner=new SessionModelStore(agent).get(project,session);
+ assert.ok(owner);
+ const verifyAttribution=(expected:[string,string,number][])=>{
+  const attempts=new TaskWorkspaceStore(agent).list(owner.id);
+  const receipts=providerCalls(agent,owner.id);
+  assert.equal(receipts.length,rootCalls+expected.reduce((sum,[,,count])=>sum+count,0));
+  assert.ok(receipts.every(r=>r.session===owner.id&&r.model==="fixture/main"&&r.state==="completed"));
+  assert.equal(receipts.filter(r=>r.role==="primary"&&r.task===null&&r.agent===null).length,rootCalls);
+  const delegates=new Set<string>();
+  for(const [task,native,count] of expected){
+   assert.ok(attempts.some(r=>r.task===task&&r.native===native&&r.phase==="settled"));
+   const rows=receipts.filter(r=>r.task===native);
+   assert.equal(rows.length,count,task+" provider count");
+   const id=rows[0]!.agent;
+   assert.ok(id&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)&&id!==owner.id);
+   assert.ok(rows.every(r=>r.role==="delegate"&&r.agent===id));
+   delegates.add(id);
+  }
+  assert.equal(delegates.size,expected.length,"parallel tasks shared a delegate");
+ };
+ const cliCalls:[string,string,number][]=[["t1",record.native,taskOne],["t5",pair[1].native,taskFive]];
+ verifyAttribution(cliCalls);
  const replay=await cli(["launch","t1"]);assert.notEqual(replay.code,0);assert.equal(taskOne,2);
  const saved=readFileSync(join(slot,"data",session),"utf8");assert.match(saved,/taskPublication/);assert.match(saved,/task one verified/);
  const gui=start(["self","gui"]);let address="";for(let i=0;i<1200&&!address&&gui.child.exitCode===null;i++){address=gui.out().match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??"";if(!address)await sleep(25);}assert.ok(address,gui.err());
@@ -96,6 +123,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,2);assert.equal(taskTwo,2);
  assert.equal(taskFour,2);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
  assert.notEqual(fourth.native,second.native);assert.notEqual(fourth.claim,second.claim);
+ verifyAttribution([...cliCalls,["t2",second.native,taskTwo],["t4",fourth.native,taskFour]]);
  assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),"competing task result");
  assert.equal(readFileSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/proof.txt"),"utf8"),"isolated task result");
  assert.equal(existsSync(join(project,"proof.txt")),false);assert.equal(existsSync(join(slot,"control/workspace/current/proof.txt")),false);assert.equal(existsSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/unselected.txt")),false);

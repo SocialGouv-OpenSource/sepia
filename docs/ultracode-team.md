@@ -5,7 +5,7 @@ budget. The existing operator command configures totals: `tools=256 agents=16
 minutes=30` by default, with the same 4096/64/240 upper bounds. Delegation reserves
 before provider consent. Every supported descendant and nested codemode tool call
 uses that root budget; failure or cancellation never refunds an admission. Waiting
-counts toward duration. Provider tokens and monetary cost are not these counters.
+counts toward duration. [COST-A](provider-accounting.md) records token usage and reported or estimated spend at the strict broker. These measurements do not enforce spending limits.
 Strict OS quotas remain independent. This is a trusted-harness admission protocol,
 not an additional kernel boundary or a guarantee about arbitrary external effects.
 

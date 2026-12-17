@@ -79,6 +79,26 @@ async function channels(t: TestContext, lease: ModelLease, attach = (lease: Mode
 	return { lease, connect, exchange, server };
 }
 
+it("model channel checks both monotonic deadlines while abort timers are blocked", { timeout: 5000 }, async (t) => {
+	for (const requestFirst of [true, false]) {
+		let fresh = false, expired = false;
+		const adapter: ModelAdapter = (_request, signal, current) => {
+			fresh = current?.() === true;
+			// Block just this synthetic model handoff, before any timer can fire.
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 160);
+			expired = !signal.aborted && current?.() === false;
+			throw new Error("expired fixture");
+		};
+		const scope = { ...defaults(immediate), models: new Map([["fixture/main", adapter]]),
+			requestMs: requestFirst ? 100 : 2000, leaseMs: requestFirst ? 2000 : 100 };
+		const f = await channels(t, modelLease(scope));
+		const wire = await f.exchange(request());
+		assert.ok(fresh && expired);
+		if (requestFirst) assert.deepEqual(JSON.parse(wire), { type: "error", code: "deadline" });
+		else assert.equal(wire, "");
+	}
+});
+
 it("model channel accepts one scoped operation and streams its bounded result", { timeout: 5000 }, async (t) => {
 	let calls = 0;
 	const f = await fixture(t, async function* (input, signal) {

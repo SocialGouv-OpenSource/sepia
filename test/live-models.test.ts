@@ -9,7 +9,7 @@ import { LiveModels, CONTROL_MODEL } from "../supervisor/live-models.ts";
 import {setGrantActive,listGrants} from "../extensions/shared/agent-grants.ts";
 const model={provider:"fixture",id:"one",name:"One",api:"openai-completions" as const,baseUrl:"https://synthetic.invalid/v1",reasoning:false,input:["text" as const],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 async function fixture(language?: (request:unknown,signal:AbortSignal,authority?:{key:string;valid:()=>boolean})=>Promise<unknown>){
- const agent=mkdtempSync(join(tmpdir(),'sepia-live-')),project=join(agent,'project'),file=join(agent,'one.jsonl');mkdirSync(join(agent,'sepia'));
+ const agent=mkdtempSync(join(tmpdir(),'sepia-live-')),project=join(agent,'project'),file=join(agent,'one.jsonl');mkdirSync(join(agent,'sepia'),{mode:0o700});
  writeFileSync(join(agent,'auth.json'),JSON.stringify({fixture:{type:'api_key',key:'SYNTHETIC'}}));
  writeFileSync(join(agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['one','two','three'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
  const profile={id:'pr_'+'A'.repeat(22),name:'Other',provider:'fixture',model:'two',thinking:'low' as const,classifier:null};

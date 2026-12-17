@@ -395,10 +395,18 @@ describe("a start in a project that holds what cannot be read", () => {
 		// authenticated bootstrap fd3; the binding store opens only its directory for fsync.
 		// The semantic artifact cache also opens only its pinned directory for fsync;
 		// actual artifact bytes go through readRegularBytes, never a pi config reader.
-		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts", "supervisor/task-workspace-store.ts"]);
+		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/provider-accounting.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts", "supervisor/task-workspace-store.ts"]);
 		assert.match(readFileSync(path.join(root, "extensions/lsp/semantic-cache.ts"), "utf8"), /openSync\(path,constants\.O_RDONLY\|constants\.O_DIRECTORY\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/public-start.ts"), "utf8"), /createReadStream\("",\{fd:3,autoClose:true\}\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/session-model-store.ts"), "utf8"), /openSync\(dirname\(this\.#file\),constants\.O_RDONLY\|constants\.O_DIRECTORY\|constants\.O_NOFOLLOW\)/);
+		// The strict accounting store holds directories and creates only its
+		// private, empty SQLite file. Node never reads a configuration file here.
+		const accounting = readFileSync(path.join(root, "supervisor/provider-accounting.ts"), "utf8");
+		assert.deepEqual(accounting.split("\n").filter((line) => reads.test(line)).map((line) => line.trim()), [
+			'import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync } from "node:fs";',
+			"const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);",
+			"try { closeSync(openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)); }",
+		]);
   // The host task ledger opens only private directory descriptors; SQLite reads
   // its bounded, exact-schema database through the held parent descriptor.
   assert.match(readFileSync(path.join(root,"supervisor/task-workspace-store.ts"),"utf8"), /openSync\(folder, constants\.O_RDONLY \| constants\.O_DIRECTORY \| constants\.O_NOFOLLOW\)/);

@@ -21,7 +21,7 @@ const failure = () => new Error("SEPIA_PROVIDER_REFUSED");
 const apis = new Set(BROKER_APIS);
 const events = new Set(["start", "text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "toolcall_start", "toolcall_delta", "toolcall_end", "done"]);
 
-export function providerAdapter(authority: ProviderAuthority, limits = { requestMs: 120_000, requestBytes: 4 << 20, responseBytes: 64 << 20, frameBytes: 4 << 20 }, native?: {program:string;cgroup:string}): ModelAdapter {
+export function providerAdapter(authority: ProviderAuthority, limits = { requestMs: 120_000, requestBytes: 4 << 20, responseBytes: 64 << 20, frameBytes: 4 << 20 }, native?: {program:string;cgroup:string}, account?: (dispatch: ModelAdapter) => ModelAdapter): ModelAdapter {
  const owner=native?{...native}:undefined;
  if(owner&&(!isAbsolute(owner.program)||normalize(owner.program)!==owner.program||!owner.cgroup.startsWith("/sys/fs/cgroup/")||normalize(owner.cgroup)!==owner.cgroup))throw failure();
  // Copy the exact owner authority once; later settings mutations cannot retarget it.
@@ -40,10 +40,15 @@ export function providerAdapter(authority: ProviderAuthority, limits = { request
  try { endpoint = new URL(given.model.baseUrl); } catch { throw failure(); }
  if (!["https:", "http:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.hash) throw failure();
  const name = given.model.provider + "/" + given.model.id;
- return (request, signal) => {
+ return (request, signal, current) => {
   if (signal.aborted || request.model !== name || !Number.isSafeInteger(request.maxTokens) || request.maxTokens < 1 || request.maxTokens > given.model.maxTokens) throw failure();
   const body = JSON.stringify({ authority: given, messages: request.messages, context:request.context, maxTokens: request.maxTokens, requestMs });
   if (Buffer.byteLength(body) > requestBytes + 65536) throw failure();
+  // A definite preflight refusal cannot have contacted the provider.
+  if (!account) return dispatch(body, signal);
+  return account(() => dispatch(body, signal))(request, signal, current);
+ };
+ function dispatch(body: string, signal: AbortSignal) {
   const child = owner ? spawnNativeSession(owner.program,Buffer.from(JSON.stringify({Version:1,Operation:"provider",Cgroup:owner.cgroup,LimitMS:requestMs}))) : spawn(process.execPath, ["--max-old-space-size=256", fileURLToPath(new URL("./provider-host.mjs", import.meta.url))], { cwd: "/", env: {}, stdio: ["pipe", "pipe", "ignore", "pipe"] });
   const life = child.stdio[owner?4:3] as Duplex;
   // The fixed four-slot stdio tuple creates these pipes; Node typings lose that overload.
@@ -89,5 +94,5 @@ export function providerAdapter(authority: ProviderAuthority, limits = { request
    finally { stop(); }
   }
   return { events: output(), settled };
- };
+ }
 }

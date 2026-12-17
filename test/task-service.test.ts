@@ -36,14 +36,14 @@ function serviceFixture(models:any,program="/not-a-native-program"){
  return {service:new TaskService(agent,owner,models,program,{} as any,"en",file),plan,definition,file};
 }
 it("task operator validates the exact host order before persisting admission and retains failed preparation",async()=>{
- let prepared=0;const f=serviceFixture({closed:false,prepareTask:async()=>{prepared++;throw new Error("preparation refused");}}),s=f.service;
+ let prepared=0,task:string|undefined;const f=serviceFixture({closed:false,prepareTask:async(_request:unknown,_signal:AbortSignal,native:string)=>{task=native;prepared++;throw new Error("preparation refused");}}),s=f.service;
  assert.throws(()=>s.operator({...f.plan,owner:randomUUID()},f.definition,()=>true));
  assert.throws(()=>s.operator(f.plan,{...f.definition,prompt:"replacement"},()=>true));
  assert.throws(()=>s.operator(f.plan,f.definition,()=>false));
  const op=s.operator(f.plan,f.definition,()=>true);assert.throws(()=>s.operator(f.plan,f.definition,()=>true));
  await assert.rejects(op.request({op:"start",order:"foreign",plan:f.plan,definition:f.definition}));assert.deepEqual(s.list(),[]);
  await assert.rejects(op.request({op:"start",order:op.order,plan:f.plan,definition:f.definition}),/preparation refused/);
- assert.equal(prepared,1);assert.equal(s.list()[0]?.phase,"uncertain");
+ assert.equal(prepared,1);assert.equal(s.list()[0]?.phase,"uncertain");assert.equal(task,s.list()[0]?.native);
  await assert.rejects(op.request({op:"start",order:op.order,plan:f.plan,definition:f.definition}));assert.equal(prepared,1);
  op.close();await s.close();
 });

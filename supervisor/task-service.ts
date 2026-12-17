@@ -334,7 +334,7 @@ export class TaskService {
   const authorized=()=>permit.current()&&current()&&!signal.aborted;
   try{
    const binding=bindingOf(plan);record=await this.#store.reserve(this.#owner,binding,authorized);
-   const endpoint=await this.#models.prepareTask({},signal);
+   const endpoint=await this.#models.prepareTask({},signal,record.native);
    if(!authorized()||!endpoint.valid()){endpoint.revoke();return refused();}
    let directory:string|undefined,server:ReturnType<typeof createServer>|undefined,lease:ReturnType<typeof modelLease>|undefined,disposed=false;
    dispose=async()=>{if(disposed)return;disposed=true;endpoint.revoke();lease?.revoke();if(server?.listening)await new Promise<void>(yes=>server!.close(()=>yes()));if(directory){try{rmdirSync(directory);}catch{}}};

@@ -12,7 +12,7 @@ const model={provider:"fixture",id:"primary",name:"Fixture",api:"openai-completi
 const key="SYNTHETIC";
 function fixture(){
  const agent=mkdtempSync(join(tmpdir(),"sepia-product-models-")),calls:string[]=[],project=join(agent,"project"),file=join(agent,"one.jsonl");
- mkdirSync(join(agent,"sepia"));
+ mkdirSync(join(agent,"sepia"),{mode:0o700});
  const auth=(key:string)=>writeFileSync(join(agent,"auth.json"),JSON.stringify({fixture:{type:"api_key",key}}));auth(key);
  const profile={id:"pr_"+"A".repeat(22),name:"Synthetic",provider:"fixture",model:"selected",thinking:"low" as const,classifier:"fixture/judge"};
  const profiles=(name:string)=>writeFileSync(join(agent,"sepia/profiles.json"),JSON.stringify({version:1,default:profile.id,profiles:[{...profile,model:name}]}));profiles("selected");
