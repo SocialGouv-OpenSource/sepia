@@ -9,17 +9,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { isDeepStrictEqual } from "node:util";
-import { providerCalls } from "../../supervisor/provider-accounting.ts";
+import { providerBudget, providerCalls } from "../../supervisor/provider-accounting.ts";
 
 type Calls = ReturnType<typeof providerCalls>;
 type Message = { role: string; content: unknown; tool_call_id?: string };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const credential = "SYNTHETIC_ACCOUNTING_FIXTURE";
-const prompts = ["ledger private prompt", "ledger private resume", "ledger private missing usage", "ledger private rejection"];
+const prompts = ["ledger private prompt", "ledger private resume", "ledger private missing usage", "ledger private rejection", "ledger private budget limit"];
 const task = "ledger private child task";
 const reply = ["", "ledger private delegate reply", "ledger private lead reply", "ledger private resumed reply", "ledger private unmetered reply"];
 const diagnostic = "ledger private provider diagnostic";
 const prices = { input: 10, output: 20, cacheRead: 2, cacheWrite: 5 };
+// Double the regular input rate is the largest possible input price here.
+const hold = { tokens: 32_000 + 256, microUsd: 32_000 * 20 + 256 * 20 };
+const limits = { maxTokens: 4 * hold.tokens, maxMicroUsd: 6 * hold.microUsd };
 
 function parse(text: string) {
 	try { return JSON.parse(text); }
@@ -61,6 +64,8 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 	const root = mkdtempSync(join(tmpdir(), "sepia-accounting-"));
 	const data = join(root, "data/sepia"), project = join(root, "project"), agent = join(data, "agent");
 	for (const dir of [project, agent]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+	mkdirSync(join(agent, "sepia"), { mode: 0o700 });
+	writeFileSync(join(agent, "sepia/provider-budget.json"), JSON.stringify({ version: 1, ...limits }), { mode: 0o600 });
 	writeFileSync(join(project, "seed.txt"), "synthetic input\n");
 
 	const binding = () => {
@@ -69,6 +74,26 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 		const { id, file, project: bound } = records[0];
 		assert.ok(bound === project && uuid.test(id) && typeof file === "string" && file.endsWith(".jsonl") && uuid.test(file.slice(0, -6)));
 		return { id: String(id), file: String(file) };
+	};
+	// Four reports reconcile tokens. Neither a catalog estimate nor an
+	// unmetered response releases any of the six monetary reservations.
+	const checkBudget = (session: string, count: number, pending: boolean) => {
+		const budget = providerBudget(agent, session);
+		const reported = Math.min(count - Number(pending), 4);
+		const spent = Array.from({ length: reported }, (_, i) => tokens(i).total).reduce((a, b) => a + b, 0);
+		const heldTokens = (count - reported) * hold.tokens, heldPrice = count * hold.microUsd;
+		assert.equal(budget.calls, count);
+		assert.deepEqual(budget.limits, limits);
+		assert.deepEqual(budget.committed, { tokens: spent, microUsd: 0 });
+		assert.deepEqual(budget.held, { tokens: heldTokens, microUsd: heldPrice });
+		assert.deepEqual(budget.remaining, { tokens: limits.maxTokens - spent - heldTokens, microUsd: limits.maxMicroUsd - heldPrice });
+		assert.equal(budget.overruns, 0);
+		assert.equal(budget.unknownCost, 0);
+		if (count === 6) {
+			assert.ok(budget.remaining.tokens! >= hold.tokens, "Token budget must still allow another request");
+			assert.equal(budget.remaining.microUsd, 0);
+		}
+		return budget;
 	};
 	const requests: number[] = [];
 	let failure = "";
@@ -87,11 +112,13 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 				assert.ok(input.model === "main" && input.stream === true && Array.isArray(input.messages));
 				const delta = script(index, input.messages);
 				// The receipt must already exist before we send the first byte.
-				const pending = providerCalls(agent, binding().id);
+				const { id } = binding();
+				const pending = providerCalls(agent, id);
 				assert.equal(pending.length, index + 1);
 				const row = pending[index];
 				assert.ok(row.state === "pending" && row.usage === null);
 				requests[index] = row.id;
+				checkBudget(id, index + 1, true);
 				if (index === 5) {
 					response.writeHead(400, { "content-type": "application/json" });
 					response.end(JSON.stringify({ error: { type: "invalid_request_error", message: diagnostic } }));
@@ -153,18 +180,21 @@ it("strict CLI persists each primary and delegate call before exit and preserves
 		const owner = binding();
 		const calls = providerCalls(agent, owner.id);
 		assert.equal(failure, "");
-		assert.equal(requests.length, 3 + turn);
+		// The fifth launch is refused before dispatch. It consumes neither
+		// another HTTP request nor another receipt, even after a process restart.
+		assert.equal(requests.length, Math.min(3 + turn, 6));
 		assert.equal(calls.length, requests.length);
 		assert.ok(!session || isDeepStrictEqual(owner, session), "Resume changed host identity");
 		session = owner;
-		const rejected = turn === 3;
+		const budget = checkBudget(owner.id, calls.length, false);
+		const rejected = turn >= 3;
 		assert.equal(exit, rejected ? 1 : 0);
 		assert.ok(!out.includes(credential) && !err.includes(credential) && !out.includes(diagnostic) && !err.includes(diagnostic));
 		const result = parse(out.trimEnd().split("\n").at(-1)!);
 		assert.ok(result.type === "sepia_result" && result.session === owner.file && result.exit === exit);
 		assert.ok(result.status === (rejected ? "model_error" : "completed"));
 		if (!rejected) assert.ok(out.includes(reply[turn + 2]));
-		const encoded = JSON.stringify(calls);
+		const encoded = JSON.stringify({ calls, budget });
 		for (const value of [credential, diagnostic, root, model.baseUrl, ...prompts, task, ...reply.slice(1), "ledgerWriter", "call_ledger", "chatcmpl-ledger-"]) {
 			assert.ok(!encoded.includes(value), "Private request or response data reached accounting");
 		}

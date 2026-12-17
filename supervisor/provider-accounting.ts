@@ -7,6 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 import { isModelReference } from "../extensions/shared/profiles.ts";
 import type { ModelAdapter, ModelOperation } from "./model-channel.ts";
 import { providerUsage, type Usage } from "./provider-usage.ts";
+import { readProviderLimits, reserveProvider, type Limits, type Reservation, type Tariff } from "./provider-budget.ts";
+import { budgetView, emptyBalance, reconcile, reserve, validateBalance, type Balance } from "./provider-balance.ts";
 
 type Attribution = {
 	session: string;
@@ -22,9 +24,12 @@ export type ProviderCall = Attribution & {
 	endedAt: number | null;
 	state: "pending" | "completed" | "uncertain";
 	usage: Usage | null;
+	reservation: Reservation | null;
 };
 
 const table = "CREATE TABLE calls(id INTEGER PRIMARY KEY, attempt TEXT NOT NULL, session TEXT NOT NULL, agent TEXT, task TEXT, model TEXT NOT NULL, role TEXT NOT NULL, maxTokens INTEGER NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, state TEXT NOT NULL, usage TEXT NOT NULL) STRICT";
+const currentTable = table.replace(") STRICT", ", reservedTokens INTEGER, reservedMicroUsd INTEGER) STRICT");
+const budgets = "CREATE TABLE budgets(session TEXT PRIMARY KEY, throughId INTEGER NOT NULL, payload TEXT NOT NULL) STRICT, WITHOUT ROWID";
 const index = "CREATE INDEX by_session ON calls(session,id)";
 const pages = 16384;
 const refused = (): never => { throw new Error("SEPIA_PROVIDER_ACCOUNTING_REFUSED"); };
@@ -46,7 +51,7 @@ function checkFile(path: string) {
 
 // Separate SQLite connections so that concurrent CLI/GUI controllers share
 // one admission order. No transaction or descriptor spans a provider await.
-function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish", run: (db: DatabaseSync) => T): T | undefined {
+function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish" | "migrate", run: (db: DatabaseSync, legacy: boolean) => T): T | undefined {
 	const read = access === "read";
 	const held: number[] = [];
 	let db: DatabaseSync | undefined;
@@ -72,7 +77,7 @@ function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish", 
 			const journal = checkFile(file + "-journal");
 			if (checkFile(file + "-wal") || checkFile(file + "-shm") || (!before && journal)) return refused();
 			if (!before && read) return undefined;
-			if (!before && access === "finish") return refused();
+			if (!before && access !== "admit") return refused();
 			if (!before) {
 				try { closeSync(openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)); }
 				catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
@@ -86,12 +91,18 @@ function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish", 
 			if (read) db.exec("PRAGMA query_only=ON; BEGIN");
 			else db.exec("PRAGMA page_size=4096; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA max_page_count=" + pages + "; BEGIN IMMEDIATE");
 			if (db.prepare("PRAGMA page_size").get()?.page_size !== 4096) return refused();
-			const schema = db.prepare("SELECT sql FROM sqlite_schema ORDER BY name LIMIT 3").all();
-			// A failed first writer can leave an empty file. Only a virgin
-			// database, checked under the write lock, can initialize the schema.
-			if (schema.length === 0 && access === "admit" && checkFile(file)?.size === 0 && db.prepare("PRAGMA schema_version").get()?.schema_version === 0) db.exec(table + ";" + index);
-			else if (schema.length !== 2 || schema[0]!.sql !== index || schema[1]!.sql !== table) return refused();
-			const result = run(db);
+			const schema = db.prepare("SELECT sql FROM sqlite_schema ORDER BY name LIMIT 4").all();
+			const fresh = schema.length === 0 && access === "admit" && checkFile(file)?.size === 0 && db.prepare("PRAGMA schema_version").get()?.schema_version === 0;
+			let legacy = schema.length === 2 && schema[0]!.sql === index && schema[1]!.sql === table;
+			if (fresh) db.exec(currentTable + ";" + index + ";" + budgets);
+			else if (legacy && access === "admit") {
+				// Old controllers require the exact COST-A schema to finish.
+				// BEGIN IMMEDIATE excludes another admission during this check.
+				if (db.prepare("SELECT 1 FROM calls WHERE state = 'pending' LIMIT 1").get()) return refused();
+				upgrade(db);
+				legacy = false;
+			} else if (!legacy && (schema.length !== 3 || schema[0]!.sql !== budgets || schema[1]!.sql !== index || schema[2]!.sql !== currentTable)) return refused();
+			const result = run(db, legacy);
 			db.exec("COMMIT");
 			if (access === "admit") for (const fd of held.toReversed()) fsyncSync(fd);
 			return result;
@@ -106,6 +117,35 @@ function ledger<T>(agentDirectory: string, access: "read" | "admit" | "finish", 
 	} catch { return refused(); }
 }
 
+type Cutover = { pending: number; lastId: number };
+
+function cutover(db: DatabaseSync): Cutover {
+	const row = db.prepare("SELECT count(*) AS pending, (SELECT max(id) FROM calls) AS lastId FROM calls WHERE state = 'pending'").get()!;
+	if ((row.pending !== 0 && !positive(row.pending)) || (row.lastId !== null && !positive(row.lastId))) return refused();
+	return { pending: row.pending, lastId: row.lastId ?? 0 };
+}
+
+function upgrade(db: DatabaseSync) {
+	db.exec("ALTER TABLE calls ADD COLUMN reservedTokens INTEGER; ALTER TABLE calls ADD COLUMN reservedMicroUsd INTEGER;" + budgets);
+}
+
+/** Offline host operation for abandoned COST-A admissions. The operator must
+ * first stop all old owners. Never callable over a model or worker channel. */
+export function legacyProviderCutover(dir: string) {
+	return ledger(dir, "read", (db, legacy) => legacy ? cutover(db) : null) ?? null;
+}
+
+export function migrateStoppedProviders(dir: string, confirmation: Cutover & { ownersStopped: true }) {
+	ledger(dir, "migrate", (db, legacy) => {
+		if (!legacy || confirmation.ownersStopped !== true) return refused();
+		const actual = cutover(db);
+		// Old owners append, then change pending to a terminal state once.
+		// Reject both new calls and any settlement since the reviewed snapshot.
+		if (!actual.pending || actual.pending !== confirmation.pending || actual.lastId !== confirmation.lastId) return refused();
+		upgrade(db);
+	});
+}
+
 function decode(raw: unknown): Usage | null {
 	if (typeof raw !== "string" || raw.length > 512) return refused();
 	const value = JSON.parse(raw);
@@ -115,9 +155,11 @@ function decode(raw: unknown): Usage | null {
 	return usage;
 }
 
-const columns = "SELECT id,session,agent,task,model,role,maxTokens,startedAt,endedAt,state,usage FROM calls WHERE session=?";
+const columnsFor = (legacy: boolean) => "SELECT id,session,agent,task,model,role,maxTokens,startedAt,endedAt,state,usage," +
+	(legacy ? "NULL AS reservedTokens,NULL AS reservedMicroUsd" : "reservedTokens,reservedMicroUsd") + " FROM calls WHERE session=?";
 function receipt(row: Record<string, unknown>): ProviderCall {
-	const call = { ...row, usage: decode(row.usage) } as ProviderCall;
+	const { reservedTokens, reservedMicroUsd, ...rest } = row;
+	const call = { ...rest, usage: decode(row.usage), reservation: reservation(reservedTokens, reservedMicroUsd) } as ProviderCall;
 	validate(call, call.maxTokens);
 	if (!positive(call.id) || !positive(call.startedAt)) return refused();
 	if (call.state === "pending") {
@@ -130,7 +172,7 @@ function receipt(row: Record<string, unknown>): ProviderCall {
  * settlement. An admission cursor alone does not track status changes. */
 export function providerCalls(agentDirectory: string, session: string, after = 0): ProviderCall[] {
 	if (!uuid(session) || !Number.isSafeInteger(after) || after < 0) return refused();
-	return ledger(agentDirectory, "read", (db) => db.prepare(columns + " AND id>? ORDER BY id LIMIT 256")
+	return ledger(agentDirectory, "read", (db, legacy) => db.prepare(columnsFor(legacy) + " AND id>? ORDER BY id LIMIT 256")
 		.all(session, after).map(receipt)) ?? [];
 }
 
@@ -142,8 +184,8 @@ export function providerTotals(agentDirectory: string, session: string) {
 	const tokens = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
 	const prices = { provider: 0, estimate: 0 };
 	const sources = new Set<"provider" | "estimate">();
-	ledger(agentDirectory, "read", (db) => {
-		for (const row of db.prepare(columns + " ORDER BY id").iterate(session)) {
+	ledger(agentDirectory, "read", (db, legacy) => {
+		for (const row of db.prepare(columnsFor(legacy) + " ORDER BY id").iterate(session)) {
 			const { state, usage } = receipt(row);
 			counts.calls++;
 			if (state !== "completed") counts[state]++;
@@ -175,13 +217,78 @@ export function providerTotals(agentDirectory: string, session: string) {
 	};
 }
 
-function admit(dir: string, a: Attribution, maxTokens: number) {
+const unbounded: Limits = { maxTokens: null, maxMicroUsd: null };
+const limited = (limits: Limits) => limits.maxTokens !== null || limits.maxMicroUsd !== null;
+
+function reservation(tokens: unknown, cost: unknown): Reservation | null {
+	if (tokens === null && cost === null) return null;
+	if (!positive(tokens) || (cost !== null && !positive(cost))) return refused();
+	return { tokens, microUsd: cost };
+}
+
+// Import old receipts once on first activation, including pre-upgrade calls.
+// Later admissions and settlements maintain the snapshot in the same commit.
+function history(db: DatabaseSync, session: string, legacy: boolean) {
+	const balance = emptyBalance();
+	for (const row of db.prepare(columnsFor(legacy) + " ORDER BY id").iterate(session)) {
+		const call = receipt(row);
+		reserve(balance, unbounded, call.reservation);
+		if (call.state !== "pending") reconcile(balance, call.reservation, call.state === "completed", call.usage);
+	}
+	return balance;
+}
+
+function latest(db: DatabaseSync, session: string) {
+	const through = db.prepare("SELECT coalesce(max(id),0) AS n FROM calls WHERE session = ?").get(session)!.n;
+	if (through !== 0 && !positive(through)) return refused();
+	return through;
+}
+
+function cached(db: DatabaseSync, session: string): Balance | undefined {
+	const row = db.prepare("SELECT throughId,payload FROM budgets WHERE session=?").get(session);
+	if (!row) return undefined;
+	if (row.throughId !== latest(db, session) || typeof row.payload !== "string" || row.payload.length !== 512) return refused();
+	const b = validateBalance(JSON.parse(row.payload));
+	if (!limited(b.limits) || b.calls > row.throughId || (b.calls === 0) !== (row.throughId === 0)) return refused();
+	return b;
+}
+
+function save(db: DatabaseSync, session: string, balance: Balance) {
+	const payload = JSON.stringify(validateBalance(balance));
+	if (payload.length > 512) return refused();
+	db.prepare("INSERT INTO budgets(session,throughId,payload) VALUES(?,?,?) ON CONFLICT(session) DO UPDATE SET throughId=excluded.throughId,payload=excluded.payload")
+		.run(session, latest(db, session), payload.padEnd(512));
+}
+
+/** The host reads a consistent view of the entire strict session. */
+export function providerBudget(dir: string, session: string) {
+	if (!uuid(session)) return refused();
+	const value = ledger(dir, "read", (db, legacy) => {
+		const b = (!legacy && cached(db, session)) || history(db, session, legacy);
+		return budgetView(b, readProviderLimits(dir));
+	});
+	return value ?? budgetView(emptyBalance(), readProviderLimits(dir));
+}
+
+function admit(dir: string, a: Attribution, maxTokens: number, quote: Reservation | null) {
 	validate(a, maxTokens);
 	const attempt = randomUUID();
-	// Leave room for the final counters even near the page limit.
-	const id = ledger(dir, "admit", (db) => db.prepare(
-		"INSERT INTO calls(attempt,session,agent,task,model,role,maxTokens,startedAt,state,usage) VALUES (?,?,?,?,?,?,?,?,'pending',?)"
-	).run(attempt, a.session, a.agent, a.task, a.model, a.role, maxTokens, Date.now(), "null".padEnd(512)).lastInsertRowid);
+	const id = ledger(dir, "admit", (db) => {
+		const limits = readProviderLimits(dir);
+		const balance = cached(db, a.session) ?? (limited(limits) ? history(db, a.session, false) : undefined);
+		if (balance && !reserve(balance, limits, quote)) {
+			// A refused first attempt must still pin the operator's ceiling.
+			save(db, a.session, balance);
+			return null;
+		}
+		const inserted = db.prepare(
+			"INSERT INTO calls(attempt,session,agent,task,model,role,maxTokens,startedAt,state,usage,reservedTokens,reservedMicroUsd) VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?)"
+		).run(attempt, a.session, a.agent, a.task, a.model, a.role, maxTokens, Date.now(), "null".padEnd(512),
+			quote?.tokens ?? null, quote?.microUsd ?? null).lastInsertRowid;
+		if (balance) save(db, a.session, balance);
+		return inserted;
+	});
+	if (id === null) throw new Error("SEPIA_PROVIDER_BUDGET_REFUSED");
 	if (!positive(id)) return refused();
 	let closed = false;
 	return (state: "completed" | "uncertain", usage: Usage | null) => {
@@ -196,6 +303,12 @@ function admit(dir: string, a: Attribution, maxTokens: number) {
 				const same = db.prepare("SELECT 1 FROM calls WHERE id=? AND attempt=? AND state=? AND endedAt=? AND usage=?")
 					.get(id, attempt, state, time, payload);
 				if (!same) return refused();
+				return;
+			}
+			const balance = cached(db, a.session);
+			if (balance) {
+				reconcile(balance, quote, state === "completed", usage);
+				save(db, a.session, balance);
 			}
 		});
 		// Retry only the idempotent publication. Never dispatch the model twice.
@@ -203,11 +316,12 @@ function admit(dir: string, a: Attribution, maxTokens: number) {
 	};
 }
 
-export function accountedAdapter(dir: string, attribution: Attribution, adapter: ModelAdapter): ModelAdapter {
+export function accountedAdapter(dir: string, attribution: Attribution, adapter: ModelAdapter, tariff?: Tariff): ModelAdapter {
 	const scope = { ...attribution };
+	const quote = tariff ? reserveProvider(tariff) : null;
 	return (request, signal, current) => {
 		if (signal.aborted || request.model !== scope.model || (current && !current())) return refused();
-		const finish = admit(dir, scope, request.maxTokens);
+		const finish = admit(dir, scope, request.maxTokens, quote);
 		let operation: ModelOperation;
 		try {
 			// A timer cannot interrupt a blocking SQLite write. Revalidate the

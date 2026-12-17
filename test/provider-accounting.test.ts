@@ -221,6 +221,18 @@ it("accounting refuses silent aggregate overflow", async () => {
 });
 
 it("accounting refuses unsafe files and foreign schemas before dispatch", async () => {
+	// Reading receipts bypasses the policy file's independent ancestor
+	// checks. Exercise the ledger check itself on an otherwise valid store.
+	const readable = fixture();
+	await drain(readable.invoke(sequence(done)));
+	assert.equal(readable.rows().length, 1);
+	for (const parent of [readable.dir, join(readable.dir, "sepia")]) {
+		chmodSync(parent, 0o770);
+		try { assert.throws(() => readable.rows(), error); }
+		finally { chmodSync(parent, 0o700); }
+		assert.equal(readable.rows().length, 1);
+	}
+
 	// Keep a real SQLite header and page count. A sparse zero file alone
 	// also fails inside SQLite and would conceal a missing host size check.
 	const oversized = fixture();

@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, readFileSync, readdi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { providerCalls } from "../../supervisor/provider-accounting.ts";
+import { providerBudget, providerCalls } from "../../supervisor/provider-accounting.ts";
 import { SessionModelStore } from "../../supervisor/session-model-store.ts";
 import { TaskWorkspaceStore } from "../../supervisor/task-workspace-store.ts";
 const sleep=(ms:number)=>new Promise(yes=>setTimeout(yes,ms));
@@ -18,6 +18,21 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const root=mkdtempSync(join(tmpdir(),"sepia-task-product-")),data=join(root,"data/sepia"),project=join(root,"project");
  for(const path of [project,join(data,"agent")])mkdirSync(path,{recursive:true,mode:0o700});
  writeFileSync(join(project,"seed.txt"),"selected task seed");writeFileSync(join(project,"unselected.txt"),"outside selected projection");
+ const agent=join(data,"agent"),reservation=32_000+256,maxTokens=24*reservation;
+ mkdirSync(join(agent,"sepia"),{mode:0o700});
+ writeFileSync(join(agent,"sepia/provider-budget.json"),JSON.stringify({version:1,maxTokens}),{mode:0o600});
+ // This unpriced fixture sends no usage. Even after the worker finishes,
+ // each admission must still consume its full reservation on the root.
+ const checkBudget=(sessionID:string,count:number)=>{
+  const budget=providerBudget(agent,sessionID);
+  assert.equal(budget.calls,count);
+  assert.deepEqual(budget.limits,{maxTokens,maxMicroUsd:null});
+  assert.equal(budget.committed.tokens,0);
+  assert.equal(budget.held.tokens,count*reservation);
+  assert.deepEqual(budget.remaining,{tokens:maxTokens-count*reservation,microUsd:null});
+  assert.equal(budget.unknownCost,count);
+  assert.equal(budget.overruns,0);
+ };
  const errors:string[]=[],workerTools:string[][]=[];let rootCalls=0,taskOne=0,taskTwo=0,taskThree=0,taskFour=0,taskFive=0;
  // Neither first request can finish before its sibling has reached the provider.
  // Sequential fallback would time out before either pair receives a result.
@@ -25,7 +40,18 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  let siblingStarted=false;
  const providerArrivals=new Set<string>(),pairs=[Promise.withResolvers<void>(),Promise.withResolvers<void>()];
  const meet=async(id:string,peer:string,index:number)=>{
-  providerArrivals.add(id);if(providerArrivals.has(peer))pairs[index]!.resolve();
+  providerArrivals.add(id);
+  if(providerArrivals.has(peer)){
+   // Both HTTP requests are waiting for responses, in CLI and again in GUI.
+   // Observe their simultaneous holds before releasing either task.
+   try{
+    checkBudget(ownerID,rootCalls+workerTools.length);
+    const pending=providerCalls(agent,ownerID).filter(r=>r.state==="pending");
+    assert.equal(pending.length,2);
+    assert.ok(pending.every(r=>r.task&&r.role==="delegate"));
+    assert.notEqual(pending[0]!.task,pending[1]!.task);
+   }finally{pairs[index]!.resolve();}
+  }
   let timer:ReturnType<typeof setTimeout>;
   try{await Promise.race([pairs[index]!.promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>no(new Error("Missing concurrent task "+peer)),20_000);})]);}
   finally{clearTimeout(timer!);}
@@ -74,6 +100,10 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const start=(args:string[])=>{const child=spawn(binary,args,{cwd:project,env:{HOME:root,XDG_DATA_HOME:join(root,"data"),SEPIA_SANDBOX:"required",SEPIA_LANGUAGE:"en",PATH:"/no/ambient/programs"},stdio:["ignore","pipe","pipe"]});let out="",err="";child.stdout!.on("data",b=>out+=b);child.stderr!.on("data",b=>err+=b);const done=once(child,"close");t.after(()=>child.kill("SIGKILL"));return {child,done,out:()=>out,err:()=>err};};
  const initial=start(["--mode","json","-p","--","ultracode: prepare the six shared tasks"]);const [initialCode]=await bounded(initial.done,initial.child);assert.ok([0,3].includes(initialCode as number),initial.err());assert.match(initial.out(),/workflow prepared/);assert.equal(errors.length,0,errors.join("; "));
  const slot=join(data,"sandbox-v1/slots",createHash("sha256").update(project).digest("hex")),sessions=readdirSync(join(slot,"data"));assert.equal(sessions.length,1);const session=sessions[0]!;
+ const owner=new SessionModelStore(agent).get(project,session);
+ assert.ok(owner);
+ const ownerID=owner.id;
+ checkBudget(ownerID,rootCalls);
  const cli=async(action:string[],file=session)=>{const run=start(["self","tasks","--session",file,...action]);const [code]=await bounded(run.done,run.child);return {code,out:run.out(),err:run.err()};};
  const dependency=await cli(["launch","t2"]);assert.notEqual(dependency.code,0);assert.equal(taskTwo,0);
  const unready=await cli(["launch","t1,t2"]);assert.notEqual(unready.code,0);assert.equal(providerArrivals.size,0);
@@ -84,13 +114,12 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal(pair[1].publication,"confirmed");assert.equal(pair[1].outcome,"completed");
  // Attribute by the two host registries, independently of dispatch order. The
  // unequal request counts of t1 and t5 also detect swapped task identities.
- const agent=join(data,"agent"),owner=new SessionModelStore(agent).get(project,session);
- assert.ok(owner);
  const verifyAttribution=(expected:[string,string,number][])=>{
   const attempts=new TaskWorkspaceStore(agent).list(owner.id);
   const receipts=providerCalls(agent,owner.id);
   assert.equal(receipts.length,rootCalls+expected.reduce((sum,[,,count])=>sum+count,0));
   assert.ok(receipts.every(r=>r.session===owner.id&&r.model==="fixture/main"&&r.state==="completed"));
+  checkBudget(owner.id,receipts.length);
   assert.equal(receipts.filter(r=>r.role==="primary"&&r.task===null&&r.agent===null).length,rootCalls);
   const delegates=new Set<string>();
   for(const [task,native,count] of expected){

@@ -1,3 +1,5 @@
+import { providerBudgetMutations } from "./mutations-provider-budget.mjs";
+import { teamBudgetMutations } from "./mutations-team-budget.mjs";
 import { mutations as accountingMutations } from "./mutations-provider-accounting.mjs";
 import { providerUsageMutations } from "./mutations-provider-usage.mjs";
 import { mutations as checkpointOperatorMutations } from "./mutations-checkpoints-ui.mjs";
@@ -103,6 +105,8 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 export const mutations = [
  ...checkpointMutations,
  ...checkpointRestoreMutations,
+ ...providerBudgetMutations,
+ ...teamBudgetMutations,
  ...accountingMutations,
  ...providerUsageMutations,
  ...checkpointOperatorMutations,

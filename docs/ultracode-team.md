@@ -5,7 +5,7 @@ budget. The existing operator command configures totals: `tools=256 agents=16
 minutes=30` by default, with the same 4096/64/240 upper bounds. Delegation reserves
 before provider consent. Every supported descendant and nested codemode tool call
 uses that root budget; failure or cancellation never refunds an admission. Waiting
-counts toward duration. [COST-A](provider-accounting.md) records token usage and reported or estimated spend at the strict broker. These measurements do not enforce spending limits.
+counts toward duration. [COST-A](provider-accounting.md) records token usage and reported or estimated spend at the strict broker. [COST-B](provider-budgets.md) adds optional token and spending ceilings shared by every workflow and delegate in the same strict session.
 Strict OS quotas remain independent. This is a trusted-harness admission protocol,
 not an additional kernel boundary or a guarantee about arbitrary external effects.
 
@@ -54,8 +54,7 @@ registry. A completed label is not proof of exactly-once effects. Restored reser
 running or idle agents become interrupted. Explicit workflow continuation carries
 these observations and cumulative budgets, but never restarts old delegates or
 replays calls. Bounded settled-turn results and explicit delegate-context recovery are described
-in [the recovery contract](ultracode-recovery.md). Durable message acknowledgements
-and provider-token budgets remain separate work.
+in [the recovery contract](ultracode-recovery.md). The strict broker carries provider reservations across resume under the same host session identity.
 
 ## Shared tasks and exclusive assignment
 
@@ -103,7 +102,7 @@ Restored claims cannot be completed by old agents. R1 remains inactive.
 
 Task definitions are immutable in this first lot; there is no delete, arbitrary
 reordering, automatic agent restart, durable result archive or durable mailbox.
-Token/cost reservations, worktree isolation and complete result histories remain in
+Further work on task isolation and complete result histories is tracked in
 [the parity backlog](claude-code-gap-audit.md). Normal transcript durability applies;
 `--no-session` remains ephemeral. This lot is qualified independently of installation.
 

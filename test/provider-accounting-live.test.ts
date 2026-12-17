@@ -7,7 +7,7 @@ import { it } from "node:test";
 import { CONTROL_MODEL, LiveModels } from "../supervisor/live-models.ts";
 import type { ModelAdapter, ModelOperation } from "../supervisor/model-channel.ts";
 import { ProductModels } from "../supervisor/product-models.ts";
-import { providerCalls } from "../supervisor/provider-accounting.ts";
+import { providerBudget, providerCalls } from "../supervisor/provider-accounting.ts";
 
 const primary = "fixture/one";
 const other = "fixture/two";
@@ -243,4 +243,80 @@ it("live accounting keeps a revoked in-flight call uncertain", async (t) => {
 	assert.equal(after[0]!.state, "uncertain");
 	assert.equal(after[0]!.usage, null);
 	assert.deepEqual(f.dispatched, [primary]);
+});
+
+it("live token budget covers the lead delegate and switched classifier across reopen", async (t) => {
+	const f = await fixture();
+	t.after(() => f.live.revoke());
+	const file = join(f.agent, "sepia/provider-budget.json");
+	const reservation = model.contextWindow + model.maxTokens;
+	// The judge fits exactly after two calls at 15 tokens and one at 25.
+	const maxTokens = reservation + 15 + 15 + 25;
+	writeFileSync(file, JSON.stringify({ version: 1, maxTokens }), { mode: 0o600 });
+	const balance = () => providerBudget(f.agent, f.session);
+	await invoke(f.live, primary);
+	const id = await delegate(f.live);
+	await invoke(f.live, leased(id));
+	assert.equal(balance().committed.tokens, 30);
+	await f.live.change({ profile, overrides: {} }, async () => {});
+	await invoke(f.live, other);
+	assert.equal(balance().remaining.tokens, reservation);
+	await invoke(f.live, judge);
+	const before = f.rows();
+	assert.deepEqual(before.map((r) => r.role), ["primary", "delegate", "primary", "classifier"]);
+	assert.equal(balance().committed.tokens, 90);
+	assert.equal(balance().remaining.tokens, reservation - 35);
+	// The request asks for only ten output tokens. Admission must still
+	// reserve the output ceiling of the model on the host.
+	await assert.rejects(invoke(f.live, other), /SEPIA_PROVIDER_BUDGET_REFUSED/);
+	f.live.revoke();
+	writeFileSync(file, JSON.stringify({ version: 1, maxTokens: 2 * maxTokens }), { mode: 0o600 });
+	const reopened = new LiveModels(f.product, await f.product.prepare(f.project, f.file));
+	t.after(() => reopened.revoke());
+	assert.equal(reopened.identity, f.session);
+	assert.equal(balance().limits.maxTokens, maxTokens);
+	await assert.rejects(invoke(reopened, judge), /SEPIA_PROVIDER_BUDGET_REFUSED/);
+	assert.deepEqual(f.dispatched, [primary, primary, other, judge]);
+	assert.deepEqual(f.rows(), before);
+	assert.equal(balance().calls, 4);
+	assert.equal(balance().held.tokens, 0);
+});
+
+it("live delegate reservation blocks the lead until token reconciliation", async (t) => {
+	const f = await fixture((request, signal) => {
+		const response = respond(request, signal);
+		return {
+			settled: response.settled,
+			events: (async function* () {
+				yield { type: "start" };
+				yield* response.events;
+			})(),
+		};
+	});
+	t.after(() => f.live.revoke());
+	const reservation = model.contextWindow + model.maxTokens;
+	writeFileSync(join(f.agent, "sepia/provider-budget.json"), JSON.stringify({ version: 1, maxTokens: reservation + 15 }), { mode: 0o600 });
+	const balance = () => providerBudget(f.agent, f.session);
+	const operation = start(f.live, leased(await delegate(f.live)));
+	let checked = false;
+	for await (const event of operation.events) {
+		if (checked) continue;
+		assert.deepEqual(event, { type: "start" });
+		const before = f.rows();
+		assert.deepEqual(before.map((r) => [r.role, r.state]), [["delegate", "pending"]]);
+		assert.equal(balance().held.tokens, reservation);
+		assert.equal(balance().remaining.tokens, 15);
+		await assert.rejects(invoke(f.live, primary), /SEPIA_PROVIDER_BUDGET_REFUSED/);
+		assert.deepEqual(f.dispatched, [primary]);
+		assert.deepEqual(f.rows(), before);
+		checked = true;
+	}
+	await operation.settled;
+	assert.ok(checked);
+	assert.equal(balance().remaining.tokens, reservation);
+	await invoke(f.live, primary);
+	assert.deepEqual(f.dispatched, [primary, primary]);
+	assert.equal(balance().committed.tokens, 30);
+	assert.equal(balance().held.tokens, 0);
+	assert.equal(balance().calls, 2);
 });

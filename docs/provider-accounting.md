@@ -65,8 +65,8 @@ write must add up to the total. Reasoning and one-hour cache writes are subsets.
 Zero-filled SDK defaults leave usage unknown. A positive provider charge with
 zero counters preserves the price and leaves tokens unknown. Catalog prices
 are estimates. A missing or ambiguous receipt never authorizes a refund or
-replay. COST-A does not impose monetary limits or reserve spend. Existing team
-tool, time and agent budgets are unchanged.
+replay. [COST-B](provider-budgets.md) adds team reservations and optional
+ceilings. Existing tool, time and agent budgets remain independent.
 
 ## Storage and failure behavior
 

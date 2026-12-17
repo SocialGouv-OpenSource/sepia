@@ -32,7 +32,7 @@ export class ProductModels {
    // Root policies can also carry a pre-approved grant for a distinct model.
    if(!delegate&&role==="delegate"&&!identities.has(model))identities.set(model,randomUUID());
    const agent=delegate?.agent??identities.get(model)??null;
-   const account=(adapter:ModelAdapter)=>accountedAdapter(this.#agent,{session,model,role,agent,task:delegate?.task??null},adapter);
+   const account=(adapter:ModelAdapter)=>accountedAdapter(this.#agent,{session,model,role,agent,task:delegate?.task??null},adapter,authority.model);
    return this.#adapter?account(this.#adapter(authority)):providerAdapter(authority,undefined,this.#native,account);
   };
  }
