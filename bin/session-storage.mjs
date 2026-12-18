@@ -1,5 +1,6 @@
 /** Durable storage used by the pinned pi session writer, not a second transcript writer. */
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { remoteSessionStorage } from './remote-session-storage.mjs';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
@@ -99,7 +100,7 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
     const text = content(file);
     return text === undefined ? [] : parse(new TextDecoder('utf-8', { fatal: true }).decode(text));
   }
-  function publish(file, entries, replace) {
+  function publish(file, entries, replace, lease) {
     validate(entries);
     if (remote) {
       const chunks = []; let remoteBytes = 0;
@@ -112,7 +113,8 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
       remote.publish(file, Buffer.concat(chunks, remoteBytes), replace);
       return;
     }
-    const held = folder(file);
+    const held = lease ?? folder(file);
+    const original = replace ? version(held.target) : undefined;
     const temporary = `/proc/self/fd/${held.fd}/.sepia-session-${randomUUID()}.tmp`;
     let fd;
     let made = false;
@@ -132,6 +134,7 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
       }
       io.fsyncSync(fd);
       io.closeSync(fd); fd = undefined;
+      if (replace && version(held.target) !== original) throw new Error('SEPIA_SESSION_WRITER_STALE');
       if (replace) io.renameSync(temporary, held.target);
       else io.linkSync(temporary, held.target); // Atomic publication without replacing an existing session.
       if (!replace) io.unlinkSync(temporary);
@@ -140,17 +143,17 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
     } finally {
       if (fd !== undefined) io.closeSync(fd);
       if (made) { try { io.unlinkSync(temporary); } catch { /* Preserve the original storage error. */ } }
-      io.closeSync(held.fd);
+      if (!lease) io.closeSync(held.fd);
     }
   }
-  function append(file, entry) {
+  function append(file, entry, lease) {
     if (remote) {
       const bytes = Buffer.from(`${JSON.stringify(entry)}\n`);
       if (bytes.length > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
       remote.append(file, bytes);
       return;
     }
-    const held = folder(file);
+    const held = lease ?? folder(file);
     let fd;
     try {
       fd = io.openSync(held.target, c.O_RDWR | c.O_APPEND | c.O_NOFOLLOW | c.O_NONBLOCK);
@@ -162,7 +165,9 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
       if (stat.size + Buffer.byteLength(line) > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
       io.writeFileSync(fd, line);
       io.fsyncSync(fd);
-    } finally { if (fd !== undefined) io.closeSync(fd); io.closeSync(held.fd); }
+      const linked = io.lstatSync(held.target, { throwIfNoEntry: false });
+      if (!linked || linked.ino !== stat.ino || linked.dev !== stat.dev) throw new Error('SEPIA_SESSION_WRITER_STALE');
+    } finally { if (fd !== undefined) io.closeSync(fd); if (!lease) io.closeSync(held.fd); }
   }
   function recover(source, destination) {
     // Explicit recovery can read an owned multiply-linked file left by interrupted publication;
@@ -192,33 +197,85 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
     publish(destination, entries, false);
     return { entries: entries.length - 1, stoppedLine };
   }
-  return { load, publish, append, recover };
+  // Bind each loaded entry array to its file generation. All pinned local Pi
+  // writers, including ordinary messages and rewrites, must acquire the same
+  // short lease before checking it. Never steal a lease from a suspended writer.
+  const versions = new WeakMap();
+  function version(file) {
+    const s = io.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    return s && [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join('/');
+  }
+  function loadSession(file) {
+    if (remote) return load(file);
+    const before = version(file);
+    const entries = load(file);
+    if (version(file) !== before) throw new Error('SEPIA_SESSION_CHANGED_DURING_READ');
+    versions.set(entries, before);
+    return entries;
+  }
+  function writeSession(owner, work) {
+    if (remote) return work();
+    const file = owner.sessionFile;
+    const held = folder(file);
+    // flock(2) belongs to this open directory description. The short-lived
+    // helper inherits only fd 3. Closing our fd (including on SIGKILL) releases
+    // the kernel lock even after a rename. Bound contention with other files.
+    try {
+      const lease = spawnSync('/usr/bin/flock', ['-x', '-w', '1', '3'], {
+        env: {}, stdio: ['ignore', 'ignore', 'ignore', held.fd], timeout: 2000, killSignal: 'SIGKILL',
+      });
+      if (lease.status !== 0) throw new Error('SEPIA_SESSION_WRITER_BUSY');
+      const generation = version(held.target);
+      // An explicitly opened empty file receives a new array from Pi.
+      const initializing = !versions.has(owner.fileEntries) && !owner.flushed
+        && generation !== undefined && io.lstatSync(held.target).size === 0;
+      if (!initializing && generation !== versions.get(owner.fileEntries)) throw new Error('SEPIA_SESSION_WRITER_STALE');
+      work(held);
+      const after = version(held.target);
+      if (version(file) !== after) throw new Error('SEPIA_SESSION_WRITER_STALE');
+      versions.set(owner.fileEntries, after);
+    } finally { io.closeSync(held.fd); }
+  }
+  return { load, publish, append, recover, loadSession, writeSession };
 }
 
 const mode = process.env.SEPIA_SESSION_STORAGE;
 if (mode !== undefined && mode !== 'broker') throw new Error('SEPIA_SESSION_STORAGE_SELECTION');
 const storage = sessionStorage(fs, MAX_SESSION_BYTES, mode === 'broker' ? remoteSessionStorage() : undefined);
 const poisoned = new WeakSet();
-export const load = storage.load;
+// Keep a non-serialized capability on the actual header object. Loading
+// Sepia's extensions into an unpatched system Pi must not enable writes.
+const writer = Symbol.for('sepia.sessionWriter.v1');
+function mark(header) {
+  if (header && !Object.hasOwn(header, writer)) Object.defineProperty(header, writer, { value: mode ?? 'local' });
+}
+export function load(file) {
+  const entries = storage.loadSession(file);
+  mark(entries[0]);
+  return entries;
+}
 export const publish = storage.publish;
 export const recover = storage.recover;
 export function rewrite(owner, replace = true) {
   if (!owner.persist || !owner.sessionFile) return;
-  guarded(owner, () => storage.publish(owner.sessionFile, owner.fileEntries, replace));
+  guarded(owner, lease => storage.publish(owner.sessionFile, owner.fileEntries, replace, lease));
 }
 export function persist(owner, entry) {
   if (!owner.persist || !owner.sessionFile) return;
-  guarded(owner, () => {
-    if (owner.flushed) storage.append(owner.sessionFile, entry);
+  guarded(owner, lease => {
+    if (owner.flushed) storage.append(owner.sessionFile, entry, lease);
     else {
       if (!owner._hasConversation()) return;
-      storage.publish(owner.sessionFile, owner.fileEntries, false);
+      storage.publish(owner.sessionFile, owner.fileEntries, false, lease);
       owner.flushed = true;
     }
   });
 }
 function guarded(owner, work) {
   if (poisoned.has(owner)) throw new Error('SEPIA_SESSION_WRITER_POISONED');
-  try { return work(); }
+  try {
+    storage.writeSession(owner, work);
+    mark(owner.fileEntries[0]);
+  }
   catch (error) { poisoned.add(owner); throw error; }
 }

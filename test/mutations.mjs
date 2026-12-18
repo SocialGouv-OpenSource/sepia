@@ -6,6 +6,7 @@ import { mutations as forecastMutations } from "./mutations-budget-catalog.mjs";
 import { budgetCLIMutations } from "./mutations-budget-cli.mjs";
 import { mutations as panelBudgetMutations } from "./mutations-budget-panel.mjs";
 import { mutations as monitorMutations } from "./mutations-budget-monitor.mjs";
+import { memoryCommandMutations } from "./mutations-memory-command.mjs";
 import { taskMemoryMutations } from "./mutations-task-memory.mjs";
 import { providerBudgetMutations } from "./mutations-provider-budget.mjs";
 import { teamBudgetMutations } from "./mutations-team-budget.mjs";
@@ -118,6 +119,7 @@ export const mutations = [
  ...integrationEvalMutations,
  ...checkpointMutations,
  ...checkpointRestoreMutations,
+ ...memoryCommandMutations,
  ...taskMemoryMutations,
  ...providerBudgetMutations,
  ...forecastMutations,

@@ -28,6 +28,69 @@ function brokenWrite<T>(body: () => T): T {
   try { return body(); } finally { fs.writeFileSync = before; syncBuiltinESMExports(); }
 }
 
+it('session durability excludes stale appends and rewrites after a memory change', () => {
+  for (const rewrite of [false, true]) {
+    const dir = fresh();
+    const first = SessionManager.create(dir, dir);
+    first.appendMessage(user);
+    const file = first.getSessionFile();
+    const stale = SessionManager.open(file, dir);
+    first.appendCustomEntry('sepia-task-memory-v1', { revision: 1 });
+    const expected = fs.readFileSync(file);
+    assert.throws(() => rewrite ? stale._rewriteFile() : stale.appendMessage(user), /WRITER_STALE/);
+    assert.deepEqual(fs.readFileSync(file), expected);
+    const resumed = SessionManager.open(file, dir);
+    resumed.appendMessage(user);
+    assert.equal(SessionManager.open(file, dir).getEntries().length, 3);
+    assert.throws(() => first.appendMessage(user), /WRITER_STALE/);
+  }
+});
+
+it('session durability respects an existing writer lease even when the file has not changed', () => {
+  const dir = fresh();
+  const first = SessionManager.create(dir, dir);
+  first.appendMessage(user);
+  const file = first.getSessionFile(), fd = fs.openSync(dir, 'r');
+  const before = fs.readFileSync(file);
+  try {
+    assert.equal(spawnSync('/usr/bin/flock', ['-n', '3'], { env: {}, stdio: ['ignore', 'ignore', 'ignore', fd] }).status, 0);
+    assert.throws(() => first.appendMessage(user), /WRITER_BUSY/);
+    assert.deepEqual(fs.readFileSync(file), before);
+  } finally { fs.closeSync(fd); }
+  SessionManager.open(file, dir).appendMessage(user);
+});
+
+it('session durability refuses to acknowledge deletion during append or replacement', () => {
+  for (const replace of [false, true]) {
+    const dir = fresh(), file = join(dir, 'gone.jsonl');
+    sessionStorage().publish(file, entries, false);
+    let removed = false;
+    const racing = sessionStorage({ ...fs, fsyncSync(fd: number) {
+      fs.fsyncSync(fd);
+      if (!removed) { fs.unlinkSync(file); removed = true; }
+    } });
+    assert.throws(() => replace ? racing.publish(file, entries, true) : racing.append(file, message), /WRITER_STALE/);
+    assert.ok(removed);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  }
+});
+
+it('session durability releases the local writer lease after a killed append', () => {
+  const dir = fresh(), first = SessionManager.create(dir, dir);
+  first.appendMessage(user);
+  const file = first.getSessionFile();
+  const code = `import fs from 'node:fs';
+    import {load, persist} from ${JSON.stringify(moduleURL)};
+    const sessionFile = ${JSON.stringify(file)};
+    const owner = { sessionFile, fileEntries: load(sessionFile), persist: true, flushed: true };
+    fs.writeFileSync = () => { process.kill(process.pid, 'SIGKILL'); };
+    persist(owner, {id:'m2',type:'label',parentId:null});`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { timeout: 5000 });
+  assert.equal(child.signal, 'SIGKILL');
+  first.appendMessage(user);
+  assert.equal(SessionManager.open(file, dir).getEntries().length, 2);
+});
+
 it('session durability keeps the previous transcript when rewriting fails', () => {
   const dir = fresh();
   const session = SessionManager.create(dir, dir);

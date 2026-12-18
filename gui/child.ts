@@ -23,7 +23,7 @@ import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
 import { withoutColours } from "./page/text.js";
-import { answerOf, forwardedCommand, GuiError, object } from "./protocol.ts";
+import { answerOf, forwardedCommand, GuiError, memoryCommandName, object } from "./protocol.ts";
 
 /** The host supplies this once, never through an HTTP request. No executable lookup uses PATH. */
 export type Launch = (args: readonly string[]) => { program: string; args: string[]; models?: ModelLease; sessions?: SessionPaths; control?: Buffer };
@@ -64,6 +64,17 @@ export function refreshCommandOf(commands: readonly { name: string; path: string
 	const own = real(join(packageRoot, "extensions", commandName === GRANTS_COMMAND ? "subagents/index.ts" : "providers.ts"));
 	const name = new RegExp(`^${commandName}(?::\\d+)?$`);
 	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
+}
+
+/** An unknown slash would reach the model. Require one owned command and an unambiguous invocation. */
+function memoryCommandOf(result: unknown, packageRoot: string): string | undefined {
+	if (!object(result) || !Array.isArray(result.commands)) return;
+	const commands = result.commands.filter(object);
+	const path = join(packageRoot, "extensions/ultracode.ts");
+	const names = commands.flatMap((entry) => entry.source === "extension" && memoryCommandName(entry.name)
+		&& object(entry.sourceInfo) && entry.sourceInfo.path === path ? [entry.name] : []);
+	if (names.length !== 1) return;
+	return commands.filter((entry) => entry.name === names[0]).length === 1 ? names[0] : undefined;
 }
 
 /**
@@ -110,6 +121,9 @@ export class ThreadChild {
 	/** The forks written to pi: after one, whatever pi answered, the server asks which file pi holds. */
 	forksSent = 0;
 	permissionCommand = "permissions";
+	private memoryRoot?: string;
+	private checkingRuntime = false;
+	private awaitingRuntime?: string;
 	/** This package's command that has pi read its models again, once the proof found it (refreshCommandOf). */
 	refreshCommand: string | undefined;
 	profileCommand: string | undefined;
@@ -226,6 +240,8 @@ export class ThreadChild {
 		if (this.exited) return;
 		if (record.type === "response") {
 			const id = String(record.id);
+			// A timeout ends the caller's wait, not pi's fork or memory dialog.
+			if (this.awaitingRuntime === id) this.awaitingRuntime = undefined;
 			const waiter = this.pending.get(id);
 			if (!waiter) return;
 			this.pending.delete(id); clearTimeout(waiter.timer);
@@ -307,6 +323,7 @@ export class ThreadChild {
 			// An input pi no longer reads takes nothing: the command is refused, never left to wait for an answer that cannot come.
 			if (!this.write({ ...command, id })) { clearTimeout(this.pending.get(id)?.timer); this.pending.delete(id); reject(new GuiError(410, "thread.ended")); return; }
 			if (delivery !== undefined) delivery.written = true;
+			if (command.type === "fork" || (command.type === "prompt" && typeof command.message === "string" && command.message.startsWith("/memory"))) this.awaitingRuntime = id;
 			if (command.type === "fork") this.forksSent++;
 		});
 	}
@@ -330,6 +347,8 @@ export class ThreadChild {
 			const permissions = commands.find((command) => loadedPermissions([command], packageRoot));
 			if (!permissions) throw new GuiError(502, "pi.noPermissions");
 			this.permissionCommand = permissions.name;
+			// The worker's package root stays fixed. Its invocation names can change on each fork.
+			this.memoryRoot = packageRoot;
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
 			this.grantCommand = refreshCommandOf(commands, packageRoot, GRANTS_COMMAND);
@@ -349,7 +368,41 @@ export class ThreadChild {
 	 * the state a fork asks first: written once it is on pi's input, answered once pi's response is read.
 	 */
 	async command(value: unknown, delivery?: Delivery): Promise<unknown> {
-		const command = forwardedCommand(value, this.permissionCommand);
+		if (!object(value) || !(value.type === "fork" || (value.type === "prompt" && value.message === "/memory"))) {
+			return this.forward(forwardedCommand(value, this.permissionCommand), delivery);
+		}
+		// pi runs RPC commands concurrently. Do not let a fork replace the runtime between
+		// proving a name and dispatching it, or let a proof race the fork's preflight.
+		const requested = { ...value };
+		const memory = requested.type === "prompt";
+		if (this.checkingRuntime || this.awaitingRuntime !== undefined) {
+			throw new GuiError(409, memory ? "memory.unavailable" : "fork.already");
+		}
+		this.checkingRuntime = true;
+		try {
+			let name: string | undefined;
+			if (memory) {
+				this.requireMemoryIdle();
+				// A fork can have answered before the server has validated and locked
+				// the new file. A strict terminal must also hold the requested file.
+				if ((this.file || this.forksSent) && (await this.sessionOf()).file !== this.file) throw new GuiError(409, "memory.unavailable");
+				const listed = await this.request({ type: "get_commands" });
+				this.requireMemoryIdle();
+				name = this.memoryRoot && memoryCommandOf(listed, this.memoryRoot);
+			}
+			const command = forwardedCommand(requested, this.permissionCommand, name);
+			return await this.forward(command, delivery);
+		} finally { this.checkingRuntime = false; }
+	}
+
+	private requireMemoryIdle(): void {
+		if (!this.ready || this.strictChanging
+			|| (this.closing || this.running() || this.compacting() || this.dialogs.waiting || this.agents().length || this.promptUnanswered)) {
+			throw new GuiError(409, "memory.unavailable");
+		}
+	}
+
+	private async forward(command: RecordData, delivery?: Delivery): Promise<unknown> {
   if(this.strictChanging&&command.type!=="abort")throw new GuiError(409,"profiles.unavailable");
 		if (!this.ready) throw new GuiError(409, "thread.unchecked");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
@@ -512,7 +565,7 @@ export class ThreadChild {
 	get closing(): boolean { return this.exited || this.stopping !== undefined; }
 
 	/** End stdin, then terminate, then kill; the thread ends when the child's output is over (`whenOutputEnds`). */
-	stop(): Promise<void> {
+	stop(graceMs = 300): Promise<void> {
   this.taskOperator?.close();
 		this.revokeModels();
 		if (this.stopping) return this.stopping;
@@ -521,9 +574,14 @@ export class ThreadChild {
 		this.dialogs.close();
 		this.child.stdin.end();
 		this.stopping = (async () => {
-			const terminate = setTimeout(() => this.child.kill("SIGTERM"), 300);
-			const kill = setTimeout(() => this.child.kill("SIGKILL"), this.stopKillMs);
+			// A caller waiting for publication may grant more time after EOF.
+			// Preserve the normal deadlines and a bounded cleanup after SIGTERM.
+			const grace = Number.isSafeInteger(graceMs) ? Math.min(30_000, Math.max(300, graceMs)) : 300;
+			const terminate = setTimeout(() => this.child.kill("SIGTERM"), grace);
+			const kill = setTimeout(() => this.child.kill("SIGKILL"), this.stopKillMs + (grace - 300));
 			try { await this.closed; } finally { clearTimeout(terminate); clearTimeout(kill); }
+			// The native controller can catch SIGTERM and exit with status zero.
+			if (grace > 300 && this.child.killed) throw new GuiError(502, "pi.stopped");
 		})();
 		return this.stopping;
 	}

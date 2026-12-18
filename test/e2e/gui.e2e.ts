@@ -1040,3 +1040,73 @@ it("Workspaces GUI confirms a directory and restores its observation without sta
   } finally { await replay.close(); }
  } finally { await second?.close(); await f.gui.close(); }
 });
+
+it("Memory GUI persists a cited topic, its shorter excerpt and its deletion across restarts", { timeout: 180_000 }, async () => {
+	const f = await fixture({ script: { lead: [{ text: "Livraison après revue." }] } });
+	const menu = /Mémoire de la session/, topic = "livraison";
+	const fullText = /(?:Livrer|Livraison) après revue\./;
+	for (const step of ["add", "edit", "delete", "verify"]) {
+		const gui = step === "add" ? f.gui : await startGui(f.serving);
+		try {
+			const client = pageOf(gui);
+			const thread = step === "add" ? await f.newThread() : await client.opened((await client.listed())[0].handle);
+			const stream = await client.events(thread);
+			try {
+				if (step === "add") {
+					await f.command(thread, { type: "prompt", message: "Livrer après revue." });
+					await stream.until(record => record.type === "agent_settled");
+				}
+				const from = stream.records.length;
+				let at = from;
+				const pending = client.api("command", { thread, command: { type: "prompt", message: "/memory" } });
+				void pending.catch(() => {});
+				const respond = async (choice: number | string, expected?: RegExp, heading?: RegExp) => {
+					const record = await stream.until(record => questions(record).length > 0, at);
+					const [question] = questions(record);
+					if (heading) assert.match(String(question.title), heading);
+					assert.equal(question.method, typeof choice === "number" ? "select" : "input");
+					const options = question.options as string[];
+					const value = typeof choice === "number" ? options[choice] : choice;
+					assert.ok(value);
+					if (expected) assert.match(value, expected);
+					at = stream.records.length;
+					const response = await client.api("answer", { thread, response: { type: "extension_ui_response", id: question.id, value } });
+					assert.equal(response.status, 200);
+					return { options, title: String(question.title) };
+				};
+				if (step === "add" || step === "edit") {
+					if (step === "add") {
+						await respond(1, /^Ajouter/, menu);
+						await respond(topic, undefined, /Nom du sujet/);
+					} else {
+						await respond(2, /livraison/, menu);
+						await respond(1, /^Modifier/, fullText);
+					}
+					await respond(1, /^Décision/);
+					await respond(1);
+					if (step === "add") {
+						await respond(1, /^Texte entier/);
+					} else {
+						await respond(2);
+						await respond("après revue");
+					}
+					await respond(1, /^Enregistrer/);
+				} else if (step === "delete") {
+					await respond(2, /livraison/, menu);
+					const { title } = await respond(2, /^Supprimer/, /après revue/);
+					assert.doesNotMatch(title, fullText);
+					await respond(1, /^Supprimer/);
+				} else {
+					const { options } = await respond(0, /^Fermer/, menu);
+					assert.deepEqual(options, ["Fermer", "Ajouter"]);
+				}
+				assert.equal((await pending).status, 200);
+				if (step !== "verify") {
+					const notice = step === "delete" ? "Sujet supprimé." : "Mémoire enregistrée.";
+					await stream.until(record => record.type === "extension_ui_request" && record.method === "notify" && String(record.message).includes(notice), at);
+				}
+				assert.equal(stream.records.slice(from).some(record => record.type === "agent_start"), false);
+			} finally { await stream.close(); }
+		} finally { await gui.close(); }
+	}
+});

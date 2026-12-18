@@ -149,6 +149,22 @@ describe("GUI RPC allowlist", () => {
 		}
 		for (const message of ["/ultracode recover", "/ultracode recover ../x", "/ultracode recover 11111111-1111-1111-1111-111111111111\n/reload", "/ultracode context bogus", "/ultracode tasks retry t129", "/ultracode tasks retry t0", "/ultracode tasks retry t01", "/ultracode tasks accept t1\n/reload", "/ultracode tasks claim t1", "/ultracode tasks extra", "/ultracode", "/ultracode resume now", "/ultracode resume\n/reload", " /ultracode resume", "/ultracode do anything", "/ultracode status more", "/ultracode stop now", " /ultracode stop", "/ultracode stop\n/reload", "/xxxxxxxxx budget tools=1 agents=0 minutes=1", "/ultracode budget tools=0 agents=0 minutes=1", "/ultracode budget tools=4097 agents=0 minutes=1", "/ultracode budget tools=1 agents=65 minutes=1", "/ultracode budget tools=1 agents=0 minutes=241", "/ultracode budget tools=1 agents=0 minutes=1 extra", "/ultracode budget tools=1 agents=0 minutes=1\n/reload"]) assert.equal(refusal({ type: "prompt", message })[0], 403, message);
 	});
+	it("forwards the exact memory control only with a proven name and no attachments or queue options", () => {
+		const memory = prompt({ message: "/memory" });
+		const blocked = (error: unknown) => error instanceof GuiError && error.status === 409 && error.said.code === "memory.unavailable";
+		const slash = (error: unknown) => error instanceof GuiError && error.status === 403 && error.said.code === "prompt.slash";
+		for (const name of [undefined, "", "memory:0", "memory:01", "memory:2 x", "memory\n", "permissions"]) {
+			assert.throws(() => forwardedCommand(memory, "permissions", name), blocked);
+		}
+		assert.deepEqual(forwardedCommand(memory, "permissions", "memory"), memory);
+		assert.deepEqual(forwardedCommand(memory, "permissions", "memory:2"), prompt({ message: "/memory:2" }));
+		for (const message of ["/memory:2", " /memory", "/memory ", "/memory\n", "/memory delete", "/memory\tshow"]) {
+			assert.throws(() => forwardedCommand(prompt({ message }), "permissions", "memory:2"), slash);
+		}
+		for (const fields of [{ images: [png()] }, { streamingBehavior: "steer" }, { streamingBehavior: "followUp" }]) {
+			assert.throws(() => forwardedCommand({ ...memory, ...fields }, "permissions", "memory:2"), slash);
+		}
+	});
 	it("makes mode selection a question and refuses unlisted slash commands", () => {
 		assert.deepEqual(forwardedCommand({ type: "prompt", message: "/permissions" }), { type: "prompt", message: "/permissions" });
 		assert.equal(forwardedCommand({ type: "prompt", message: "/permissions:2" }, "permissions:2").message, "/permissions:2");

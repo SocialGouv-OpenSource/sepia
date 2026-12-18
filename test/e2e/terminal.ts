@@ -39,7 +39,7 @@ const quoted = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
  * `prepare` is given the sandbox before pi starts in it: the files of the project and the
  * environment of the session are then the test's to change.
  */
-export async function startTerminal(options: SandboxOptions & { columns: number; rows: number; prepare?: (sandbox: Sandbox) => void }): Promise<Terminal> {
+export async function startTerminal(options: SandboxOptions & { columns: number; rows: number; saved?: boolean; prepare?: (sandbox: Sandbox) => void }): Promise<Terminal> {
 	if (spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0) throw new Error("tmux is needed to read what pi's terminal shows, and it is not installed.");
 	const sandbox = createSandbox(options);
 	const root = path.dirname(sandbox.project);
@@ -54,9 +54,12 @@ export async function startTerminal(options: SandboxOptions & { columns: number;
 	// Without a file of key bindings pi warns on screen about the one sepia moves.
 	writeFileSync(path.join(sandbox.agentDir, "keybindings.json"), "{}");
 	const runner = path.join(root, "run-pi.sh");
+	const launch = options.saved
+		? `exec ${piStart(["--model", "fake/main"]).line} 2>${quoted(path.join(root, "stderr.txt"))}`
+		: `exec ${piStart(["--model", "fake/main", "--no-session"]).line} 2>${quoted(path.join(root, "stderr.txt"))}`;
 	writeFileSync(
 		runner,
-		["export LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color", `cd ${quoted(sandbox.project)}`, `exec ${piStart(["--model", "fake/main", "--no-session"]).line} 2>${quoted(path.join(root, "stderr.txt"))}`].join("\n"),
+		["export LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color", `cd ${quoted(sandbox.project)}`, launch].join("\n"),
 	);
 	const tmux = (...args: string[]): string => execFileSync("tmux", ["-S", path.join(root, "tmux.sock"), "-f", "/dev/null", ...args], { encoding: "utf8", env: sandbox.env });
 	tmux("new-session", "-d", "-s", "pi", "-x", String(options.columns), "-y", String(options.rows), `bash ${quoted(runner)}`);

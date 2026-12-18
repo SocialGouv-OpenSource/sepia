@@ -1,0 +1,241 @@
+/** The operator picks literal citations. No model calls, tools, grants or replay. */
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { ask, notify, type Dialogs } from "./dialogs.ts";
+import { withPiLock } from "./pi-lock.ts";
+import { text as p, type Value } from "./presentation.ts";
+import { readRegularBytes, withNoLeaseWait } from "./regular-file.ts";
+import { strictParent, strictTask, strictWorker } from "./strict-control.ts";
+import { prepareTaskMemory, readTaskMemory, type MemoryChange, type MemoryItem, type MemoryOwner } from "./task-memory.ts";
+import { printable } from "./visible.ts";
+import { tr } from "./words.ts";
+
+type Session = ExtensionContext["sessionManager"];
+type Source = { source: string; part: number; raw: string };
+const labels = {
+	decision: p("dialog.memoryDecision"),
+	requirement: p("dialog.memoryRequirement"),
+	evidence: p("dialog.memoryEvidence"),
+};
+const cancel = p("dialog.cancel"), close = p("dialog.memoryClose"), more = p("dialog.memoryMore");
+const changed = p("dialog.memoryChanged"), badSpan = p("dialog.memoryBadSpan");
+const refusal = {
+	invalid: changed, conflict: changed, source: badSpan, limit: p("dialog.memoryLimit"),
+	volatile: p("dialog.memoryVolatile"), uncertain: p("dialog.memoryUncertain"),
+};
+
+function quote(raw: string, limit: number): string {
+	const clipped = raw.slice(0, limit).toWellFormed();
+	return JSON.stringify(printable(clipped)) + (raw.length > limit ? "…" : "");
+}
+
+function describe(item: MemoryItem): Value {
+	const { topic, kind, revision, source, part, start, end } = item;
+	return p("dialog.memoryItem", {
+		topic, kind: labels[kind], revision, source, part, start, end,
+		quote: item.status === "current" ? JSON.stringify(item.text) : p("dialog.memoryStale"),
+	});
+}
+
+// Keep one page of labels, newest first. Never display removed content, hidden
+// reasoning, assistant messages, tool details or images as potential citations.
+function* sources(branch: SessionEntry[], evidence: boolean): Generator<Source> {
+	const edited = new Set<string>();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		if (entry.type === "context_edit") edited.add(entry.targetId);
+		if (entry.type !== "message" || edited.has(entry.id)) continue;
+		const m = entry.message;
+		if (m.role !== "user" && m.role !== "toolResult") continue;
+		if (evidence !== (m.role === "toolResult")) continue;
+		if (m.role === "toolResult" && (m.isError !== false || typeof m.toolName !== "string"
+			|| typeof m.toolCallId !== "string" || !/^[!-~]{1,256}$/.test(m.toolName) || !/^[!-~]{1,256}$/.test(m.toolCallId))) continue;
+		const parts = typeof m.content === "string" && m.role === "user" ? [{ type: "text", text: m.content }] : m.content;
+		if (!Array.isArray(parts)) continue;
+		for (let part = 0; part < Math.min(parts.length, 256); part++) {
+			const block = parts[part];
+			if (block?.type !== "text") continue;
+			const raw = block.text;
+			if (typeof raw === "string" && raw.length <= 65536 && raw.trim()) yield { source: entry.id, part, raw };
+		}
+	}
+}
+
+async function cite(ui: Dialogs, session: Session, topic: string, op: "add" | "replace", warn: (error: Value) => void): Promise<MemoryChange | undefined> {
+	const kindIndex = await ui.choose(p("dialog.memoryKind"), [cancel, labels.decision, labels.requirement, labels.evidence]);
+	if (!kindIndex) return;
+	const kind = (["decision", "requirement", "evidence"] as const)[kindIndex - 1];
+	const evidence = kind === "evidence", candidates = sources(session.getBranch(), evidence);
+	const heading = evidence ? p("dialog.memoryTools") : p("dialog.memoryUsers");
+	let selected: Source | undefined, next = candidates.next();
+	while (!next.done) {
+		const page: Source[] = [];
+		while (!next.done && page.length < 6) { page.push(next.value); next = candidates.next(); }
+		const options: Value[] = [cancel, ...page.map(({ source, part, raw }) =>
+			p("dialog.memorySource", { source, part, quote: quote(raw, 40) }))];
+		if (!next.done) options.push(more);
+		const choice = await ui.choose(heading, options);
+		if (!choice) return;
+		selected = page[choice - 1];
+		if (selected) break;
+	}
+	if (!selected) { warn(p("dialog.memoryNone")); return; }
+	const { source, part, raw } = selected;
+	const whole = Buffer.byteLength(raw) <= 1024 && raw.isWellFormed() && printable(raw) === raw;
+	const action = await ui.choose(p("dialog.memoryChoose", { source, part, size: raw.length, quote: quote(raw, 512) }),
+		[cancel, ...(whole ? [p("dialog.memoryWhole")] : []), p("dialog.memoryPhrase"), p("dialog.memoryRange")]);
+	if (!action) return;
+	let start = 0, end = raw.length;
+	const method = whole ? action : action + 1;
+	if (method === 2) {
+		const phrase = await ui.input(p("dialog.memoryMatch"));
+		if (phrase === undefined) return;
+		start = raw.indexOf(phrase);
+		if (!phrase || start < 0 || raw.lastIndexOf(phrase) !== start) { warn(badSpan); return; }
+		end = start + phrase.length;
+	} else if (method === 3) {
+		const offsets = await ui.input(p("dialog.memoryOffsets"));
+		if (offsets === undefined) return;
+		const match = /^(\d{1,5}) +(\d{1,5})$/.exec(offsets);
+		if (!match) { warn(badSpan); return; }
+		start = Number(match[1]); end = Number(match[2]);
+	}
+	return { op, topic, kind, source, part, start, end };
+}
+
+async function chooseChange(ui: Dialogs, session: Session, warn: (error: Value) => void): Promise<MemoryChange | undefined> {
+	const view = readTaskMemory(session);
+	if (!view.ok) { warn(changed); return; }
+	const { items } = view.value;
+	for (let offset = 0; ; offset += 5) {
+		const page = items.slice(offset, offset + 5);
+		const options: Value[] = [close, p("dialog.memoryAdd"), ...page.map(item => item.topic)];
+		if (offset + page.length < items.length) options.push(more);
+		const choice = await ui.choose(p("dialog.memoryTitle", { used: items.length }), options);
+		if (!choice) return;
+		if (choice === 1) {
+			const name = await ui.input(p("dialog.memoryTopic"), p("dialog.memoryHint"));
+			if (name === undefined) return;
+			if (!/^[a-z][a-z0-9.-]{0,47}$/.test(name) || items.some(item => item.topic === name)) {
+				warn(p("dialog.memoryInvalid")); return;
+			}
+			return cite(ui, session, name, "add", warn);
+		}
+		const item = page[choice - 2];
+		if (!item) continue;
+		const action = await ui.choose(p("dialog.memoryCurrent", { item: describe(item) }),
+			[close, p("dialog.memoryEdit"), p("dialog.memoryRemove")]);
+		if (action === 1) return cite(ui, session, item.topic, "replace", warn);
+		if (action === 2) return { op: "forget", topic: item.topic };
+		return;
+	}
+}
+
+// Compare records, not JSON whitespace. Read only the bounded local transcript,
+// including sibling branches, and never render its contents in a diagnostic.
+function matchesDisk(session: Session, file: string): boolean {
+	const read = withNoLeaseWait(() => readRegularBytes(file, 64 << 20, { follow: false }));
+	if (!("bytes" in read)) return false;
+	const header = session.getHeader();
+	if (!header || header.id !== session.getSessionId()) return false;
+	const { bytes } = read, entries = session.getEntries();
+	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+	let index = -1;
+	const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+	for (let at = bom ? 3 : 0; at < bytes.length;) {
+		const next = bytes.indexOf(10, at);
+		const line = decoder.decode(bytes.subarray(at, next === -1 ? bytes.length : next));
+		at = next === -1 ? bytes.length : next + 1;
+		if (!line.trim()) continue;
+		const expected = index === -1 ? header : entries[index];
+		if (!expected || JSON.stringify(JSON.parse(line)) !== JSON.stringify(expected)) return false;
+		index++;
+	}
+	return index === entries.length;
+}
+
+export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionContext) => boolean): void {
+	let busy = false, epoch = 0;
+	const invalidate = () => { epoch++; };
+	pi.on("session_start", invalidate);
+	pi.on("session_before_switch", invalidate);
+	pi.on("session_before_fork", invalidate);
+	pi.on("session_before_tree", invalidate);
+	pi.on("session_tree", invalidate);
+	pi.on("session_before_compact", invalidate);
+	pi.on("session_compact", invalidate);
+	pi.on("session_shutdown", invalidate);
+	pi.on("agent_start", invalidate);
+	pi.on("input", invalidate);
+	pi.registerCommand("memory", {
+		description: tr("ext.memoryDescription"),
+		handler: async (args, ctx) => {
+			const warn = (error: Value) => notify(ctx, error, "warning");
+			const idle = () => ctx.isIdle() && !ctx.hasPendingMessages() && ready(ctx);
+			const broker = process.env.SEPIA_SESSION_STORAGE === "broker";
+			if (args.trim() || busy || !ctx.hasUI || (ctx.mode !== "rpc" && ctx.mode !== "tui") || !idle()
+				|| strictTask() || broker !== strictWorker() || (broker && strictParent() !== null)) {
+				warn(p("dialog.memoryBusy")); return;
+			}
+			busy = true;
+			let writing = false;
+			try {
+				const session = ctx.sessionManager;
+				const id = session.getSessionId(), file = session.getSessionFile(), leaf = session.getLeafId(), generation = epoch;
+				const current = () => generation === epoch && idle() && session.getSessionId() === id && session.getSessionFile() === file;
+				const check = () => { if (!current() || session.getLeafId() !== leaf) throw new Error("Session changed"); };
+				await ask(ctx, async dialogs => {
+					check();
+					const ui: Dialogs = {
+						...dialogs,
+						async choose(...args) { check(); const answer = await dialogs.choose(...args); check(); return answer; },
+						async input(...args) { check(); const answer = await dialogs.input(...args); check(); return answer; },
+					};
+					const change = await chooseChange(ui, session, warn);
+					if (!change) return;
+					check();
+					if (!file) { warn(refusal.volatile); return; }
+					const header = session.getHeader();
+					if (!header || Reflect.get(header, Symbol.for("sepia.sessionWriter.v1")) !== (broker ? "broker" : "local")) {
+						warn(p("dialog.memoryReadOnly")); return;
+					}
+					// The strict supervisor already owns the transcript. Else serialize
+					// operators for the two short checks, never across human input.
+					const underLease = async <T>(run: (owner: () => MemoryOwner | undefined) => T): Promise<T> => {
+						const held = () => {
+							check();
+							if (!broker && !matchesDisk(session, file)) throw new Error("Transcript changed");
+							const owner = { session, writer: pi };
+							let live = true;
+							try { return run(() => live && current() ? owner : undefined); }
+							finally { live = false; }
+						};
+						return broker ? held() : withPiLock(file, target => {
+							if (target !== file) throw new Error("Noncanonical transcript");
+							return held();
+						}, { waitMs: 0 });
+					};
+					const preview = await underLease(owner => prepareTaskMemory(owner, change));
+					if (!preview.ok) { warn(refusal[preview.reason]); return; }
+					const { before, after } = preview.value;
+					const title = !after ? p("dialog.memoryDeletion", { item: describe(before!) })
+						: !before ? p("dialog.memoryNew", { item: describe(after) })
+						: p("dialog.memoryReplacement", { before: describe(before), after: describe(after) });
+					const choice = await ui.choose(title, [cancel, after ? p("dialog.memorySave") : p("dialog.memoryRemove")]);
+					if (choice !== 1) return;
+					const result = await underLease(owner => {
+						const fresh = prepareTaskMemory(owner, change);
+						if (!fresh.ok) return fresh;
+						if (JSON.stringify(fresh.value) !== JSON.stringify(preview.value)) throw new Error("Preview changed");
+						writing = true;
+						const saved = fresh.value.confirm();
+						if (saved.ok && !broker && !matchesDisk(session, file)) throw new Error("Unconfirmed save");
+						return saved;
+					});
+					if (!result.ok) { warn(refusal[result.reason]); return; }
+					notify(ctx, after ? p("dialog.memorySaved") : p("dialog.memoryDeleted"));
+				});
+			} catch { warn(writing ? refusal.uncertain : changed); }
+			finally { busy = false; }
+		},
+	});
+}

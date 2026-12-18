@@ -1702,6 +1702,23 @@ A profile approval is tied to its saved snapshot. Editing, renaming or deleting 
 
 The permission mode still applies. A child can only inherit or tighten its parent's mode, including changes made while it runs; provider approval never grants file or command permissions.
 
+## Session memory
+
+Use `/memory` in the terminal or **Session → Memory** in the GUI while a
+saved conversation is idle. Choose **Add** and a short topic name such as
+`release.date`. A decision or requirement cites one of your messages.
+Evidence cites a successful tool result. Select the whole text, a unique
+phrase or a range. Review the literal excerpt and its source before saving.
+
+Open a topic to inspect, edit or delete it. Editing replaces the citation
+under the same name. The preview shows both versions. Deleting removes it
+from the current branch and keeps the original message and earlier history.
+Cancel to leave the branch unchanged. Excerpts do not become model instructions.
+Opening the extension in a system Pi without Sepia’s writer is read-only.
+In a strict terminal use `SEPIA_SANDBOX=required sepia-strict self memory --session FILE` with the
+saved file's basename. Enter the code shown with the preview to confirm.
+See [task memory](docs/task-memory.md) for limits and recovery.
+
 ## Ultracode
 
 Write `ultracode` in a request, or run `/ultracode <demande>`. The agent receives an

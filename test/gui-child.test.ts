@@ -9,18 +9,121 @@ import { GuiError } from "../gui/protocol.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 /** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes; `commandMs` bounds a page's command. */
-function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean, commandMs?: number) {
+function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean, commandMs?: number, activity?: { compacting?: () => boolean; agents?: () => readonly string[]; limits?: Readonly<Record<string, number>> }) {
 	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-child-"));
 	const seen = path.join(place, "seen.jsonl");
 	const records: RecordData[] = [];
 	const logged: string[] = [];
 	const script = `import { appendFileSync } from 'node:fs'; import { createInterface } from 'node:readline';\nconst send = (record) => process.stdout.write(JSON.stringify(record)+'\\n');\n${prelude}\ncreateInterface({input:process.stdin}).on('line', line => { const request = JSON.parse(line); appendFileSync(${JSON.stringify(seen)}, line+'\\n'); ${code} });`;
-	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs, commandMs, running });
+	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs, commandMs, running, ...activity });
 	return { child: process, records, logged, read: () => readFileSync(seen, "utf8").trim().split("\n").map((line) => JSON.parse(line) as RecordData) };
 }
 /** The longest record of pi's a thread reads: four mebibytes of characters. */
 const MAX_RECORD = 4 * 1024 * 1024;
 const commands = `send({type:'response',id:request.id,success:true,data:{commands:[{name:'permissions',sourceInfo:{path:${JSON.stringify(path.join(REPO_ROOT, "extensions/permissions/index.ts"))}}}]}});`;
+
+describe("GUI memory control", () => {
+	const memory = { type: "prompt", message: "/memory" };
+	const own = { name: "memory:2", source: "extension", sourceInfo: { path: path.join(REPO_ROOT, "extensions/ultracode.ts") } };
+	const foreign = { ...own, name: "memory", sourceInfo: { path: path.join(REPO_ROOT, "other/extensions/ultracode.ts") } };
+	const permissions = { name: "permissions", sourceInfo: { path: path.join(REPO_ROOT, "extensions/permissions/index.ts") } };
+	const script = (...entries: unknown[]) => `send({type:"response",id:request.id,success:true,data:request.type==="get_commands"?{commands:${JSON.stringify([permissions, ...entries])}}:{disposition:"handled"}});`;
+	const unavailable = (error: unknown) => error instanceof GuiError && error.status === 409 && error.said.code === "memory.unavailable";
+
+	it("refuses memory without a unique invocation from the packaged extension", async () => {
+		for (const entries of [[], [foreign], [{ ...own, source: "prompt" }], [{ ...own, source: "skill" }],
+			[{ ...own, name: "memory:2 extra" }], [own, { ...own, name: "memory" }], [own, { name: own.name }]]) {
+			const run = child(script(...entries));
+			try {
+				await run.child.trust(REPO_ROOT);
+				await assert.rejects(run.child.command(memory), unavailable);
+				assert.deepEqual(run.read().map((record) => record.type), ["get_commands", "get_commands"]);
+			} finally { await run.child.stop(); }
+		}
+	});
+
+	it("proves memory again across forks using only the strict worker package root", async () => {
+		const worker = "/opt/sepia/pkg";
+		const entry = { ...own, sourceInfo: { path: worker + "/extensions/ultracode.ts" } };
+		const supervisor = { ...entry, sourceInfo: { path: "/mnt" + entry.sourceInfo.path } };
+		const states = [[entry], [{ ...entry, name: "memory" }], [supervisor]];
+		const permission = { ...permissions, sourceInfo: { path: worker + "/extensions/permissions/index.ts" } };
+		const run = child(`
+			if (request.type === "fork") generation++;
+			const commands = [${JSON.stringify(permission)}, ...${JSON.stringify(states)}[generation]];
+			send({type:"response",id:request.id,success:true,data:request.type==="get_commands"?{commands}:{disposition:"handled"}});
+		`, 2000, "let generation = 0;");
+		const fork = { type: "fork", entryId: "first" };
+		try {
+			await run.child.trust(worker);
+			const opening = run.child.command(memory);
+			await assert.rejects(run.child.command(fork), { status: 409 });
+			await opening;
+			const switching = run.child.command(fork);
+			await assert.rejects(run.child.command(memory), unavailable);
+			await switching;
+			run.child.file = "/old.jsonl";
+			await assert.rejects(run.child.command(memory), unavailable);
+			run.child.file = undefined;
+			await run.child.command(memory);
+			await run.child.command(fork);
+			await assert.rejects(run.child.command(memory), unavailable);
+			assert.deepEqual(run.read().map(({ type, message }) => message ?? type), [
+				"get_commands", "get_commands", "/memory:2",
+				"get_state", "fork", "get_state", "get_state", "get_commands", "/memory",
+				"get_state", "fork", "get_state", "get_commands",
+			]);
+		} finally { await run.child.stop(); }
+	});
+
+	it("keeps memory closed after a fork timeout until pi answers that fork", async () => {
+		const run = child(`
+			if (request.type === "fork") held = request.id;
+			else {
+				if (request.type === "get_session_stats") send({type:"response",id:held,success:true,data:{}});
+				${script(own)}
+			}
+		`, 2000, "let held;", undefined, undefined, { limits: { fork: 100 } });
+		try {
+			await run.child.trust(REPO_ROOT);
+			await assert.rejects(run.child.command({ type: "fork", entryId: "first" }), { status: 504 });
+			await run.child.command({ type: "get_state" });
+			await assert.rejects(run.child.command(memory), unavailable);
+			await run.child.command({ type: "get_session_stats" });
+			await run.child.command(memory);
+			assert.deepEqual(run.read().map(({ type, message }) => message ?? type), [
+				"get_commands", "get_state", "fork", "get_state", "get_session_stats", "get_state", "get_commands", "/memory:2",
+			]);
+		} finally { await run.child.stop(); }
+	});
+
+	it("sends the numbered memory control only while the thread is idle", async () => {
+		let activity = "";
+		const run = child(script(foreign, own), 2000, "", () => activity === "run", undefined, {
+			compacting: () => activity === "compact", agents: () => activity === "agents" ? ["agent"] : [],
+		});
+		try {
+			await run.child.trust(REPO_ROOT);
+			for (activity of ["run", "compact", "agents"]) await assert.rejects(run.child.command(memory), unavailable);
+			activity = "";
+			const ordinary = run.child.command({ type: "prompt", message: "ordinary" });
+			await assert.rejects(run.child.command(memory), unavailable);
+			await ordinary;
+			const checking = run.child.command(memory);
+			activity = "run";
+			await assert.rejects(checking, unavailable);
+			activity = "";
+			const first = run.child.command(memory);
+			await assert.rejects(run.child.command(memory), unavailable);
+			await first;
+			run.child.dialogs.add({ id: "q", method: "confirm", title: "Question" });
+			await assert.rejects(run.child.command(memory), unavailable);
+			assert.deepEqual(run.read().map(({ type, message }) => message ?? type), [
+				"get_commands", "ordinary", "get_commands", "get_commands", "/memory:2",
+			]);
+		} finally { await run.child.stop(); }
+	});
+});
 
 describe("GUI child lifecycle", () => {
 	it("gates commands on the shared permissions proof before forwarding them", async () => {

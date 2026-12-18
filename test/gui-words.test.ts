@@ -78,7 +78,7 @@ describe("the catalogs", () => {
 	});
 
 	it("hold every key the page asks for, and no key it never asks for", () => {
-		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...nativeSources(new URL("../extensions/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../gui/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../bin/", import.meta.url)).flatMap(keysAskedNatively), ...keysAskedByPrefix()]);
+		const asked = new Set([...MODULES.flatMap((name) => keysAskedIn(code(name))), ...nativeSources(new URL("../extensions/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../gui/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../bin/", import.meta.url)).flatMap(keysAskedNatively), ...nativeSources(new URL("../supervisor/", import.meta.url)).flatMap(keysAskedNatively), ...keysAskedByPrefix()]);
 		for (const key of asked) assert.ok(Object.hasOwn(EN, key), `the page asks for ${key}, which en.js lacks`);
 		for (const key of Object.keys(EN)) assert.ok(asked.has(key), `en.js holds ${key}, which no module asks for`);
 	});

@@ -151,7 +151,7 @@ the runtime archive, the controller's admission and the provider are judged then
 At most eight explicitly configured projects share the private `sandbox-v1` vault.
 A canonical project path maps to one stable SHA-256 slot identity; each slot admits
 one live worker. A refused concurrent attempt does not revoke the active broker.
-The CLI requires `--mode json -p -- <prompt>`. Its last stdout record is a
+A headless prompt requires `--mode json -p -- <prompt>`. Its last stdout record is a
 `sepia_result` that says how the run ended, and the CLI exits with its status
 (see [headless result](headless.md)). Resume adds `--session <uuid>.jsonl`
 before `--`; the identifier is mapped inside the owned session directory and cannot
@@ -172,6 +172,40 @@ The session and broker lease last at most one hour. Cancellation revokes the bro
 and waits for the native owner; forced termination/uncertain publication leaves the
 existing recovery marker. Normal owner cleanup publishes the workspace snapshot
 before releasing the slot. There is no automatic dirty-session takeover or replay.
+
+## Review session memory
+
+From the configured project directory, substitute an existing transcript's
+basename for FILE, including its .jsonl suffix. This command requires a complete
+Pi v3 session header for the strict workspace. It refuses empty files and older
+formats before starting a worker. The selected branch must contain a conversation
+and a saved thinking level. This avoids initial setup writes when opening the menu.
+
+```sh
+SEPIA_SANDBOX=required sepia-strict self memory --session FILE
+```
+
+Use the same project's idle GUI session and `/memory` if it already holds the
+worker. The terminal command provisions only the requested project and opens
+one strict worker with the same exclusive lease. Both standard input and
+standard output must be terminals. A pipe or redirect triggers
+`SEPIA_MEMORY_TTY_REQUIRED` before provisioning.
+
+Enter one menu number at a time. Select a topic to read its source and excerpt,
+edit it or delete it from this branch. To add or edit an excerpt, choose a
+source and the full text, a unique phrase or a range. Review the exact change
+and type the six-digit code shown beside Save or Delete to confirm it. A menu
+number cannot confirm a change. Empty input, an invalid menu number or an
+incorrect confirmation code cancels the command. Ctrl+C or end of input stops
+the worker. The command handles one operation, with a five-minute deadline and
+a maximum of 1,024 UTF-8 bytes per answer.
+Success appears only after the supervisor closes cleanly. A warning, an error
+notice or an unconfirmed close after the reply yields exit status 3.
+
+Treat excerpts as untrusted text. Deleting a topic leaves the original message
+and earlier branch history intact. If interrupted after confirming, reopen
+[session memory](task-memory.md) to check the outcome before taking any new
+action. No operation is retried automatically.
 
 ## Admission diagnostics
 

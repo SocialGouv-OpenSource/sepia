@@ -137,8 +137,13 @@ function ultracodeControl(value: unknown): boolean {
  return typeof value === "string" && value.startsWith("/ultracode budget ") && parseBudget(value.slice(18)) !== undefined;
 }
 
+/** pi can number an extension command when another one has the same name. */
+export function memoryCommandName(name: unknown): name is string {
+	return typeof name === "string" && /^memory(?::[1-9]\d*)?$/.test(name);
+}
+
 /** Rebuild each command from its fields: a page cannot supply an RPC id or extra options. */
-export function forwardedCommand(value: unknown, permissionCommand = "permissions"): Record<string, unknown> {
+export function forwardedCommand(value: unknown, permissionCommand = "permissions", memoryCommand?: string): Record<string, unknown> {
 	if (!object(value) || typeof value.type !== "string") throw new GuiError(400, "command.invalid");
 	// RPC bash bypasses tool permission checks; it never reaches a child.
 	if (value.type === "bash") throw new GuiError(403, "command.shell");
@@ -180,6 +185,12 @@ export function forwardedCommand(value: unknown, permissionCommand = "permission
 	if (value.type === "fork") {
 		if (typeof value.entryId !== "string" || value.entryId.length === 0 || value.entryId.length > MAX_ENTRY_ID) throw new GuiError(400, "fork.entry");
 		command.entryId = value.entryId;
+	}
+	// Only the server can supply the proven invocation. Never queue this dialog as model input.
+	if (command.message === "/memory") {
+		if (Object.hasOwn(command, "images") || Object.hasOwn(command, "streamingBehavior")) throw new GuiError(403, "prompt.slash");
+		if (!memoryCommandName(memoryCommand)) throw new GuiError(409, "memory.unavailable");
+		return { type: "prompt", message: `/${memoryCommand}` };
 	}
 	// Extension commands execute before model hooks, during a run as well. Only this package's
 	// picker and the bounded Ultracode operator controls are exposed: /mode acceptEdits

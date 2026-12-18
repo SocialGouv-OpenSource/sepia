@@ -444,3 +444,64 @@ it("Workspaces confirmation and its directory remain visible on the native termi
   assert.equal(readFileSync(path.join(terminal.sandbox.project, "selected/canary.txt"), "utf8"), "human edits");
  } finally { terminal.close(); }
 });
+
+it("Memory on the native terminal cancels creation, then saves, displays and deletes a cited excerpt", async () => {
+	const terminal = await startTerminal({ saved: true, script: { lead: [{ text: "Texte témoin." }] }, columns: 80, rows: 24 });
+	try {
+		const submit = (value: string) => { terminal.type(value); terminal.keys("Enter"); };
+		const dialog = async (heading: string) => {
+			const screen = await terminal.until(screen => !!dialogOn(screen, heading), heading);
+			const shown = dialogOn(screen, heading);
+			assert.ok(shown, screen);
+			return shown;
+		};
+		const title = "Mémoire de la session";
+		const open = async (...topics: string[]) => {
+			submit("/memory");
+			assert.deepEqual((await dialog(title)).choices, ["Fermer", "Ajouter", ...topics]);
+		};
+		const add = async () => {
+			await open();
+			terminal.keys("Down", "Enter");
+			await terminal.until(screen => screen.includes("Nom du sujet"), "the topic name input");
+		};
+		const checkExcerpt = async (heading: string, choices: string[]) => {
+			const shown = await dialog(heading);
+			assert.deepEqual(shown.choices, choices);
+			const preview = shown.text.join("\n");
+			assert.match(preview, /priorite · Décision/);
+			assert.match(preview, /\[4, 12\)/);
+			assert.match(preview, /"première"/);
+		};
+		submit("Une première décision");
+		await terminal.until(screen => screen.includes("Texte témoin."), "a completed turn");
+		await add();
+		terminal.keys("Escape");
+		await terminal.until(screen => !screen.includes("Nom du sujet") && !dialogOn(screen, title), "the prompt after canceling");
+
+		await add();
+		submit("priorite");
+		assert.deepEqual((await dialog("Que consigne cet extrait")).choices, ["Annuler", "Décision", "Exigence", "Preuve"]);
+		terminal.keys("Down", "Enter");
+		assert.match((await dialog("Choisir un message utilisateur")).choices[1], /Une première décision/);
+		terminal.keys("Down", "Enter");
+		assert.deepEqual((await dialog("Choisir un extrait")).choices, ["Annuler", "Texte entier", "Expression exacte", "Plage"]);
+		terminal.keys("Down", "Down", "Enter");
+		await terminal.until(screen => screen.includes("Saisissez un extrait"), "the exact phrase input");
+		submit("première");
+		await checkExcerpt("Enregistrer cet extrait", ["Annuler", "Enregistrer"]);
+		terminal.keys("Down", "Enter");
+		await terminal.until(screen => screen.includes("Mémoire enregistrée."), "the saved excerpt notice");
+
+		await open("priorite");
+		terminal.keys("Down", "Down", "Enter");
+		await checkExcerpt("Extrait enregistré", ["Fermer", "Modifier", "Supprimer"]);
+		terminal.keys("Down", "Down", "Enter");
+		await checkExcerpt("Supprimer ce sujet", ["Annuler", "Supprimer"]);
+		terminal.keys("Down", "Enter");
+		await terminal.until(screen => screen.includes("Sujet supprimé."), "the deletion notice");
+		await open();
+		terminal.keys("Enter");
+		await terminal.until(screen => !dialogOn(screen, title), "the prompt after closing the menu");
+	} finally { terminal.close(); }
+});

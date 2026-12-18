@@ -603,10 +603,12 @@ after it, not its summary; the messages a fork may start from as their entry ids
 200 (`MAX_FORK_MESSAGES`) each cut at 512 characters (`FORK_PREVIEW`), the others counted; a fork as
 its text, 128 000 characters at most (`MAX_FORK_TEXT`), and whether it was cancelled. pi's state
 gives its session's name (256 characters at most), never its file nor its id. Extra fields, RPC
-`bash`, unknown commands and all slash commands except this package's exact `/permissions`
-picker are refused, in every command that carries a message, one sent during a run or with
-images included (pi runs an extension's command during a run too).
-Arguments to that picker are refused too: `/mode acceptEdits` would otherwise loosen the
+`bash` and unknown commands are refused. The slash allowlist covers this
+package's permission picker, bounded Ultracode controls and exact `/memory`.
+**Session → Memory** opens the selected branch's citations without submitting
+a draft. Memory requires an idle thread and a verified package command. It
+rejects arguments, attachments and queuing. See [task memory](../docs/task-memory.md).
+Arguments to the permission picker are refused too. `/mode acceptEdits` would otherwise loosen the
 mode without asking. Responses to dialogs use a separate endpoint and must match the first
 pending question, its method and one of its offered choices. Duplicate/stale answers fail. The
 page's control that answers nothing (« Annuler ») reads unlike every choice of the question: where a
@@ -1072,7 +1074,7 @@ session file included.
 The threads learn the change. After a save or a removal the server sends every live thread's pi this
 package's refresh command (`REFRESH_COMMAND`, `sepia-models`, registered by `extensions/providers.ts`)
 as a prompt of its own (`refreshModels` of `child.ts`, `REFRESH_MS` 10 s), never through
-`/api/command`, which refuses every slash but the permission command's. pi runs an extension command
+`/api/command`, which refuses the internal refresh command. pi runs an extension command
 as soon as the prompt comes, during a run too, and answers it `handled` once the command returned; it
 writes a failure as an `extension_error` record before that answer. The command is sent only to a
 child whose proof listed it from this package's `extensions/providers.ts` (`refreshCommandOf`): pi

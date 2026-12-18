@@ -1708,6 +1708,26 @@ L’autorisation d’un profil est liée à sa copie enregistrée. Modifier, ren
 
 Le mode de permissions continue de s’appliquer. Un enfant ne peut qu’hériter du mode de son parent ou le restreindre, y compris quand il change pendant l’exécution ; autoriser un fournisseur n’autorise aucune opération sur les fichiers ou les commandes.
 
+## Mémoire de la session
+
+Dans une conversation enregistrée et au repos, lancez `/memory` dans le
+terminal ou ouvrez **Session → Mémoire** dans l’interface graphique.
+Choisissez **Ajouter** et un nom court comme `date.livraison`. Une décision
+ou une exigence cite un de vos messages. Une preuve cite un résultat d’outil
+réussi. Sélectionnez le texte entier, une expression unique ou une plage.
+Vérifiez l’extrait et sa source avant d’enregistrer.
+
+Ouvrez un sujet pour le consulter, le modifier ou le supprimer. La modification
+remplace la citation sous le même nom et affiche les deux versions avant
+confirmation. La suppression retire le sujet de la branche courante et conserve
+le message initial et l’historique. Annuler laisse la branche intacte.
+Les extraits ne deviennent pas des instructions pour le modèle.
+Dans un Pi système sans le gestionnaire Sepia, la mémoire est en lecture seule.
+En terminal strict, lancez `SEPIA_SANDBOX=required sepia-strict self memory --session FICHIER` avec
+le nom du fichier de session, sans chemin. Pour confirmer, saisissez le code
+affiché avec l’aperçu. Voir [la mémoire](docs/task-memory.md) pour les limites
+et la récupération.
+
 ## Ultracode
 
 Écris `ultracode` dans une demande, ou lance `/ultracode <demande>`. L'agent reçoit une

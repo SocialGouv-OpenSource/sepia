@@ -1,9 +1,42 @@
 # Branch-local task memory
 
-MEM-A provides an internal operator API in `extensions/shared/task-memory.ts`.
-There is no command, model tool, automatic recall, cross-project search or replay
-in this lot. A future CLI/GUI must display the literal before and after values
-as untrusted data and ask for confirmation. No memory grants permission.
+MEM-B exposes the MEM-A ledger through `/memory`, **Session → Memory** and
+`sepia-strict self memory --session FILE`. Use a saved, idle conversation.
+Only the operator can open the picker. It makes no model request, recalls
+nothing automatically, grants no permission and cannot resume a run.
+
+The picker lists topics on the active branch. Open one to read its source and
+range. **Edit** selects another citation under the same name. **Delete**
+retires the topic. **Add** accepts a new name. Sources appear newest first.
+Select a whole part, a unique exact phrase or two space-separated offsets.
+For example, `0 5` selects the first five UTF-16 units. Preview text is quoted
+as untrusted data. A shortened source label never shortens a saved selection.
+Cancel is the first choice on a change preview. Closing a dialog discards
+that change. In the strict terminal, type the six digits on the final preview
+to confirm. The worker receives only the chosen label.
+
+The GUI checks that Pi advertises the command from this package. The menu
+leaves any draft untouched. A switch, fork, compaction, new turn, changed
+leaf, occupied workflow or active delegate invalidates an open confirmation.
+A stale citation can still be replaced or deleted.
+
+## Writer coordination
+
+The strict controller owns the project and transcript. On ordinary Linux
+sessions, the pinned Pi writer checks the file generation captured on load
+or on its last successful write. The check and write share a short directory
+lock. The system `/usr/bin/flock` helper receives an open directory descriptor
+and an empty environment. The kernel releases this lock when the descriptor
+closes, including on process death. After contention or a stale writer error,
+reopen the saved session and inspect it before making a new change. The lock
+coordinates Sepia writers. External editors and other Pi versions do not
+participate. The extension requires the in-memory header of the pinned writer
+for any change. An unpatched system Pi can still display existing topics.
+
+Memory commands also check the loaded records against the saved transcript
+on both sides of the preview and after acknowledgement. A local transcript
+over 64 MiB can still be browsed. Memory writes on it are refused. No lock is
+held across operator input.
 
 ## Storage and provenance
 

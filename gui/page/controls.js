@@ -5,7 +5,7 @@ import { $, make, set } from "/dom.js";
 import { copiedAsDrawn, putText } from "/text.js";
 
 /** The controls that act on the selected thread. */
-const OF_A_THREAD = ["task-workspaces", "classifier", "permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork"];
+const OF_A_THREAD = ["task-workspaces", "classifier", "permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork", "memory"];
 /** Why a text is not copied: what is pasted would not be what is read. */
 export let NOT_COPIED;
 onLanguage(() => { NOT_COPIED = t("controls.notCopied"); });

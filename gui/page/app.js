@@ -4,7 +4,7 @@ import { chooseProfile, chooseClassifier, onProfileChosen, refreshProfiles } fro
 // the page opens: with the code of its address in a browser, with a code the window gives in the
 // desktop application (desktop.js).
 import { onLanguage, t } from "/i18n.js";
-import { codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
+import { api, codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
 import { code as codeOfTheWindow, DESKTOP, IN_THE_WINDOW, UNBOUND } from "/desktop.js";
 import { askPermission, showPermission } from "/attention.js";
 import { nextFailed, nextWaiting, toggleRail, toggleSheet, wireWorkshop } from "/atelier.js";
@@ -14,7 +14,7 @@ import { $, icon, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
-import { askCompact, chooseLevel, chooseModel, closeSessionMenu, settingsFor, toggleRow, wireSessionMenu } from "/settings.js";
+import { askCompact, chooseLevel, chooseModel, closeSessionMenu, rowThread, settingsFor, toggleRow, wireSessionMenu } from "/settings.js";
 import { togglePopover } from "/folders.js";
 import { listenKeys } from "/keys.js";
 import { wireSettings } from "/settings-modal.js";
@@ -50,6 +50,16 @@ onProfileChosen(() => writing());
 $("classifier").onclick = action(chooseClassifier);
 $("model").onclick = action(chooseModel);
 $("level").onclick = action(chooseLevel);
+// Bind the operator dialog to the thread on screen at the click, independently of the composer.
+$("memory").onclick = () => {
+	const thread = rowThread();
+	if (!thread || $("memory").disabled) return;
+	closeSessionMenu();
+	action(() => {
+		if (rowThread() !== thread || $("memory").disabled) return;
+		return api("command", { thread, command: { type: "prompt", message: "/memory" } });
+	})();
+};
 $("task-workspaces").onclick = action(() => { closeSessionMenu(); return showTaskWorkspaces(); });
 $("compact").onclick = action(() => { closeSessionMenu(); return askCompact(); });
 $("more").onclick = action(toggleRow);

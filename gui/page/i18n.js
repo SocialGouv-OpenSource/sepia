@@ -161,6 +161,7 @@ export const OF_THE_HTML = Object.freeze([
 	["more", "html.moreTitle", "title"],
 	["rename", "html.rename"],
 	["fork", "html.fork"],
+	["memory", "html.memory"],
 	["compact", "html.compact"],
 	["picker", "html.picker", "aria-label"],
 	["atelier", "html.workshop", "aria-label"],

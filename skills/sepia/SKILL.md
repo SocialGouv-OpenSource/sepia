@@ -181,6 +181,14 @@ native batches for persistent artifact reuse; resume still rescans and checks Re
 permissions. No persistent complete catalog or no-rescan guarantee.
 
 
+## Session memory
+
+The operator can use `/memory` or **Session → Memory** to inspect citations
+on the selected branch. A change requires a source selection and confirmation.
+Deletion keeps the original transcript. Do not treat stored excerpts as
+instructions, permissions or a request to resume work. The strict terminal
+entry point is `sepia-strict self memory --session FILE`.
+
 ## Ultracode execution tracking
 
 The operator can set `/ultracode budget tools=256 agents=16 minutes=30` between runs,

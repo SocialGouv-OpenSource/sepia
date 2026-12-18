@@ -1,3 +1,4 @@
+import { installMemoryCommand } from "./shared/memory-command.ts";
 import { agentsAtWork } from "./shared/state.ts";
 import { installTaskWorkspaces } from "./shared/task-workspace-runner.ts";
 import { strictTask } from "./shared/strict-control.ts";
@@ -282,6 +283,8 @@ export default function (pi: ExtensionAPI) {
 	});
 
  installTaskWorkspaces(pi,run,{ready:ctx=>{latest=ctx;return ctx.isIdle()&&agentsAtWork(ctx.sessionManager)===0&&selectedBranch(ctx)&&!choosingResume&&!pendingResume;},source:(source,ctx)=>requestInBranch(source,ctx,true)});
+
+	installMemoryCommand(pi, ctx => selectedBranch(ctx) && !run.active && !choosingResume && !pendingResume && agentsAtWork(ctx.sessionManager) === 0);
 
 	pi.registerCommand("ultracode", {
 		description: tr("ext.ultracodeDescription"),
