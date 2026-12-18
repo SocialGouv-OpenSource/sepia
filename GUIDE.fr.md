@@ -1722,6 +1722,21 @@ remplace la citation sous le même nom et affiche les deux versions avant
 confirmation. La suppression retire le sujet de la branche courante et conserve
 le message initial et l’historique. Annuler laisse la branche intacte.
 
+Pour partager un sujet local avec une autre session enregistrée du même
+projet, ouvrez le sujet et confirmez **Partager avec le projet**. Toute
+personne ayant accès à ces sessions pourra lire l’extrait. Dans l’autre
+session, ouvrez **Mémoire du projet → Parcourir les sessions**. Choisissez
+la source et le sujet, comparez les extraits et confirmez. Pour une session
+ancienne, saisissez la clé indiquée dans son menu **Mémoire du projet**.
+La source propose sa dernière branche enregistrée. En mode strict, le
+partage reste limité au même projet isolé.
+
+Le lien conserve la version locale. Si l’une des versions change, examinez
+la publication à nouveau ou retirez le lien pour utiliser la version locale.
+**Arrêter le partage** invalide les liens existants. Le partage seul
+n’envoie rien au modèle. Chaque session peut publier huit sujets et en
+lier quatre.
+
 Pour joindre des souvenirs à une question, commencez le message par
 `@memory` suivi d’une espace, par exemple `@memory Quand peut-on livrer ?`.
 Le terminal interactif et la GUI proposent les sujets de la branche, triés

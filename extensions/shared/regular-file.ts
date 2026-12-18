@@ -192,6 +192,23 @@ function reopened(named: number): number | "held" | undefined {
 	}
 }
 
+/** Validate a header before reading the rest from the very same regular file.
+ * Linux only. No fallback to a pathname or waiting on a lease. The callback
+ * owns neither descriptor and must finish its reads synchronously. */
+export function withRegularDescriptor<T>(file: string,
+	use: (fd: number, read: (buffer: Buffer, offset: number, length: number, position: number) => number) => T): T | undefined {
+	if (O_PATH === undefined) return;
+	const pinned = openSync(file, O_PATH | constants.O_NOFOLLOW);
+	try {
+		if (!fstatSync(pinned).isFile()) return;
+		const fd = withNoLeaseWait(() => reopened(pinned));
+		if (typeof fd !== "number") return;
+		try {
+			return use(fd, (buffer, offset, length, position) => readSync(fd, buffer, offset, length, position));
+		} finally { closeSync(fd); }
+	} finally { closeSync(pinned); }
+}
+
 /**
  * A folder held by a descriptor that opens nothing of it (`O_PATH`), as the folder it is: a link
  * in its place is refused (`ENOTDIR` under `O_NOFOLLOW` with `O_DIRECTORY`), and so is anything

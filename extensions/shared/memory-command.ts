@@ -1,10 +1,13 @@
 /** The operator manages citations or explicitly recalls them on one text request. */
 import type { BeforeAgentStartEvent, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { chooseProject, projectPreview } from "./project-dialogs.ts";
+import { localDecisions, prepareProject, type Linked, type ProjectChange } from "./project-memory.ts";
+import { projectSources, type ProjectSources } from "./project-sources.ts";
 import { chooseRecall, type Recall } from "./memory-recall.ts";
 import { parsedAsPi } from "../permissions/json-file.ts";
 import { ask, notify, type Dialogs } from "./dialogs.ts";
 import { withPiLock } from "./pi-lock.ts";
-import { text as p, type Value } from "./presentation.ts";
+import { joined, text as p, type Value } from "./presentation.ts";
 import { readRegularBytes, withNoLeaseWait } from "./regular-file.ts";
 import { strictParent, strictTask, strictWorker } from "./strict-control.ts";
 import { prepareTaskMemory, readTaskMemory, type MemoryChange, type MemoryItem, type MemoryOwner } from "./task-memory.ts";
@@ -30,12 +33,13 @@ function quote(raw: string, limit: number): string {
 	return JSON.stringify(printable(clipped)) + (raw.length > limit ? "…" : "");
 }
 
-function describe(item: MemoryItem): Value {
+function describe(item: MemoryItem | Linked): Value {
 	const { topic, kind, revision, source, part, start, end } = item;
-	return p("dialog.memoryItem", {
+	const citation = p("dialog.memoryItem", {
 		topic, kind: labels[kind], revision, source, part, start, end,
 		quote: item.status === "current" ? JSON.stringify(item.text) : p("dialog.memoryStale"),
 	});
+	return "project" in item ? p("dialog.projectCitation", { ...item.project, item: citation }) : citation;
 }
 
 // Keep one page of labels, newest first. Never display removed content, hidden
@@ -104,14 +108,22 @@ async function cite(ui: Dialogs, session: Session, topic: string, op: "add" | "r
 	return { op, topic, kind, source, part, start, end };
 }
 
-async function chooseChange(ui: Dialogs, session: Session, warn: (error: Value) => void): Promise<MemoryChange | undefined> {
+function projectChange(change: MemoryChange | ProjectChange): change is ProjectChange {
+	return change.op === "publish" || change.op === "withdraw" || change.op === "link" || change.op === "unlink";
+}
+
+async function chooseChange(ui: Dialogs, session: Session, warn: (error: Value) => void, project?: ProjectSources):
+	Promise<MemoryChange | ProjectChange | undefined> {
 	const view = readTaskMemory(session);
 	if (!view.ok) { warn(changed); return; }
 	const { items } = view.value;
-	for (let offset = 0; ; offset += 5) {
-		const page = items.slice(offset, offset + 5);
+	const size = project ? 4 : 5;
+	for (let offset = 0; ; offset += size) {
+		const page = items.slice(offset, offset + size);
 		const options: Value[] = [close, p("dialog.memoryAdd"), ...page.map(item => item.topic)];
-		if (offset + page.length < items.length) options.push(more);
+		const hasMore = offset + page.length < items.length;
+		if (hasMore) options.push(more);
+		if (project) options.push(p("dialog.projectMenu"));
 		const choice = await ui.choose(p("dialog.memoryTitle", { used: items.length }), options);
 		if (!choice) return;
 		if (choice === 1) {
@@ -123,9 +135,19 @@ async function chooseChange(ui: Dialogs, session: Session, warn: (error: Value) 
 			return cite(ui, session, name, "add", warn);
 		}
 		const item = page[choice - 2];
-		if (!item) continue;
-		const action = await ui.choose(p("dialog.memoryCurrent", { item: describe(item) }),
-			[close, p("dialog.memoryEdit"), p("dialog.memoryRemove")]);
+		if (!item) {
+			if (project && choice === options.length - 1) return chooseProject(ui, session, project, describe, warn);
+			if (hasMore) continue;
+			return;
+		}
+		const decisions = project && localDecisions(session, project);
+		const shared = decisions?.shared.includes(item.topic);
+		const updated = shared || decisions?.linked.includes(item.topic);
+		const heading = p("dialog.memoryCurrent", { item: describe(item) });
+		const actions = [close, p("dialog.memoryEdit"), p("dialog.memoryRemove")];
+		if (project && (shared || item.status === "current")) actions.push(shared ? p("dialog.projectStop") : p("dialog.projectShare"));
+		const action = await ui.choose(updated ? joined([heading, p("dialog.projectRevise")], "\n\n") : heading, actions);
+		if (action === 3 && project) return { op: shared ? "withdraw" : "publish", topic: item.topic };
 		if (action === 1) return cite(ui, session, item.topic, "replace", warn);
 		if (action === 2) return { op: "forget", topic: item.topic };
 		return;
@@ -278,7 +300,8 @@ export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionCon
 						async choose(...args) { check(); const answer = await dialogs.choose(...args); check(); return answer; },
 						async input(...args) { check(); const answer = await dialogs.input(...args); check(); return answer; },
 					};
-					const change = await chooseChange(ui, session, warn);
+					const project = writer(session, broker) ? projectSources(session, broker) : undefined;
+					const change = await chooseChange(ui, session, warn, project);
 					if (!change) return;
 					check();
 					if (!file) { warn(refusal.volatile); return; }
@@ -301,6 +324,29 @@ export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionCon
 							return held();
 						}, { waitMs: 0 });
 					};
+					if (projectChange(change)) {
+						if (!project) { warn(changed); return; }
+						const unavailable = p("dialog.projectUnavailable");
+						const preview = await underLease(owner => prepareProject(owner, project, change));
+						if (!preview.ok) { warn(unavailable); return; }
+						const remove = change.op === "unlink" || change.op === "withdraw";
+						const approval = await ui.choose(projectPreview(preview.value, describe),
+							[cancel, remove ? p("dialog.memoryRemove") : p("dialog.memorySave")]);
+						if (approval !== 1) return;
+						const saved = await underLease(owner => {
+							const active = projectSources(session, broker);
+							if (!active || active.self !== project.self) throw new Error("Project changed");
+							const plan = prepareProject(owner, active, change);
+							if (!plan.ok || JSON.stringify(plan.value) !== JSON.stringify(preview.value)) return;
+							writing = true;
+							const result = plan.value.confirm();
+							if (result.ok && !broker && !matchesDisk(session, file)) throw new Error("Unconfirmed save");
+							return result;
+						});
+						if (!saved?.ok) warn(saved?.reason === "uncertain" ? refusal.uncertain : unavailable);
+						else notify(ctx, p("dialog.projectSaved"));
+						return;
+					}
 					const preview = await underLease(owner => prepareTaskMemory(owner, change));
 					if (!preview.ok) { warn(refusal[preview.reason]); return; }
 					const { before, after } = preview.value;

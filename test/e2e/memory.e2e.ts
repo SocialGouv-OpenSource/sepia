@@ -59,6 +59,15 @@ try:
         answer("after review", "Enter text that occurs exactly once")
         answer(None, "Save this excerpt?", *item, approval="Save")
         read_until(b"Memory saved.")
+    elif action in ("publish", "withdraw"):
+        answer("3", "Session memory", "3) launch", "4) Project memory")
+        if action == "publish":
+            answer("4", "Saved excerpt", "4) Share with project", *item)
+            answer(None, "Share this excerpt", "strict/", *item, approval="Save")
+        else:
+            answer("4", "Saved excerpt", "4) Stop sharing", *item)
+            answer(None, "Stop sharing this excerpt?", *item, approval="Delete")
+        read_until(b"Project memory updated.")
     elif action == "edit":
         answer("3", "Session memory", "1/32", "3) launch")
         answer("2", "Saved excerpt", "2) Edit", *item)
@@ -160,7 +169,7 @@ it("Memory strict CLI confirms a cited excerpt on a real terminal and retains ea
 	assert.ok(trailer?.type === "sepia_result" && trailer.status === "completed" && trailer.exit === 0);
 	assert.ok(typeof trailer.session === "string" && /^[a-f0-9-]{36}\.jsonl$/.test(trailer.session));
 
-	for (const action of ["add", "read", "edit", "delete", "empty"]) {
+	for (const action of ["add", "read", "publish", "withdraw", "edit", "delete", "empty"]) {
 		const driver: ChildProcess = spawn("/usr/bin/python3", ["-I", "-B", "-c", terminal, binary, trailer.session, action], {
 			cwd: project, env, stdio: "ignore", timeout: 62_000, killSignal: "SIGKILL",
 		});

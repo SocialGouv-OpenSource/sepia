@@ -1,12 +1,14 @@
 /** Optional, one-request projection. Never append a recall message to Pi's history. */
 import type { ContextEvent, ExtensionContext, InputEvent } from "@earendil-works/pi-coding-agent";
 import { recallPrefix, recallSuffix } from "./recall-options.ts";
-import { ask } from "./dialogs.ts";
+import { offlineView, PROJECT_ENTRY, projectView, type Linked } from "./project-memory.ts";
+import { projectSources } from "./project-sources.ts";
+import { ask, notify } from "./dialogs.ts";
 import { joined, text as p, type Value } from "./presentation.ts";
 import { readTaskMemory, type MemoryItem } from "./task-memory.ts";
 import { printable } from "./visible.ts";
 
-type Citation = Extract<MemoryItem, { status: "current" }>;
+type Citation = Extract<MemoryItem, { status: "current" }> | Linked;
 type Session = ExtensionContext["sessionManager"];
 const cancel = p("dialog.cancel");
 const limits = [1024, 2048, 4096];
@@ -17,12 +19,26 @@ const envelope = (items: Citation[]) => recallPrefix + JSON.stringify(items) + r
 function terms(text: string): Set<string> {
 	return new Set(text.slice(0, 4096).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(s => s.length >= 2));
 }
-function ranked(session: Session, prompt: string) {
-	const view = readTaskMemory(session);
+function eligible(session: Session, ctx?: ExtensionContext, selected?: Citation[]) {
+	if (!session.getBranch().some(entry => entry.type === "custom" && entry.customType === PROJECT_ENTRY)) return readTaskMemory(session);
+	const project = projectSources(session, process.env.SEPIA_SESSION_STORAGE === "broker");
+	if (!project) {
+		const value = offlineView(session);
+		if (ctx && value.blocked) notify(ctx, p("dialog.projectBlocked"), "warning");
+		return { ok: true as const, value };
+	}
+	const value = projectView(session, project, selected && new Set(selected.map(item => item.topic)));
+	if (ctx && value.links.some(link => link.status !== "current")) notify(ctx, p("dialog.projectBlocked"), "warning");
+	return { ok: true as const, value };
+}
+
+function ranked(session: Session, prompt: string, ctx: ExtensionContext) {
+	const view = eligible(session, ctx);
 	if (!view.ok) throw new Error("Invalid memory");
 	const query = terms(prompt);
 	const score = (text: string) => [...terms(text)].filter(word => query.has(word)).length;
-	const current = view.value.items.filter((item): item is Citation => item.status === "current");
+	const items: readonly MemoryItem[] = view.value.items;
+	const current = items.filter((item): item is Citation => item.status === "current");
 	return current.map(item => ({ item, score: 3 * score(item.topic) + score(item.text) }))
 		.sort((a, b) => b.score - a.score || b.item.revision - a.item.revision).map(row => row.item);
 }
@@ -54,7 +70,7 @@ export async function chooseRecall(event: InputEvent, ctx: ExtensionContext, cur
 		if (!current() || !same(ctx) || session.getLeafId() !== leaf) throw new Error("Changed request");
 	};
 	check();
-	const order = ranked(session, prompt);
+	const order = ranked(session, prompt, ctx);
 	const available = [...order];
 	if (!available.length) return "empty";
 	if (!matches()) throw new Error("Changed transcript");
@@ -69,7 +85,7 @@ export async function chooseRecall(event: InputEvent, ctx: ExtensionContext, cur
 			check();
 			const page = available.slice(offset, offset + 4);
 			const options = [cancel, ...(selected.length ? [p("dialog.recallPreview")] : []),
-				...page.map(item => item.topic)];
+				...page.map(item => "project" in item ? p("dialog.projectOrigin", { topic: item.topic }) : item.topic)];
 			const undo = options.length;
 			if (selected.length) options.push(p("dialog.recallUndo"));
 			if (offset + page.length < available.length) options.push(p("dialog.memoryMore"));
@@ -106,8 +122,9 @@ export async function chooseRecall(event: InputEvent, ctx: ExtensionContext, cur
 		});
 		if (await ui.choose(preview, [cancel, p("dialog.recallSend")]) !== 1) return;
 		const fresh = () => {
-			const view = readTaskMemory(session);
-			return view.ok && selected.every(item => view.value.items.some(entry => JSON.stringify(entry) === JSON.stringify(item))) && matches();
+			const view = eligible(session, undefined, selected);
+			return view.ok && selected.every(item => view.value.items.some(entry => JSON.stringify(entry) === JSON.stringify(item)))
+				&& matches() && (!("current" in view.value) || view.value.current());
 		};
 		check();
 		if (!fresh()) throw new Error("Changed citation");

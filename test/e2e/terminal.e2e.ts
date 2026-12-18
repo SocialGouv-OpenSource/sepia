@@ -458,15 +458,26 @@ it("Memory on the native terminal cancels creation, then saves, displays and del
 		const title = "Mémoire de la session";
 		const open = async (...topics: string[]) => {
 			submit("/memory");
-			assert.deepEqual((await dialog(title)).choices, ["Fermer", "Ajouter", ...topics]);
+			assert.deepEqual((await dialog(title)).choices, ["Fermer", "Ajouter", ...topics, "Mémoire du projet"]);
 		};
 		const add = async () => {
 			await open();
 			terminal.keys("Down", "Enter");
 			await terminal.until(screen => screen.includes("Nom du sujet"), "the topic name input");
 		};
+		const reviewPages = async (heading: string) => {
+			let shown = await dialog(heading);
+			const pages = [shown];
+			while (shown.choices[0].startsWith("Suite") && pages.length < 10) {
+				terminal.keys("Enter");
+				const next = await terminal.until(screen => dialogOn(screen, heading)?.title.includes(`page ${pages.length + 1}/`) === true, "the next memory page");
+				shown = dialogOn(next, heading)!;
+				pages.push(shown);
+			}
+			return { choices: shown.choices, text: pages.flatMap(page => page.text) };
+		};
 		const checkExcerpt = async (heading: string, choices: string[]) => {
-			const shown = await dialog(heading);
+			const shown = await reviewPages(heading);
 			assert.deepEqual(shown.choices, choices);
 			const preview = shown.text.join("\n");
 			assert.match(preview, /priorite · Décision/);
@@ -499,24 +510,31 @@ it("Memory on the native terminal cancels creation, then saves, displays and del
 		assert.deepEqual((await dialog("Choisir un souvenir")).choices, ["Annuler", "priorite"]);
 		terminal.keys("Down", "Enter");
 		const heading = "Envoyer ces extraits";
-		let preview = await dialog(heading);
-		const pages = [preview];
-		while (preview.choices[0].startsWith("Suite") && pages.length < 10) {
-			terminal.keys("Enter");
-			const next = await terminal.until(screen => screen.includes(`page ${pages.length + 1}/`) || screen.includes("Envoyer avec les extraits"), "the next recall page");
-			preview = dialogOn(next, heading)!;
-			pages.push(preview);
-		}
+		const preview = await reviewPages(heading);
 		assert.deepEqual(preview.choices, ["Annuler", "Envoyer avec les extraits"]);
-		assert.match(pages.flatMap(page => page.text).join(" "), /"première"/);
+		assert.match(preview.text.join(" "), /"première"/);
 		terminal.keys("Down", "Enter");
 		await terminal.until(screen => screen.includes("Avec rappel Sepia memory") && screen.includes("priorite"), "a recalled citation");
 		submit("Et ensuite ?");
 		await terminal.until(screen => screen.includes("Sans rappel Et ensuite ?"), "an ordinary next turn");
 
+		for (const step of ["cancel", "share", "withdraw"]) {
+			const stopping = step === "withdraw";
+			await open("priorite");
+			terminal.keys("Down", "Down", "Enter");
+			await checkExcerpt("Extrait enregistré", ["Fermer", "Modifier", "Supprimer", stopping ? "Arrêter le partage" : "Partager avec le projet"]);
+			terminal.keys("Down", "Down", "Down", "Enter");
+			const review = stopping ? "Arrêter le partage de cet extrait" : "Partager cet extrait";
+			await checkExcerpt(review, ["Annuler", stopping ? "Supprimer" : "Enregistrer"]);
+			if (step !== "cancel") terminal.keys("Down");
+			terminal.keys("Enter");
+			await terminal.until(screen => !dialogOn(screen, review) && (step === "cancel" || screen.includes("Mémoire du projet mise à jour.")),
+				"the project memory prompt after " + step);
+		}
+
 		await open("priorite");
 		terminal.keys("Down", "Down", "Enter");
-		await checkExcerpt("Extrait enregistré", ["Fermer", "Modifier", "Supprimer"]);
+		await checkExcerpt("Extrait enregistré", ["Fermer", "Modifier", "Supprimer", "Partager avec le projet"]);
 		terminal.keys("Down", "Down", "Enter");
 		await checkExcerpt("Supprimer ce sujet", ["Annuler", "Supprimer"]);
 		terminal.keys("Down", "Enter");

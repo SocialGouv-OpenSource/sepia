@@ -1098,7 +1098,7 @@ it("Memory GUI persists a cited topic, its shorter excerpt and its deletion acro
 					await respond(1, /^Supprimer/);
 				} else {
 					const { options } = await respond(0, /^Fermer/, menu);
-					assert.deepEqual(options, ["Fermer", "Ajouter"]);
+					assert.deepEqual(options, ["Fermer", "Ajouter", "Mémoire du projet"]);
 				}
 				assert.equal((await pending).status, 200);
 				if (step !== "verify") {
@@ -1129,5 +1129,57 @@ it("Memory GUI persists a cited topic, its shorter excerpt and its deletion acro
 				}
 			} finally { await stream.close(); }
 		} finally { await gui.close(); }
+	}
+});
+
+it("Memory GUI links an approved publication and shows a stale link after withdrawal", { timeout: 180_000 }, async () => {
+	const f = await fixture({ script: { lead: [{ text: "Bien reçu." }] } });
+	const streams: Awaited<ReturnType<typeof events>>[] = [];
+	try {
+		const session = async (seed: string) => {
+			const thread = await f.newThread(), stream = await events(f, thread);
+			streams.push(stream);
+			await f.command(thread, { type: "prompt", message: seed });
+			await stream.until(record => record.type === "agent_settled");
+			const idle = stream.records.length;
+			return async (steps: (RegExp | string)[], lastTitle: RegExp, notice?: string) => {
+				let at = stream.records.length;
+				const pending = f.command(thread, { type: "prompt", message: "/memory" });
+				void pending.catch(() => {});
+				for (const [i, step] of steps.entries()) {
+					const record = await stream.until(record => questions(record).length > 0, at);
+					const [question] = questions(record);
+					assert.equal(question.method, typeof step === "string" ? "input" : "select");
+					if (i === steps.length - 1) assert.match(String(question.title), lastTitle);
+					const value = typeof step === "string" ? step : (question.options as string[]).find(option => step.test(option));
+					assert.ok(value, "Missing choice " + step);
+					at = stream.records.length;
+					assert.equal((await answer(f, thread, question, { value })).status, 200);
+				}
+				await pending;
+				if (notice) await stream.until(record => record.type === "extension_ui_request" && record.method === "notify"
+					&& String(record.message).includes(notice), at);
+				assert.equal(stream.records.slice(idle).some(record => record.type === "agent_start"), false);
+			};
+		};
+		const source = await session("Livrer après validation.");
+		const target = await session("Préparer une livraison.");
+		const topic = /^livraison$/, project = /^Mémoire du projet$/, saved = "Mémoire du projet mise à jour.";
+		await source([/^Ajouter/, "livraison", /^Décision/, /Livrer après validation/, /^Texte entier/, /^Enregistrer/],
+			/Enregistrer cet extrait/, "Mémoire enregistrée.");
+		await source([topic, /^Partager avec le projet/, /^Enregistrer/], /Partager cet extrait[\s\S]*"Livrer après validation\."/, saved);
+		const link = [project, /^Parcourir les sessions/, /^gui\/.+\.jsonl$/, topic];
+		const proposal = /Lier cette version[\s\S]*"Livrer après validation\."[\s\S]*Aucun extrait local/;
+		await target([...link, /^Annuler/], proposal);
+		await target([project, /^Fermer/], /0\/4 liens/);
+		await target([...link, /^Enregistrer/], proposal, saved);
+		await target([project, /^livraison · Lié$/, /^Fermer/], /"Livrer après validation\."/);
+		await source([topic, /^Arrêter le partage/, /^Supprimer/], /Arrêter le partage[\s\S]*"Livrer après validation\."/, saved);
+		await target([project, /^livraison · Source indisponible ou modifiée$/, /^Retirer le lien/, /^Supprimer/],
+			/Retirer ce lien[\s\S]*livraison · gui\/.+\.jsonl/, saved);
+		await target([project, /^Fermer/], /0\/4 liens/);
+	} finally {
+		for (const stream of streams) await stream.close();
+		await f.gui.close();
 	}
 });

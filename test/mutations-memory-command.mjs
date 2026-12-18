@@ -1,8 +1,11 @@
+import { projectMemoryMutations } from "./mutations-project-memory.mjs";
+
 function guard(file, test, name, find, replace, expect, lot = "MEM-B") {
 	return { name: lot + " " + name, file, find, replace, expect, tests: [test] };
 }
 
 export const memoryCommandMutations = [
+	...projectMemoryMutations,
 	guard("extensions/shared/memory-recall.ts", "test/memory-command.test.ts", "accept a cancelled recall", "if (await ui.choose(preview, [cancel, p(\"dialog.recallSend\")]) !== 1) return;", "await ui.choose(preview, [cancel, p(\"dialog.recallSend\")]);", "memory recall needs an explicit interactive text prompt and approval", "MEM-C"),
 	guard("extensions/shared/memory-recall.ts", "test/memory-command.test.ts", "accept slash expansion", " || prompt.startsWith(\"/\")", "", "memory recall needs an explicit interactive text prompt and approval", "MEM-C"),
 	guard("extensions/shared/memory-recall.ts", "test/memory-command.test.ts", "allow non-operator RPC input", "event.source === \"rpc\"", "true", "memory recall needs an explicit interactive text prompt and approval", "MEM-C"),
@@ -54,7 +57,7 @@ export const memoryCommandMutations = [
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "pick an ambiguous occurrence", " || raw.lastIndexOf(phrase) !== start", "", "memory command refuses ambiguous phrases and unsafe or oversized selections"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "offer oversized full text", "const whole = Buffer.byteLength(raw) <= 1024 && raw.isWellFormed() && printable(raw) === raw;", "const whole = true;", "memory command refuses ambiguous phrases and unsafe or oversized selections"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "omit older sources", "if (!next.done) options.push(more);", "", "memory command pages recent sources and every saved topic"),
-	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "skip active topics", "offset += 5", "offset += 6", "memory command pages recent sources and every saved topic"),
+	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "skip active topics", "offset += size", "offset += size + 1", "memory command pages recent sources and every saved topic"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "allow inline text", "args.trim() || ", "", "memory command requires an idle interactive owner and no inline args"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "accept headless sessions", "(ctx.mode !== \"rpc\" && ctx.mode !== \"tui\")", "false", "memory command requires an idle interactive owner and no inline args"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "ignore pending messages", "!ctx.hasPendingMessages() && ", "", "memory command requires an idle interactive owner and no inline args"),

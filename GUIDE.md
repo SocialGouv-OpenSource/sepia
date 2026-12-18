@@ -1715,6 +1715,19 @@ under the same name. The preview shows both versions. Deleting removes it
 from the current branch and keeps the original message and earlier history.
 Cancel to leave the branch unchanged.
 
+To share a local topic with another saved session of the same project,
+open it and confirm **Share with project**. Anyone who can open those
+sessions may read the excerpt. In the other session, open **Project memory
+→ Browse sessions**. Choose the source and topic, compare the excerpts and
+confirm. For an older session, enter the key shown in its **Project memory**
+menu. The source offers its last saved branch. Strict sessions share only
+within the same isolated project.
+
+A link keeps the local version. If either version changes, review the
+publication again or remove the link to use the local version. **Stop
+sharing** invalidates existing links. Sharing alone sends nothing to a
+model. Each session can publish eight topics and link up to four.
+
 For a one-turn recall, start a message with `@memory` and a space, for
 example `@memory When can we ship?`. The interactive terminal and GUI
 rank current topics by words in your question. Choose a budget of 1, 2
