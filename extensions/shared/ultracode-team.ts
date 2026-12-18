@@ -247,15 +247,50 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 	};
 }
 
+/** The stream a relay waits on the end of: the one Pi reads this process's commands from. */
+export interface TeamInput {
+	on(event: "end" | "close", listener: () => void): unknown;
+	readonly readableEnded: boolean;
+	readonly destroyed: boolean;
+}
+
+/** One controller per input stream, kept across reloads: a reloaded client reuses the same end signal. */
+function inputClosed(input: TeamInput): AbortController {
+	const registry = globalThis as { [key: symbol]: WeakMap<TeamInput, AbortController> | undefined };
+	const key = Symbol.for("sepia.teamInputClosed.v1");
+	const byInput = registry[key] ??= new WeakMap();
+	let closed = byInput.get(input);
+	if (!closed) {
+		closed = new AbortController();
+		const ended = () => closed!.abort();
+		input.on("end", ended);
+		input.on("close", ended);
+		byInput.set(input, closed);
+	}
+	if ((input.readableEnded || input.destroyed) && !closed.signal.aborted) closed.abort();
+	return closed;
+}
+
 /** Session-start only installs the port: Pi attaches its RPC input reader afterwards. */
-export function installTeamClient(pi: ExtensionAPI): void {
+export function installTeamClient(pi: ExtensionAPI, input: TeamInput = process.stdin): void {
 	pi.registerCommand(TEAM_COMMAND, { description: "Internal team budget gate", handler: async () => {} });
 	let latest: ExtensionContext | undefined;
 	let failed = false;
+	/**
+	 * Aborted once this process's input has ended: no answer comes after that. Pi gives a run's
+	 * signal only while the run is at work, so this is what ends a relay sent before a run starts
+	 * or once it has settled.
+	 */
+	const closed = inputClosed(input);
 	const send: Endpoint = async request => {
 		if (!latest || failed) return denied();
 		try {
-			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal });
+			// No deadline: the root answers once it has written its observation, and a disk under
+			// load holds that write for longer than any deadline of ours. While a run is at work,
+			// aborting it ends the relay; in every case, the end of this process's input does.
+			const run = latest.signal;
+			const signal = run === undefined ? closed.signal : AbortSignal.any([run, closed.signal]);
+			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal });
 			if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
 			const result = JSON.parse(reply) as Reply;
 			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks)) || (result.contexts !== undefined && !validContextReply(result.contexts)) || (request.op === "contexts" && result.ok && !validContextReply(result.contexts))) throw new Error("Invalid team response");
@@ -263,7 +298,7 @@ export function installTeamClient(pi: ExtensionAPI): void {
     || result.offered !== undefined && !validMessage(result.offered) || request.op === "offer" && result.ok && !validMessage(result.offered)
     || result.sent !== undefined && !validSendReceipt(result.sent) || request.op === "send" && result.ok && !validSendReceipt(result.sent)) throw new Error("Invalid delivery response");
 			return result;
-		} catch { failed = true; latest.abort(); return denied(); }
+		} catch { failed = true; try { latest?.abort(); } catch { /* A stale context cannot undo the refusal. */ } return denied(); }
 	};
 	pi.on("session_start", (_event, ctx) => { latest = ctx; remotes().set(ctx.sessionManager, send); });
 	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) latest?.abort(); });

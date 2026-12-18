@@ -23,7 +23,12 @@ The root serializes admission and publishes its observation before replying. A
 refused or lost response starts no tool; a reservation whose reply was lost stays
 charged. No automatic retry is used. Managed startup aborts explicitly on refusal
 because Pi logs extension hook exceptions rather than treating them as cancellation.
-Input requests carry the current cancellation signal and a three-second deadline.
+Input requests carry the run's cancellation signal while a run is at work and this
+process's input end throughout, with no clock deadline: the root holds its event loop
+while it writes a durable observation under disk load, so a delegate waits for that
+answer as long as its root is alive. While a run is at work, aborting that run ends the
+relay; in every case, the end of this process's input does. An answer that arrives
+after either is ignored.
 
 Shutdown calls share one physical stop promise. During EOF cleanup a response-free
 status record reports whether owned descendants exited. The ancestor's actual exit
@@ -76,9 +81,10 @@ let another actor complete the task. Reassignment creates a different reference.
 This coordinates planning; it neither locks workspace files nor proves exactly-once
 effects. Agents must still follow their file scopes and ordinary permissions.
 
-No new listener, shared authority file, retry queue or automatic dispatcher is added.
+No new listening socket, shared authority file, retry queue or automatic dispatcher is added.
 The model explicitly creates/claims work and delegates it through the existing agent
-tool. Replies travel on existing owned pipes, within the same three-second deadline;
+tool. Replies travel on existing owned pipes, under the same cancellation (the active
+run's abort or the end of the process's input) and no clock deadline;
 only an already admitted `team_tasks` call may make one task request. A lost reply
 has an unknown outcome: inspect the recorded board, never repeat effects blindly.
 Storage failure refuses the acknowledgement and latches the workflow closed.

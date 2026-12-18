@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TeamScope, reserveTeamAgent, installTeamClient, TEAM_RPC } from "../extensions/shared/ultracode-team.ts";
+import { EventEmitter } from "node:events";
+import { TeamScope, reserveTeamAgent, installTeamClient, TEAM_RPC, type TeamInput } from "../extensions/shared/ultracode-team.ts";
 import { UltracodeRun, DEFAULT_BUDGET, setUltracodeRun, restoredRun, type RunSnapshot } from "../extensions/shared/ultracode-run.ts";
 async function fixture(tools = 3, agents = 3) {
  const saved: RunSnapshot[] = []; let aborted = 0;
@@ -145,13 +146,78 @@ test("Team terminal lifecycle is idempotent and preserves completed task evidenc
  await a.finish("completed"); await a.finish("stopped"); await a.exited("stopped");
  assert.equal(f.run.snapshot()?.team?.[0].status, "completed"); await f.run.stop();
 });
-test("Team client uses the current cancellation signal within shutdown grace", async () => {
- const handlers = new Map<string, any>(); const controller = new AbortController(); let seen = false;
- installTeamClient({ registerCommand: () => {}, on: (name: string, handler: any) => handlers.set(name, handler) } as any);
- const ctx: any = { sessionManager: {}, signal: controller.signal, abort: () => {}, ui: { input: async (_title: string, _body: string, options: any) => {
-  seen = true; assert.equal(options.signal, controller.signal); assert.ok(options.timeout < 5000); return JSON.stringify({ ok: true });
- } } };
- await handlers.get("session_start")({}, ctx); assert.equal(await handlers.get("tool_call")({ toolCallId: "tool" }, ctx), undefined); assert.equal(seen, true);
+/** Pi's dialog as a relay is given it: answered when it is, ended when its signal is aborted, never by time. */
+function relayDialog() {
+ const options: { signal: AbortSignal; timeout?: number }[] = [];
+ const input = (_title: string, _body: string, given: { signal: AbortSignal; timeout?: number }) => {
+  options.push(given);
+  return new Promise<undefined>((resolve) => { if (given.signal.aborted) resolve(undefined); else given.signal.addEventListener("abort", () => resolve(undefined), { once: true }); });
+ };
+ return { options, input };
+}
+/** The input of a process that is still read: no end has come. */
+const openInput = () => Object.assign(new EventEmitter(), { readableEnded: false, destroyed: false });
+const client = (input: TeamInput) => {
+ const handlers = new Map<string, any>();
+ installTeamClient({ registerCommand: () => {}, on: (name: string, handler: any) => handlers.set(name, handler) } as any, input);
+ return handlers;
+};
+test("Team client relay carries the signal of its run and no deadline", { timeout: 5000 }, async () => {
+ const handlers = client(openInput()), controller = new AbortController(), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, signal: controller.signal, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("tool_call")({ toolCallId: "tool" }, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1);
+ // The root answers once it has written its observation: a slow disk must not read as an absent root.
+ assert.equal(ui.options[0].timeout, undefined, "the relay has a deadline");
+ assert.equal(ui.options[0].signal.aborted, false);
+ controller.abort();
+ assert.equal((await pending).block, true, "a tool ran without an answer"); assert.equal(aborted, 1);
+ assert.equal(ui.options[0].signal.aborted, true);
+});
+test("Team client relay sent with no run at work ends when this process's input ends", { timeout: 5000 }, async () => {
+ const input = openInput(), handlers = client(input), ui = relayDialog();
+ // Before a run starts, and once it has settled, Pi gives no signal of a run.
+ const ctx: any = { sessionManager: {}, signal: undefined, abort: () => {}, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("before_agent_start")({}, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, false); assert.equal(ui.options[0].timeout, undefined);
+ input.emit("end");
+ await pending;
+ assert.equal(ui.options[0].signal.aborted, true);
+ // No answer can come after the input ends: the client is failed for good and relays nothing more.
+ assert.equal((await handlers.get("tool_call")({ toolCallId: "late" }, ctx)).block, true); assert.equal(ui.options.length, 1);
+});
+test("Team client whose input has already ended relays nothing", { timeout: 5000 }, async () => {
+ const handlers = client(Object.assign(openInput(), { readableEnded: true })), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ await handlers.get("before_agent_start")({}, ctx);
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, true);
+ // Once by the client for the relay that ended with no answer, once by the handler for the refused probe.
+ assert.equal(aborted, 2);
+});
+test("Team client relay ends when this process's input closes", { timeout: 5000 }, async () => {
+ const input = openInput(), handlers = client(input), ui = relayDialog();
+ const ctx: any = { sessionManager: {}, signal: undefined, abort: () => {}, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("before_agent_start")({}, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, false);
+ input.emit("close");
+ await pending;
+ assert.equal(ui.options[0].signal.aborted, true);
+});
+test("Team client whose input is already destroyed relays nothing", { timeout: 5000 }, async () => {
+ const handlers = client(Object.assign(openInput(), { destroyed: true })), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ await handlers.get("before_agent_start")({}, ctx);
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, true);
+ // Once by the client for the relay that ended with no answer, once by the handler for the refused probe.
+ assert.equal(aborted, 2);
 });
 
 test("Team terminal exit completes only a quiescent waiting coordinator", async () => {
