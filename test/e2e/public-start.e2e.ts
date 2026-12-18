@@ -50,6 +50,14 @@ it("authenticated public launcher runs strict CLI, resumes it, and serves its GU
  const resumed=start(["--mode","json","-p","--session",guiSession,"--","GUI resume"]);assert.equal((await until(resumed.done,resumed.child))[0],0,resumed.err());assert.equal(calls,4);
  assert.ok(resumed.out().includes("public strict response"),resumed.out().slice(-600));{const lines=resumed.out().split("\n");assert.equal(lines.at(-1),"");const result=JSON.parse(lines.at(-2)!);assert.deepEqual([result.type,result.status,result.exit,result.session],["sepia_result","completed",0,guiSession]);assert.equal(resumed.out().split('"sepia_result"').length,2);}
  assert.ok(readFileSync(join(slot,"data",guiSession),"utf8").startsWith(guiBefore));assert.match(readFileSync(join(slot,"data",guiSession),"utf8"),/GUI resume/);assert.deepEqual(readdirSync(join(slot,"data")).sort(),[session,guiSession].sort());assert.equal(existsSync(join(slot,"control/active")),false);
+ // The session keeps its identifier and its file key: the header stands first, as it stood, and no other file was made for it.
+ const guiAfter=readFileSync(join(slot,"data",guiSession),"utf8");assert.match(JSON.parse(guiBefore.split("\n")[0]!).id,/^[a-f0-9-]{36}$/);assert.equal(guiAfter.split("\n")[0],guiBefore.split("\n")[0]);
+ // The resume appends one ordinary turn and nothing else: a user message, its answer, and no kind of record that neither this transcript nor an ordinary print resume ever held (no link carried over, no recall).
+ const kinds=(text:string)=>text.split("\n").filter(Boolean).map(line=>{const e=JSON.parse(line);return e.type+(e.message?.role?":"+e.message.role:"");});
+ const known=new Set([...kinds(guiBefore),...kinds(readFileSync(join(slot,"data",session),"utf8").slice(before.length))]);
+ const added=kinds(guiAfter.slice(guiBefore.length));
+ assert.equal(added.filter(kind=>kind==="message:user").length,1,JSON.stringify(added));assert.equal(added.filter(kind=>kind==="message:assistant").length,1,JSON.stringify(added));
+ for(const kind of added)assert.ok(known.has(kind),"the print resume appended a kind of record it was not given: "+kind+" in "+JSON.stringify(added));
  // A word that is no transcript's name is not a print invocation the host recognises: no record, no model call.
  for(const name of ["../escape.jsonl","a..b.jsonl","escape.jsonl\n","x".repeat(161)+".jsonl"]){
   const bad=start(["--mode","json","-p","--session",name,"--","escape"]);const [code]=await until(bad.done,bad.child);assert.notEqual(code,0,JSON.stringify({name,stderr:bad.err()}));assert.doesNotMatch(bad.out(),/"sepia_result"/,name);
