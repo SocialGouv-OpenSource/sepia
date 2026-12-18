@@ -1,5 +1,6 @@
-/** The operator picks literal citations. No model calls, tools, grants or replay. */
-import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+/** The operator manages citations or explicitly recalls them on one text request. */
+import type { BeforeAgentStartEvent, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { chooseRecall, type Recall } from "./memory-recall.ts";
 import { parsedAsPi } from "../permissions/json-file.ts";
 import { ask, notify, type Dialogs } from "./dialogs.ts";
 import { withPiLock } from "./pi-lock.ts";
@@ -156,24 +157,108 @@ function matchesDisk(session: Session, file: string): boolean {
 	return index === entries.length;
 }
 
-export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionContext) => boolean): void {
+export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionContext) => boolean) {
 	let busy = false, epoch = 0;
+	// Issued only by an explicit prompt, live for its first context projection.
+	// Keep no session-global default and never add the quote to Pi's user input.
+	// Pinned Pi carries a text prompt's empty images array by identity from
+	// input to before_agent_start. Two concurrent prompts with equal text
+	// must never be able to consume each other's confirmation.
+	const pending = new WeakMap<object, { choice: Recall; generation: number }>();
+	type Projection = { choice: Recall; generation: number };
+	let starting: Projection | undefined, active: Projection | undefined;
 	const invalidate = () => { epoch++; };
-	pi.on("session_start", invalidate);
+	let projected = false;
+	const settle = () => { invalidate(); starting = active = undefined; projected = false; };
+	const idleOwner = (ctx: ExtensionContext) => ctx.isIdle() && !ctx.hasPendingMessages() && ready(ctx);
+	const writer = (session: Session, broker: boolean) => {
+		const header = session.getHeader();
+		if (!header || Reflect.get(header, Symbol.for("sepia.sessionWriter.v1")) !== (broker ? "broker" : "local")) return;
+		return header;
+	};
+	pi.on("session_start", settle);
 	pi.on("session_before_switch", invalidate);
 	pi.on("session_before_fork", invalidate);
 	pi.on("session_before_tree", invalidate);
 	pi.on("session_tree", invalidate);
 	pi.on("session_before_compact", invalidate);
 	pi.on("session_compact", invalidate);
-	pi.on("session_shutdown", invalidate);
-	pi.on("agent_start", invalidate);
-	pi.on("input", invalidate);
+	pi.on("session_shutdown", settle);
+	pi.on("model_select", invalidate);
+	pi.on("thinking_level_select", invalidate);
+	pi.on("agent_settled", settle);
+	pi.on("input", async (event, ctx) => {
+		invalidate();
+		if (!event?.text || !/^@memory(?:\s|$)/.test(event.text)) return;
+		const stop = (why: Value) => {
+			try { if (ctx.hasUI) notify(ctx, why, "warning"); } catch { /* Never submit on a display error. */ }
+			return { action: "handled" as const };
+		};
+		const refused = p("dialog.recallUnavailable");
+		if (busy || !ctx.hasUI) return stop(refused);
+		busy = true;
+		try {
+			const generation = epoch, session = ctx.sessionManager, file = session.getSessionFile();
+			const broker = process.env.SEPIA_SESSION_STORAGE === "broker", header = writer(session, broker);
+			if (!file || !header
+				|| strictTask() || broker !== strictWorker() || (broker && strictParent() !== null)) return stop(refused);
+			const current = () => epoch === generation && idleOwner(ctx);
+			const matches = () => {
+				const latest = Reflect.get(writer(session, broker) ?? {}, Symbol.for("sepia.sessionCurrent.v1"));
+				return typeof latest === "function" && latest(file);
+			};
+			const choice = await chooseRecall(event, ctx, current, matches, describe);
+			if (!choice) return stop(p("dialog.recallCancelled"));
+			if (choice === "empty") return stop(p("dialog.recallEmpty"));
+			if (!current() || !choice.accepts(ctx)) return stop(refused);
+			const images: [] = [];
+			pending.set(images, { choice, generation });
+			return { action: "transform", text: choice.prompt, images };
+		} catch { return stop(refused); }
+		finally { busy = false; }
+	});
+	function preflight(event: BeforeAgentStartEvent, ctx: ExtensionContext): boolean {
+		const ticket = event.messageType === "user" && event.images && pending.get(event.images);
+		const generation = epoch;
+		settle();
+		if (!ticket || event.messageType !== "user" || !event.images) return true;
+		pending.delete(event.images);
+		if (ticket.generation === generation && event.prompt === ticket.choice.prompt && !event.images.length && ticket.choice.accepts(ctx)) {
+			starting = { choice: ticket.choice, generation: epoch };
+			return true;
+		}
+		ctx.abort();
+		notify(ctx, p("dialog.recallStopped"), "warning");
+		return false;
+	}
+	pi.on("agent_start", () => {
+		active = starting;
+		starting = undefined;
+		// Invalidate outstanding dialogs even when this is an ordinary run.
+		if (!active) invalidate();
+	});
+	pi.on("context", (event, ctx) => {
+		const choice = active;
+		active = undefined;
+		if (!choice) return;
+		try {
+			const messages = choice.generation === epoch && choice.choice.project(ctx, event.messages);
+			if (messages) { projected = true; return { messages }; }
+		} catch { /* A missing or unreadable source also revokes recall. */ }
+		ctx.abort();
+		notify(ctx, p("dialog.recallStopped"), "warning");
+	});
+	pi.on("message_end", (event, ctx) => {
+		if (!projected || event.message.role !== "assistant") return;
+		projected = false;
+		// Session retries run the context hook again without a fresh approval.
+		if (event.message.stopReason === "error") ctx.abort();
+	});
 	pi.registerCommand("memory", {
 		description: tr("ext.memoryDescription"),
 		handler: async (args, ctx) => {
 			const warn = (error: Value) => notify(ctx, error, "warning");
-			const idle = () => ctx.isIdle() && !ctx.hasPendingMessages() && ready(ctx);
+			const idle = () => idleOwner(ctx);
 			const broker = process.env.SEPIA_SESSION_STORAGE === "broker";
 			if (args.trim() || busy || !ctx.hasUI || (ctx.mode !== "rpc" && ctx.mode !== "tui") || !idle()
 				|| strictTask() || broker !== strictWorker() || (broker && strictParent() !== null)) {
@@ -197,8 +282,7 @@ export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionCon
 					if (!change) return;
 					check();
 					if (!file) { warn(refusal.volatile); return; }
-					const header = session.getHeader();
-					if (!header || Reflect.get(header, Symbol.for("sepia.sessionWriter.v1")) !== (broker ? "broker" : "local")) {
+					if (!writer(session, broker)) {
 						warn(p("dialog.memoryReadOnly")); return;
 					}
 					// The strict supervisor already owns the transcript. Else serialize
@@ -241,4 +325,5 @@ export function installMemoryCommand(pi: ExtensionAPI, ready: (ctx: ExtensionCon
 			finally { busy = false; }
 		},
 	});
+	return preflight;
 }

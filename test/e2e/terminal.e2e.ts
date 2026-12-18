@@ -446,7 +446,7 @@ it("Workspaces confirmation and its directory remain visible on the native termi
 });
 
 it("Memory on the native terminal cancels creation, then saves, displays and deletes a cited excerpt", async () => {
-	const terminal = await startTerminal({ saved: true, script: { lead: [{ text: "Texte témoin." }] }, columns: 80, rows: 24 });
+	const terminal = await startTerminal({ saved: true, script: { lead: [{ text: "Texte témoin." }, { echo: "Avec rappel " }, { echo: "Sans rappel " }] }, columns: 80, rows: 24 });
 	try {
 		const submit = (value: string) => { terminal.type(value); terminal.keys("Enter"); };
 		const dialog = async (heading: string) => {
@@ -492,6 +492,27 @@ it("Memory on the native terminal cancels creation, then saves, displays and del
 		await checkExcerpt("Enregistrer cet extrait", ["Annuler", "Enregistrer"]);
 		terminal.keys("Down", "Enter");
 		await terminal.until(screen => screen.includes("Mémoire enregistrée."), "the saved excerpt notice");
+
+		submit("@memory Quelle priorité ?");
+		assert.equal((await dialog("Choisir le budget mémoire")).choices.length, 4);
+		terminal.keys("Down", "Down", "Enter");
+		assert.deepEqual((await dialog("Choisir un souvenir")).choices, ["Annuler", "priorite"]);
+		terminal.keys("Down", "Enter");
+		const heading = "Envoyer ces extraits";
+		let preview = await dialog(heading);
+		const pages = [preview];
+		while (preview.choices[0].startsWith("Suite") && pages.length < 10) {
+			terminal.keys("Enter");
+			const next = await terminal.until(screen => screen.includes(`page ${pages.length + 1}/`) || screen.includes("Envoyer avec les extraits"), "the next recall page");
+			preview = dialogOn(next, heading)!;
+			pages.push(preview);
+		}
+		assert.deepEqual(preview.choices, ["Annuler", "Envoyer avec les extraits"]);
+		assert.match(pages.flatMap(page => page.text).join(" "), /"première"/);
+		terminal.keys("Down", "Enter");
+		await terminal.until(screen => screen.includes("Avec rappel Sepia memory") && screen.includes("priorite"), "a recalled citation");
+		submit("Et ensuite ?");
+		await terminal.until(screen => screen.includes("Sans rappel Et ensuite ?"), "an ordinary next turn");
 
 		await open("priorite");
 		terminal.keys("Down", "Down", "Enter");

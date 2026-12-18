@@ -228,13 +228,8 @@ export default function (pi: ExtensionAPI) {
  function refuseDuringTransition(ctx: ExtensionContext): void {
   try { notify(ctx, p("dialog.ultraInputRefused"), "warning"); } catch { /* A display failure must not admit a refused prompt. */ }
  }
- pi.on("input", (event, ctx) => {
-  if (!selectedBranch(ctx)) { nextRun = false; refuseDuringTransition(ctx); return { action: "handled" }; }
-		if (event.source !== "extension" && KEYWORD.test(event.text)) nextRun = true;
-		return { action: "continue" };
-	});
-
 	pi.on("before_agent_start", async (event, ctx) => {
+		if (!memoryPreflight(event, ctx)) { nextRun = false; return; }
   if (restoring) {
    // Custom-message turns skip input. Pi persists their initial messages even on
    // abort, so return only after the selected tree hook has installed its anchor.
@@ -284,7 +279,14 @@ export default function (pi: ExtensionAPI) {
 
  installTaskWorkspaces(pi,run,{ready:ctx=>{latest=ctx;return ctx.isIdle()&&agentsAtWork(ctx.sessionManager)===0&&selectedBranch(ctx)&&!choosingResume&&!pendingResume;},source:(source,ctx)=>requestInBranch(source,ctx,true)});
 
-	installMemoryCommand(pi, ctx => selectedBranch(ctx) && !run.active && !choosingResume && !pendingResume && agentsAtWork(ctx.sessionManager) === 0);
+	const memoryPreflight = installMemoryCommand(pi, ctx => selectedBranch(ctx) && !run.active && !choosingResume && !pendingResume && agentsAtWork(ctx.sessionManager) === 0);
+
+	// A cancelled @memory prompt must not arm Ultracode for a later request.
+ pi.on("input", (event, ctx) => {
+  if (!selectedBranch(ctx)) { nextRun = false; refuseDuringTransition(ctx); return { action: "handled" }; }
+		if (event.source !== "extension" && KEYWORD.test(event.text)) nextRun = true;
+		return { action: "continue" };
+	});
 
 	pi.registerCommand("ultracode", {
 		description: tr("ext.ultracodeDescription"),

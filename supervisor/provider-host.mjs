@@ -3,6 +3,7 @@ import { Socket } from "node:net";
  * One bounded packet arrives over stdin. Output is bounded SDK events only.
  * Explicit exit stops SDK background work; the owner still waits for native close.
  */
+import { hasRecall, recallOptions } from "../extensions/shared/recall-options.ts";
 import { providerEvent } from "./provider-events.mjs";
 import { normalizeContext } from "@earendil-works/pi-ai";
 const implementations = {
@@ -26,7 +27,8 @@ async function run() {
  setTimeout(() => process.exit(1), requestMs + 1000);
  const load = implementations[authority.model.api]; if (!load || !Array.isArray(messages)) throw new Error();
  const { streamSimple } = await load();
- const stream = streamSimple(authority.model, normalizeContext({ messages, systemPrompt:context?.systemPrompt, tools:context?.tools }), { apiKey: authority.apiKey, headers: authority.model.headers, reasoning: authority.reasoning, maxTokens, maxRetries: 0, env: {} });
+ const options = { apiKey: authority.apiKey, headers: authority.model.headers, reasoning: authority.reasoning, maxTokens, maxRetries: 0, env: {} };
+ const stream = streamSimple(authority.model, normalizeContext({ messages, systemPrompt:context?.systemPrompt, tools:context?.tools }), hasRecall(messages) ? recallOptions(options) : options);
  let total = 0, terminal = false;
  for await (const event of stream) {
   // Provider failures can quote request headers. They never cross this pipe.

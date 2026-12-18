@@ -66,6 +66,8 @@ export function refreshCommandOf(commands: readonly { name: string; path: string
 	return commands.find((command) => name.test(command.name) && real(command.path) === own)?.name;
 }
 
+const memoryRecall = (text: unknown) => typeof text === "string" && /^@memory(?:\s|$)/.test(text);
+
 /** An unknown slash would reach the model. Require one owned command and an unambiguous invocation. */
 function memoryCommandOf(result: unknown, packageRoot: string): string | undefined {
 	if (!object(result) || !Array.isArray(result.commands)) return;
@@ -323,7 +325,9 @@ export class ThreadChild {
 			// An input pi no longer reads takes nothing: the command is refused, never left to wait for an answer that cannot come.
 			if (!this.write({ ...command, id })) { clearTimeout(this.pending.get(id)?.timer); this.pending.delete(id); reject(new GuiError(410, "thread.ended")); return; }
 			if (delivery !== undefined) delivery.written = true;
-			if (command.type === "fork" || (command.type === "prompt" && typeof command.message === "string" && command.message.startsWith("/memory"))) this.awaitingRuntime = id;
+			const memory = command.type === "prompt" && typeof command.message === "string"
+				&& (command.message.startsWith("/memory") || memoryRecall(command.message));
+			if (command.type === "fork" || memory) this.awaitingRuntime = id;
 			if (command.type === "fork") this.forksSent++;
 		});
 	}
@@ -368,7 +372,8 @@ export class ThreadChild {
 	 * the state a fork asks first: written once it is on pi's input, answered once pi's response is read.
 	 */
 	async command(value: unknown, delivery?: Delivery): Promise<unknown> {
-		if (!object(value) || !(value.type === "fork" || (value.type === "prompt" && value.message === "/memory"))) {
+		const recall = object(value) && value.type === "prompt" && memoryRecall(value.message);
+		if (!object(value) || !(value.type === "fork" || recall || (value.type === "prompt" && value.message === "/memory"))) {
 			return this.forward(forwardedCommand(value, this.permissionCommand), delivery);
 		}
 		// pi runs RPC commands concurrently. Do not let a fork replace the runtime between
@@ -391,7 +396,12 @@ export class ThreadChild {
 				name = this.memoryRoot && memoryCommandOf(listed, this.memoryRoot);
 			}
 			const command = forwardedCommand(requested, this.permissionCommand, name);
-			return await this.forward(command, delivery);
+			if (recall && (!name || command.images || command.streamingBehavior)) throw new GuiError(409, "memory.unavailable");
+			const answer = await this.forward(command, delivery);
+			// A handled recall was cancelled before Pi started a turn. Preserve
+			// the composer's draft, including edits made while the dialog was open.
+			if (recall && object(answer) && answer.disposition === "handled") throw new GuiError(409, "memory.notSent");
+			return answer;
 		} finally { this.checkingRuntime = false; }
 	}
 

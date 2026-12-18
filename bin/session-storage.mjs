@@ -236,7 +236,12 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
       versions.set(owner.fileEntries, after);
     } finally { io.closeSync(held.fd); }
   }
-  return { load, publish, append, recover, loadSession, writeSession };
+  function current(entries, file) {
+    if (remote) return true; // Remote writes are serialized by the supervisor.
+    const expected = versions.get(entries);
+    return expected !== undefined && expected === version(file);
+  }
+  return { load, publish, append, recover, loadSession, writeSession, current };
 }
 
 const mode = process.env.SEPIA_SESSION_STORAGE;
@@ -246,12 +251,19 @@ const poisoned = new WeakSet();
 // Keep a non-serialized capability on the actual header object. Loading
 // Sepia's extensions into an unpatched system Pi must not enable writes.
 const writer = Symbol.for('sepia.sessionWriter.v1');
-function mark(header) {
-  if (header && !Object.hasOwn(header, writer)) Object.defineProperty(header, writer, { value: mode ?? 'local' });
+function mark(entries, file) {
+  const header = entries[0];
+  if (!header || Object.hasOwn(header, writer)) return;
+  Object.defineProperty(header, writer, { value: mode ?? 'local' });
+  // Reuse the same generation the writer proved on load or last commit.
+  // Never serialize this capability or let a caller select a file to stat.
+  Object.defineProperty(header, Symbol.for('sepia.sessionCurrent.v1'), {
+    value: target => target === file && storage.current(entries, file),
+  });
 }
 export function load(file) {
   const entries = storage.loadSession(file);
-  mark(entries[0]);
+  mark(entries, file);
   return entries;
 }
 export const publish = storage.publish;
@@ -275,7 +287,7 @@ function guarded(owner, work) {
   if (poisoned.has(owner)) throw new Error('SEPIA_SESSION_WRITER_POISONED');
   try {
     storage.writeSession(owner, work);
-    mark(owner.fileEntries[0]);
+    mark(owner.fileEntries, owner.sessionFile);
   }
   catch (error) { poisoned.add(owner); throw error; }
 }

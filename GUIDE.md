@@ -1713,7 +1713,25 @@ phrase or a range. Review the literal excerpt and its source before saving.
 Open a topic to inspect, edit or delete it. Editing replaces the citation
 under the same name. The preview shows both versions. Deleting removes it
 from the current branch and keeps the original message and earlier history.
-Cancel to leave the branch unchanged. Excerpts do not become model instructions.
+Cancel to leave the branch unchanged.
+
+For a one-turn recall, start a message with `@memory` and a space, for
+example `@memory When can we ship?`. The interactive terminal and GUI
+rank current topics by words in your question. Choose a budget of 1, 2
+or 4 KiB and up to five excerpts. **Preview selection** finishes early.
+You can remove the last choice or change the limit if the selection is
+too large. Check the model, sources and excerpts before you confirm.
+Cancelling before confirmation stops the question. Once you confirm,
+the question can remain in the history even if the request is interrupted.
+
+The limit counts the added text, including its citations and framing.
+It cannot predict tokens or price. Sepia attaches the excerpts as
+untrusted data to the first model request of this turn. Leave out
+sensitive or suspicious quotes. The reply may repeat information in the
+history. Later turns add nothing automatically. Use `@memory` again after
+reopening or compacting the conversation. Recall accepts text questions
+without commands or images. Strict `self memory` only manages excerpts.
+
 Opening the extension in a system Pi without Sepia’s writer is read-only.
 In a strict terminal use `SEPIA_SANDBOX=required sepia-strict self memory --session FILE` with the
 saved file's basename. Enter the code shown with the preview to confirm.

@@ -46,6 +46,20 @@ it('session durability excludes stale appends and rewrites after a memory change
   }
 });
 
+it('session memory freshness follows the pinned writer but not external changes', () => {
+  const dir = fresh(), manager = SessionManager.create(dir, dir);
+  manager.appendMessage(user);
+  const file = manager.getSessionFile();
+  const current = Reflect.get(manager.getHeader(), Symbol.for('sepia.sessionCurrent.v1'));
+  assert.ok(current(file));
+  assert.equal(current(join(dir, 'unrelated')), false);
+  manager.appendCustomEntry('note', {});
+  assert.ok(current(file));
+  fs.appendFileSync(file, '\n');
+  assert.equal(current(file), false);
+  assert.equal(JSON.stringify(manager.getHeader()).includes('sessionCurrent'), false);
+});
+
 it('session durability respects an existing writer lease even when the file has not changed', () => {
   const dir = fresh();
   const first = SessionManager.create(dir, dir);

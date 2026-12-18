@@ -42,6 +42,19 @@ describe("GUI memory control", () => {
 		}
 	});
 
+	it("keeps a dismissed memory prompt unsent and proves its owner first", async () => {
+		const prompt = { type: "prompt", message: "@memory When?" };
+		for (const trusted of [true, false]) {
+			const run = child(script(trusted ? own : foreign));
+			try {
+				await run.child.trust(REPO_ROOT);
+				await assert.rejects(run.child.command(prompt), (e: unknown) =>
+					e instanceof GuiError && e.status === 409 && e.said.code === (trusted ? "memory.notSent" : "memory.unavailable"));
+				assert.deepEqual(run.read().map(r => r.message ?? r.type), ["get_commands", "get_commands", ...(trusted ? [prompt.message] : [])]);
+			} finally { await run.child.stop(); }
+		}
+	});
+
 	it("proves memory again across forks using only the strict worker package root", async () => {
 		const worker = "/opt/sepia/pkg";
 		const entry = { ...own, sourceInfo: { path: worker + "/extensions/ultracode.ts" } };
@@ -72,6 +85,28 @@ describe("GUI memory control", () => {
 				"get_commands", "get_commands", "/memory:2",
 				"get_state", "fork", "get_state", "get_state", "get_commands", "/memory",
 				"get_state", "fork", "get_state", "get_commands",
+			]);
+		} finally { await run.child.stop(); }
+	});
+
+	it("keeps forks and memory closed on a late recall until Pi answers the original prompt", async () => {
+		const run = child(`
+			if (request.message === "@memory When?") held = request.id;
+			else {
+				if (request.type === "get_session_stats") send({type:"response",id:held,success:true,data:{disposition:"handled"}});
+				${script(own)}
+			}
+		`, 2000, "let held;", undefined, undefined, { limits: { prompt: 100 } });
+		try {
+			await run.child.trust(REPO_ROOT);
+			await assert.rejects(run.child.command({ type: "prompt", message: "@memory When?" }), { status: 504 });
+			await run.child.command({ type: "get_state" });
+			await assert.rejects(run.child.command({ type: "fork", entryId: "first" }), { status: 409 });
+			await assert.rejects(run.child.command(memory), unavailable);
+			await run.child.command({ type: "get_session_stats" });
+			await run.child.command(memory);
+			assert.deepEqual(run.read().map(({ type, message }) => message ?? type), [
+				"get_commands", "get_commands", "@memory When?", "get_state", "get_session_stats", "get_commands", "/memory:2",
 			]);
 		} finally { await run.child.stop(); }
 	});

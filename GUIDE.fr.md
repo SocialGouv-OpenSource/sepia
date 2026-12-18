@@ -1721,7 +1721,27 @@ Ouvrez un sujet pour le consulter, le modifier ou le supprimer. La modification
 remplace la citation sous le même nom et affiche les deux versions avant
 confirmation. La suppression retire le sujet de la branche courante et conserve
 le message initial et l’historique. Annuler laisse la branche intacte.
-Les extraits ne deviennent pas des instructions pour le modèle.
+
+Pour joindre des souvenirs à une question, commencez le message par
+`@memory` suivi d’une espace, par exemple `@memory Quand peut-on livrer ?`.
+Le terminal interactif et la GUI proposent les sujets de la branche, triés
+selon les mots de votre question. Choisissez un budget de 1, 2 ou 4 Kio et
+jusqu’à cinq extraits. **Voir la sélection** permet de s’arrêter avant le
+cinquième. Vous pouvez retirer le dernier choix ou revoir le plafond si
+l’ensemble est trop grand. Vérifiez le modèle, les sources et les extraits,
+puis confirmez. Annuler avant confirmation n’envoie pas la question.
+Après confirmation, elle peut rester dans l’historique même si la requête
+est interrompue.
+
+La limite mesure le texte ajouté, citations et présentation comprises.
+Elle ne prédit ni le nombre de jetons ni le prix. Sepia joint les citations
+à la première requête du tour comme données non fiables. Écartez tout
+extrait confidentiel ou suspect. La réponse du modèle peut en reprendre des
+éléments dans l’historique. Les tours suivants ne joignent rien d’office.
+Après réouverture ou compactage, utilisez de nouveau `@memory`.
+Le rappel exige une question en texte seul, sans commande ni image.
+La commande stricte `self memory` sert uniquement à gérer les extraits.
+
 Dans un Pi système sans le gestionnaire Sepia, la mémoire est en lecture seule.
 En terminal strict, lancez `SEPIA_SANDBOX=required sepia-strict self memory --session FICHIER` avec
 le nom du fichier de session, sans chemin. Pour confirmer, saisissez le code

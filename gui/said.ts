@@ -196,6 +196,7 @@ export const CODES = Object.freeze({
  "budget.stale": [],
  "budget.unconfirmed": [],
  "memory.unavailable": [],
+ "memory.notSent": [],
  "task.unavailable": [],
  "task.reopen": [],
 	"grants.unavailable": [],

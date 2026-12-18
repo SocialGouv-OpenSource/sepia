@@ -70,6 +70,10 @@
         {
           "before": "modelRuntime.hasConfiguredAuth(restoredModel.provider)",
           "after": "await modelRuntime.checkAuth(restoredModel.provider,{signal:__sepiaModelDeadline.modelSignal()})"
+        },
+        {
+          "before": "return options2?.sessionId===sessionManager.getSessionId()&&cacheWarmer.start",
+          "after": "if (__sepiaRecall.hasRecall(context.messages)) { cacheWarmer.cancel(); return modelRuntime.streamSimple(model2, context, __sepiaRecall.recallOptions(requestOptions)); } return options2?.sessionId===sessionManager.getSessionId()&&cacheWarmer.start"
         }
       ]
     },
@@ -104,6 +108,10 @@
         {
           "before": "modelRuntime.hasConfiguredAuth(restoredModel.provider)",
           "after": "await modelRuntime.checkAuth(restoredModel.provider, { signal: __sepiaModelDeadline.modelSignal() })"
+        },
+        {
+          "before": "if (options?.sessionId === sessionManager.getSessionId()) {",
+          "after": "if (__sepiaRecall.hasRecall(context.messages)) { cacheWarmer.cancel(); return modelRuntime.streamSimple(model, context, __sepiaRecall.recallOptions(requestOptions)); } if (options?.sessionId === sessionManager.getSessionId()) {"
         }
       ]
     }

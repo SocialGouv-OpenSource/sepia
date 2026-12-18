@@ -12,7 +12,7 @@ export function transformSessionModule(source, patch) {
     if (source.split(change.before).length !== 2) throw new Error('SEPIA_SESSION_PATCH_ANCHOR_MISMATCH');
     source = source.replace(change.before, change.after);
   }
-  return `import * as __sepiaSessionStorage from ${JSON.stringify(new URL('./session-storage.mjs', import.meta.url).href)};\nimport * as __sepiaModelDeadline from ${JSON.stringify(new URL('../extensions/shared/model-deadline.ts', import.meta.url).href)};\n${source}`;
+  return `import * as __sepiaSessionStorage from ${JSON.stringify(new URL('./session-storage.mjs', import.meta.url).href)};\nimport * as __sepiaModelDeadline from ${JSON.stringify(new URL('../extensions/shared/model-deadline.ts', import.meta.url).href)};\nimport * as __sepiaRecall from ${JSON.stringify(new URL('../extensions/shared/recall-options.ts', import.meta.url).href)};\n${source}`;
 }
 
 export function installSessionStorage(packageRoot, entry) {

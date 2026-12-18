@@ -20,6 +20,53 @@ leaves any draft untouched. A switch, fork, compaction, new turn, changed
 leaf, occupied workflow or active delegate invalidates an open confirmation.
 A stale citation can still be replaced or deleted.
 
+## One-request recall (MEM-C)
+
+In a saved, idle conversation, prefix a text question with `@memory `.
+The operator can cancel, select up to five current citations, inspect
+the provider/model, question preview, quoted sources and byte count,
+then authorize the request. The GUI checks the packaged command owner
+and treats a handled recall as unsent so the composer retains its draft.
+The strict management-only CLI exits after its picker. It cannot arm a
+future turn. Subagents have no recall handler. No prefix, no recall.
+
+Ranking uses shared words from the first 4,096 UTF-16 units of the question.
+Case and combining accents are ignored. Each distinct matching topic word
+of two or more letters or digits scores three points and each excerpt word
+scores one. Ties favor newer revisions. Other current topics remain
+selectable. Stale topics are omitted. Nothing is selected by rank alone.
+Budgets of 1,024, 2,048 and 4,096 bytes cover the exact UTF-8 addition,
+including the citation metadata, JSON escaping and untrusted-data framing.
+Provider serialization, the original question, other history and model
+tokenization are outside this bound. A large selection can be adjusted
+before approval. No excerpt is truncated to fit.
+
+Pi 1.5.2 forwards the empty image array of a transformed text request to
+`before_agent_start` by identity. This binds the approval to the submission
+even when concurrent prompts have identical text. A new input, model change,
+navigation, compaction or shutdown revokes a pending authorization. The
+extension verifies the branch, source text, model and writer generation
+again before projection. A revoked preflight stops the run. Pi may already
+have recorded the question by then. After a successful projection only a
+copy of the current user message has the added text. It grants no permissions,
+makes no tool calls, writes no recall entry and creates no replay state.
+
+A non-serialized marker identifies that copy at the pinned SDK stream
+adapter (source and bundled builds). After JSON transport, the strict
+provider host recognizes the two text parts and both frame boundaries
+on the current turn. Quoting the heading alone has no effect. Pi may
+append a playbook as another user message after the question.
+
+Sepia cancels cache warming for the request, sets provider retries to
+zero, asks for no cache retention, and disables thread continuation.
+Both adapters request SSE and refuse a second payload preparation,
+including a fallback after the provider rejects a strict tool schema.
+The session aborts on a first-response error to avoid retrying the
+question on its own. These local controls cannot guarantee exactly one
+network delivery, remote storage behavior or model output. The original
+source may already be visible in the conversation. The response and any
+explicit delegation by the model remain subject to normal session behavior.
+
 ## Writer coordination
 
 The strict controller owns the project and transcript. On ordinary Linux

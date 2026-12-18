@@ -1042,7 +1042,7 @@ it("Workspaces GUI confirms a directory and restores its observation without sta
 });
 
 it("Memory GUI persists a cited topic, its shorter excerpt and its deletion across restarts", { timeout: 180_000 }, async () => {
-	const f = await fixture({ script: { lead: [{ text: "Livraison après revue." }] } });
+	const f = await fixture({ script: { lead: [{ echo: "Réponse " }] } });
 	const menu = /Mémoire de la session/, topic = "livraison";
 	const fullText = /(?:Livrer|Livraison) après revue\./;
 	for (const step of ["add", "edit", "delete", "verify"]) {
@@ -1106,6 +1106,27 @@ it("Memory GUI persists a cited topic, its shorter excerpt and its deletion acro
 					await stream.until(record => record.type === "extension_ui_request" && record.method === "notify" && String(record.message).includes(notice), at);
 				}
 				assert.equal(stream.records.slice(from).some(record => record.type === "agent_start"), false);
+				if (step === "edit") {
+					at = stream.records.length;
+					const cancelled = client.api("command", { thread, command: { type: "prompt", message: "@memory Annuler ?" } });
+					void cancelled.catch(() => {});
+					await respond(0, /^Annuler/, /Choisir le budget mémoire/);
+					const refusal = await cancelled;
+					assert.equal(refusal.status, 409);
+					assert.deepEqual(await refusal.json(), { error: "memory.notSent", params: {}, delivery: "answered" });
+					assert.equal(stream.records.slice(from).some(record => record.type === "agent_start"), false);
+					at = stream.records.length;
+					const sending = client.api("command", { thread, command: { type: "prompt", message: "@memory Quand livrer ?" } });
+					void sending.catch(() => {});
+					await respond(2, /octets/, /Choisir le budget mémoire/);
+					await respond(1, /livraison/, /Choisir un souvenir/);
+					const preview = await respond(1, /^Envoyer avec les extraits/, /Envoyer ces extraits/);
+					assert.match(preview.title, /"après revue"/);
+					assert.equal((await sending).status, 200);
+					const reply = await stream.until(record => record.type === "message_end" && (record.message as RecordData)?.role === "assistant", at);
+					assert.match(JSON.stringify(reply), /Réponse Sepia memory.*livraison.*après revue.*Quand livrer/);
+					await stream.until(record => record.type === "agent_settled", at);
+				}
 			} finally { await stream.close(); }
 		} finally { await gui.close(); }
 	}

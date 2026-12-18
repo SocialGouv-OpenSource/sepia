@@ -430,6 +430,18 @@ describe("the composer's sending", () => {
 		}
 	});
 
+	it("keeps the composer draft on an answered memory cancellation", async () => {
+		const { p } = await sending({ threads: [entry("t", "Fil")], answer: url =>
+			url === "/api/command" ? { status: 409, body: { delivery: "answered", error: "memory.notSent", params: {} } } : undefined });
+		p.threadRow(0).onclick!();
+		await until(() => !p.element("message").disabled);
+		write(p, "@memory Décision ?");
+		enter(p);
+		await until(() => text(p.element("send-state")).startsWith("Pas envoyé"));
+		assert.equal(p.element("message").value, "@memory Décision ?");
+		assert.equal(commands(p).length, 1);
+	});
+
 	// F1: what a send came to is how far the server says it went, never its status.
 	it("says a send refused before pi read it, or by pi, not sent; one written with no answer maybe sent, sent again under its own name, and an edited one under a new name", async () => {
 		const answers: Answer[] = [
