@@ -103,6 +103,7 @@ export default function (pi: ExtensionAPI): void {
 	pi.on("before_agent_start", async (_event, ctx) => { if (held) { notify(ctx, "PROFILE-HOLD", "info"); await held; } });
 
 	pi.registerCommand("profile-question", { description: "Hold a native dialog for a test", handler: async (_args, ctx) => { await ctx.ui.confirm("PROFILE-QUESTION", "Wait for the test to answer"); } });
+	pi.registerCommand("profile-native-thinking", { description: "Change thinking outside a profile transition", handler: async () => { pi.setThinkingLevel("low"); } });
 	pi.registerCommand("profile-probe", { description: "Observe the session in a test", handler: async (_args, ctx) => {
 		const entry = ctx.sessionManager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === PROFILE_ENTRY).at(-1);
 		notify(ctx, `PROFILE-PROBE:${JSON.stringify({ model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null, thinking: pi.getThinkingLevel(), idle: ctx.isIdle(), state: entry?.type === "custom" ? entry.data : null })}`, "info");

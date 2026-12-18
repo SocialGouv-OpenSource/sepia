@@ -156,7 +156,7 @@ test("memory recall consumes consent on lifecycle, different prompt or model and
 	sibling.persist();
 	assert.equal(sibling.emit("context", request), undefined);
 	for (const variation of ["session_start", "session_shutdown", "session_tree", "session_before_tree", "session_before_switch",
-		"session_before_fork", "session_compact", "session_before_compact", "agent_settled", "model_select", "model",
+		"session_before_fork", "session_compact", "session_before_compact", "agent_settled", "model_select", "thinking_level_select", "model",
 		"id", "file", "other", "input", "prompt", "images", "custom", "twice", "stale", "disk", "sibling", "queued", "different"]) {
 		const f = fixture(t);
 		await f.invoke(create);

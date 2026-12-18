@@ -110,6 +110,10 @@ describe("profiles in a real pi session", () => {
 		try {
 			let observed = await probe(session);
 			assert.equal(observed.model, "fake/thinker"); assert.equal(observed.thinking, "high"); assert.equal(observed.state.ready, true); assert.deepEqual(observed.state.selection.overrides, {});
+			await session.prompt("/profile-native-thinking");
+			observed = await probe(session);
+			assert.equal(observed.thinking, "low");
+			assert.deepEqual(observed.state.selection.overrides, { thinking: "low" });
 			await session.prompt("first user prompt");
 			await session.prompt(`/sepia-profile ${JSON.stringify({ profile, overrides: { model: "fake/main", thinking: "off", classifier: "fakejudge/missing" } })}`);
 			assert.ok((await updateProfile(sandbox.agentDir, added.id, { ...profile, name: "Edited", model: "thinker" }, profile)).ok);

@@ -144,6 +144,55 @@ describe("session profiles", () => {
 		assert.deepEqual(h.api.current(), { model: "anthropic/sonnet", thinking: "low" });
 		assert.equal(session.state.problem, null);
 	});
+	for (const outcome of ["applied", "refused"] as const) it(`keeps native controls during a suspended profile setter when ${outcome}`, async () => {
+		const h = host(); const entered = deferred<void>(); const release = deferred<void>();
+		const set = h.api.setModel;
+		h.api.setModel = async (model) => {
+			if (model !== "anthropic/sonnet") return set(model);
+			entered.resolve(); await release.promise;
+			await set(model);
+			return outcome === "applied";
+		};
+		const session = new ProfileSession(h.api, { profile: null, overrides: {} });
+		const run = session.choose(choice()); await entered.promise;
+		await set("anthropic/b"); h.api.setThinking("low");
+		session.changed({ model: "anthropic/b", thinking: "low" });
+		release.resolve(); await run;
+		const native = { model: "anthropic/b", thinking: "low" };
+		assert.deepEqual(h.api.current(), native);
+		assert.deepEqual(session.state.selection.overrides, native);
+		assert.deepEqual(h.saved.at(-1)?.effective, native);
+		assert.equal(session.state.problem, outcome === "applied" ? null : "applyFailed");
+		assert.equal(session.state.selection.profile?.id, outcome === "applied" ? profile.id : undefined);
+		assert.equal(session.state.pending, null);
+	});
+	for (const [outcome, target] of [
+		["applied", "anthropic/b"], ["refused", "anthropic/b"], ["rejected", "anthropic/b"],
+		["refused", "openai/a"], ["rejected", "openai/a"],
+	] as const) it(`keeps a native model selected during rollback authentication when ${outcome} for ${target}`, async () => {
+		const h = host(); const entered = deferred<void>(); const release = deferred<void>();
+		const set = h.api.setModel;
+		h.api.setModel = async (model) => {
+			if (model === "openai/a") {
+				entered.resolve(); await release.promise;
+				if (outcome === "refused") return false;
+				if (outcome === "rejected") throw new Error("synthetic rollback auth refused");
+			}
+			await set(model);
+			return model !== "anthropic/sonnet";
+		};
+		const session = new ProfileSession(h.api, { profile: null, overrides: {} });
+		const run = session.choose(choice()); await entered.promise;
+		await set(target); h.api.setThinking("low");
+		session.changed({ model: target, thinking: "low" });
+		release.resolve(); await run;
+		const native = { model: target, thinking: "low" };
+		assert.deepEqual(h.api.current(), native);
+		assert.deepEqual(session.state.selection.overrides, native);
+		assert.deepEqual(h.saved.at(-1)?.effective, native);
+		assert.equal(session.state.problem, "applyFailed");
+		assert.equal(session.state.ready, true);
+	});
 	it("retains a newer choice received while the model setter awaited", async () => {
 		const h = host(); const wait = deferred<boolean>(); const setter = h.api.setModel;
 		h.api.setModel = async (model) => { if (model === "anthropic/sonnet") await wait.promise; return setter(model); };

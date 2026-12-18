@@ -84,6 +84,7 @@ export class ProfileSession {
 	private serial: Promise<void> = Promise.resolve();
 	private host: ProfileHost;
 	private restoring?: Effective;
+	private switching?: { target: string | null; before: Effective; nativeRevision: number };
 	constructor(host: ProfileHost, selection: Selection, restored?: ProfileState) {
 		this.host = host;
 		this.state = restored ? copy(restored) : { version: 1, revision: 0, selection: copy(selection), effective: host.current(), pending: copy(selection), ready: false, problem: null };
@@ -143,26 +144,47 @@ export class ProfileSession {
 			this.publish();
 			return;
 		}
-		const level = this.restoring?.thinking ?? selected.overrides.thinking ?? profile?.thinking ?? before.thinking;
+		// Native controls can also finish while the setter authenticates. Keep
+		// their target and rollback state current under the same deadline.
+		const transition = { target: wanted, before, nativeRevision: 0 };
+		const switchModel = async (signal: AbortSignal, rollingBack = false) => {
+			while (transition.target !== this.host.current().model) {
+				const wanted = transition.target;
+				const revision = transition.nativeRevision;
+				if (wanted === null) throw new Error("cannot unset model");
+				signal.throwIfAborted();
+				try {
+					if (!await this.host.setModel(wanted, signal)) throw new Error("model refused");
+				} catch (error) {
+					// The original request must report failure. During recovery only,
+					// a superseded setter's refusal says nothing about the new target.
+					if (!rollingBack || transition.nativeRevision === revision) throw error;
+				}
+				if (transition.target === wanted) break;
+			}
+		};
+		this.switching = transition;
 		try {
-			if (wanted !== before.model && wanted !== null && !await this.host.setModel(wanted, signal)) throw new Error("model refused");
+			if (wanted !== before.model) await switchModel(signal);
+			const level = this.restoring?.thinking ?? selected.overrides.thinking ?? profile?.thinking ?? before.thinking;
 			this.host.setThinking(level);
 			const effective = this.host.current();
-			if (effective.model !== wanted) throw new Error("model not applied");
+			if (effective.model !== transition.target) throw new Error("model not applied");
 			this.state.selection = copy(selected);
 			this.state.effective = effective;
 			this.state.ready = true;
 			this.state.problem = null;
 		} catch {
 			try {
-				if (this.host.current().model !== before.model && (before.model === null || !await this.host.setModel(before.model, AbortSignal.timeout(10_000)))) throw new Error("rollback refused");
+				transition.target = before.model;
+				if (transition.target !== this.host.current().model) await switchModel(AbortSignal.timeout(10_000), true);
 				this.host.setThinking(before.thinking);
 				const restored = this.host.current();
 				if (restored.model !== before.model || restored.thinking !== before.thinking) throw new Error("rollback not applied");
 				this.state.problem = "applyFailed";
 			} catch { this.state.problem = "rollbackFailed"; this.state.ready = false; }
 			this.state.effective = this.host.current();
-		}
+		} finally { this.switching = undefined; }
 		this.restoring = undefined;
 		// A choice received while setModel awaited remains queued after this transaction.
 		if (this.state.pending === selected) this.state.pending = null;
@@ -173,6 +195,15 @@ export class ProfileSession {
 	changed(overrides: Overrides): void {
 		this.state.selection.overrides = { ...this.state.selection.overrides, ...overrides };
 		if (this.state.pending) this.state.pending.overrides = { ...this.state.pending.overrides, ...overrides };
+		if (this.switching) {
+			if (overrides.model !== undefined) {
+				// The operator may have restored the very same model independently.
+				this.switching.nativeRevision++;
+				this.switching.target = overrides.model;
+				this.switching.before.model = overrides.model;
+			}
+			if (overrides.thinking !== undefined) this.switching.before.thinking = overrides.thinking;
+		}
 		if (this.restoring) {
 			if (overrides.model !== undefined) this.restoring.model = overrides.model;
 			if (overrides.thinking !== undefined) this.restoring.thinking = overrides.thinking;

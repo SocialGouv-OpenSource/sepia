@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { strictWorker, strictBootstrap } from "./strict-control.ts";
 import { text as p } from "./presentation.ts";
 /** Runtime bridge: one controller per session manager, custom entries for resume/fork, no process-wide classifier. */
@@ -14,7 +15,10 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 	if (isSubagent()) return;
 	const controllers = new WeakMap<object, ProfileSession>();
 	const disposers = new WeakMap<object, () => void>();
-	const applying = new WeakSet<object>();
+	// pi dispatches thinking changes without awaiting the listeners. Earlier
+	// listeners can delay our event past the setter's return. Tag only the
+	// setter's async chain so independent quick controls still count.
+	const applying = new AsyncLocalStorage<object>();
 	const prompts = new WeakMap<object, number>();
 	const timers = new WeakMap<object, ReturnType<typeof setTimeout>>();
 	// Manual compaction exposes idle only after session_compact handlers return. Poll only while
@@ -53,12 +57,10 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 				const slash = reference.indexOf("/");
 				const model = ctx.modelRegistry.find(reference.slice(0, slash), reference.slice(slash + 1));
 				if (!model) return false;
-				applying.add(manager);
-				try { return await withModelDeadline(signal, () => pi.setModel(model)); } finally { applying.delete(manager); }
+				return applying.run(manager, () => withModelDeadline(signal, () => pi.setModel(model)));
 			},
 			setThinking: (level) => {
-				applying.add(manager);
-				try { pi.setThinkingLevel(level); } finally { applying.delete(manager); }
+				applying.run(manager, () => pi.setThinkingLevel(level));
 			},
 			idle: () => controllers.get(manager) === controller && ctx.isIdle() && !hasQuestions(manager) && (prompts.get(manager) ?? 0) === 0,
 			save: (state) => { pi.appendEntry(PROFILE_ENTRY, state); },
@@ -90,10 +92,10 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 	pi.on("agent_settled", async (_event, ctx) => { await controllers.get(ctx.sessionManager)?.settle(); });
 	pi.on("session_tree", (_event, ctx) => { controllers.get(ctx.sessionManager)?.remember(); });
 	pi.on("model_select", (event, ctx) => {
-		if (!applying.has(ctx.sessionManager)) controllers.get(ctx.sessionManager)?.changed({ model: `${event.model.provider}/${event.model.id}` });
+		if (applying.getStore() !== ctx.sessionManager) controllers.get(ctx.sessionManager)?.changed({ model: `${event.model.provider}/${event.model.id}` });
 	});
 	pi.on("thinking_level_select", (event, ctx) => {
-		if (!applying.has(ctx.sessionManager)) controllers.get(ctx.sessionManager)?.changed({ thinking: event.level });
+		if (applying.getStore() !== ctx.sessionManager) controllers.get(ctx.sessionManager)?.changed({ thinking: event.level });
 	});
 	pi.on("input", async (_event, ctx) => {
 		const controller = controllers.get(ctx.sessionManager);
