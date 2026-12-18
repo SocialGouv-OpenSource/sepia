@@ -1,6 +1,6 @@
 # Headless result of a strict print session
 
-`SEPIA_SANDBOX=required sepia --mode json -p -- '<prompt>'` (and its `--session <uuid>.jsonl`
+`SEPIA_SANDBOX=required sepia --mode json -p -- '<prompt>'` (and its `--session <file>.jsonl`
 form) writes pi's JSON event stream on stdout, every byte as the worker's pi wrote it, then one
 record of the host's own, always the last stdout record:
 
@@ -53,7 +53,22 @@ text against `extensions/permissions/index.ts`. Calls refused by a deny rule are
 outcome and do not count.
 
 `session` is the session file's own name, which `--session` takes back; it never carries the
-path of the vault. `stopReason` is one of pi's stop reasons or `unknown`.
+path of the vault. A word that is no transcript's name names nothing (`null`). `stopReason` is
+one of pi's stop reasons or `unknown`.
+
+## Resuming a session
+
+`--session` takes back the file a run's record named, and a transcript the strict GUI created
+for the same project too, by the name the GUI gives it (`<time>_<uuid>.jsonl`). Both are read by
+the one grammar of a transcript's name (`sessionBasename` of `gui/session-paths.ts`). A path,
+`..`, a character outside letters, digits, `_`, `.` and `-`, or a name above 160 characters is
+not a print invocation the host recognises: no record is written and the process ends as a
+refused bootstrap.
+
+The run continues that transcript in the workspace of its project and keeps the model and
+profile the session was bound to when it was created, as the GUI continues it. The project's
+slot must be free: a GUI or another print session holding it refuses the run with
+`SEPIA_CONTROLLER_BUSY`.
 
 ## Status through the carrier
 

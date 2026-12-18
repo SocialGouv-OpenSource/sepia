@@ -40,11 +40,21 @@ export const mutations = [
     ]
   },
   {
-    "name": "S1 public 5 /^[a-f0-9-]{36}\\.jsonl$/.test(args[4])",
+    "name": "S1 public 5 sessionNames.holds(\"/session/\"+args[4])",
     "file": "supervisor/public-start.ts",
-    "find": "/^[a-f0-9-]{36}\\.jsonl$/.test(args[4])",
-    "replace": "true",
+    "find": "args[3]===\"--session\"&&sessionNames.holds(\"/session/\"+args[4])&&args[5]===\"--\"",
+    "replace": "args[3]===\"--session\"&&args[5]===\"--\"",
     "expect": "strict public invocation accepts only bounded print sessions and GUI words",
+    "tests": [
+      "test/public-start.test.ts"
+    ]
+  },
+  {
+    "name": "S1 public 5b a print session by a UUID name alone",
+    "file": "supervisor/public-start.ts",
+    "find": "args[3]===\"--session\"&&sessionNames.holds(\"/session/\"+args[4])&&args[5]===\"--\"",
+    "replace": "args[3]===\"--session\"&&/^[a-f0-9-]{36}\\.jsonl$/.test(args[4])&&args[5]===\"--\"",
+    "expect": "strict print resumes GUI transcript names through the session mapping",
     "tests": [
       "test/public-start.test.ts"
     ]

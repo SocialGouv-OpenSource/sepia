@@ -153,9 +153,11 @@ A canonical project path maps to one stable SHA-256 slot identity; each slot adm
 one live worker. A refused concurrent attempt does not revoke the active broker.
 A headless prompt requires `--mode json -p -- <prompt>`. Its last stdout record is a
 `sepia_result` that says how the run ended, and the CLI exits with its status
-(see [headless result](headless.md)). Resume adds `--session <uuid>.jsonl`
-before `--`; the identifier is mapped inside the owned session directory and cannot
-be replaced by an arbitrary host path. GUI startup accepts `self gui` with an
+(see [headless result](headless.md)). Resume adds `--session <file>.jsonl`
+before `--`: the file a run's record named, or a transcript the strict GUI created
+for the same project, by the name the GUI gives it. The name is mapped inside the
+owned session directory and cannot be replaced by an arbitrary host path. GUI
+startup accepts `self gui` with an
 optional `--port <0..65535>` and lists/reopens the same durable sessions.
 
 Source selection is explicit and finite. The first run imports it into a private

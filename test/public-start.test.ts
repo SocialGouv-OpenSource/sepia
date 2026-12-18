@@ -9,6 +9,17 @@ it("strict public invocation accepts only bounded print sessions and GUI words",
  const session="11111111-2222-4333-8444-555555555555.jsonl";assert.equal((invocation(["--mode","json","-p","--session",session,"--","resume"]) as any).session,session);
  for(const a of [null,[],["self","launch"],["self","gui","--port","65536"],["self","gui","--port","-1"],["self","gui","--port","01"],["--mode","rpc","-p","--","x"],["--mode","json","-p","x"],["--mode","json","-p","--","x","--no-session"],["--mode","json","-p","--","x".repeat((1<<20)+1)],["--mode","json","-p","--","a\0b"],["--mode","json","-p","--session","/tmp/session","--","x"]])assert.throws(()=>invocation(a),/SEPIA_BOOTSTRAP_REFUSED/);
 });
+
+it("strict print resumes GUI transcript names through the session mapping",()=>{
+ // The name the GUI gives a transcript it creates: the time, then a name nothing else has (gui/sessions.ts).
+ const gui="2026-12-13T21-00-00-000Z_11111111-2222-4333-8444-555555555555.jsonl";
+ for(const session of [gui,"current.jsonl"])assert.deepEqual(invocation(["--mode","json","-p","--session",session,"--","resume"]),{mode:"cli",session,prompt:"resume"});
+ // A word that is no transcript's name names no session: wherever it stands, and with the prompt missing too.
+ for(const session of ["../outside.jsonl","/outside.jsonl","a/b.jsonl","a..b.jsonl","a\n.jsonl","é.jsonl","outside.txt","a".repeat(161)+".jsonl","","/session/"+gui,"/tmp/session"])
+  for(const tail of [["--","resume"],["resume"]])assert.throws(()=>invocation(["--mode","json","-p","--session",session,...tail]),/SEPIA_BOOTSTRAP_REFUSED/);
+ // The prompt is still read after the fixed path words: a word of the name is never taken for one.
+ assert.deepEqual(invocation(["--mode","json","-p","--session",gui,"--","--session ../outside.jsonl"]),{mode:"cli",session:gui,prompt:"--session ../outside.jsonl"});
+});
 it("strict deployment pins finite project selection and never imports host authority into worker configuration",()=>{
  const good=config();const {config:worker}=deployment(good,"/project");assert.doesNotMatch(JSON.stringify(worker),/127.0.0.1|sepia-owned|credential/);assert.match(worker.broker,/sepia.invalid/);
  const changes:((c:any)=>void)[]=[c=>c.version=2,c=>c.launcher="/evil",c=>c.cgroup="/tmp/cgroup",c=>c.cgroup="/sys/fs/cgroup/../evil",c=>c.projects=[],c=>c.projects=Array.from({length:9},(_,i)=>({path:i?"/project"+i:"/project",selection:[]})),c=>c.projects.push(c.projects[0]),c=>c.projects[0].path="/other",c=>c.projects[0].path="/mnt/hidden",c=>c.projects[0].selection=["../secret"],c=>c.projects[0].selection=["/secret"],c=>c.projects[0].selection=["a/../b"],c=>c.projects[0].selection=["a\nb"],c=>c.projects[0].selection=[""],c=>c.projects[0].selection=Array(4097).fill("file"),c=>c.provider.credential="../../secret",c=>c.provider.command="printf key",c=>c.provider.model={...model,api:"custom"}];
