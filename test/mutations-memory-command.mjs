@@ -3,6 +3,7 @@ function guard(file, test, name, find, replace, expect) {
 }
 
 export const memoryCommandMutations = [
+	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "strip a byte order mark from every record", 'line.startsWith("\\ufeff") || ', "", "memory command rejects a second byte order mark or one inside a transcript"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "hide old value on replacement", "before: describe(before), after: describe(after)", "before: describe(after), after: describe(after)", "memory command previews exact literals before adding, replacing and forgetting"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "accept a cancelled preview", "if (choice !== 1) return;", "if (choice === 99) return;", "memory command never assumes an answer or overwrites a duplicate"),
 	guard("extensions/shared/memory-command.ts", "test/memory-command.test.ts", "skip duplicate check", " || items.some(item => item.topic === name)", "", "memory command never assumes an answer or overwrites a duplicate"),

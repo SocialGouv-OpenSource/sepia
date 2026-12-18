@@ -1,5 +1,6 @@
 /** The operator picks literal citations. No model calls, tools, grants or replay. */
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { parsedAsPi } from "../permissions/json-file.ts";
 import { ask, notify, type Dialogs } from "./dialogs.ts";
 import { withPiLock } from "./pi-lock.ts";
 import { text as p, type Value } from "./presentation.ts";
@@ -147,7 +148,9 @@ function matchesDisk(session: Session, file: string): boolean {
 		at = next === -1 ? bytes.length : next + 1;
 		if (!line.trim()) continue;
 		const expected = index === -1 ? header : entries[index];
-		if (!expected || JSON.stringify(JSON.parse(line)) !== JSON.stringify(expected)) return false;
+		// The session loader strips one BOM from the file. parsedAsPi would
+		// also strip one from each record, so reject any remaining prefix.
+		if (!expected || line.startsWith("\ufeff") || JSON.stringify(parsedAsPi(line)) !== JSON.stringify(expected)) return false;
 		index++;
 	}
 	return index === entries.length;

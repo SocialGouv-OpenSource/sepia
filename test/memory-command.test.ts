@@ -220,6 +220,23 @@ test("memory command accepts equivalent whitespace in a saved transcript", async
 	assert.deepEqual(f.levels, ["info"]);
 });
 
+test("memory command rejects a second byte order mark or one inside a transcript", async t => {
+	for (const position of ["header", "message"]) {
+		const f = fixture(t);
+		f.state.before = step => {
+			if (step !== 6) return;
+			const header = JSON.stringify(f.session.getHeader());
+			const message = JSON.stringify(f.branch[0]);
+			writeFileSync(f.file, position === "header" ? "\ufeff\ufeff" + header + "\n" + message + "\n"
+				: header + "\n\ufeff" + message + "\n");
+		};
+		await f.invoke(create);
+		assert.throws(() => load(f.file), /SEPIA_SESSION_CORRUPT_LINE/);
+		assert.equal(f.state.writes, 0, position);
+		assert.deepEqual(f.levels, ["warning"]);
+	}
+});
+
 test("memory command refuses volatile sessions and never retries an uncertain append", async t => {
 	const f = fixture(t);
 	f.state.save = false;
