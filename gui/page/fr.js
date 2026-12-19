@@ -117,6 +117,7 @@ export const FR = Object.freeze({
  "task.blockedChange": "La revue complète ou l’écriture sûre de ce fichier est impossible.",
  "console.memoryConfirm": "Saisissez {code} pour confirmer « {label} »",
  "console.memoryTTY": "La mémoire nécessite une entrée et une sortie sur terminal.",
+ "console.session.absent": "La session nommée n'est pas un transcript de ce projet. Rien n'a été lancé.",
  "html.memory": "Mémoire",
  "said.memory.unavailable": "Mémoire indisponible. Attendez que la session soit au repos puis réessayez.",
  "ext.memoryDescription": "Consulter et gérer les extraits sourcés de cette branche",

@@ -5,6 +5,7 @@
  * Every path out of this function, a throw included, leaves exactly that one record. */
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
 import { modelsUntilExit } from "./owned-model-channel.ts";
@@ -17,7 +18,17 @@ export async function startControllerCLI(options:{controller:SessionController;p
  try{
  if(typeof options.prompt!=="string"||Buffer.byteLength(options.prompt)>1<<20||options.signal?.aborted)throw new Error("SEPIA_CONTROLLER_REFUSED");
  const paths=options.controller.paths(options.project);
- session=options.session??join(paths.sessions,randomUUID()+".jsonl");
+ if(options.session!==undefined){
+  // A session named is resumed, never made. pi opens a path that is not there as a new session,
+  // so a name mistyped or of another project would start one and spend a call: the name must be
+  // a transcript of this project, a file standing in its session directory, before anything is
+  // bound or started. The look is made before the native reservation holds the project's slot;
+  // the one way the file goes between the two is a confirmed release of that slot.
+  session=join(paths.sessions,options.session);
+  const standing=lstatSync(session,{throwIfNoEntry:false});
+  if(standing===undefined||!standing.isFile())throw new Error("SEPIA_CONTROLLER_ABSENT");
+ }
+ session??=join(paths.sessions,randomUUID()+".jsonl");
  const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language);
  // The prompt is appended only after the fixed owner-generated path arguments.
  const packet=JSON.parse(invocation.control!.toString("utf8"));packet.Args.push("--",options.prompt);

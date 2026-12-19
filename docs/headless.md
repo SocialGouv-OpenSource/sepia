@@ -62,8 +62,23 @@ one of pi's stop reasons or `unknown`.
 for the same project too, by the name the GUI gives it (`<time>_<uuid>.jsonl`). Both are read by
 the one grammar of a transcript's name (`sessionBasename` of `gui/session-paths.ts`). A path,
 `..`, a character outside letters, digits, `_`, `.` and `-`, or a name above 160 characters is
-not a print invocation the host recognises: no record is written and the process ends as a
-refused bootstrap.
+not a print invocation the host recognises: no record is written and the process ends with 78,
+`SEPIA_BOOTSTRAP_REFUSED` on its error output.
+
+The name must be a transcript of the project, a file standing in its session directory. pi
+opens a path that is not there as a new session, which is what a name mistyped or of another
+project did until 19 December 2026: a transcript was made under it and a call was spent. Such a
+name is now refused before anything is bound or started: no transcript, no call, and one record,
+`{"status":"refused","exit":78,"code":"SEPIA_CONTROLLER_ABSENT"}`, naming the file asked for. The
+process ends with 78 and says `SEPIA_CONTROLLER_ABSENT: …` on its error output. A folder, or a
+link, in the place of a transcript is refused the same way. The look at the file is made before
+the native reservation holds the project's slot: a confirmed `self sessions release` of that slot
+running in the same instants is the one way the file goes between the two, and the run would then
+start a new session.
+
+The name of a GUI session's file is read in that session: the picker's **Project memory** says
+`This session is strict/<file>.jsonl`, and `<file>.jsonl` is the name. No strict command lists a
+project's transcripts by name; that is an open point of the backlog.
 
 The run continues that transcript in the workspace of its project and keeps the model and
 profile the session was bound to when it was created, as the GUI continues it. The project's

@@ -608,3 +608,28 @@ mutations.push(
 {"name": "A2 headless observes aborted settlement", "file": "supervisor/headless-result.ts", "find": "this.state.aborted = event.aborted === true;", "replace": "this.state.aborted = false;", "expect": "headless result refuses success after an aborted settlement", "tests": ["test/headless-result.test.ts"]},
 {"name": "A2 headless aborted settlement cannot complete", "file": "supervisor/headless-result.ts", "find": "if (o.aborted || MODEL_ERRORS.has(o.stopReason!))", "replace": "if (MODEL_ERRORS.has(o.stopReason!))", "expect": "headless result refuses success after an aborted settlement", "tests": ["test/headless-result.test.ts"]}
 );
+
+mutations.push(
+{"name": "A2 CLI a named session is looked at", "file": "supervisor/cli-start.ts", "find": "if(options.session!==undefined){", "replace": "if(false){", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a named session must stand there", "file": "supervisor/cli-start.ts", "find": "standing===undefined||!standing.isFile()", "replace": "false", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a folder is no transcript", "file": "supervisor/cli-start.ts", "find": "||!standing.isFile()", "replace": "", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a link is no transcript", "file": "supervisor/cli-start.ts", "find": "lstatSync(session,{throwIfNoEntry:false})", "replace": "statSync(session,{throwIfNoEntry:false})", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]}
+);
+
+// The counters the scenario of a resumed GUI session reads (test/e2e/memory.e2e.ts): one of these is
+// the defect Sol found on 19 December, a recall counted in the body, where its line end is escaped.
+mutations.push(
+{"name": "A2 resume request counts no recall", "file": "test/fixtures/resume-request.ts", "find": "texts.split(recallPrefix.trimEnd()).length - 1", "replace": "0", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request counts a recall in the body", "file": "test/fixtures/resume-request.ts", "find": "texts.split(recallPrefix.trimEnd()).length - 1", "replace": "body.split(recallPrefix).length - 1", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request counts no note", "file": "test/fixtures/resume-request.ts", "find": "texts.split(topic).length - 1", "replace": "0", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request reads the user messages alone", "file": "test/fixtures/resume-request.ts", "find": "messages.map((message) => text(message.content)).join(\"\\n\")", "replace": "users.map((message) => text(message.content)).join(\"\\n\")", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request reads a prompt beside an image", "file": "test/fixtures/resume-request.ts", "find": "&& kinds(message?.content) === \"text\"", "replace": "", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request believes the first prompt", "file": "test/fixtures/resume-request.ts", "find": "alone(users[0], expected[0])", "replace": "true", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request believes the last prompt", "file": "test/fixtures/resume-request.ts", "find": "alone(users.at(-1), expected.at(-1))", "replace": "true", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]}
+);
+
+// The same guard by the strict launcher: a mutant of a source the sealed runtime carries, judged
+// by a runtime built again with it planted.
+mutations.push(
+{"name": "A2 CLI a named session must stand there, by the strict launcher", "file": "supervisor/cli-start.ts", "find": "standing===undefined||!standing.isFile()", "replace": "false", "expect": "authenticated public launcher runs strict CLI, resumes it, and serves its GUI catalog", "tests": ["test/e2e/public-start.e2e.ts"]}
+);

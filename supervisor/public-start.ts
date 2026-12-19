@@ -236,6 +236,7 @@ function returnTooLarge():never{return refused();}
  * code, a deployment's closed code, or the bare refusal; never an error's own text otherwise. */
 export function refusalText(error:unknown):string{
  if(error instanceof Error && error.message==="SEPIA_MEMORY_TTY_REQUIRED")return "SEPIA_MEMORY_TTY_REQUIRED: "+tr("console.memoryTTY")+"\n";
+ if(error instanceof Error && error.message==="SEPIA_CONTROLLER_ABSENT")return "SEPIA_CONTROLLER_ABSENT: "+tr("console.session.absent")+"\n";
  if(error instanceof Error && error.message==="SEPIA_BUDGET_STALE")return "SEPIA_BUDGET_STALE: "+tr("said.budget.stale")+" (self budget --session FILE show)\n";
  if(error instanceof Error && error.message==="SEPIA_BUDGET_UNCONFIRMED")return "SEPIA_BUDGET_UNCONFIRMED: "+tr("said.budget.unconfirmed")+" (self budget --session FILE show)\n";
  const detail=sessionDiagnostic(error);

@@ -220,6 +220,7 @@ in English/French; the stable code and exit status are suitable for callers.
 | An owner already holds the session or broker | `SEPIA_CONTROLLER_BUSY` | 80 | 409 / `sandbox.busy` |
 | Interrupted staging or uncertain cleanup requires reconciliation | `SEPIA_CONTROLLER_RECOVERY` | 81 | 409 / `sandbox.recovery` |
 | Maintenance revision no longer matches | `SEPIA_CONTROLLER_CHANGED` | 82 | 409 / `sandbox.changed` |
+| A print session names a transcript that is not in the project (`--session`); nothing is started | `SEPIA_CONTROLLER_ABSENT` | 78 | print only, see [headless result](headless.md) |
 
 A capacity refusal does not delete or reclaim reservations. Return to the active
 session for BUSY. Preserve the vault and resolve uncertain state explicitly for

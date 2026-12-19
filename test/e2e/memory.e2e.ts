@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, unlinkSync } from "node:fs";
-import { recallPrefix } from "../../extensions/shared/recall-options.ts";
+import { resumePrompts, resumeTopic, seen } from "../fixtures/resume-request.ts";
 
 // Keep the terminal in canonical mode. Only the failing step number leaves the
 // driver. Neither the transcript nor the displayed confirmation goes to a log.
@@ -94,6 +94,10 @@ try:
         # A publication outlives a resume: the topic offers "Stop sharing", never "Share with project".
         answer("3", "Session memory", "1/32", "3) " + topic)
         answer("1", "Saved excerpt", "1) Close", "4) Stop sharing", *item, absent="Share with project")
+    elif action == "key":
+        # Where the operator reads the name of a session's file: Project memory names the session by its key.
+        answer("4", "Session memory", "1/32", "3) " + topic, "4) Project memory")
+        answer("1", "This session is strict/" + session)
     else:
         assert action == "empty"
         answer("1", "Session memory", "· 0/32", "1) Close", "2) Add", absent="3) " + topic)
@@ -188,22 +192,9 @@ it("Memory strict CLI confirms a cited excerpt on a real terminal and retains ea
 	}
 });
 
-/** Counters and verdicts on a provider request: the model, the user messages, whether the last of
- * them is the operator's prompt alone, and how many times a marker of memory stands anywhere in the
- * request — the one every recall carries, and the topic, which no turn of the conversation writes. */
-function seen(body: string, expected: string, topic: string) {
-	const input = JSON.parse(body);
-	const users: any[] = input.messages.filter((message: any) => message.role === "user");
-	const text = (message: any) => typeof message.content === "string" ? message.content
-		: (message.content ?? []).filter((part: any) => part.type === "text").map((part: any) => part.text).join("");
-	const last = users.at(-1);
-	const parts: string[] = Array.isArray(last?.content) ? last.content.map((part: any) => part.type) : ["text"];
-	return {
-		model: input.model as string, users: users.length, lastIsPrompt: text(last) === expected && parts.length === 1 && parts[0] === "text",
-		recalls: body.split(recallPrefix).length - 1, notes: body.split(topic).length - 1,
-	};
-}
-
+/** What the provider is asked of each request is read by `seen` (test/fixtures/resume-request.ts):
+ * its counters are held to a request that holds a recall and a note by
+ * test/memory-resume-request.test.ts. */
 it("A GUI session that shares a topic keeps its identifier, its publication and its memory when the strict print resumes it, and the resume recalls nothing", { timeout: 300_000 }, async t => {
 	const binary = process.env.SEPIA_TEST_PUBLIC_CARRIER, cgroup = process.env.SEPIA_TEST_CGROUP;
 	if (!binary || !cgroup || !process.env.SEPIA_TEST_PUBLIC_CONTROLLER) {
@@ -216,9 +207,9 @@ it("A GUI session that shares a topic keeps its identifier, its publication and 
 	writeFileSync(join(project, "seed.txt"), "selected workspace\n");
 
 	const key = "SYNTHETIC_MEMORY_RESUME_KEY";
-	const prompts = ["Ship after review.", "Continue the review."];
+	const prompts = resumePrompts;
 	// The topic is the operator's to choose: a name no turn, no file of the project and no prompt of pi's holds.
-	const topic = "resume-probe.q7x4";
+	const topic = resumeTopic;
 	const requests: ReturnType<typeof seen>[] = [];
 	const provider = createServer((request, response) => {
 		let body = "";
@@ -227,7 +218,7 @@ it("A GUI session that shares a topic keeps its identifier, its publication and 
 			let answer: ReturnType<typeof seen>;
 			try {
 				if (body.length > (2 << 20)) throw new Error();
-				answer = seen(body, prompts[requests.length], topic);
+				answer = seen(body, prompts.slice(0, requests.length + 1), topic);
 				requests.push(answer);
 				if (request.headers.authorization !== "Bearer " + key || answer.model !== "main") throw new Error();
 			} catch {
@@ -310,7 +301,7 @@ it("A GUI session that shares a topic keeps its identifier, its publication and 
 		if (state.body.data?.isStreaming === false && requests.length === 1) break;
 		await new Promise<void>(resolve => setTimeout(resolve, 25));
 	}
-	assert.deepEqual(requests, [{ model: "main", users: 1, lastIsPrompt: true, recalls: 0, notes: 0 }]);
+	assert.deepEqual(requests, [{ model: "main", users: 1, firstIsPrompt: true, lastIsPrompt: true, recalls: 0, notes: 0 }]);
 	assert.equal((await post("end", { thread: made.body.id }, login.body.key)).status, 200);
 	gui.child.kill("SIGTERM");
 	await until(gui.done, gui.child);
@@ -330,6 +321,8 @@ it("A GUI session that shares a topic keeps its identifier, its publication and 
 	await memoryTurn("add");
 	await memoryTurn("publish");
 	await memoryTurn("shared");
+	// Where the operator reads the name of the file, as the guides say: Project memory names the session by its key.
+	await memoryTurn("key");
 
 	// What the transcript holds before the resume: a session header, and records of both kinds of memory.
 	const before = readFileSync(path);
@@ -344,7 +337,7 @@ it("A GUI session that shares a topic keeps its identifier, its publication and 
 	const trailer = JSON.parse(resumed.out().trimEnd().split("\n").at(-1)!);
 	assert.deepEqual([trailer.type, trailer.status, trailer.exit, trailer.session], ["sepia_result", "completed", 0, file]);
 	// The resumed turn is the first turn's text as history, then the operator's prompt and nothing else: no recall, no note.
-	assert.deepEqual(requests[1], { model: "main", users: 2, lastIsPrompt: true, recalls: 0, notes: 0 });
+	assert.deepEqual(requests[1], { model: "main", users: 2, firstIsPrompt: true, lastIsPrompt: true, recalls: 0, notes: 0 });
 
 	// The same session in the same file: every byte it held stands first, as it stood (its header with it), and the resume wrote nothing of memory: no new link, no new publication, no withdrawal.
 	const after = readFileSync(path);
