@@ -92,7 +92,7 @@ it("controller preserves UTF-8 catalog bindings across transport chunks",async()
 
 it("native admission diagnostics survive preparation and CLI without trusting stderr",async()=>{
  const sink=new Writable({write(_chunk,_encoding,done){done();}});
- for(const code of ["CAPACITY","BUSY","RECOVERY","CHANGED"]){
+ for(const code of ["CAPACITY","BUSY","RECOVERY","CHANGED","ABSENT"]){
   const failure=`fs.writeFileSync(5,'SEPIA_CONTROLLER_${code}\\n');process.exitCode=78;`;
   await assert.rejects(SessionController.prepare(helper(failure),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]),{message:`SEPIA_CONTROLLER_${code}`});
   const controller=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{${failure}}`),[{request:input(),broker:()=>({directory:"/broker",models:model()})}]);
@@ -229,11 +229,11 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  mkdirSync(data,{recursive:true});
  const line=(o:object)=>JSON.stringify(o)+"\n";
  const stream=[line({type:"session",version:3,id:"x"}),line({type:"agent_start"}),line({type:"message_end",message:{role:"assistant",content:[],stopReason:"stop"}}),line({type:"agent_settled",aborted:false})].join("");
- const program=helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(${JSON.stringify(seen)},JSON.stringify(r.Args));process.stdout.write(${JSON.stringify(stream)});}`);
+ const program=helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:r.Args,resume:r.Resume??null}));process.stdout.write(${JSON.stringify(stream)});}`);
  const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:"/broker",models:model()})}]);
  const paths=controller.paths(request.Project);assert.equal(paths.sessions,data);
  const collect=()=>{const parts:string[]=[];return {sink:new Writable({write(chunk,_e,done){parts.push(chunk.toString());done();}}),records:()=>parts.join("").split("\n").filter(Boolean).map(l=>JSON.parse(l))};};
- // A name that is no transcript there, by the GUI's shape and by a UUID's: refused before a worker, by one record that names the file asked for.
+ const told=()=>JSON.parse(readFileSync(seen,"utf8")) as {args:string[];resume:boolean|null};
  for(const name of ["2026-12-19T09-00-00-000Z_00000000-0000-0000-0000-000000000000.jsonl","00000000-0000-4000-8000-000000000000.jsonl"]){
   const out=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:name,stdout:out.sink,stderr:out.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
   assert.deepEqual(out.records().map(r=>[r.type,r.status,r.exit,r.code,r.session]),[["sepia_result","refused",78,"SEPIA_CONTROLLER_ABSENT",name]]);
@@ -248,5 +248,13 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  // A transcript that stands there is resumed: the worker starts with it.
  writeFileSync(join(data,"current.jsonl"),line({type:"session",version:3,id:"known"}));
  const out=collect();const result=await startControllerCLI({controller,project:request.Project,prompt:"resume",session:"current.jsonl",stdout:out.sink,stderr:out.sink});
- assert.deepEqual([result.code,result.session,JSON.parse(readFileSync(seen,"utf8")).at(-3),out.records().at(-1)?.session],[0,join(data,"current.jsonl"),"/session/current.jsonl","current.jsonl"]);
+ assert.deepEqual([result.code,result.session,told().args.at(-3),out.records().at(-1)?.session],[0,join(data,"current.jsonl"),"/session/current.jsonl","current.jsonl"]);
+ // The native side is told the session was named, and requires it under its own admission: a creation is not told so.
+ assert.equal(told().resume,true);
+ const fresh=collect();await startControllerCLI({controller,project:request.Project,prompt:"new",stdout:fresh.sink,stderr:fresh.sink});
+ assert.equal(told().resume,null);
+ // The native side's own refusal, read off its private descriptor: the same record.
+ const late=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(5,'SEPIA_CONTROLLER_ABSENT\\n');process.exitCode=78;}`),[{request,broker:()=>({directory:"/broker",models:model()})}]);
+ const refusedByNative=collect();await assert.rejects(startControllerCLI({controller:late,project:request.Project,prompt:"resume",session:"current.jsonl",stdout:refusedByNative.sink,stderr:refusedByNative.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
+ assert.deepEqual(refusedByNative.records().map(r=>[r.status,r.exit,r.code,r.session]),[["refused",78,"SEPIA_CONTROLLER_ABSENT","current.jsonl"]]);
 });

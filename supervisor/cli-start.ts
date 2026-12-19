@@ -22,14 +22,15 @@ export async function startControllerCLI(options:{controller:SessionController;p
   // A session named is resumed, never made. pi opens a path that is not there as a new session,
   // so a name mistyped or of another project would start one and spend a call: the name must be
   // a transcript of this project, a file standing in its session directory, before anything is
-  // bound or started. The look is made before the native reservation holds the project's slot;
-  // the one way the file goes between the two is a confirmed release of that slot.
+  // bound or started. The controller looks again under the admission it holds on the project
+  // (carrier/product/control_linux_amd64.go), where a release of the slot racing this look ends.
   session=join(paths.sessions,options.session);
   const standing=lstatSync(session,{throwIfNoEntry:false});
   if(standing===undefined||!standing.isFile())throw new Error("SEPIA_CONTROLLER_ABSENT");
  }
  session??=join(paths.sessions,randomUUID()+".jsonl");
- const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language);
+ // A session the operator named is told so to the native side, which requires it under its admission.
+ const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language,undefined,options.session!==undefined);
  // The prompt is appended only after the fixed owner-generated path arguments.
  const packet=JSON.parse(invocation.control!.toString("utf8"));packet.Args.push("--",options.prompt);
  let child;try{child=spawnNativeSession(invocation.program,Buffer.from(JSON.stringify(packet)));}catch(error){invocation.models?.revoke();throw error;}

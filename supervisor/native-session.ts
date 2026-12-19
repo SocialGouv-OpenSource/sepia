@@ -26,7 +26,9 @@ const diagnostics=new WeakMap<ChildProcess,{body:Buffer;invalid:boolean;ended:bo
 const failures={CHANGED:{exit:82,status:409,code:"sandbox.changed"},CAPACITY:{exit:79,status:507,code:"sandbox.capacity"},BUSY:{exit:80,status:409,code:"sandbox.busy"},RECOVERY:{exit:81,status:409,code:"sandbox.recovery"}} as const;
 export class SessionFailure extends Error {
  readonly kind:keyof typeof failures|"REFUSED";
- constructor(kind:keyof typeof failures|"REFUSED"){super("SEPIA_CONTROLLER_"+kind);this.kind=kind;}
+ // A kind is an admission status of the closed set. `message` alone names a refusal of the
+ // controller's that has no status of its own: a transcript the slot does not hold.
+ constructor(kind:keyof typeof failures|"REFUSED",message?:string){super(message??("SEPIA_CONTROLLER_"+kind));this.kind=kind;}
 }
 export function sessionDiagnostic(error:unknown){return error instanceof SessionFailure && error.kind!=="REFUSED"?failures[error.kind]:undefined;}
 /** Only the controller's private descriptor can classify admission. Worker stderr
@@ -35,6 +37,7 @@ export function nativeFailure(child:ChildProcess,exit:unknown):SessionFailure{
  const report=diagnostics.get(child);
  if(exit===78&&report?.ended&&!report.invalid){
   for(const kind of ["CAPACITY","BUSY","RECOVERY","CHANGED"] as const)if(report.body.equals(Buffer.from("SEPIA_CONTROLLER_"+kind+"\n")))return new SessionFailure(kind);
+  if(Buffer.from("SEPIA_CONTROLLER_ABSENT\n").equals(report.body))return new SessionFailure("REFUSED","SEPIA_CONTROLLER_ABSENT");
  }
  return new SessionFailure("REFUSED");
 }

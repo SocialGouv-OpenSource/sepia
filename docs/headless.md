@@ -71,10 +71,10 @@ project did until 19 December 2026: a transcript was made under it and a call wa
 name is now refused before anything is bound or started: no transcript, no call, and one record,
 `{"status":"refused","exit":78,"code":"SEPIA_CONTROLLER_ABSENT"}`, naming the file asked for. The
 process ends with 78 and says `SEPIA_CONTROLLER_ABSENT: …` on its error output. A folder, or a
-link, in the place of a transcript is refused the same way. The look at the file is made before
-the native reservation holds the project's slot: a confirmed `self sessions release` of that slot
-running in the same instants is the one way the file goes between the two, and the run would then
-start a new session.
+link, in the place of a transcript is refused the same way. The host looks before it binds
+anything; the controller looks again under the admission it holds on the project's slot, before it
+allocates a runtime, and refuses the same way there: a release of the slot racing the first look
+cannot turn the resume into a new session.
 
 The name of a GUI session's file is read in that session: the picker's **Project memory** says
 `This session is strict/<file>.jsonl`, and `<file>.jsonl` is the name. No strict command lists a

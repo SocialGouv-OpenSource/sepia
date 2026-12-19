@@ -633,3 +633,19 @@ mutations.push(
 mutations.push(
 {"name": "A2 CLI a named session must stand there, by the strict launcher", "file": "supervisor/cli-start.ts", "find": "standing===undefined||!standing.isFile()", "replace": "false", "expect": "authenticated public launcher runs strict CLI, resumes it, and serves its GUI catalog", "tests": ["test/e2e/public-start.e2e.ts"]}
 );
+
+// The same look under the native admission: the host tells the controller the session was named,
+// and the controller requires the transcript in the slot before it allocates a runtime.
+const resume = "CLI resumes a session it is given only as a transcript of the project, and never makes one";
+mutations.push(
+{"name": "A2 CLI tells the controller of a named session", "file": "supervisor/cli-start.ts", "find": "options.language,undefined,options.session!==undefined);", "replace": "options.language);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 control carries the resume", "file": "supervisor/session-controller.ts", "find": "resume?{Resume:true}:{}", "replace": "{}", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 control opens with the resume it is given", "file": "supervisor/session-controller.ts", "find": "language,capturedSelection,resume);", "replace": "language,capturedSelection);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 native absent transcript is read", "file": "supervisor/native-session.ts", "find": "if(Buffer.from(\"SEPIA_CONTROLLER_ABSENT\\n\").equals(report.body))return new SessionFailure(\"REFUSED\",\"SEPIA_CONTROLLER_ABSENT\");", "replace": "", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 native resume is not asked", "file": "carrier/product/control_linux_amd64.go", "find": "if r.Resume {", "replace": "if false {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume needs a regular file", "file": "carrier/product/control_linux_amd64.go", "find": "info, err := root.Lstat(name)\n\tif err != nil || !info.Mode().IsRegular() {", "replace": "info, err := root.Lstat(name)\n\tif err != nil || info.Mode().IsRegular() {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume follows no link", "file": "carrier/product/control_linux_amd64.go", "find": "root.Lstat(name)", "replace": "root.Stat(name)", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume needs one session", "file": "carrier/product/control_linux_amd64.go", "find": "if count != 1 || !inSession", "replace": "if count < 1 || !inSession", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume reads no word after the prompt separator", "file": "carrier/product/control_linux_amd64.go", "find": "if at := slices.Index(args, \"--\"); at >= 0 {", "replace": "if at := slices.Index(args, \"--\"); at >= 0 && false {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native absent transcript keeps its code", "file": "carrier/product/control_linux_amd64.go", "find": "case errors.Is(err, ErrAbsent):\n\t\treturn \"SEPIA_CONTROLLER_ABSENT\"", "replace": "case errors.Is(err, ErrAbsent) && false:\n\t\treturn \"SEPIA_CONTROLLER_ABSENT\"", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"}
+);
