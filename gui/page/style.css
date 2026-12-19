@@ -767,7 +767,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-slider input[type="range"] { margin: 0; padding: 0; width: 100%; height: 24px; accent-color: var(--accent); cursor: pointer; }
 .sw-slider strong { color: var(--fg); font-variant-numeric: tabular-nums; }
 .sw-row > :is(.sw-field, .sw-choice, .sw-note, .sw-slider, .sw-progress) { flex: 1 1 130px; }
-.sw-select, .sw-input select, .se-label select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); border-radius: 8px; font: inherit; padding: 7px 8px; }
+.sw-select, .sw-input select, .se-reference select, .se-label select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); border-radius: 8px; font: inherit; padding: 7px 8px; }
 .sw-node summary { cursor: pointer; color: var(--accent); }
 .sw-node button { padding: 5px 9px; }
 .sw-button.sw-tone-accent button { color: var(--on-accent); background: var(--accent); }
@@ -824,6 +824,10 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-label { display: grid; gap: 4px; color: var(--fg-dim); min-width: 0; font-size: 12px; align-content: end; }
 .se-label input, .se-label select, .se-label textarea { color: var(--fg); font-size: 13px; }
 .se-label textarea { min-height: 5em; }
+.se-bound { display: grid; min-width: 0; gap: 5px; align-content: end; }
+.se-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.se-reference select { flex: 1 1 110px; min-width: 0; max-width: 100%; font-size: 12px; }
+.se-reference button { padding: 5px 8px; font-size: 12px; }
 .se-color { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: end; gap: 5px; }
 .se-color input[type="color"] { cursor: pointer; height: 36px; width: 36px; padding: 3px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--edge); }
 .se-source input[type="file"] { width: 100%; max-width: 100%; min-width: 0; cursor: pointer; }

@@ -1627,6 +1627,9 @@ respects this range. A block can declare a single `when` comparison against
 a local key or live binding such as `{"key":"{{words}}","atLeast":100}`.
 Comparisons are `equals`, `differs`, `atLeast` or `below`. Missing values
 never trigger the condition. Only counts, never draft contents, reach widgets.
+The editor’s data picker lists names and references without displaying stored
+values. Formula arguments can refer to inputs and earlier calculations only.
+A control action lists targets of the correct type in the same widget.
 
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
 Wrapping requires a `suffix`. The host editor alone works with the selection.

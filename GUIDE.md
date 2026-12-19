@@ -286,6 +286,9 @@ in **Illustration**. The drawing receives only counts from the draft.
 
 Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
 the current model and `{{local.topic}}` shows this widget’s `topic` field.
+To add a reference without typing it, select the text to replace, open
+**Choose data** and click **Insert**. Choose a session fact, a local input
+or a calculation. In a calculation, place the caret in the argument to replace.
 Writing buttons prepare a draft for you to send. A button can also open the
 settings for appearance, language, agent execution, interface design or keyboard
 shortcuts. Widgets cannot approve permissions, run commands or load code. Host-side `sepia/studio.json` holds personal

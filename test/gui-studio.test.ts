@@ -647,3 +647,54 @@ for (const desktop of [false, true]) {
 		assert.deepEqual(commands(), []);
 	});
 }
+
+it("inserts live and local references at the selection and limits formula and action targets", async () => {
+	const design = compose(blankDesign(), { widgets: [{
+		id: "helper", slot: "composer", title: "Shortcuts",
+		computed: [{ key: "n", op: "sum", args: [1, 2] }, { key: "later", op: "length", args: ["{{local.topic}}"] }],
+		body: { kind: "stack", children: [
+			{ kind: "field", key: "topic", label: "Subject" },
+			{ kind: "check", key: "show", label: "Show" },
+			{ kind: "button", action: "toggle", target: "show", label: "Flip" },
+			{ kind: "button", action: "insert", text: "On ???.", label: "Write" },
+		] },
+	}] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+	enter(byTag(slot, "input")[0], "Private");
+	byTag(slot, "button")[0].onclick!();
+	await wait();
+	const picker = (name: string) => {
+		const select = byTag(panel, "select").find(s => s.getAttribute("aria-label") === "Donnée à insérer dans « " + name + " »")!;
+		select.focus();
+		return select;
+	};
+	const apply = async (select: ElementDouble, token: string) => {
+		enter(select, token);
+		await click(select.parentElement!, "Insérer");
+	};
+	const target = picker("Identifiant du champ");
+	assert.ok(target.textContent.includes("Show"));
+	assert.doesNotMatch(target.textContent, /Private|Subject|Brouillon|local\./);
+	const text = byTag(panel, "textarea").find(f => f.value === "On ???.")!;
+	text.setSelectionRange(3, 6);
+	const choices = picker("Texte");
+	assert.match(choices.textContent, /Subject.*\{\{local\.topic\}\}/);
+	assert.ok(choices.textContent.includes("Mots du brouillon"));
+	assert.ok(!choices.textContent.includes("Private"));
+	await apply(choices, "{{local.topic}}");
+	assert.equal(text.value, "On {{local.topic}}.");
+	assert.equal(text.selectionStart, text.value.length - 1);
+	const args = byTag(panel, "input").find(f => f.value === "1, 2")!;
+	args.setSelectionRange(3, 3);
+	const numeric = picker("Valeurs ou références");
+	assert.doesNotMatch(numeric.textContent, /\{\{local\.(n|later)\}\}/);
+	await apply(numeric, "{{words}}");
+	assert.equal(args.value, "1, {{words}}");
+	await click(panel, "Aperçu");
+	enter(byTag(slot, "input")[0], "Mars");
+	await click(slot, "Write");
+	assert.equal(p.element("message").value, "On Mars.");
+	assert.deepEqual(commands(), []);
+	assert.equal((await read()).values["helper.topic"], "Private");
+});

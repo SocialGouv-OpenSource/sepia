@@ -39,14 +39,58 @@ function click(label, run, primary = false) {
 	controls.push(element);
 	return element;
 }
-function input(label, value, onEdit, lines = false) {
+// Pick references by their names, never by a live field's contents. Load
+// the list on demand so renaming a control updates all neighbouring pickers.
+function dataPicker(label, field, { options, mode }) {
+	const pick = make("select", { "aria-label": t("studio.dataFor", { label }) });
+	const empty = () => make("option", { value: "" }, t("studio.chooseData"));
+	pick.append(empty());
+	controls.push(pick);
+	const insert = click(t("studio.insertData"), () => {
+		const token = pick.value;
+		if (!token || !options().has(token)) return;
+		const text = field.value;
+		let a = field.selectionStart, b = field.selectionEnd;
+		if (mode === "value") { a = 0; b = text.length; }
+		if (mode === "arg" && a === b) {
+			// A calculation or drawing coordinate is a comma-separated
+			// argument. Replace the one at the caret, leaving the rest.
+			a = text.slice(0, a).lastIndexOf(",") + 1;
+			const end = text.indexOf(",", b);
+			b = end < 0 ? text.length : end;
+			while (a < b && text[a] === " ") a++;
+		}
+		field.value = text.slice(0, a) + token + text.slice(b);
+		field.setSelectionRange(a + token.length, a + token.length);
+		field.oninput();
+		field.focus();
+	});
+	const update = () => set(insert, "disabled", !pick.value);
+	const populate = () => {
+		const entries = options(), old = pick.value;
+		pick.replaceChildren(empty(), ...Array.from(entries, ([key, caption]) =>
+			make("option", { value: key }, caption + " · " + key)));
+		pick.value = entries.has(old) ? old : "";
+		update();
+	};
+	pick.onpointerdown = pick.onfocus = populate;
+	pick.onchange = update;
+	update();
+	const line = group("se-reference");
+	line.append(pick, insert);
+	return line;
+}
+function input(label, value, onEdit, lines = false, references) {
 	const wrap = make("label", { class: "se-label" }, label);
 	const field = lines ? make("textarea", { "aria-label": label }) : make("input", { "aria-label": label, autocomplete: "off" });
 	field.value = String(value);
 	field.oninput = () => { onEdit(field.value); sample?.(); };
 	controls.push(field);
 	wrap.append(field);
-	return wrap;
+	if (!references) return wrap;
+	const holder = group("se-bound");
+	holder.append(wrap, dataPicker(label, field, references));
+	return holder;
 }
 // Retain the text field for exact values, clearing and keyboard use. The
 // native colour control always has a concrete fallback, even when inherited.

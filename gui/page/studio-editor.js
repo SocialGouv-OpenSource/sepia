@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, containers, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
+import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -24,6 +24,30 @@ export function settingsLabel(key) {
 }
 export function editWidget(widget, widgets, ui) {
 	const { row, group, input, select, click, refresh, option, onOff } = ui;
+	function references(mode, calculation) {
+		const result = new Map();
+		const checklists = ["checked", "total"].includes(calculation?.op);
+		const targets = { step: ["counter", "slider"], toggle: ["check"], clear: [] }[mode];
+		function collect(b) {
+			if (b.key && (!checklists || b.kind === "checklist") && (!targets?.length || targets.includes(b.kind))) {
+				result.set(targets ? b.key : "{{local." + b.key + "}}", b.label);
+			}
+			b.children?.forEach(collect);
+		}
+		collect(widget.body);
+		if (targets || checklists) return result;
+		for (const item of widget.computed ?? []) {
+			if (item === calculation) break;
+			if (item.key) result.set("{{local." + item.key + "}}", t("studio.op." + item.op));
+		}
+		for (const key of bindings) result.set("{{" + key + "}}", t("studio.binding." + key));
+		return result;
+	}
+	const bound = (label, value, change, lines = false, mode = "text", calculation) =>
+		input(label, value, change, lines, {
+			options: () => references(mode, calculation),
+			mode: ["step", "clear", "toggle"].includes(mode) ? "value" : mode,
+		});
 	const outer = group("se-editor");
 	const settings = group("se-fields");
 	settings.append(
@@ -80,9 +104,9 @@ export function editWidget(widget, widgets, ui) {
 					refresh();
 				}, v => t("studio.shape." + v)), input(t("studio.ink"), mark.ink, v => { mark.ink = v.trim(); }));
 				if (mark.shape === "line" || mark.shape === "arc") selectors.append(input(t("studio.weight"), mark.weight ?? 2, v => { mark.weight = Number(v); }));
-				layer.append(selectors, input(t("studio.coordinates"), mark.points.join(", "), v => {
+				layer.append(selectors, bound(t("studio.coordinates"), mark.points.join(", "), v => {
 					mark.points = v.split(",").map(a => numberOrText(a.trim()));
-				}));
+				}, false, "arg"));
 				const actions = row();
 				if (j > 0) actions.append(click(t("studio.up"), () => { move(block.marks, j, j - 1); refresh(); }));
 				if (j + 1 < block.marks.length) actions.append(click(t("studio.down"), () => { move(block.marks, j, j + 1); refresh(); }));
@@ -96,7 +120,7 @@ export function editWidget(widget, widgets, ui) {
 			input(t("studio.minimum"), block.min, v => { block.min = Number(v); }),
 			input(t("studio.max"), block.max, v => { block.max = Number(v); }));
 		if (block.kind === "progress") {
-			fields.append(input(t("studio.value"), block.value, v => { block.value = numberOrText(v); }),
+			fields.append(bound(t("studio.value"), block.value, v => { block.value = numberOrText(v); }, false, "value"),
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
 		}
 		if (block.kind === "button") {
@@ -122,13 +146,13 @@ export function editWidget(widget, widgets, ui) {
 					if (v === "wrap") block.suffix ??= "**"; else delete block.suffix;
 					refresh();
 				}, v => t("studio.position." + v)));
-				if (block.position === "wrap") fields.append(input(t("studio.suffix"), block.suffix, v => { block.suffix = v; }, true));
+				if (block.position === "wrap") fields.append(bound(t("studio.suffix"), block.suffix, v => { block.suffix = v; }, true));
 			}
 			if (block.action === "step") fields.append(input(t("studio.step"), block.value, v => { block.value = Number(v); }));
 			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
 			else if (block.action === "settings") fields.append(select(t("studio.target"), widgetSettings, block.target, v => { Object.assign(block, { target: v }); }, settingsLabel));
 			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => (w.slot === "view" || w.slot === "page")).map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
-			else if ("target" in block) fields.append(input(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }));
+			else if ("target" in block) fields.append(bound(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }, false, block.action));
 		}
 		if (block.kind === "list") fields.append(select(t("studio.source"), ["tasks", "agents", "commands", "custom"], block.source ?? "custom", v => {
 			if (v === "custom") { delete block.source; block.items = [t("studio.sampleText")]; }
@@ -143,7 +167,7 @@ export function editWidget(widget, widgets, ui) {
 		if (block.when) {
 			const match = comparisons.find(key => Object.hasOwn(block.when, key));
 			const name = { equals: "studio.equals", differs: "studio.differs", atLeast: "studio.atLeast", below: "studio.below" };
-			fields.append(input(t("studio.condition"), block.when.key, v => { block.when.key = v; }),
+			fields.append(bound(t("studio.condition"), block.when.key, v => { block.when.key = v; }, false, "value"),
 				select(t("studio.compareValue"), comparisons, match, v => {
 					const value = block.when[match];
 					const numeric = v === "atLeast" || v === "below";
@@ -157,15 +181,16 @@ export function editWidget(widget, widgets, ui) {
 				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
 		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
 		node.append(fields);
-		if ("text" in block) node.append(input(t("studio.content"), block.text, v => { block.text = v; }, true));
+		if ("text" in block) node.append(bound(t("studio.content"), block.text, v => { block.text = v; }, true));
 		if (["checklist", "chart", "choice"].includes(block.kind) || (block.kind === "list" && !block.source)) {
-			node.append(input(t("studio.items"), (block.items ?? []).join("\n"), v => {
+			const values = block.kind === "list" ? bound : input;
+			node.append(values(t("studio.items"), (block.items ?? []).join("\n"), v => {
 				block.items = lines(v);
 				if (!block.items.length && block.kind === "checklist") delete block.items;
 			}, true));
 		}
 		if (block.columnsText) node.append(input(t("studio.headers"), block.columnsText.join("|"), v => { block.columnsText = v.split("|"); }));
-		if (block.rows) node.append(input(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
+		if (block.rows) node.append(bound(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
 		if (block.children) {
 			block.children.forEach((child, i) => node.append(edit(child, [...path, i], block, i)));
 			if (path.length < 5 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
@@ -193,7 +218,7 @@ export function editWidget(widget, widgets, ui) {
 		const fields = group("se-fields");
 		fields.append(input(t("studio.fieldKey"), item.key, v => { item.key = v; }),
 			select(t("studio.operation"), operations, item.op, v => { item.op = v; }, v => t("studio.op." + v)),
-			input(t("studio.arguments"), item.args.join(", "), v => { item.args = v.split(",").map(a => numberOrText(a.trim())); }),
+			bound(t("studio.arguments"), item.args.join(", "), v => { item.args = v.split(",").map(a => numberOrText(a.trim())); }, false, "arg", item),
 			click(t("studio.remove"), () => { widget.computed.splice(i, 1); refresh(); }));
 		calculations.append(fields);
 	}

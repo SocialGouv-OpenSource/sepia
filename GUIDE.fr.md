@@ -307,7 +307,11 @@ le bloc **Illustration**. Le dessin ne reçoit que les compteurs du brouillon.
 
 Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
 Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la
-saisie du champ `sujet` de ce widget. Un bouton de rédaction complète le brouillon.
+saisie du champ `sujet` de ce widget. Pour ajouter une référence sans la taper,
+sélectionne l’endroit à remplacer, ouvre **Choisir une donnée**, puis clique sur
+**Insérer**. Tu peux choisir un indicateur du fil, un champ local ou un calcul.
+Dans les valeurs d’un calcul, place le curseur sur la valeur à remplacer.
+Un bouton de rédaction complète le brouillon.
 C’est toi qui envoies le message. Un bouton peut aussi ouvrir les réglages
 d’apparence, de langue, d’exécution, de composition ou de raccourcis clavier.
 Aucun widget ne peut accepter une permission, lancer une commande ou charger
