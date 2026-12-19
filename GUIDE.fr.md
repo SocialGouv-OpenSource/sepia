@@ -3352,6 +3352,14 @@ nécessite une autorité existante ou une approbation antérieure pour le projet
 Révoquer un grant annule les appels concernés. Le réactiver permet de nouveaux
 baux, sans jamais réactiver les anciens.
 
+Un script reprend une session stricte avec `--mode json -p --session <fichier>.jsonl -- '<prompt>'` :
+le fichier nommé par l'enregistrement `sepia_result` d'un lancement, ou une session créée par le
+GUI strict pour le même projet, par le nom de son fichier. Le lancement conserve le modèle et le
+profil de cette session, ajoute un tour à ce que contenait le fichier et nomme le même fichier dans
+son propre enregistrement. La session du projet doit être au repos : une GUI ou un autre
+lancement qui la détient refuse la demande avec `SEPIA_CONTROLLER_BUSY`. Voir
+[le résultat headless](docs/headless.md).
+
 Une session stricte admet quatre baux de délégation simultanés. Ses agents partagent
 son sandbox système et ses quotas ; ils ne sont pas isolés entre eux au niveau OS.
 Le refresh OAuth pris en charge est testé avec des comptes synthétiques ; les

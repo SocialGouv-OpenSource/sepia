@@ -4263,6 +4263,10 @@ The owned qualification root and lock were removed after compact proof export.
   standalone`, `task desktop`) and the mutations of those files (`test/mutations-l9b-package.mjs`, the
   L8 ones of `test/mutations-gui-l8.mjs`); a tool of the machine the package is read with is named
   by its path with `PATH=/usr/bin:/bin` (devbox's `ldd` and `readelf` read nix's libraries).
+- A mutation whose `expect` names a test of a strict E2E file is a mutation of a source the sealed
+  runtime carries: it is judged only by a runtime built again with the mutant planted (payload and
+  strict binary), the test run and the source restored. The runner alone plants the source and
+  leaves a built binary as it was, and says "survived" where nothing was judged.
 
 
 ## Confined LSP integration — 6 December 2026
@@ -4497,3 +4501,59 @@ commits unchanged, these six replayed on top (the same tree as a three-way merge
 two lines). Codex's controller qualified `1714266` (native acceptance, 295 affected
 mutations, the full standalone gate as a composite of three runs) and Claude recomputed its
 evidence; main was fast-forwarded to it. See `docs/integration-lsp-git2c.md`.
+
+## Strict print resumes a GUI transcript (SAFE/AUTO-2) — 19 December 2026
+
+The strict print invocation `--mode json -p --session <file>` and its `sepia_result` record took a
+UUID basename alone: a transcript the strict GUI created (the time, then a name nothing else has)
+could be resumed by no script and was named by no record, the cross-surface gap the backlog noted
+on 13 December. Both read now the one grammar of a transcript's name (`sessionBasename`, exported
+by `gui/session-paths.ts`), the one `self memory` and `self tasks --session` read. A resumed
+session keeps the model and the profile it was bound to when it was created (`prepare` of
+`supervisor/product-models.ts` returns the binding a session already has), and the record names
+the GUI's file. See `docs/headless.md`, "Resuming a session". The lot is Claude's
+(`claude/safe-auto-2`: `c3a16fd` the change, `0cc59ea` and `9a1750c` the two scenarios, the commit
+after them the shared documents), on main `7851e3a`; main, the installation and the push stay
+Jo's.
+
+Two strict scenarios hold it. `test/e2e/public-start.e2e.ts`: the record names the GUI's file,
+every byte the file held stands first, one user message and its answer are appended and no kind of
+record that neither that transcript nor an ordinary print resume ever held, no second file, and
+four names that are no transcript's end as a refused bootstrap with no record and no model call.
+`test/e2e/memory.e2e.ts`, on what Codex asked on `iterion-sepia`: a GUI session that cites an
+excerpt under a topic and shares it is resumed by the print; the header is the same line, the
+records of both kinds of memory as many as before, the request holds two user messages and the
+last is the prompt alone, with neither the marker of a recall nor the topic anywhere in it, and
+the memory of the resumed session still offers "Stop sharing". The terminal driver of that file
+takes the topic as a fourth argument and has a `shared` action.
+
+Verified on the integrated base, by a strict build from a disposable copy (`0cc59ea` with the
+witness of `memory.e2e.ts` as an uncommitted change, committed since as `9a1750c` byte for byte),
+each control in a delegated systemd user unit, a private network namespace and a sandbox:
+`public-start.e2e.ts` 4/4 and `memory.e2e.ts` 2/2 (the witness beside the scenario of MEM-C/D),
+the decoy journals empty; the two mutations of `supervisor/public-start.ts` that the strict E2E
+answers for, killed by a runtime built again, the test passing first on a clean runtime built
+again and the archive of the restored source the first one (`e36f1103…`); types, the 46 unit tests
+and the 80 unit mutations of the three modified sources. Not seen red: the witness of
+`memory.e2e.ts` on a defect of the memory code. Not run: the standalone gate, the native desktop
+smoke, a live provider, the package. Sol's static review of the three commits was starting as this
+was written.
+
+What the night before taught:
+
+- A mutation of a source the sealed runtime carries reaches a strict test only through a runtime
+  built again. On the binary built before the mutant, the two mutations of `public-start.ts`
+  "survived" where nothing was judged: the runner plants the source and leaves the binary as it
+  was.
+- A digest typed by hand is wrong somewhere. Two runs of one night ended on the sha256 of the
+  pinned Node program, recopied into a recipe with one character wrong in the second (proven) and
+  most likely in the first (its text was overwritten); a wrong read of the disk was blamed first
+  and retracted. A pin is read from its source (`Taskfile.yml`), and a check written a minute
+  before is suspected before the machine.
+- The strict packager adds to the payload tree (`libexec/typescript`, `pyright`, `gopls`), and the
+  builder refuses the tree afterwards ("is there and is no payload tree"): a runtime built again
+  drops the tree first, and what each build leaves beside it.
+- In one `local` statement every word is expanded before any assignment takes effect: a log named
+  from a variable assigned on the same line took the value of a loop's last helper, and three
+  controls wrote over one log. The recipe, its rerun by part and its removal of a base are under
+  `.claude/worktrees/safe-auto-2/.scratch/safe-auto-2/`.
