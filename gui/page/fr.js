@@ -2097,4 +2097,10 @@ export const FR = Object.freeze({
 	"studio.askBlock": "Cibler avec l’IA",
 	"studio.editBlockPrompt": "Utilise compose_ui pour retoucher uniquement le bloc « {kind} » du widget {id} (path {path}). Garde le reste de l’interface. Je souhaite…",
 	"studio.action.settings": "Ouvrir les réglages",
+	"studio.undone": "Modification de l’interface annulée",
+	"studio.restored": "Interface rétablie",
+	"studio.pageShortcut": "+ Page",
+	"studio.createPage": "Créer une page avec l’IA",
+	"studio.viewShortcut": "+ Vue",
+	"studio.createView": "Créer une vue avec l’IA",
 });

@@ -225,9 +225,12 @@ Le classifieur utilise le réglage de la conversation, puis celui du profil, pui
 Dans l’application ou le navigateur, écris directement ta demande dans le fil.
 Par exemple, « Mets les sessions à droite, agrandis le texte et ajoute au-dessus du
 message un champ Sujet avec deux boutons pour préparer un plan ou une relecture. »
-Tu peux aussi cliquer sur **Créer** dans le composeur ou sur **Ajouter** dans
-l’atelier. Ces boutons ajoutent une suggestion à ton brouillon. Relis-la et
-complète-la avant de l’envoyer. Le texte présent et les images sont conservés.
+**Créer** dans le composeur permet de choisir parmi dix emplacements. Tu peux
+aussi partir de la zone à enrichir. Utilise **+ Page** dans la barre des sessions,
+**Ajouter** dans l’atelier ou **Créer une vue avec l’IA** dans le menu de la
+session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
+raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
+images. Complète ta demande et envoie-la quand tu es prêt.
 
 1. L’agent utilise `compose_ui` pour préparer une proposition dans le fil. Tu
    peux changer l’emplacement de chaque widget sous la réponse.
@@ -237,8 +240,9 @@ complète-la avant de l’envoyer. Le texte présent et les images sont conserv�
 3. Continue dans le même fil, par exemple « Garde les boutons et ajoute un onglet
    avec la progression de mes tâches ». **Écarter** abandonne la proposition.
 4. **Appliquer** enregistre l’interface pour tous les dossiers de ce répertoire
-   d’agent. **Annuler** restaure la version précédente. Une autre fenêtre qui
-   applique des changements oblige à vérifier à nouveau une proposition ancienne.
+   d’agent. **Annuler** restaure la version précédente. **Rétablir** revient à
+   la composition que tu viens d’annuler. Si une autre fenêtre applique des
+   changements, vérifie à nouveau la proposition.
 
 Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
 fournit des exemples modifiables. Dans **Widgets**, crée ou duplique une carte,

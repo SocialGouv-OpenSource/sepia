@@ -2098,4 +2098,10 @@ export const EN = Object.freeze({
 	"studio.askBlock": "Edit block with AI",
 	"studio.editBlockPrompt": "Use compose_ui to change just the “{kind}” block of widget {id} (path {path}). Keep the rest of the interface. I would like…",
 	"studio.action.settings": "Open settings",
+	"studio.undone": "Interface change undone",
+	"studio.restored": "Interface restored",
+	"studio.pageShortcut": "+ Page",
+	"studio.createPage": "Create a page with AI",
+	"studio.viewShortcut": "+ View",
+	"studio.createView": "Create a view with AI",
 });

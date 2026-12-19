@@ -216,9 +216,11 @@ The classifier uses the chat override, then the profile classifier, then the pro
 
 In the app or browser, ask in a normal conversation. For example, “Move sessions
 to the right, enlarge the text and add a Topic field above my message with buttons
-for drafting a plan and a review.” **Create** in the message composer and **Add**
-in the workshop can also start a request. Both append to the current draft and
-keep any images. Review the text and send it when ready.
+for drafting a plan and a review.” **Create** in the message composer offers
+ten locations. For direct access, use **+ Page** in the session sidebar, **Add**
+in the workshop or **Create a view with AI** in the session menu. **+ View**
+appears beside the tabs once a view exists. These shortcuts append to the
+current draft and keep any images. Review the text and send it when ready.
 
 1. The agent uses `compose_ui` to propose a design in that conversation. Pick where
    each widget should appear in the card below the reply.
@@ -228,8 +230,8 @@ keep any images. Review the text and send it when ready.
 3. Continue in the same conversation, for example “Keep the buttons and add a tab
    showing progress on my tasks.” **Dismiss** drops the pending proposal.
 4. **Apply** saves the design for all folders of this agent directory. **Undo**
-   restores the previous version. If another window applies a design, review the
-   changes again before applying a stale proposal.
+   restores the previous version. **Redo** brings back the design you just
+   undid. If another window applies a design, review the changes again.
 
 You can also build a design with **Ctrl+, → Compose the interface**. Start in the
 **Gallery** or create a card under **Widgets**, add blocks, rearrange them, and

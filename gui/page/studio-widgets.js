@@ -427,7 +427,10 @@ export function renderWidgets(design, saved, callbacks) {
 			if (w.slot === "view" || w.slot === "page") tabs.set(w.id, button(w.title, () => view(w.id)));
 		}
 		$("studio-page").append(...pages.values());
-		$("studio-tabs").append(...tabs.values());
+		const add = button(t("studio.viewShortcut"), () => callbacks.create("view"));
+		set(add, "aria-label", t("studio.createView"));
+		set(add, "title", t("studio.createView"));
+		$("studio-tabs").append(...tabs.values(), add);
 		view(callbacks.openView ?? activeView);
 	} else activeView = undefined;
 	if (widgets.some(w => /"kind":"timer"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {

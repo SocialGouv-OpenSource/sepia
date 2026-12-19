@@ -5,6 +5,7 @@ import { action, button, error } from "/controls.js";
 import { $, make, set, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
 import { onLanguageChange, t } from "/i18n.js";
 import { appendStudioDraft, detachDesign, studioEnter } from "/composer.js";
+import { closeSessionMenu } from "/settings.js";
 import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
 import { closeSettings, openSettingsTab, reviewHarness } from "/settings-modal.js";
@@ -72,6 +73,11 @@ function ask(slot, w, design, block) {
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
 	insert(text, undefined, undefined, prepared(design));
 }
+function create(slot) {
+	closeSessionMenu();
+	const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
+	ask(slot, undefined, preview?.design ?? comparing?.design ?? pending);
+}
 function edit(id) {
 	targetWidget(id);
 	openSettingsTab("studio");
@@ -82,7 +88,7 @@ function render(openView) {
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
-		openView, insert, focus, edit, closeSheet, settings: openSettingsTab,
+		openView, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));
@@ -154,7 +160,12 @@ async function refresh(revision) {
 		if (state.revision > lastRevision) { notice = "studio.valueFailed"; failedSave = true; banner(); }
 		return;
 	}
-	if (!busy && (revision === undefined || state.revision > lastRevision)) accept(state);
+	if (!busy && (revision === undefined || state.revision > lastRevision)) {
+		// A receipt belongs to exactly one revision. Never offer to undo
+		// another window's newer change under the old confirmation.
+		if (state.revision > lastRevision) notice = undefined;
+		accept(state);
+	}
 }
 async function change(actionName, data = {}) {
 	if (!current || busy) return;
@@ -173,7 +184,8 @@ async function change(actionName, data = {}) {
 		}
 		if (thread === originalThread && (actionName === "apply" || actionName === "save")) detachDesign();
 		if (actionName === "apply" && data.thread === thread && proposal?.sequence === data.sequence) proposal = undefined;
-		notice = actionName === "save" || actionName === "apply" ? "studio.applied" : undefined;
+		notice = actionName === "save" || actionName === "apply" ? "studio.applied" :
+			actionName === "undo" ? "studio.undone" : actionName === "redo" ? "studio.restored" : undefined;
 		accept(state);
 	} catch (cause) {
 		notice = cause.code === "studio" + ".conflict" ? "said.studio.conflict" : "said.studio.unavailable";
@@ -318,8 +330,10 @@ function banner() {
 			button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
 	} else if (creator) {
 		items.push(make("strong", {}, t("studio.createWhere")));
-		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
-		items.push(button(t("harness.title"), () => insert(t("harness.prompt"))), button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
+		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page", "header", "welcome", "chat", "footer"]) {
+			items.push(button(t("studio.slot." + slot), () => create(slot)));
+		}
+		items.push(button(t("harness.title"), () => insert(t("harness.prompt"))), button(t("studio.whole"), () => create()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
 			button(t("studio.close"), () => { creator = false; banner(); }));
 	} else if (!preview && !comparing && proposal && current && proposal.revision !== current.revision) {
 		items.push(make("strong", {}, t("studio.stale")), button(t("studio.refine"), () => insert(t("studio.rebasePrompt"))),
@@ -344,8 +358,12 @@ function banner() {
 		items.push(button(t("studio.inspect"), () => edit(":review")), button(t("studio.dismiss"), discard));
 	} else if (notice) {
 		items.push(make("strong", {}, t(notice)));
-		if (notice === "studio.applied" && current?.undo) items.push(button(t("studio.undo"), () => change("undo")));
-		if (notice !== "studio.applied") items.push(button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
+		const shownState = current;
+		if (notice === "studio.undone") {
+			if (current?.redo) items.push(button(t("studio.redo"), () => current === shownState && change("redo")));
+		} else if (notice === "studio.applied" || notice === "studio.restored") {
+			if (current?.undo) items.push(button(t("studio.undo"), () => current === shownState && change("undo")));
+		} else items.push(button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
 		items.push(button(t("studio.close"), () => { notice = undefined; banner(); }));
 	}
 	bar.replaceChildren(...items);
@@ -367,7 +385,9 @@ export function wireStudio() {
 	});
 	$("studio-home").onclick = action(() => edit());
 	$("studio-compose").onclick = action(() => { creator = !creator; banner(); });
-	$("studio-add").onclick = action(() => ask("workshop"));
+	$("studio-new-page").onclick = action(() => create("page"));
+	$("studio-new-view").onclick = action(() => create("view"));
+	$("studio-add").onclick = action(() => create("workshop"));
 }
 export async function beginStudio() { await refresh(); }
 onLanguageChange(() => { offerExecution(execution); if (current) render(); else banner(); });

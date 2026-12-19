@@ -94,12 +94,61 @@ for (const desktop of [false, true]) {
 		await click(bar, "Annuler");
 		assert.equal(slot.children.length, 0);
 		assert.equal((await read()).redo, 1);
+		await click(bar, "Rétablir");
+		assert.equal(slot.children.length, 1);
+		await click(bar, "Annuler");
+		assert.equal(slot.children.length, 0);
 		p.element("studio-home").onclick!(); await wait();
 		await click(panel, "Rétablir");
 		assert.equal(slot.children.length, 1);
 		assert.deepEqual(commands(), []);
 	});
 }
+
+it("keeps the unsent draft and its image when asking for a page, tab or workshop tool from its region", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "planner", slot: "page", title: "Plan", body: { kind: "text", text: "Agenda" } }] });
+	const { p, commands, read } = await open(design);
+	const message = p.element("message");
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1);
+	const image = byTag(p.element("images"), "canvas")[0];
+	for (const [source, slot] of [["studio-new-page", "page"], ["studio-new-view", "view"], ["studio-add", "workshop"], ["studio-tabs", "view"]]) {
+		enter(message, "Keep this");
+		await click(p.element("studio-page"), "Plan");
+		assert.equal(p.element("studio-view").children.length, 1);
+		if (source === "studio-tabs") await click(p.element(source), "Créer une vue avec l’IA");
+		else { p.element(source).onclick!(); await wait(); }
+		assert.match(message.value, /^Keep this\n\n.*compose_ui/);
+		assert.ok(message.value.includes("(" + slot + ")"));
+		assert.equal(p.element("studio-view").children.length, 0);
+		assert.equal(byTag(p.element("images"), "canvas")[0], image);
+	}
+	p.element("studio-compose").onclick!();
+	await wait();
+	await click(p.element("studio-bar"), "Fin de conversation");
+	assert.ok(message.value.includes("(footer)"));
+	assert.deepEqual(commands(), []);
+	assert.equal((await read()).revision, 1);
+});
+
+it("retires the undo receipt when another window has applied a design", async () => {
+	const { p, read, feed, home, propose } = await open();
+	const bar = p.element("studio-bar");
+	const design = compose(blankDesign(), { layout: { placeholder: "Mine" } });
+	propose(design);
+	await click(bar, "Aperçu");
+	await click(bar, "Appliquer");
+	const undo = find(bar, "Annuler");
+	const other = compose(design, { layout: { placeholder: "Elsewhere" } });
+	const next = await studioRequest(home, { action: "save", revision: 1, design: other });
+	feed.push({ type: "studio_revision", revision: next.revision });
+	await until(() => p.element("message").getAttribute("placeholder") === "Elsewhere");
+	assert.equal(bar.hidden, true);
+	undo.onclick!();
+	await wait();
+	assert.equal((await read()).revision, 2);
+	assert.deepEqual((await read()).design, other);
+});
 
 it("validates every graphical block template and all starter trees", async () => {
 	const { p } = await open();
