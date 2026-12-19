@@ -3354,10 +3354,13 @@ baux, sans jamais réactiver les anciens.
 
 Un script reprend une session stricte avec `--mode json -p --session <fichier>.jsonl -- '<prompt>'` :
 le fichier nommé par l'enregistrement `sepia_result` d'un lancement, ou une session créée par le
-GUI strict pour le même projet, par le nom de son fichier. Le lancement conserve le modèle et le
-profil de cette session, ajoute un tour à ce que contenait le fichier et nomme le même fichier dans
-son propre enregistrement. La session du projet doit être au repos : une GUI ou un autre
-lancement qui la détient refuse la demande avec `SEPIA_CONTROLLER_BUSY`. Voir
+GUI strict pour le même projet, par le nom de son fichier. Ce nom se lit dans la session elle-même :
+la **Mémoire du projet** de son sélecteur de mémoire indique « Session ouverte strict/<fichier>.jsonl ».
+Le lancement conserve le modèle et le profil de cette session, ajoute un tour à ce que contenait le
+fichier et nomme le même fichier dans son propre enregistrement. La session du projet doit être au
+repos : une GUI ou un autre lancement qui la détient refuse la demande avec `SEPIA_CONTROLLER_BUSY`.
+Un nom qui n'est pas un transcript du projet est refusé avec `SEPIA_CONTROLLER_ABSENT`, et rien
+n'est lancé : une session ne se crée jamais en en reprenant une. Voir
 [le résultat headless](docs/headless.md).
 
 Une session stricte admet quatre baux de délégation simultanés. Ses agents partagent

@@ -3485,9 +3485,12 @@ permits new leases, and never revives an old one.
 
 A script continues a strict session with `--mode json -p --session <file>.jsonl -- '<prompt>'`:
 the file a run's `sepia_result` record named, or a session the strict GUI created for the same
-project, by the name of its file. The run keeps that session's model and profile, adds one turn to
-what the file held and names the same file in its own record. The project's session must be idle:
-a GUI or another run holding it refuses the request with `SEPIA_CONTROLLER_BUSY`. See
+project, by the name of its file. That name is read in the session itself: its memory picker's
+**Project memory** says `This session is strict/<file>.jsonl`. The run keeps that session's model
+and profile, adds one turn to what the file held and names the same file in its own record. The
+project's session must be idle: a GUI or another run holding it refuses the request with
+`SEPIA_CONTROLLER_BUSY`. A name that is no transcript of the project is refused with
+`SEPIA_CONTROLLER_ABSENT`, and nothing is started: a session is never made by resuming one. See
 [the headless result](docs/headless.md).
 
 The strict session admits four concurrent delegated leases. Its agents share its

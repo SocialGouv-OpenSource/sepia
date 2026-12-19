@@ -4511,49 +4511,91 @@ on 13 December. Both read now the one grammar of a transcript's name (`sessionBa
 by `gui/session-paths.ts`), the one `self memory` and `self tasks --session` read. A resumed
 session keeps the model and the profile it was bound to when it was created (`prepare` of
 `supervisor/product-models.ts` returns the binding a session already has), and the record names
-the GUI's file. See `docs/headless.md`, "Resuming a session". The lot is Claude's
-(`claude/safe-auto-2`: `c3a16fd` the change, `0cc59ea` and `9a1750c` the two scenarios, the commit
-after them the shared documents), on main `7851e3a`; main, the installation and the push stay
-Jo's.
+the GUI's file. The name of a GUI session's file is read in that session: the picker's **Project
+memory** says `This session is strict/<file>.jsonl`. See `docs/headless.md`, "Resuming a session".
 
-Two strict scenarios hold it. `test/e2e/public-start.e2e.ts`: the record names the GUI's file,
-every byte the file held stands first, one user message and its answer are appended and no kind of
-record that neither that transcript nor an ordinary print resume ever held, no second file, and
-four names that are no transcript's end as a refused bootstrap with no record and no model call.
-`test/e2e/memory.e2e.ts`, on what Codex asked on `iterion-sepia`: a GUI session that cites an
-excerpt under a topic and shares it is resumed by the print; the header is the same line, the
-records of both kinds of memory as many as before, the request holds two user messages and the
-last is the prompt alone, with neither the marker of a recall nor the topic anywhere in it, and
-the memory of the resumed session still offers "Stop sharing". The terminal driver of that file
-takes the topic as a fourth argument and has a `shared` action.
+A session named is resumed, never made. pi opens a path that is not there as a new session, so
+since the strict print exists `--session <absent>` made a transcript under that name and spent a
+call, by a UUID as by the names the GUI gives. The host (`supervisor/cli-start.ts`) now refuses
+one before anything is bound or started: the path must be one of the project's session directory
+(the mapping) and stand there as a regular file; else one record,
+`{"status":"refused","exit":78,"code":"SEPIA_CONTROLLER_ABSENT"}`, naming the file asked for, the
+process ending with 78 and `SEPIA_CONTROLLER_ABSENT: …` on its error output
+(`console.session.absent` of the page's catalogs). The controller looks again under the admission
+it holds on the slot, before it allocates a runtime (`carrier/product/control_linux_amd64.go`:
+`Resume` in the control packet, the transcript required in the slot's data directory through the
+lease's descriptor, following no link; `ErrAbsent`, and unsafe words for a run that names no single
+session): a release of the slot racing the host's look cannot turn the resume into a new session.
+The two looks refuse the same way and answer for different things, the host's for no identity
+bound before the refusal, the controller's for the look under the lock; a test holds each alone
+(`test/session-controller.test.ts` by a `prepare` that must not be reached;
+`test/e2e/public-start.e2e.ts` by the bytes of `session-model-bindings.json`, which the
+integration build runs).
 
-Verified on the integrated base, by a strict build from a disposable copy (`0cc59ea` with the
-witness of `memory.e2e.ts` as an uncommitted change, committed since as `9a1750c` byte for byte),
-each control in a delegated systemd user unit, a private network namespace and a sandbox:
-`public-start.e2e.ts` 4/4 and `memory.e2e.ts` 2/2 (the witness beside the scenario of MEM-C/D),
-the decoy journals empty; the two mutations of `supervisor/public-start.ts` that the strict E2E
-answers for, killed by a runtime built again, the test passing first on a clean runtime built
-again and the archive of the restored source the first one (`e36f1103…`); types, the 46 unit tests
-and the 80 unit mutations of the three modified sources. Not seen red: the witness of
-`memory.e2e.ts` on a defect of the memory code. Not run: the standalone gate, the native desktop
-smoke, a live provider, the package. Sol's static review of the three commits was starting as this
-was written.
+The lot is Claude's, coordinated with Codex on the pilot channel `iterion-sepia`, on main
+`7851e3a`: `claude/safe-auto-2`, `c3a16fd` the change, `0cc59ea` and `9a1750c` the two strict
+scenarios, `f05eefe` the shared documents, then Sol's review (relayed by Codex) answered by
+`415e51a` (the refusal, the counters of a recall), `e1a0d89` (the controller's look), `121b64a`
+(the path is the file looked for), `e7b824a` the witness of the refusal, the commit after them
+these documents. Main, the installation and the push stay Jo's.
 
-What the night before taught:
+Two strict scenarios hold the resume. `test/e2e/public-start.e2e.ts`: the record names the GUI's
+file, every byte the file held stands first, one user message and its answer are appended and no
+kind of record that neither that transcript nor an ordinary print resume ever held, no second
+file; four names that are no transcript's end with 78 by the bare refusal; two absent names, by a
+GUI's shape and a UUID's, are refused as above, no file, no call, the registry of identities
+unchanged. `test/e2e/memory.e2e.ts`: a GUI session that cites an excerpt under a topic and shares
+it is resumed by the print; the header is the same line, the records of both kinds of memory as
+many as before, the request holds two user messages whose first and last are the conversation's
+prompts, each alone, with neither the marker of a recall nor the topic anywhere in the texts, the
+memory of the resumed session still offers "Stop sharing", and its Project memory names the
+session by its key. The terminal driver of that file takes the topic as a fourth argument and has
+`shared` and `key` actions; the counters are `test/fixtures/resume-request.ts`, held by
+`test/memory-resume-request.test.ts`.
+
+Verified on `121b64a`, by a strict build from a disposable copy, each control in a delegated systemd
+user unit, a private network namespace and a sandbox: `public-start.e2e.ts` 4/4 and
+`memory.e2e.ts` 2/2 (the witness beside the scenario of MEM-C/D), the decoy journals empty; the two
+mutations of `public-start.ts` that the strict E2E answers for killed by a runtime built again,
+the test passing first on a clean runtime built again and the archive of the restored source the
+first one. Before that, on `0cc59ea`: the same 4/4 and 2/2. At the last change to the code: types,
+the 81 unit tests of nine files, the unit mutations of the ten modified sources (150 TypeScript,
+30 Go; four Go mutations of the control file left out, their test needing a synthetic runtime
+capsule). Left to the integration build, as agreed with Codex: the strict E2E with the assertion
+on the registry of identities, the mutation of the host's look by a runtime built again (it
+survived at 10:39 for the reason above), four session-bound mutations whose witnesses are other
+E2E files, the global unit suite, the standalone gate, the desktop smoke, the package. The witness
+of `memory.e2e.ts` was not seen red on a defect of the memory code.
+
+What the way there taught:
 
 - A mutation of a source the sealed runtime carries reaches a strict test only through a runtime
-  built again. On the binary built before the mutant, the two mutations of `public-start.ts`
-  "survived" where nothing was judged: the runner plants the source and leaves the binary as it
-  was.
+  built again. On the binary built before the mutant the mutations "survive" where nothing was
+  judged: the runner plants the source and leaves the binary as it was. The recipe, its rerun by
+  part and its removal of a base are under `.claude/worktrees/safe-auto-2/.scratch/safe-auto-2/`.
+- Two looks that refuse the same way cover each other: with the controller's look in place the
+  E2E cannot see the host's one taken out. Each guard is held by what it answers for alone.
+- A unit test that names a session by a bare name did not see its caller, which names it by its
+  path: every resume of the strict print was refused as absent until the strict run, and Sol,
+  showed it. A test hands a function what its real caller hands it.
+- A recall counted in the body of a request is never found: the marker ends by a line end, escaped
+  there. Counters read the texts as the program sends them, and a witness holds them to a request
+  that holds what they refuse.
 - A digest typed by hand is wrong somewhere. Two runs of one night ended on the sha256 of the
   pinned Node program, recopied into a recipe with one character wrong in the second (proven) and
   most likely in the first (its text was overwritten); a wrong read of the disk was blamed first
   and retracted. A pin is read from its source (`Taskfile.yml`), and a check written a minute
   before is suspected before the machine.
 - The strict packager adds to the payload tree (`libexec/typescript`, `pyright`, `gopls`), and the
-  builder refuses the tree afterwards ("is there and is no payload tree"): a runtime built again
-  drops the tree first, and what each build leaves beside it.
+  builder refuses the tree afterwards: a runtime built again drops the tree first, and what each
+  build leaves beside it.
 - In one `local` statement every word is expanded before any assignment takes effect: a log named
   from a variable assigned on the same line took the value of a loop's last helper, and three
-  controls wrote over one log. The recipe, its rerun by part and its removal of a base are under
-  `.claude/worktrees/safe-auto-2/.scratch/safe-auto-2/`.
+  controls wrote over one log.
+- `os.Root.Stat` refuses a link that leaves the root: a mutant that follows links is killed only by
+  a link that leads inside. A mutant that does not compile is no kill, a Go test that skips is no
+  witness, and a text another mutation already anchors (`report.body.equals(`) is written another
+  way.
+- The bytes allocated to a copy are watched every five seconds, between builds too; what the disk
+  loses to other work is not that measure: a watchdog on "used since the start" stopped a run of
+  five gigabytes for eight written elsewhere.
