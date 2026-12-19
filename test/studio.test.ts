@@ -241,3 +241,24 @@ it("validates insert modes and only accepts a suffix when wrapping", () => {
 	for (const bad of [{ position: "replace" }, { suffix: "**" }, { position: "wrap" }, { position: "wrap", suffix: "{{local.absent}}" }])
 		assert.throws(() => make({ ...button, ...bad }));
 });
+
+it("incorporates the operator’s placement in the next conversational edit without saving or sharing any text", async () => {
+	const agent = place(), session = new StudioSession();
+	session.request(agent, { action: "propose", changes: design() });
+	const moved = compose(design(), { widgets: [{ id: "brief", slot: "view" }] });
+	assert.throws(() => session.request(agent, { action: "stage", design: moved }), invalid);
+	assert.throws(() => session.stage(agent, 0, 0, moved), stale);
+	assert.throws(() => session.stage(agent, 0, 1, { ...moved, values: { "brief.memo": "note" } }), invalid);
+	const next = session.stage(agent, 0, 1, moved);
+	assert.equal(next.sequence, 2);
+	const seen = session.request(agent, { action: "inspect" });
+	assert.doesNotMatch(JSON.stringify(seen), /Notes|Topic|Test/);
+	assert.equal(seen.widgets[0].slot, "view");
+	session.request(agent, { action: "propose", changes: { edit: [{ id: "brief", path: [0], set: { label: "Subject" } }] } });
+	assert.equal(session.proposal?.design.widgets[0].slot, "view");
+	assert.equal(session.proposal?.design.widgets[0].body.children?.[0].label, "Subject");
+	assert.equal((await read(agent)).revision, 0);
+	assert.throws(() => session.stage(agent, 0, next.sequence, moved), stale);
+	await save(agent, 0, design());
+	assert.throws(() => session.stage(agent, 0, 3, moved), stale);
+});

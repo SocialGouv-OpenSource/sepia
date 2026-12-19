@@ -2055,4 +2055,12 @@ export const FR = Object.freeze({
 	"studio.scenery": "Soleil au-dessus de collines violettes",
 	"studio.horizon": "Horizon de rédaction",
 	"studio.draftWords": "Mots dans le brouillon",
+	"studio.attached": "Composition jointe à la prochaine demande. L’IA verra sa structure, sans les saisies des widgets.",
+	"studio.detach": "Détacher",
+	"studio.stageFailed": "La composition a changé ou n’est plus disponible. Détachez-la ou actualisez-la avant d’envoyer. Votre message est conservé.",
+	"studio.original": "Interface actuelle · aperçu conservé",
+	"studio.copyDesign": "Copier la composition",
+	"studio.sample": "Aperçu du widget",
+	"studio.badField": "Vérifiez le champ {field}.",
+	"studio.badJSON": "La composition ne contient pas de JSON valide.",
 });

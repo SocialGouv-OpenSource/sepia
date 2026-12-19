@@ -27,7 +27,9 @@ calculation use `computed` fields in dependency order and reference each result
 as `{{local.key}}`. Use a `drawing` block to illustrate a widget with shapes
 or show its progress graphically, and `insert` with `position: "wrap"` to format
 the user’s selection without reading it. Get the exact grammar with `inspect`.
-Within a conversation a new proposal builds on its last pending design. To revise
+Within a conversation a new proposal builds on its last pending design.
+If the user attached manual changes, inspect before proposing so you can keep
+the placement and block structure the user already chose. To revise
 an older proposal after another design was applied, inspect again first.
 
 Tell the user to preview and apply the result in the GUI. A successful proposal

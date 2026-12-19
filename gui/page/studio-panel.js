@@ -2,16 +2,18 @@
 // always uses the same validator and live renderer as the server's proposals.
 import { $, focused, make, set } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
+import { copy } from "/controls.js";
 import { putText } from "/text.js";
 import { blankDesign, checkedDesign, layoutChoices, layoutRanges, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters } from "/studio-catalog.js";
+import { widgetSample } from "/studio-widgets.js";
 import { editWidget } from "/studio-editor.js";
 
-let host, draft, target, active, status, controls = [], page = "gallery", source, revision, locked = false;
+let host, draft, target, active, status, sample, controls = [], page = "gallery", source, revision, owner, locked = false;
 export function connectStudio(service) { host = service; }
 export function targetWidget(id) { target = id; }
 export function studioControls() { return controls; }
-export function closeStudio() { active = false; controls = []; draft = undefined; source = undefined; target = undefined; }
+export function closeStudio() { active = false; sample = undefined; controls = []; draft = undefined; source = undefined; target = undefined; }
 const group = name => make("div", { class: name });
 const row = (...items) => { const r = group("se-row"); r.append(...items); return r; };
 const panel = () => $("panel-studio");
@@ -24,7 +26,10 @@ function click(label, run, primary = false) {
 		if (locked) return;
 		locked = true;
 		try { await run(); }
-		catch (error) { note(error?.code ? error.message : t("said.studio.invalid")); }
+		catch (error) {
+			note(error instanceof SyntaxError ? t("studio.badJSON") : error?.field ? t("studio.badField", { field: error.field }) :
+				error?.code ? error.message : t("said.studio.invalid"));
+		}
 		finally { locked = false; }
 	};
 	controls.push(element);
@@ -34,7 +39,7 @@ function input(label, value, onEdit, lines = false) {
 	const wrap = make("label", { class: "se-label" }, label);
 	const field = lines ? make("textarea", { "aria-label": label }) : make("input", { "aria-label": label, autocomplete: "off" });
 	field.value = String(value);
-	field.oninput = () => onEdit(field.value);
+	field.oninput = () => { onEdit(field.value); sample?.(); };
 	controls.push(field);
 	wrap.append(field);
 	return wrap;
@@ -44,7 +49,7 @@ function select(label, options, value, onEdit, text = v => v) {
 	const field = make("select", { "aria-label": label });
 	for (const item of options) field.append(make("option", { value: item }, text(item)));
 	field.value = value;
-	field.onchange = () => onEdit(field.value);
+	field.onchange = () => { onEdit(field.value); sample?.(); };
 	controls.push(field);
 	wrap.append(field);
 	return wrap;
@@ -54,12 +59,13 @@ function loadDraft() {
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
 	revision = state?.revision;
+	owner = host.owner();
 	source = undefined;
 }
 export function studioChanged() {
 	if (active) {
 		if (revision === undefined) { loadDraft(); draw(); }
-		else if (revision !== host.state()?.revision) note(t("said.studio.conflict"));
+		else if (revision !== host.state()?.revision || owner !== host.owner()) note(t("said.studio.conflict"));
 	}
 }
 export function showStudio() {
@@ -121,12 +127,16 @@ function review() {
 	}
 	return list;
 }
+function askForChanges(where, widget) {
+	if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
+	host.ask(where, widget, checkedDesign(draft));
+}
 function gallery() {
 	const hero = group("se-hero");
 	hero.append(make("h3", {}, t("studio.hero")), make("p", {}, t("studio.example")));
 	let where = "";
 	const location = select(t("studio.place"), ["", ...slots], where, v => { where = v; }, v => v ? t("studio.slot." + v) : t("studio.whole"));
-	hero.append(row(location, click(t("studio.ask"), () => host.ask(where), true)), hint(t("studio.reviewFirst")));
+	hero.append(row(location, click(t("studio.ask"), () => askForChanges(where), true)), hint(t("studio.reviewFirst")));
 	const list = group("se-grid");
 	for (const w of starters()) {
 		const item = click("", () => add(w));
@@ -138,7 +148,7 @@ function gallery() {
 }
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
-		click(t("studio.ask"), () => host.ask("workshop")))];
+		click(t("studio.ask"), () => askForChanges("workshop")))];
 	if (!draft.widgets.length) nodes.push(hint(t("studio.noWidgets")));
 	for (const w of draft.widgets) {
 		const item = group("se-card");
@@ -153,7 +163,20 @@ function widgets() {
 function edit() {
 	const w = draft.widgets.find(widget => widget.id === target);
 	if (!w) return widgets();
-	return [row(click(t("studio.widgets"), () => goTo("widgets")), click(t("studio.askEdit"), () => host.ask(w.slot, w))),
+	const sampleBox = make("div", { class: "se-sample", inert: true });
+	const container = group("se-render");
+	container.append(make("strong", {}, t("studio.sample")), sampleBox);
+	sample = () => {
+		try {
+			checkedDesign(draft);
+			sampleBox.replaceChildren(widgetSample(w));
+		} catch (error) {
+			sampleBox.replaceChildren(hint(error?.field ? t("studio.badField", { field: error.field }) : t("said.studio.invalid")));
+		}
+	};
+	sample();
+	return [row(click(t("studio.widgets"), () => goTo("widgets")), click(t("studio.askEdit"), () => askForChanges(w.slot, w))),
+		container,
 		editWidget(w, draft.widgets, { row, group, input, select, click, refresh: draw, option, onOff }),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
 }
@@ -200,12 +223,18 @@ function library() {
 function inspect() {
 	source ??= JSON.stringify(draft, null, 2);
 	return [hint(t("studio.sourceHint")), input(t("studio.json"), source, value => { source = value; }, true),
-		click(t("studio.readJson"), () => { draft = checkedDesign(JSON.parse(source)); source = undefined; goTo("widgets"); })];
+		row(click(t("studio.copyDesign"), async () => {
+			const clean = checkedDesign(JSON.parse(source));
+			await copy(JSON.stringify(clean, null, 2));
+			note(t("controls.copied"));
+		}),
+		click(t("studio.readJson"), () => { draft = checkedDesign(JSON.parse(source)); source = undefined; goTo("widgets"); }))];
 }
 function draw() {
 	if (!active) return;
 	const before = controls.indexOf(focused());
 	controls = [];
+	sample = undefined;
 	status = make("p", { class: "se-status" });
 	const state = host.state();
 	const top = group("se-top");
@@ -222,7 +251,7 @@ function draw() {
 		nav.append(tab);
 	}
 	const preview = click(t("studio.preview"), () => {
-		if (revision !== host.state().revision) return note(t("said.studio.conflict"));
+		if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
 		host.preview(checkedDesign(page === "source" && source !== undefined ? JSON.parse(source) : draft));
 	}, true);
 	const commands = row(preview);

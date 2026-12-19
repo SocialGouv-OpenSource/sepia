@@ -23,7 +23,7 @@ export const TAGS = Object.freeze({
 	span: Object.freeze(["class"]),
 	pre: Object.freeze(["class"]),
 	code: Object.freeze(["class"]),
-	div: Object.freeze(["class", "role", "aria-label"]),
+	div: Object.freeze(["class", "role", "aria-label", "inert"]),
 	ul: Object.freeze(["class", "role", "aria-label"]),
 	ol: Object.freeze(["start"]),
 	li: Object.freeze(["class", "role"]),

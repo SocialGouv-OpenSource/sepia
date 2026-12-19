@@ -744,6 +744,14 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
 			if (route === "/api/studio") {
+				if (data.action === "stage") {
+					exactly(data, "action", "thread", "sequence", "revision", "design");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread || thread.child.exited) throw new GuiError(409, "studio.conflict");
+					const proposal = thread.studio.stage(agent, data.revision, data.sequence, data.design);
+					for (const client of thread.clients) stream(client, { type: "studio", proposal });
+					json(response, 200, { sequence: proposal.sequence }); return;
+				}
 				if (data.action === "discard") {
 					exactly(data, "action", "thread", "sequence");
 					const thread = typeof data.thread === "string" && threads.get(data.thread);
@@ -756,17 +764,18 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A later proposal and the drafts of every other thread remain recoverable.
 				const applying = data.action === "apply";
 				const owner = applying && typeof data.thread === "string" ? threads.get(data.thread) : undefined;
+				const proposal = owner?.studio.proposal;
 				if (applying) {
 					exactly(data, "action", "revision", "design", "thread", "sequence");
-					const proposal = owner?.studio.proposal;
 					if (!proposal || proposal.sequence !== data.sequence || proposal.revision !== data.revision) throw new GuiError(409, "studio.conflict");
 				}
-				const result = await studioRequest(agent, applying ? { action: "save", revision: data.revision, design: data.design } : data);
+				const result = await studioRequest(agent, applying ? { action: "save", revision: data.revision, design: data.design } : data,
+					owner ? () => threads.get(owner.id) === owner && owner.studio.proposal === proposal : undefined);
 				if (owner && owner.studio.proposal?.sequence === data.sequence) {
 					owner.studio.discard(data.sequence);
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
-				json(response, 200, result);
+				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
 				if (data.action !== "read" && data.action !== "load" && data.action !== "value") toAttention({ type: "studio_revision", revision: result.revision });
 				return;
 			}

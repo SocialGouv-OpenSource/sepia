@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { blankDesign, checkedDesign, compose, kinds, type Design } from "../extensions/shared/studio-design.ts";
-import { studioRequest } from "../gui/studio.ts";
+import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
-import { cookieJar, desktopWindow, type ElementDouble, Feed, page } from "./fixtures/gui-page.ts";
+import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 const tree = (e: ElementDouble): ElementDouble[] => [e, ...e.children.flatMap(tree)];
 const byTag = (root: ElementDouble, tag: string) => tree(root).filter(e => e.localName === tag);
@@ -16,13 +16,22 @@ const find = (root: ElementDouble, label: string) => {
 	assert.ok(node, label);
 	return node;
 };
-const wait = () => new Promise(resolve => setTimeout(resolve, 30));
+const wait = () => new Promise<void>(resolve => setImmediate(resolve));
+async function until(test: () => boolean) {
+	const limit = Date.now() + 5000;
+	while (!test()) {
+		if (Date.now() > limit) assert.fail("Studio did not reach the expected state");
+		await new Promise(resolve => setTimeout(resolve, 5));
+	}
+}
 async function click(root: ElementDouble, label: string) { find(root, label).onclick!(); await wait(); }
 function enter(input: ElementDouble, text: string) { input.value = text; input.oninput?.(); input.onchange?.(); }
 async function open(design = blankDesign(), desktop = false) {
 	const home = mkdtempSync(join(tmpdir(), "sepia-widget-"));
 	const initial = await studioRequest(home, { action: "save", revision: 0, design });
-	const app = desktopWindow();
+	const app = desktopWindow(), owner = new StudioSession();
+	const events = new Feed();
+	events.push({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false });
 	const feed = new Feed();
 	feed.push({ type: "snapshot", threads: [], folders: contract.folders });
 	const p = await page(desktop ? "" : "#code", async (url, body) => {
@@ -30,8 +39,19 @@ async function open(design = blankDesign(), desktop = false) {
 		if (url === "/api/attention") return { status: 200, body: feed };
 		if (url === "/api/folders") return { status: 200, body: contract.folders };
 		if (url === "/api/sessions") return { status: 200, body: contract.sessions };
+		if (url === "/api/new") return { status: 200, body: contract.answers.made };
+		if (url === "/api/events") return { status: 200, body: events };
+		if (url === "/api/command") return { status: 200, body: contract.answers.commanded };
 		if (url === "/api/studio") {
 			const data = body as Record<string, unknown>;
+			if (data.action === "stage") {
+				if (data.thread !== contract.answers.made.id) return { status: 409, body: { error: "studio.conflict" } };
+				try {
+					const proposal = owner.stage(home, data.revision, data.sequence, data.design);
+					events.push({ type: "studio", proposal });
+					return { status: 200, body: { sequence: proposal.sequence } };
+				} catch { return { status: 409, body: { error: "studio.conflict" } }; }
+			}
 			if (data.action === "discard") return { status: 200, body: {} };
 			return { status: 200, body: await studioRequest(home, data.action === "apply"
 				? { action: "save", design: data.design, revision: data.revision } : data) };
@@ -39,10 +59,11 @@ async function open(design = blankDesign(), desktop = false) {
 		return { status: 200, body: {} };
 	}, undefined, { permission: "default" }, cookieJar(), desktop ?
 		{ protocol: "wails:", go: app.go, runtime: app.runtime, languages: ["fr-FR"] } : { languages: ["fr-FR"] });
+	await until(() => !p.element("new").disabled && p.seen.some(e => e.fetch?.url === "/api/studio"));
 	await wait();
 	const commands = () => p.seen.filter(entry => ["/api/command", "/api/new", "/api/answer"].includes(entry.fetch?.url ?? ""));
 	const propose = (next: Design, sequence = 1) => p.event({ type: "studio", proposal: { design: next, revision: initial.revision, sequence } });
-	return { p, propose, commands, read: () => studioRequest(home, { action: "read" }), feed };
+	return { p, home, owner, propose, commands, read: () => studioRequest(home, { action: "read" }), feed };
 }
 
 for (const desktop of [false, true]) {
@@ -212,7 +233,7 @@ it("inserts around a selection or at the caret and keeps images and the rest of 
 	const message = p.element("message"), buttons = p.element("studio-actions");
 	enter(message, "a b c");
 	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
-	await wait();
+	await until(() => byTag(p.element("images"), "canvas").length === 1);
 	const canvas = byTag(p.element("images"), "canvas")[0];
 	assert.ok(canvas);
 	message.setSelectionRange(2, 3);
@@ -228,4 +249,101 @@ it("inserts around a selection or at the caret and keeps images and the rest of 
 	assert.equal(message.value, "Before\n\n• a **b** c");
 	assert.equal(byTag(p.element("images"), "canvas")[0], canvas);
 	assert.deepEqual(commands(), []);
+});
+
+for (const stale of [false, true]) {
+	it("stages a manual preview separately from a new thread’s prompt" + (stale ? " and holds the prompt on conflict" : ""), async () => {
+		const { p, owner, read, home, commands } = await open();
+		p.element("studio-home").onclick!();
+		await wait();
+		const panel = p.element("panel-studio");
+		const starter = byTag(panel, "button").find(b => b.textContent.includes("Assistant de rédaction"));
+		assert.ok(starter); starter.onclick!(); await wait();
+		await click(panel, "Aperçu");
+		enter(byTag(p.element("studio-composer"), "input")[0], "private trial");
+		await click(p.element("studio-bar"), "Ajuster avec l’IA");
+		const message = p.element("message"), context = p.element("studio-context");
+		assert.match(context.textContent, /Composition jointe/);
+		assert.deepEqual(commands(), []);
+		assert.equal(owner.proposal, undefined);
+		assert.equal((await read()).revision, 0);
+		const prompt = message.value;
+		if (stale) await studioRequest(home, { action: "save", revision: 0, design: { layout: { density: "airy" }, widgets: [] } });
+		p.element("composer").onsubmit!({ preventDefault() {} });
+		await until(() => p.seen.some(s => s.fetch?.url === "/api/studio" && (s.fetch.body as { action: string }).action === "stage"));
+		await wait();
+		const sent = () => commands().filter(s => s.fetch?.url === "/api/command");
+		if (stale) {
+			assert.equal(sent().length, 0);
+			assert.equal(message.value, prompt);
+			assert.equal(owner.proposal, undefined);
+			await click(context, "Détacher");
+			assert.equal(context.children.length, 0);
+			p.element("composer").onsubmit!({ preventDefault() {} });
+		} else {
+			const inspected = owner.request(home, { action: "inspect" });
+			assert.equal(inspected.widgets[0].id, "brief");
+			assert.doesNotMatch(JSON.stringify(inspected), /private trial|Planifier/);
+			assert.equal((await read()).revision, 0);
+		}
+		await until(() => sent().length === 1 && message.value === "");
+		const wire = sent()[0].fetch!.body as { command: unknown };
+		assert.deepEqual(wire.command, { type: "prompt", message: prompt });
+		assert.doesNotMatch(JSON.stringify(wire), /private trial|Planifier/);
+		assert.equal(context.children.length, 0);
+	});
+}
+
+it("keeps trial values across comparison, exports only design data and redraws an inert sample", async () => {
+	const { p, read } = await open();
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	p.element("studio-home").onclick!();
+	await wait();
+	const item = byTag(panel, "button").find(b => b.textContent.includes("Assistant de rédaction"));
+	assert.ok(item); item.onclick!(); await wait();
+	const sample = tree(panel).find(n => n.className === "se-sample");
+	assert.ok(sample && sample.hasAttribute("inert"));
+	const name = byTag(panel, "input").find(n => n.value === "Assistant de rédaction");
+	assert.ok(name);
+	enter(name, "A new name");
+	assert.match(sample.textContent, /A new name/);
+	await click(panel, "Aperçu");
+	const slot = p.element("studio-composer");
+	enter(byTag(slot, "input")[0], "trial text");
+	await click(bar, "Voir l’original");
+	assert.equal(slot.children.length, 0);
+	await click(bar, "Aperçu");
+	assert.equal(byTag(slot, "input")[0].value, "trial text");
+	await click(bar, "Appliquer");
+	enter(byTag(slot, "input")[0], "not exported");
+	await wait();
+	assert.equal((await read()).values["brief.topic"], "not exported");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Source");
+	await click(panel, "Copier la composition");
+	const copied = p.seen.find(s => s.copied)?.copied;
+	assert.ok(copied);
+	assert.doesNotMatch(copied, /not exported|trial text/);
+	assert.deepEqual(JSON.parse(copied), (await read()).design);
+});
+
+it("flushes typing when hidden and keeps the local note visible after a competing edit", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "scratch", slot: "sidebar", title: "Scratch",
+		body: { kind: "note", label: "Note", key: "memo" } }] });
+	const { p, read, home } = await open(design);
+	const field = byTag(p.element("studio-sidebar"), "textarea")[0];
+	for (const text of ["L", "Lo", "Local"]) { field.value = text; field.oninput!(); }
+	p.shown(false);
+	await wait();
+	assert.equal((await read()).values["scratch.memo"], "Local");
+	const writes = () => p.seen.filter(s => s.fetch?.url === "/api/studio" && (s.fetch.body as { action?: string }).action === "value");
+	assert.equal(writes().length, 1);
+	p.shown(true);
+	await studioRequest(home, { action: "value", revision: 1, key: "scratch.memo", before: "Local", value: "Elsewhere" });
+	enter(field, "Mine");
+	await until(() => p.element("studio-bar").textContent.includes("Saisie non enregistrée"));
+	assert.equal(field.value, "Mine");
+	assert.equal((await read()).values["scratch.memo"], "Elsewhere");
+	await click(p.element("studio-bar"), "Recharger");
+	assert.equal(byTag(p.element("studio-sidebar"), "textarea")[0].value, "Elsewhere");
 });

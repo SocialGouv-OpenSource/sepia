@@ -240,6 +240,13 @@ A **Global page** also appears in the session sidebar.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
 
+You can combine both workflows. Move a proposed widget and choose **Refine
+with AI**, or open it in **Widgets** and choose **Edit with AI**. Sepia attaches
+the design to your draft. Choose **Detach** to remove it before sending.
+When you send the message, the host prepares this design in the thread and the
+agent can inspect its structure. Neither its JSON nor private input values are
+added to your message. If another window changed the proposal, your draft waits.
+
 Try **My day**. Check two of the three tasks and the progress bar shows 67%.
 Use **Local calculations** to combine fields, session facts and earlier results.
 Blocks can appear conditionally. For example, ask “Add a session counter, a +2

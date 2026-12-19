@@ -143,7 +143,7 @@ export function studioEnter(value) {
 
 /** A widget writes into the visible draft without erasing any existing text
  * or passing its contents back to the widget. No keyboard events or send. */
-export function appendStudioDraft(text, position = "append", suffix = "") {
+export function appendStudioDraft(text, position = "append", suffix = "", design) {
 	const field = $("message");
 	if (!onScreen || field.disabled || !text.trim() || /^\s*\//.test(text)) return false;
 	const current = field.value, before = editableText(text), gap = current ? "\n\n" : "";
@@ -164,9 +164,28 @@ export function appendStudioDraft(text, position = "append", suffix = "") {
 	if (next.length > 120000 || /^\s*\//.test(next)) return false;
 	field.value = next;
 	field.setSelectionRange(start, end);
+	if (design) {
+		onScreen.design = design;
+		showDesign();
+	}
 	typed();
 	field.focus();
 	return true;
+}
+
+// This attachment is for the host only. It never enters promptOf(), history
+// of sent messages, images, or the worker process. The user can detach it.
+export function detachDesign() {
+	if (onScreen) delete onScreen.design;
+	showDesign();
+}
+function showDesign() {
+	const region = $("studio-context"), draft = onScreen;
+	region.replaceChildren();
+	if (!draft?.design) return;
+	const detach = button(t("studio.detach"), () => { if (draft === onScreen) detachDesign(); });
+	set(detach, "disabled", draft.send?.design === draft.design);
+	region.append(make("span", {}, t("studio.attached")), detach);
 }
 
 function showKeys() {
@@ -186,6 +205,7 @@ function imageItem(draft, image, drawn) {
 
 /** The images of the draft on screen, each its own canvas, and a word while one is made. */
 function showImages() {
+	showDesign();
 	const draft = onScreen;
 	studioDraft(draft?.text ?? "", draft?.images.length ?? 0);
 	$("images").replaceChildren(...(draft?.images ?? []).map((image) => imageItem(draft, image, showImages)));
@@ -411,6 +431,7 @@ function write(name, { start, end }) {
 function keep() {
 	if (onScreen === undefined) return;
 	onScreen.text = $("message").value;
+	if (onScreen.design && !onScreen.text.trim()) detachDesign();
 	studioDraft(onScreen.text, onScreen.images.length);
 	onScreen.textRevision++;
 }
@@ -486,8 +507,10 @@ export function send(behavior) {
 	const thread = draft.home.kind === "thread" ? draft.home.id : undefined;
 	const sending = { draft, textRevision: draft.textRevision, text: message, images, id: idFor(draft, images), stage: draft.home.kind === "new" ? "making" : "sending", startedAt: Date.now(), late: false, timedOut: false, abort: new AbortController(), timers: [], lateTimer: undefined };
 	if (thread !== undefined && running) sending.behavior = behavior;
+	if (draft.design) sending.design = draft.design;
 	// The send is the draft's from now: a second one from it waits, whatever comes between.
 	draft.send = sending;
+	if (sending.design) showDesign();
 	draft.outcome = undefined;
 	pending.add(sending);
 	sending.lateTimer = setTimeout(() => { sending.late = true; if (keptApart(draft)) touch(draft); drawSending(); }, SEND_TIMES.late);
@@ -522,6 +545,18 @@ async function deliver(sending, thread) {
 	if (sending.behavior !== undefined) command.streamingBehavior = sending.behavior;
 	bound(sending, SEND_TIMES.command, thread);
 	drawSending();
+	if (sending.design) {
+		try {
+			await api("studio", { action: "stage", thread, ...sending.design }, sending.abort.signal);
+			if (sending.draft.design === sending.design) delete sending.draft.design;
+			if (sending.draft === onScreen) showDesign();
+		} catch {
+			// No command has been attempted. Keep text and images available and
+			// let the user detach or update a stale design before retrying.
+			settle(sending, { kind: "unsent", why: "studio.stageFailed" });
+			return;
+		}
+	}
 	try {
 		await api("command", { thread, command, send: sending.id }, sending.abort.signal);
 	} catch (cause) {

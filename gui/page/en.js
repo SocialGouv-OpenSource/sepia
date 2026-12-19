@@ -2056,4 +2056,12 @@ export const EN = Object.freeze({
 	"studio.scenery": "Sun above purple hills",
 	"studio.horizon": "Writing horizon",
 	"studio.draftWords": "Words in draft",
+	"studio.attached": "Design attached to the next request. The agent sees its structure without your widget inputs.",
+	"studio.detach": "Detach",
+	"studio.stageFailed": "The design changed or is unavailable. Detach or refresh it before sending. Your message is still here.",
+	"studio.original": "Current interface · preview retained",
+	"studio.copyDesign": "Copy design",
+	"studio.sample": "Widget preview",
+	"studio.badField": "Check the field {field}.",
+	"studio.badJSON": "The design is not valid JSON.",
 });

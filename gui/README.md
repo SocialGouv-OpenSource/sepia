@@ -1566,6 +1566,13 @@ for editing the same data without a model.
   saves, history, presets and input changes. Design writes check the revision,
   applying a proposal checks its thread and sequence too, and individual inputs
   compare their prior value. A changed design invalidates old approvals.
+- When an operator asks the assistant to refine an unsaved design, the page
+  attaches that review to the draft. The user can detach it. At send time,
+  after a new thread exists and before the prompt, `stage` checks the revision,
+  prior proposal sequence and design, then replaces this thread’s preview.
+  A conflict preserves the draft without sending any command. The message wire
+  format is unchanged. The worker still receives only the outline through
+  `inspect`. Applying a design rechecks the proposal after taking the file lock.
 - `gui/studio.ts` serializes updates to `sepia/studio.json` in the host agent
   directory. A missing file starts with the factory interface. The server
   refuses malformed, oversized, newer or linked files. Personal inputs are

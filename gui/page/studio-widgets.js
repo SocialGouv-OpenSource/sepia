@@ -117,9 +117,9 @@ function widget(w, saved, actions, listeners) {
 		block.children?.forEach(init);
 	};
 	init(w.body);
-	function put(key, value, persist = true) {
+	function put(key, value, defer = false) {
 		values.set(key, value);
-		if (persist) actions.store(w.id + "." + key, value);
+		actions.store(w.id + "." + key, value, defer);
 		refresh();
 	}
 	const reactive = [];
@@ -237,7 +237,7 @@ function widget(w, saved, actions, listeners) {
 				make("input", { "aria-label": b.label, maxlength: "1000", autocomplete: "off" });
 			if (b.kind === "choice") for (const item of b.items) input.append(make("option", { value: item }, item));
 			reactive.push(() => { if (focused() !== input && input.value !== get()) input.value = get(); });
-			input.oninput = () => put(b.key, input.value, false);
+			input.oninput = () => put(b.key, input.value, true);
 			input.onchange = () => save(input.value);
 			label.append(input);
 			parent.append(label);
@@ -357,6 +357,13 @@ function widget(w, saved, actions, listeners) {
 	refresh();
 	listeners.push(refresh);
 	return outer;
+}
+
+/** The editor shows a non-interactive sample. It has no connection to the
+ * saved workspace, its values, page actions or refresh timer. */
+export function widgetSample(spec) {
+	const ignore = () => {};
+	return widget(spec, {}, { store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore }, []);
 }
 
 let updates = [], timer, activeView, showChat;

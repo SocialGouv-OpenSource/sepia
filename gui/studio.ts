@@ -152,7 +152,7 @@ function change(state: Store, data: Record<string, unknown>) {
 }
 
 /** Authenticated GUI path only. Invalid or future-version files are never replaced. */
-export async function studioRequest(agent: string, data: Record<string, unknown>) {
+export async function studioRequest(agent: string, data: Record<string, unknown>, stillCurrent?: () => boolean) {
 	if (data.action === "read") { exact(data, "action"); return view(read(agent)); }
 	if (data.action === "load") {
 		exact(data, "action", "name");
@@ -163,6 +163,8 @@ export async function studioRequest(agent: string, data: Record<string, unknown>
 	try {
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 		return await withPiLock(file, () => {
+			// A replacement proposal may arrive while another window holds the file lock.
+			if (stillCurrent && !stillCurrent()) return conflict();
 			const state = read(agent);
 			change(state, data);
 			const json = JSON.stringify(state) + "\n";
@@ -183,6 +185,15 @@ export class StudioSession {
 	discard(sequence: unknown) {
 		if (!this.proposal || this.proposal.sequence !== sequence) return conflict();
 		this.proposal = undefined;
+	}
+	/** A reviewed local draft can become the starting point of the next edit.
+	 * It lives only in this thread. The worker receives the outline as usual. */
+	stage(agent: string, revision: unknown, sequence: unknown, draft: unknown) {
+		const saved = read(agent);
+		if (revision !== saved.revision || sequence !== (this.proposal?.sequence ?? 0)) return conflict();
+		const design = validated(draft);
+		this.proposal = { sequence: ++this.sequence, revision: saved.revision, design };
+		return this.proposal;
 	}
 	request(agent: string, request: unknown) {
 		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose")) return invalid();

@@ -250,6 +250,14 @@ gardent des compositions nommées. **Source** permet de copier ou d’importer u
 composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
 
+Tu peux mélanger les deux façons de travailler. Déplace un widget dans la
+proposition puis choisis **Ajuster avec l’IA**, ou ouvre-le dans **Widgets**
+et clique sur **Modifier avec l’IA**. Sepia joint la composition au brouillon.
+**Détacher** la retire avant l’envoi. Quand tu envoies, l’hôte prépare la
+composition pour ce fil et l’agent peut en consulter la structure. Les
+saisies privées et le JSON de la composition ne sont pas ajoutés au message.
+Si une autre fenêtre a changé la proposition, ton brouillon reste en attente.
+
 Essaie **Tableau de ma journée**. Coche deux tâches sur trois pour voir la
 progression passer à 67 %. Dans **Calculs locaux**, tu peux utiliser un champ,
 un indicateur du fil ou un résultat précédent, puis afficher un bloc sous

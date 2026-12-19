@@ -2,9 +2,9 @@
 // outside every customizable slot and stays available while trying a design.
 import { api } from "/api.js";
 import { action, button, error } from "/controls.js";
-import { $, make, set, studioTokens, studioPanelOrder } from "/dom.js";
+import { $, make, set, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
 import { onLanguageChange, t } from "/i18n.js";
-import { appendStudioDraft, studioEnter } from "/composer.js";
+import { appendStudioDraft, detachDesign, studioEnter } from "/composer.js";
 import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
 import { closeSettings, openStudioSettings } from "/settings-modal.js";
@@ -15,8 +15,9 @@ import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.
 import { blankDesign, checkedDesign, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
-let current, thread, proposal, preview, harnessDetails = false, creator = false, busy = false;
-let placements = new Map();
+let current, thread, proposal, preview, comparing, harnessDetails = false, creator = false, busy = false;
+const placements = new Map(), waiting = new Map();
+let saveTimer, failedSave = false, editNumber = 0;
 let lastLayout, notice, pendingSaves = Promise.resolve(), refreshAfter, lastRevision = 0;
 const shown = () => preview?.design ?? current?.design ?? blankDesign();
 const panelID = key => key === "budget" ? "budget-panel" : "p-" + key;
@@ -49,16 +50,26 @@ function focus() {
 	closeSheet();
 	$("message").focus();
 }
-function insert(text, position, suffix) {
-	if (!appendStudioDraft(text, position, suffix)) throw new Error(t("studio.cannotInsert"));
+function insert(text, position, suffix, design) {
+	if (!appendStudioDraft(text, position, suffix, design)) throw new Error(t("studio.cannotInsert"));
 	creator = false;
 	banner();
 	focus();
 }
-function ask(slot, w) {
+function prepared(design) {
+	if (!design || !current) return;
+	const base = proposal?.revision === current.revision ? proposal.design : current.design;
+	if (same(base, design)) return;
+	return { revision: current.revision, sequence: proposal?.sequence ?? 0, design: checkedDesign(design) };
+}
+function refine() {
+	const design = preview?.design ?? comparing?.design ?? placedDesign();
+	insert(t("studio.refinePrompt"), undefined, undefined, prepared(design));
+}
+function ask(slot, w, design) {
 	const text = w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
-	insert(text);
+	insert(text, undefined, undefined, prepared(design));
 }
 function edit(id) {
 	targetWidget(id);
@@ -68,61 +79,98 @@ function render(openView) {
 	const design = shown();
 	layoutOf(design.layout);
 	const values = preview ? preview.values : current?.values ?? {};
-	const origin = preview;
+	const origin = preview, owner = current;
 	renderWidgets(design, values, {
 		openView, insert, focus, edit, closeSheet,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));
 		},
-		store(key, value) {
-			if (origin !== preview) return;
+		store(key, value, defer) {
+			if (origin !== preview || current !== owner) return;
 			if (origin) origin.values[key] = value;
-			else saveValue(key, value);
+			else saveValue(key, value, defer);
 		},
 	});
 	banner();
 }
-function saveValue(key, value) {
+// Keep a local edit immediately, batch keystrokes, and commit on change, a
+// short pause or hiding the page. A conflict leaves the local text on screen.
+function flushValues() {
+	clearTimeout(saveTimer);
+	for (const [key, { state, before }] of waiting) {
+		const value = state.values[key];
+		if (same(value, before)) continue;
+		pendingSaves = pendingSaves.then(async () => {
+			try {
+				await request({ action: "value", revision: state.revision, key, before, value });
+			} catch (cause) {
+				if (current !== state) return;
+				failedSave = true;
+				notice = "studio.valueFailed";
+				banner();
+				error(cause);
+			}
+		});
+	}
+	waiting.clear();
+	return pendingSaves;
+}
+function saveValue(key, value, defer) {
 	if (!current) return;
-	const state = current, before = state.values[key] ?? null;
-	if (same(before, value)) return;
-	state.values[key] = value;
-	pendingSaves = pendingSaves.then(async () => {
-		try {
-			await request({ action: "value", revision: state.revision, key, before, value });
-		} catch (cause) {
-			// Leave the local edit on screen so it can be copied before a reload.
-			notice = "studio.valueFailed";
-			banner();
-			error(cause);
-		}
-	});
+	const before = current.values[key] ?? null;
+	if (!same(before, value)) {
+		editNumber++;
+		if (!waiting.has(key)) waiting.set(key, { state: current, before });
+		current.values[key] = value;
+	}
+	if (!defer) { flushValues(); return; }
+	clearTimeout(saveTimer);
+	saveTimer = setTimeout(flushValues, 350);
+	saveTimer?.unref?.();
 }
 function accept(state) {
 	if (!state?.design || !Number.isSafeInteger(state.revision) || state.revision < lastRevision) return;
 	checkedDesign(state.design);
+	failedSave = false;
 	current = state;
 	lastRevision = state.revision;
 	if (proposal && proposal.revision !== state.revision) placements.clear();
-	preview = undefined;
+	preview = comparing = undefined;
 	render();
 	studioChanged();
 }
 async function refresh(revision) {
 	if (revision !== undefined && revision <= lastRevision) return;
 	if (busy) { refreshAfter = revision; return; }
-	await pendingSaves;
+	await flushValues();
+	if (revision !== undefined && failedSave) return;
+	const at = editNumber;
 	const state = await request({ action: "read" });
+	if (at !== editNumber) {
+		// Editing during a refresh wins. If the design really changed, let the
+		// operator decide when to discard that local text.
+		if (state.revision > lastRevision) { notice = "studio.valueFailed"; failedSave = true; banner(); }
+		return;
+	}
 	if (!busy && (revision === undefined || state.revision > lastRevision)) accept(state);
 }
 async function change(actionName, data = {}) {
 	if (!current || busy) return;
 	busy = true;
-	const revision = current.revision;
+	const revision = current.revision, originalThread = thread;
 	try {
-		await pendingSaves;
+		await flushValues();
+		if (failedSave) { notice = "studio.valueFailed"; banner(); return; }
+		const at = editNumber;
 		const state = await request({ action: actionName, revision, ...data });
+		if (at !== editNumber) {
+			failedSave = true;
+			notice = "studio.valueFailed";
+			banner();
+			return;
+		}
+		if (thread === originalThread && (actionName === "apply" || actionName === "save")) detachDesign();
 		if (actionName === "apply" && data.thread === thread && proposal?.sequence === data.sequence) proposal = undefined;
 		notice = actionName === "save" || actionName === "apply" ? "studio.applied" : undefined;
 		accept(state);
@@ -149,13 +197,14 @@ function select(id, next) {
 		studioFacts({ title: undefined, folder: undefined });
 	}
 	if (!moved && proposal?.sequence === next?.sequence) return;
-	if (moved || next || (proposal && proposal.sequence === preview?.sequence)) {
+	if (moved || next || (proposal && proposal.sequence === (preview ?? comparing)?.sequence)) {
 		const restore = !!preview;
-		preview = undefined;
+		preview = comparing = undefined;
 		if (restore) render();
 	}
 	placements.clear();
 	proposal = next;
+	studioChanged();
 	if (proposal) {
 		notice = undefined;
 		creator = false;
@@ -167,7 +216,8 @@ function tryDesign(design, sequence) {
 	checkedDesign(design);
 	if (!current) throw new Error(t("said.studio.unavailable"));
 	const changedView = design.widgets.find(w => (w.slot === "view" || w.slot === "page") && !same(w, widgetIn(current.design, w.id)));
-	preview = { design, sequence, values: {} };
+	preview = { design, sequence, values: comparing?.design === design ? comparing.values : {} };
+	comparing = undefined;
 	creator = false;
 	notice = undefined;
 	closeSettings();
@@ -175,16 +225,20 @@ function tryDesign(design, sequence) {
 	render(changedView?.id);
 }
 function compare() {
+	comparing = preview;
 	preview = undefined;
 	render();
 }
 async function discard() {
-	const target = proposal;
-	if (target?.sequence && (!preview || preview.sequence === target.sequence)) {
+	const target = proposal, originalThread = thread;
+	if (target?.sequence && (!(preview ?? comparing) || (preview ?? comparing).sequence === target.sequence)) {
 		await request({ action: "discard", thread, sequence: target.sequence });
+		if (originalThread !== thread || proposal && target !== proposal) return;
 		if (target === proposal) proposal = undefined;
 	}
-	compare();
+	detachDesign();
+	preview = comparing = undefined;
+	render();
 }
 function describe(design) {
 	const base = current?.design ?? blankDesign();
@@ -203,7 +257,7 @@ function placedDesign() {
  * above the transcript even when the user scrolled away from that answer. */
 function offer() {
 	const area = $("studio-offer");
-	const visible = !!proposal && !!current && !preview && proposal.revision === current.revision;
+	const visible = !!proposal && !!current && !preview && !comparing && proposal.revision === current.revision;
 	set(area, "hidden", !visible);
 	area.replaceChildren();
 	if (!visible) return;
@@ -227,36 +281,45 @@ function offer() {
 		row.append(pick);
 		area.append(row);
 	}
-	const prepare = button(t("studio.preview"), () => tryDesign(placedDesign(), proposal.sequence));
+	const offered = proposal;
+	const prepare = button(t("studio.preview"), () => {
+		if (proposal === offered) tryDesign(placedDesign(), offered.sequence);
+	});
 	set(prepare, "class", "primary");
-	area.append(prepare, button(t("studio.refine"), () => insert(t("studio.refinePrompt"))));
+	area.append(prepare, button(t("studio.refine"), refine));
 }
 function banner() {
 	offer();
 	const bar = $("studio-bar");
 	const items = [];
-	if (creator) {
+	if (failedSave) {
+		items.push(make("strong", {}, t("studio.valueFailed")),
+			button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
+	} else if (creator) {
 		items.push(make("strong", {}, t("studio.createWhere")));
 		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
 		items.push(button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
 			button(t("studio.close"), () => { creator = false; banner(); }));
-	} else if (!preview && proposal && current && proposal.revision !== current.revision) {
+	} else if (!preview && !comparing && proposal && current && proposal.revision !== current.revision) {
 		items.push(make("strong", {}, t("studio.stale")), button(t("studio.refine"), () => insert(t("studio.rebasePrompt"))),
 			button(t("studio.dismiss"), discard));
-	} else if (preview || proposal) {
-		const next = preview ?? proposal;
+	} else if (preview || comparing || proposal) {
+		const next = preview ?? comparing ?? proposal;
 		const summary = make("div", { class: "studio-summary" });
-		summary.append(make("strong", {}, t(preview ? "studio.previewing" : "studio.proposed")), make("span", {}, describe(next.design)));
+		summary.append(make("strong", {}, t(preview ? "studio.previewing" : comparing ? "studio.original" : "studio.proposed")), make("span", {}, describe(next.design)));
 		items.push(summary);
 		const primary = preview ? button(t("studio.apply"), () => {
 			if (next !== preview) return;
 			return next.sequence ? change("apply", { design: next.design, sequence: next.sequence, thread }) : change("save", { design: next.design });
-		}) : button(t("studio.preview"), () => { if (next === proposal) tryDesign(placedDesign(), next.sequence); });
+		}) : button(t("studio.preview"), () => {
+			if (next === comparing) tryDesign(next.design, next.sequence);
+			else if (next === proposal) tryDesign(placedDesign(), next.sequence);
+		});
 		set(primary, "class", "primary");
 		set(primary, "disabled", !current || same(next.design, current.design));
 		items.push(primary);
-		if (preview?.sequence) items.push(button(t("studio.compare"), compare));
-		if (next.sequence) items.push(button(t("studio.refine"), () => insert(t("studio.refinePrompt"))));
+		if (preview) items.push(button(t("studio.compare"), compare));
+		items.push(button(t("studio.refine"), refine));
 		items.push(button(t("studio.inspect"), () => edit(":review")), button(t("studio.dismiss"), discard));
 	} else if (notice) {
 		items.push(make("strong", {}, t(notice)));
@@ -268,9 +331,11 @@ function banner() {
 	set(bar, "hidden", !items.length);
 }
 export function wireStudio() {
+	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({ select, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({
-		state: () => current, draft: () => preview?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
+		owner: () => JSON.stringify([thread, proposal?.sequence]),
+		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),
 		load: async name => tryDesign((await request({ action: "load", name })).preview),
 	});

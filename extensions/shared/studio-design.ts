@@ -51,7 +51,10 @@ const string = (x: unknown, max = 256): x is string => typeof x === "string" && 
 	&& !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(x);
 const label = (x: unknown, max = 100): x is string => string(x, max) && !!x.trim() && !/[\n\t]/.test(x);
 function check(ok: unknown, where: string): asserts ok {
-	if (!ok) throw new Error("Invalid compose_ui field: " + where);
+	if (!ok) {
+		const field = where.split(" ")[0];
+		throw Object.assign(new Error("Invalid compose_ui field: " + where), { field });
+	}
 }
 function only(obj: Record<string, unknown>, fields: string[], path: string) {
 	check(Object.keys(obj).every(k => fields.includes(k)), path + " (allowed: " + fields.join(", ") + ")");
