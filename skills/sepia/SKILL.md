@@ -1,6 +1,6 @@
 ---
 name: sepia
-description: How this pi harness is configured (permission modes and rules, subagent definitions, custom providers, MCP servers). Use when the user asks to change how pi behaves, for example to allow or deny a command, add an agent type, add a model endpoint or an MCP server.
+description: How this pi harness is configured (GUI layouts, interactive widgets, composer shortcuts, execution settings, permission modes and rules, subagent definitions, custom providers, MCP servers). Use when the user asks to change how pi behaves, for example to allow or deny a command, add an agent type, add a model endpoint or an MCP server.
 ---
 
 # sepia configuration
@@ -21,6 +21,10 @@ Call `inspect` to get the supported layout options, widget grammar and current
 structure. Use `propose` with the smallest set of changes. Build new widgets from
 blocks and live data, use the user’s language for labels and drafts, and make
 incremental edits by widget id and child path. Avoid modifying unrelated widgets.
+Use `page` for a dashboard in the session sidebar, `view` for a conversation
+tab, `composer` above a message or `actions` inside the composer. For a live
+calculation use `computed` fields in dependency order and reference each result
+as `{{local.key}}`. The host supplies the exact grammar with `inspect`.
 Within a conversation a new proposal builds on its last pending design. To revise
 an older proposal after another design was applied, inspect again first.
 

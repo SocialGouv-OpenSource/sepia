@@ -17,6 +17,13 @@ export function starters() {
 			insert(t("studio.plan"), t("studio.planText") + " {{local.topic}}"),
 			insert(t("studio.explain"), t("studio.explainText") + " {{local.topic}}"),
 		] } },
+		{ id: "progress", slot: "page", title: t("studio.dashboard"), computed: [
+			{ key: "complete", op: "checked", args: ["{{local.items}}"] }, { key: "all", op: "total", args: ["{{local.items}}"] },
+			{ key: "ratio", op: "percent", args: ["{{local.complete}}", "{{local.all}}"] },
+			{ key: "percent", op: "round", args: ["{{local.ratio}}"] },
+		], body: stack({ kind: "progress", label: t("studio.progress"), value: "{{local.percent}}" },
+			grid({ kind: "checklist", key: "items", label: t("studio.daily"), items: [t("studio.plan"), t("studio.tests"), t("studio.review")] },
+				stack({ kind: "timer", minutes: 25, key: "focus", label: t("studio.focus") }, { kind: "note", key: "notes", label: t("studio.notes") }))) },
 		{ id: "overview", slot: "view", title: t("studio.overview"), body: stack(
 			{ kind: "heading", text: "{{title}}" }, { kind: "badge", text: "{{model}} · {{level}}" },
 			grid(stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)),

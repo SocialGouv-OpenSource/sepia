@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { kinds, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
 import { newBlock } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -59,19 +59,22 @@ export function editWidget(widget, widgets, ui) {
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
 		}
 		if (block.kind === "button") {
-			const choices = ["insert", "focus", "panel", "view", "studio", "toggle", "clear"];
+			const choices = ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"];
 			fields.append(select(t("studio.action"), choices, block.action, v => {
 				Object.assign(block, { action: v });
 				delete block.text;
 				delete block.target;
+				delete block.value;
+				if (v === "step") block.value = 1;
 				if (v === "insert") block.text = t("studio.reviewText");
 				if (v === "panel") Object.assign(block, { target: "todo" });
-				if (v === "view") Object.assign(block, { target: widgets.find(w => w.slot === "view")?.id ?? "" });
-				if (v === "toggle" || v === "clear") Object.assign(block, { target: "" });
+				if (v === "view") Object.assign(block, { target: widgets.find(w => (w.slot === "view" || w.slot === "page"))?.id ?? "" });
+				if (v === "toggle" || v === "clear" || v === "step") Object.assign(block, { target: "" });
 				refresh();
 			}, v => t("studio.action." + v)));
+			if (block.action === "step") fields.append(input(t("studio.step"), block.value, v => { block.value = Number(v); }));
 			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
-			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => w.slot === "view").map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
+			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => (w.slot === "view" || w.slot === "page")).map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
 			else if ("target" in block) fields.append(input(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }));
 		}
 		if (block.kind === "list") fields.append(select(t("studio.source"), ["tasks", "agents", "commands", "custom"], block.source ?? "custom", v => {
@@ -84,6 +87,11 @@ export function editWidget(widget, widgets, ui) {
 			if (v === "") delete block.initial;
 			else block.initial = block.kind === "counter" ? Number(v) : v;
 		}));
+		if (block.when) {
+			fields.append(input(t("studio.condition"), block.when.key, v => { block.when.key = v; }),
+				input(t("studio.equals"), block.when.equals, v => { block.when.equals = v === "true" ? true : v === "false" ? false : numberOrText(v); }),
+				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
+		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "", equals: true }; refresh(); }));
 		node.append(fields);
 		if ("text" in block) node.append(input(t("studio.content"), block.text, v => { block.text = v; }, true));
 		if (["checklist", "chart", "choice"].includes(block.kind) || (block.kind === "list" && !block.source)) {
@@ -115,5 +123,21 @@ export function editWidget(widget, widgets, ui) {
 	}
 	outer.append(edit(widget.body, 1));
 	if (!widget.body.children) outer.append(addBlock());
+	const calculations = group("se-card");
+	calculations.append(make("strong", {}, t("studio.calculations")), make("p", { class: "note" }, t("studio.calcHint")));
+	for (const [i, item] of (widget.computed ?? []).entries()) {
+		const fields = group("se-fields");
+		fields.append(input(t("studio.fieldKey"), item.key, v => { item.key = v; }),
+			select(t("studio.operation"), operations, item.op, v => { item.op = v; }, v => t("studio.op." + v)),
+			input(t("studio.arguments"), item.args.join(", "), v => { item.args = v.split(",").map(a => numberOrText(a.trim())); }),
+			click(t("studio.remove"), () => { widget.computed.splice(i, 1); refresh(); }));
+		calculations.append(fields);
+	}
+	if ((widget.computed?.length ?? 0) < 12) calculations.append(click(t("studio.addCalculation"), () => {
+		widget.computed ??= [];
+		widget.computed.push({ key: "calc" + (widget.computed.length + 1), op: "sum", args: ["{{added}}", "{{removed}}"] });
+		refresh();
+	}));
+	outer.append(calculations);
 	return outer;
 }

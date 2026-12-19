@@ -135,7 +135,7 @@ const PATH_RULE_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls", 
  * package but `web_fetch`. A site named on one of them is compared with nothing. The tool of
  * an MCP server or of another extension is not known here: it may take one.
  */
-export const TOOLS_WITHOUT_AN_ADDRESS: ReadonlySet<string> = new Set(["bash", ...PATH_RULE_TOOLS, "lsp", "web_search", "todo", "team_tasks", "team_context", "team_messages", "ask_user", "exit_plan_mode", "agent", "send_message", "list_agents", "stop_agent", "lsp_apply"]);
+export const TOOLS_WITHOUT_AN_ADDRESS: ReadonlySet<string> = new Set(["bash", ...PATH_RULE_TOOLS, "lsp", "web_search", "todo", "team_tasks", "team_context", "team_messages", "ask_user", "compose_ui", "exit_plan_mode", "agent", "send_message", "list_agents", "stop_agent", "lsp_apply"]);
 
 /** A host as the URL parser writes it (lower case, punycode), or undefined when the text is not a plain host name. */
 export function normalizedHost(text: string): string | undefined {

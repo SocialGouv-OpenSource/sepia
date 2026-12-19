@@ -5,7 +5,7 @@
  */
 export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
 export const MAX_DESIGN = 48 * 1024;
-export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view"] as const;
+export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page"] as const;
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
 export const layoutChoices = {
 	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
@@ -20,6 +20,8 @@ export const layoutRanges = {
 export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
 	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",
 	"words", "characters", "attachments", "date", "time", "elapsed"] as const;
+export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
+export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const kinds = ["stack", "row", "grid", "tabs", "fold", "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "button", "check", "field", "note", "choice", "counter", "timer", "checklist"] as const;
 export type Layout = Record<string, string | number | string[]>;
@@ -30,6 +32,7 @@ export type Block = {
 	tone?: string; when?: { key: string; equals: string | number | boolean };
 };
 export type Widget = {
+	computed?: Calculation[];
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
 };
@@ -67,7 +70,7 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = { clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
 function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
 	const allowed = ["kind", "tone", "when"];
@@ -132,17 +135,21 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		case "button":
 			needsLabel();
 			allowed.push("action");
-			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "toggle", "clear"]), path + ".action");
+			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"]), path + ".action");
 			if (x.action === "insert") {
 				needsText(4000);
 				check(!/^\s*\//.test(x.text as string), path + ".text (cannot insert commands)");
-			} else if (x.action === "panel" || x.action === "view" || x.action === "toggle" || x.action === "clear") {
+			} else if (x.action === "panel" || x.action === "view" || x.action === "toggle" || x.action === "clear" || x.action === "step") {
 				allowed.push("target");
 				check(name(x.target), path + ".target");
 				if (x.action === "panel") check(oneOf(x.target, panels), path + ".target (panel)");
 				else if (x.action === "view") check(ctx.views.has(x.target), path + ".target (view)");
-				else if (x.action === "toggle") ctx.toggles.add(x.target);
-				else ctx.references.add(x.target);
+				else if (x.action === "step") {
+					allowed.push("value");
+					check(int(x.value, -99999, 99999) && x.value !== 0, path + ".value (non-zero counter step)");
+					ctx.steps.add(x.target);
+				} else if (x.action === "toggle") ctx.toggles.add(x.target);
+				else ctx.clears.add(x.target);
 			}
 			break;
 		case "check": case "field": case "note": case "choice": case "counter": case "checklist":
@@ -179,21 +186,42 @@ export function checkedDesign(data: unknown): Design {
 	for (const w of data.widgets) {
 		check(isRecord(w) && name(w.id) && !ids.has(w.id), "widgets.id (unique lowercase id)");
 		ids.add(w.id);
-		if (w.slot === "view") views.add(w.id);
+		if (w.slot === "view" || w.slot === "page") views.add(w.id);
 	}
-	const ctx: Context = { toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
+	const ctx: Context = { clears: new Set(), steps: new Set(), toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed"], at);
 		check(label(w.title, 80) && oneOf(w.slot, slots), at + ".title / slot");
 		check(!("order" in w) || int(w.order, -1000, 1000), at + ".order");
 		check(!("enabled" in w) || typeof w.enabled === "boolean", at + ".enabled");
 		check(!("collapsed" in w) || typeof w.collapsed === "boolean", at + ".collapsed");
 		check(!("chrome" in w) || oneOf(w.chrome, ["card", "quiet", "plain", "accent"]), at + ".chrome");
-		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear();
+		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear(); ctx.steps.clear(); ctx.clears.clear();
 		block(w.body, ctx, at + ".body");
+		const local = new Set(ctx.keys.keys());
+		if ("computed" in w) {
+			check(Array.isArray(w.computed) && w.computed.length <= 12, at + ".computed");
+			for (const [j, item] of w.computed.entries()) {
+				const where = at + ".computed[" + j + "]";
+				check(isRecord(item) && name(item.key) && !local.has(item.key) && oneOf(item.op, operations), where + ".key / op");
+				only(item, ["key", "op", "args"], where);
+				const arity = oneOf(item.op, ["round", "length", "checked", "total"]) ? 1 :
+					oneOf(item.op, ["subtract", "divide", "percent"]) ? 2 : undefined;
+				check(Array.isArray(item.args) && (arity ? item.args.length === arity : item.args.length >= 1 && item.args.length <= 12), where + ".args");
+				for (const arg of item.args) {
+					const ref = typeof arg === "string" && /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/.exec(arg);
+					const valid = ref && (ref[1] ? local.has(ref[2]) : oneOf(ref[2], bindings));
+					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && ctx.keys.get(ref[2])?.kind === "checklist", where + ".args (checklist)");
+					else check(valid || typeof arg === "number" && Number.isFinite(arg) && Math.abs(arg) <= 1e12, where + ".args (number or earlier binding)");
+				}
+				local.add(item.key);
+			}
+		}
+		for (const key of ctx.clears) check(ctx.keys.has(key), at + " (clear requires an input)");
+		for (const key of ctx.steps) check(ctx.keys.get(key)?.kind === "counter", at + " (step requires a counter)");
 		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
-		for (const key of ctx.references) check(ctx.keys.has(key), at + " (unknown local field)");
+		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");
 	}
 	const design = { layout, widgets: data.widgets as Widget[] };
 	check(new TextEncoder().encode(JSON.stringify(design)).length <= MAX_DESIGN, "design (max 48 KiB)");

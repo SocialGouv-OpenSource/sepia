@@ -171,3 +171,31 @@ it("chooses readable colour pairs for dark, light and intermediate custom papers
 	}
 	assert.deepEqual(studioColors({ accent: "url(file)" }), {});
 });
+
+it("opens a global page, calculates dependent fields and returns to a populated composer", async () => {
+	const { p, commands } = await open(compose(blankDesign(), { widgets: [{
+		id: "plan", title: "Planner", slot: "page",
+		computed: [
+			{ key: "amount", op: "multiply", args: ["{{local.hours}}", 120] },
+			{ key: "rate", op: "percent", args: ["{{local.amount}}", 1920] },
+		],
+		body: { kind: "stack", children: [
+			{ kind: "counter", key: "hours", label: "Hours" },
+			{ kind: "button", label: "+1 day", action: "step", target: "hours", value: 8 },
+			{ kind: "stat", label: "Rate", text: "{{local.rate}}%" },
+			{ kind: "badge", text: "Half", when: { key: "rate", equals: 50 } },
+			{ kind: "button", label: "Write", action: "insert", text: "Estimate {{local.amount}}" },
+		] },
+	}] }));
+	const view = p.element("studio-view");
+	assert.equal(view.children.length, 0);
+	await click(p.element("studio-page"), "Planner");
+	assert.ok(byTag(view, "section")[0].hidden);
+	await click(view, "+1 day");
+	assert.match(view.textContent, /50%/);
+	assert.ok(!byTag(view, "section")[0].hidden);
+	await click(view, "Write");
+	assert.equal(view.children.length, 0);
+	assert.equal(p.element("message").value, "Estimate 960");
+	assert.deepEqual(commands(), []);
+});

@@ -131,6 +131,20 @@ describe("operator-owned GUI designs", () => {
 		assert.deepEqual(forward.design, blankDesign());
 		assert.deepEqual((await studioRequest(agent, { action: "forget", name: "Review", revision: forward.revision })).library, []);
 	});
+	it("preserves newer notes when undoing and redoing layout changes", async () => {
+		const agent = place();
+		await save(agent, 0, design());
+		await change(agent, "brief.memo", null, "original");
+		await save(agent, 1, compose(design(), { layout: { density: "compact" } }));
+		await change(agent, "brief.memo", "original", "new", 2);
+		const back = await studioRequest(agent, { action: "undo", revision: 2 });
+		assert.deepEqual(back.design.layout, {});
+		assert.equal(back.values["brief.memo"], "new");
+		await change(agent, "brief.memo", "new", "", back.revision);
+		const next = await studioRequest(agent, { action: "redo", revision: back.revision });
+		assert.deepEqual(next.design.layout, { density: "compact" });
+		assert.equal(next.values["brief.memo"], "");
+	});
 	it("serializes concurrent edits, checks each value separately and refuses stale writes", async () => {
 		const agent = place(), left = design(), right = compose(left, { layout: { composer: "top" } });
 		const results = await Promise.allSettled([save(agent, 0, left), save(agent, 0, right)]);
@@ -182,4 +196,26 @@ describe("operator-owned GUI designs", () => {
 		await assert.rejects(save(other, 0, design()), stale);
 		assert.equal(readFileSync(outside, "utf8"), "unrelated");
 	});
+});
+
+it("allows only ordered local calculations, with bounded arity and typed targets", () => {
+	const create = (computed: unknown[], children: unknown[] = []) => compose(blankDesign(), { widgets: [{
+		id: "price", slot: "page", title: "Budget", computed,
+		body: { kind: "stack", children: [
+			{ kind: "counter", key: "hours", label: "Hours" },
+			{ kind: "button", action: "step", label: "Add day", target: "hours", value: 8 },
+			{ kind: "stat", label: "Estimate", text: "{{local.rate}}" },
+			...children,
+		] },
+	}] });
+	const valid = { key: "rate", op: "multiply", args: ["{{local.hours}}", 75] };
+	const percent = { key: "ratio", op: "percent", args: ["{{local.rate}}", 800] };
+	assert.equal(create([valid, percent]).widgets[0].computed?.length, 2);
+	for (const values of [
+		[percent, valid], [valid, valid], [{ ...valid, op: "eval" }], [{ ...valid, args: ["{{local.rate}}"] }],
+		[{ ...valid, args: ["{{password}}"] }], [{ ...valid, args: [Infinity] }], [{ ...valid, args: Array(13).fill(1) }],
+		[{ ...valid, key: "hours" }], [{ ...valid, op: "checked", args: ["{{local.hours}}"] }],
+		[valid, { ...percent, args: [10] }],
+	]) assert.throws(() => create(values));
+	for (const action of ["clear", "toggle", "step"]) assert.throws(() => create([valid], [{ kind: "button", label: "No", action, target: "rate", ...(action === "step" ? { value: 1 } : {}) }]));
 });

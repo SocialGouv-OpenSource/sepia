@@ -1,6 +1,7 @@
 /** Operator preferences. Only these bounded, public fields may cross into a worker. */
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { parsedAsPi } from "../permissions/json-file.ts";
 import { withPiLock } from "./pi-lock.ts";
 import { readRegularBytes } from "./regular-file.ts";
 import { readProfiles } from "./profiles.ts";
@@ -53,7 +54,7 @@ export function readHarness(agent: string): Harness | undefined {
 	if ("missing" in data) return defaults;
 	if (!("bytes" in data)) return;
 	try {
-		const row = JSON.parse(data.bytes.toString("utf8"));
+		const row = parsedAsPi(data.bytes.toString("utf8"));
 		if (isObject(row) && row.version === 1 && Object.keys(row).length === 2) return checkedHarness(row.values);
 	} catch { /* Leave an unreadable or newer file intact. */ }
 }
@@ -63,8 +64,10 @@ export function runtimeHarness(agent: string): Harness {
 	if (!strictWorker()) return readHarness(agent) ?? defaults;
 	const data = readRegularBytes("/agent/settings.json", 1 << 20, { follow: false });
 	if ("bytes" in data) {
-		try { return checkedHarness(JSON.parse(data.bytes.toString("utf8")).sepiaHarness) ?? defaults; }
-		catch { /* Older workers have no overrides. */ }
+		try {
+			const row = parsedAsPi(data.bytes.toString("utf8"));
+			if (isObject(row)) return checkedHarness(row.sepiaHarness) ?? defaults;
+		} catch { /* Older workers have no overrides. */ }
 	}
 	return defaults;
 }

@@ -243,11 +243,20 @@ complète-la avant de l’envoyer. Le texte présent et les images sont conserv�
 Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
 fournit des exemples modifiables. Dans **Widgets**, crée ou duplique une carte,
 ajoute des blocs, déplace-les et choisis où les afficher. Une **Vue centrale**
-apparaît comme un onglet à côté de la conversation. **Disposition** règle la
-palette, les colonnes, l’atelier, le texte et le composeur. Les **Variantes**
+apparaît comme un onglet à côté de la conversation. Une **Page globale** est
+aussi accessible depuis la barre des sessions. **Disposition** règle la palette,
+les colonnes, l’atelier, le texte et le composeur. Les **Variantes**
 gardent des compositions nommées. **Source** permet de copier ou d’importer une
 composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
+
+Essaie **Tableau de ma journée**. Coche deux tâches sur trois pour voir la
+progression passer à 67 %. Dans **Calculs locaux**, tu peux utiliser un champ,
+un indicateur du fil ou un résultat précédent, puis afficher un bloc sous
+condition. Par exemple, demande « Ajoute un compteur de séances, un bouton +2 et
+montre un message quand j’arrive à quatre ». Les calculs se font dans la page.
+Quand tu annules une modification de disposition, les champs compatibles gardent
+leur contenu le plus récent.
 
 Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
 Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la

@@ -109,7 +109,7 @@ function review() {
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
 			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
 		function describe(block) {
-			if (block.kind === "button") item.append(hint(block.label + " · " + t("studio.action." + block.action) + " " + (block.text ?? block.target ?? "")));
+			if (block.kind === "button") item.append(hint(block.label + " · " + t("studio.action." + block.action) + " " + (block.text ?? block.target ?? "") + (block.action === "step" ? " (" + block.value + ")" : "")));
 			block.children?.forEach(describe);
 		}
 		describe(w.body);

@@ -456,6 +456,7 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/question-presentation.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/shared/session-profile-extension.ts": 1,
+			"extensions/shared/studio-tool.ts": 1, // bounded host response to a GUI design proposal, never file input
 			"extensions/shared/strict-control.ts": 1, // bounded broker frames, never file input
 			"extensions/shared/task-permissions.ts": 1, // bounded owned permission reply, never file input
 			"extensions/shared/task-workspace-runner.ts": 4, // bounded owned operator and budget frames, never configuration

@@ -35,6 +35,30 @@ function live(name) {
 	}
 }
 
+// Calculations read single bindings. They never parse expressions or receive
+// scope objects. Dependencies are ordered and bounded in the shared validator.
+function calculate(item, values) {
+	const args = item.args.map(arg => {
+		if (typeof arg === "number") return arg;
+		const key = arg.slice(2, -2);
+		return key.startsWith("local.") ? values.get(key.slice(6)) : live(key);
+	});
+	const [first] = args;
+	if (item.op === "checked") return first.filter(row => row.done).length;
+	if (item.op === "total") return first.length;
+	if (item.op === "length") return first == null ? undefined : [...display(first)].length;
+	const ns = args.map(value => typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN);
+	if (!ns.every(Number.isFinite)) return;
+	const [a, b] = ns;
+	const sum = ns.reduce((total, n) => total + n, 0);
+	const result = {
+		sum: () => sum, subtract: () => a - b, multiply: () => ns.reduce((total, n) => total * n, 1),
+		divide: () => a / b, percent: () => 100 * a / b, average: () => sum / ns.length,
+		minimum: () => Math.min(...ns), maximum: () => Math.max(...ns), round: () => Math.round(a),
+	}[item.op]();
+	return Number.isFinite(result) ? Number(result.toPrecision(12)) : undefined;
+}
+
 function widget(w, saved, actions, listeners) {
 	const values = new Map(), nodes = new Map();
 	const init = block => {
@@ -51,7 +75,10 @@ function widget(w, saved, actions, listeners) {
 		refresh();
 	}
 	const reactive = [];
-	function refresh() { for (const fn of reactive) fn(); }
+	function refresh() {
+		for (const item of w.computed ?? []) values.set(item.key, calculate(item, values));
+		for (const fn of reactive) fn();
+	}
 	// Replace one level of placeholders. Local values are literal text, even when
 	// they themselves contain a token. There is no expression evaluator.
 	function fill(source) {
@@ -91,6 +118,7 @@ function widget(w, saved, actions, listeners) {
 			case "view": return actions.view(b.target);
 			case "studio": return actions.edit(w.id);
 			case "toggle": return put(b.target, !values.get(b.target));
+			case "step": return put(b.target, Math.min(99999, Math.max(-99999, values.get(b.target) + b.value)));
 			case "clear": return put(b.target, initial(nodes.get(b.target)));
 		}
 	}
@@ -280,32 +308,40 @@ function widget(w, saved, actions, listeners) {
 	return outer;
 }
 
-let updates = [], timer, activeView;
+let updates = [], timer, activeView, showChat;
+export function showConversation() { if (activeView) showChat?.(); }
 export function updateWidgets() { for (const fn of updates) fn(); }
 export function renderWidgets(design, saved, callbacks) {
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const views = new Map(), tabs = new Map();
+	const views = new Map(), tabs = new Map(), pages = new Map();
 	function view(id) {
 		activeView = views.has(id) ? id : undefined;
+		set($("studio-view"), "class", pages.has(activeView) ? "studio-slot studio-page" : "studio-slot");
+		for (const [key, tab] of pages) set(tab, "aria-pressed", String(key === activeView));
 		$("studio-view").replaceChildren(...(activeView ? [views.get(activeView)] : []));
 		for (const [key, tab] of tabs) set(tab, "aria-pressed", String(activeView === key));
 	}
+	showChat = () => view();
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	for (const w of widgets) {
 		const element = widget(w, saved, { ...callbacks, view }, updates);
-		if (w.slot === "view") views.set(w.id, element);
+		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else $("studio-" + w.slot).append(element);
 	}
 	if (views.size) {
 		tabs.set(undefined, button(t("studio.conversation"), () => view()));
-		for (const w of widgets) if (w.slot === "view") tabs.set(w.id, button(w.title, () => view(w.id)));
+		for (const w of widgets) {
+			if (w.slot === "page") pages.set(w.id, button(w.title, () => { callbacks.closeSheet(); view(w.id); }));
+			if (w.slot === "view" || w.slot === "page") tabs.set(w.id, button(w.title, () => view(w.id)));
+		}
+		$("studio-page").append(...pages.values());
 		$("studio-tabs").append(...tabs.values());
 		view(callbacks.openView ?? activeView);
 	} else activeView = undefined;
-	if (widgets.some(w => /"kind":"timer"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w.body)))) {
+	if (widgets.some(w => /"kind":"timer"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
 		timer = setInterval(updateWidgets, 1000);
 		timer?.unref?.();
 	}

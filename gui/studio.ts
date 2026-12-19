@@ -91,6 +91,17 @@ function read(agent: string): Store {
 function view(state: Store) {
 	return { ...state.active, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
+// A design change is not an edit to the user's notes. Restore removed controls
+// from history, but retain newer input when the field is still compatible.
+function withLatestValues(from: Workspace, to: Workspace): Workspace {
+	const before = fields(from.design), after = fields(to.design);
+	const values = { ...to.values };
+	for (const [k, value] of Object.entries(from.values)) {
+		if (before.get(k)?.kind === after.get(k)?.kind && fits(after.get(k), value)) values[k] = value;
+	}
+	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();
+	return { design: to.design, values };
+}
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
 	switch (data.action) {
@@ -98,13 +109,10 @@ function change(state: Store, data: Record<string, unknown>) {
 			exact(data, "action", "revision", "design");
 			const design = validated(data.design);
 			if (same(state.active.design, design)) return;
-			const before = fields(state.active.design), after = fields(design);
-			const values = Object.fromEntries(Object.entries(state.active.values).filter(([k, v]) =>
-				before.get(k)?.kind === after.get(k)?.kind && fits(after.get(k), v)));
 			state.past.push(state.active);
 			if (state.past.length > HISTORY) state.past.shift();
 			state.future = [];
-			state.active = { design, values };
+			state.active = withLatestValues(state.active, { design, values: {} });
 			break;
 		}
 		case "undo": case "redo": {
@@ -112,7 +120,7 @@ function change(state: Store, data: Record<string, unknown>) {
 			const [from, to] = data.action === "undo" ? [state.past, state.future] : [state.future, state.past];
 			const previous = from.pop() ?? conflict();
 			to.push(state.active);
-			state.active = previous;
+			state.active = withLatestValues(state.active, previous);
 			break;
 		}
 		case "bookmark": case "forget": {
@@ -192,8 +200,8 @@ export class StudioSession {
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
 			layout, customPlaceholder: !!placeholder,
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, body }) =>
-				({ id, slot, order, enabled, collapsed, chrome, body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, body, computed }) =>
+				({ id, slot, order, enabled, collapsed, chrome, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

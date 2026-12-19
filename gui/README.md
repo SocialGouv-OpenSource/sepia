@@ -1581,6 +1581,16 @@ submit messages, approve dialogs or access the network. The only dynamic CSS
 values are typed measurements, derived colours, panel order and bounded bar
 widths. The recovery strip and operator questions stay outside the widget tree.
 
+The ten slots include a conversation tab (`view`) and a global dashboard
+(`page`) with a sidebar entry. An insert button returns to the conversation and
+leaves the combined draft for review. Each widget may include up to twelve
+ordered `computed` fields such as
+`{"key":"hours","op":"multiply","args":["{{local.sessions}}",2]}`. Arguments
+refer to declared inputs, fixed session facts or earlier results. An unavailable
+number or division by zero displays a dash. No expression text is evaluated.
+When undoing a layout change, the latest input wins if the id, field key, type
+and constraints still match. Removed fields come back with their saved values.
+
 For example, the following is a complete design for **Source**. It is also a
 valid `changes` object for `propose`. For a later change, use
 `{"edit":[{"id":"plan","path":[1],"set":{"label":"Outline"}}]}` to update

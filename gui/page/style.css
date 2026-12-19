@@ -771,6 +771,9 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 @container (max-width: 460px) {
 	.sw-cols-3, .sw-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container (max-width: 420px) {
+	.sw-grid:has(:is(.sw-checklist, .sw-note, .sw-counter, .sw-timer, .sw-field, .sw-choice)) { grid-template-columns: minmax(0, 1fr); }
+}
 @container (max-width: 200px) {
 	.sw-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -865,3 +868,19 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-offer button { margin: 12px 6px 0 0; }
 .studio-location { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .studio-location select { max-width: 100%; padding: 6px 8px; border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); }
+
+/* A global dashboard can be opened from any session. Chat and its
+   controls remain available with a single tab, even without the sidebar. */
+#studio-page:not(:empty) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+#studio-page button { color: var(--fg); background: var(--bg-card); border-color: var(--line); font-weight: 600; overflow-wrap: anywhere; }
+#studio-page button[aria-pressed="true"], #studio-page button:hover { background: var(--accent-quiet); border-color: var(--accent); }
+#studio-view.studio-page:not(:empty) { padding: clamp(8px, 2vw, 36px); }
+#studio-view.studio-page .studio-widget { font-size: 15px; }
+#studio-view.studio-page .sw-head strong { font-size: 18px; }
+#main:has(.studio-page:not(:empty)):has(#question[hidden]):has(#abort:disabled):has(#aside[hidden]):has(#queue[hidden]) .dock { display: none; }
+#main:has(.studio-page:not(:empty)):has(#question[hidden]) #studio-header { display: none; }
+@media (max-width: 719px) {
+	body:has(#sheet[aria-pressed="true"]) #atelier .panels { display: flex; }
+	body:has(#sheet[aria-pressed="true"]) #atelier .railhead { display: flex; }
+	body:has(#sheet[aria-pressed="true"]) #atelier .rail-chips { display: none; }
+}

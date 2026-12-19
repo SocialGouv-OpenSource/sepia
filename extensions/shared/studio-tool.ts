@@ -4,19 +4,20 @@ import { Type } from "typebox";
 import { studioExchange } from "./dialogs.ts";
 import { guiProject, isSubagent } from "./env.ts";
 import { strictTask, strictWorker } from "./strict-control.ts";
-import { bindings, layoutChoices, layoutRanges, panels, slots } from "./studio-design.ts";
+import { MAX_DESIGN, operations, bindings, layoutChoices, layoutRanges, panels, slots } from "./studio-design.ts";
 
 const GUIDE = [
 	"To customize Sepia's GUI call compose_ui with action=propose and changes, an object (no code). Changes merge into this chat's last proposal or the saved design. Preview only. The user can compare, apply, undo, or ask for refinements in chat.",
 	"changes = {layout?:object, widgets?:Widget[], remove?:id[], edit?:Edit[], reset?:true}. Omit everything unchanged. Null resets a single layout key. Only use reset on request.",
 	"layout accepts " + JSON.stringify(layoutChoices) + ". Integer ranges in px " + JSON.stringify(layoutRanges) + ". Also accent and paper (#rrggbb, legibility auto-adjusted), placeholder (plain text), panels (ordered visible subset of " + panels.join(", ") + ").",
-	"Widget = {id, slot, title, body:Block, order?:integer -1000..1000, enabled?:boolean, collapsed?:boolean, chrome?:card|quiet|plain|accent}. For an existing widget supply id and only changed properties. Changing body replaces that tree. Use lowercase ASCII ids and local keys starting with a letter, up to 40 chars, digits, _ and - allowed. Slots: " + slots.join(", ") + ". A view becomes a new conversation tab. Actions sit inside the message composer. Use chrome:plain for shortcut strips.",
+	"Widget = {id, slot, title, body:Block, computed?:Calculation[], order?:integer -1000..1000, enabled?:boolean, collapsed?:boolean, chrome?:card|quiet|plain|accent}. For an existing widget supply id and only changed properties. Changing body replaces that tree. Use lowercase ASCII ids and local keys starting with a letter, up to 40 chars, digits, _ and - allowed. Slots: " + slots.join(", ") + ". A view becomes a new conversation tab. A page is a global dashboard accessible from the sidebar. Actions sit inside the message composer. Use chrome:plain for shortcut strips.",
 	"Edit = {id, path, set:{...}} merges fields into one block (null removes a field). path is an array of zero-based child indices starting at [] for the root. Instead of set, insert:{block,at?,tab?} adds a child to that container, deleteChild: index removes one. E.g. edit:[{id:'brief',path:[1],set:{label:'Go'}}]. Edit preserves all untouched content. Locations are in the outline. Never assume a private field's value.",
 	"Block is an object with kind and the fields below. Optional tone: normal, muted, accent, strong. Optional when:{key,equals} to conditionally display based on another control in this widget. Max 24 widgets / 192 blocks / depth 6 / 48 KiB.",
 	"stack or row: children:Block[]. grid: columns 1..4 and children. tabs: items:string[] labels + children (one child per tab). fold: label and children. divider: no fields.",
 	"heading, text, code or badge: text. stat: label and text. progress: label, value (number or template), optional max (default 100). table: columnsText:string[], rows:string[][]. chart: items:string[] labels, rows of one numeric text each e.g. [[\"{{done}}\"],[\"{{tasks}}\"]]. list: items:string[] or source:tasks|agents|commands.",
+	"Optional widget computed: up to 12 items {key,op,args}, referred to as {{local.key}}. op: " + operations.join(", ") + ". Each arg is a number or a single binding, including a previous computation. divide, subtract, percent need 2 args (percent is 100*a/b), round and length need one, checked and total need one checklist. Other operations take 1 to 12 args. No scripts. Example: {key:'price',op:'multiply',args:['{{local.hours}}',20]}.",
 	"Interactive controls have label and unique key. check: optional boolean initial. field and note: optional string initial. counter: optional integer initial. choice: items:string[], optional initial from items. checklist: optional items:string[]. timer: minutes 1..1440. Control values stay local and persist only on applied designs.",
-	"button: label and action. insert needs text (append to draft for review, no commands). focus or studio need no other fields. panel needs target (panel id), view needs target (view widget id). toggle or clear need target (local check or input key). No auto-send, permission actions, scripts, HTML, external links or network.",
+	"button: label and action. insert needs text (append to draft for review, no commands). focus or studio need no other fields. panel needs target (panel id), view needs target (view widget id). toggle or clear need target (local check or input key). step needs target (counter key) and value (nonzero integer increment). No auto-send, permission actions, scripts, HTML, external links or network.",
 	"Template references inside text, numeric strings, table cells and lists: {{local.key}} or {{name}} for live data: " + bindings.join(", ") + ". No expressions. progress and context are percentages. Titles, labels and user-entered values stay literal. Never invent real data.",
 	'Example changes: {"layout":{"sessions":"right","chatWidth":960},"widgets":[{"id":"brief","slot":"composer","title":"Brief","body":{"kind":"row","children":[{"kind":"field","key":"topic","label":"Topic"},{"kind":"button","label":"Plan","action":"insert","text":"Propose a plan for {{local.topic}}"}]}}]}',
 ].join("\n");
@@ -43,7 +44,7 @@ export function registerStudioTool(pi: ExtensionAPI) {
 			if (!ctx.hasUI || ctx.mode !== "rpc" || isSubagent()) throw new Error("compose_ui requires a Sepia GUI thread.");
 			if (input.action !== "inspect" && input.action !== "propose") throw new Error("Expected inspect or propose.");
 			const answer = await studioExchange(ctx, input, signal);
-			if (!answer) throw new Error("The Sepia GUI could not receive this design.");
+			if (!answer || Buffer.byteLength(answer) > MAX_DESIGN + 8192) throw new Error("The Sepia GUI could not receive this design.");
 			const result = JSON.parse(answer);
 			if (result.error) throw new Error(result.error);
 			const text = (input.action === "inspect" ? GUIDE + "\n" : "") + JSON.stringify(result);

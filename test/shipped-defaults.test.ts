@@ -348,8 +348,34 @@ describe("the folder of stores, in a session of a package that runs from one of 
 		const { project } = session();
 		const loaded = await load(project, "default");
 		const ofTheInterface = interfaceRules(process.env).rules;
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/profiles.json") && !rule.includes("/sepia/holds/") && !rule.includes("/sepia/login-device.json") && !rule.includes("/sepia/agent-grants.json") && !rule.includes("/sepia/agent-leases/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/profiles.json") && !rule.includes("/sepia/holds/") && !rule.includes("/sepia/login-device.json") && !rule.includes("/sepia/agent-grants.json") && !rule.includes("/sepia/agent-leases/") &&
+			!/\/sepia\/(?:studio\.json\*|harness\.json(?:\.\*)?)\)$/.test(rule) && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
 	});
+});
+
+describe("operator-owned GUI designs and harness preferences", () => {
+	for (const mode of ["default", "bypass"]) {
+		it("keeps notes private and refuses writes to saved settings and drafts in " + mode, async () => {
+			const { project, agentDir } = session();
+			const loaded = await load(project, mode);
+			for (const folder of [realpathSync(agentDir), path.join(realpathSync(path.dirname(project)), "another-agent")]) {
+				const dir = path.join(folder, "sepia");
+				files(dir, { "studio.json": "{}", "harness.json": "{}" });
+				for (const suffix of ["", ".9.tmp"]) {
+					const studio = path.join(dir, "studio.json" + suffix);
+					const harness = path.join(dir, "harness.json" + suffix);
+					for (const target of [studio, harness]) {
+						const write = await call(loaded, "write", { path: target, content: "{}" });
+						assert.match(write.refused ?? "", /Denied by rule (read|edit)\(.*\/sepia\/(studio|harness)\.json/);
+						assert.equal(write.asked, undefined);
+					}
+					const read = await call(loaded, "read", { path: studio });
+					assert.match(read.refused ?? "", /Denied by rule read\(.*\/sepia\/studio\.json/);
+					assert.equal(read.asked, undefined);
+				}
+			}
+		});
+	}
 });
 
 describe("the file of the GUI's folders, in a session of a checkout or of a store", () => {

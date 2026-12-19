@@ -11,7 +11,7 @@ import { closeSettings, openStudioSettings } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, studioFacts } from "/studio-data.js";
 import { studioColors } from "/studio-colors.js";
-import { renderWidgets, updateWidgets } from "/studio-widgets.js";
+import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.js";
 import { blankDesign, checkedDesign, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
@@ -44,6 +44,7 @@ function layoutOf(layout) {
 	lastLayout = layout;
 }
 function focus() {
+	showConversation();
 	closeSettings();
 	closeSheet();
 	$("message").focus();
@@ -69,7 +70,7 @@ function render(openView) {
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview;
 	renderWidgets(design, values, {
-		openView, insert, focus, edit,
+		openView, insert, focus, edit, closeSheet,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));
@@ -142,6 +143,7 @@ function select(id, next) {
 	if (next) checkedDesign(next.design);
 	const moved = thread !== id;
 	if (moved) {
+		showConversation();
 		thread = id;
 		creator = false;
 		studioFacts({ title: undefined, folder: undefined });
@@ -164,7 +166,7 @@ function select(id, next) {
 function tryDesign(design, sequence) {
 	checkedDesign(design);
 	if (!current) throw new Error(t("said.studio.unavailable"));
-	const changedView = design.widgets.find(w => w.slot === "view" && !same(w, widgetIn(current.design, w.id)));
+	const changedView = design.widgets.find(w => (w.slot === "view" || w.slot === "page") && !same(w, widgetIn(current.design, w.id)));
 	preview = { design, sequence, values: {} };
 	creator = false;
 	notice = undefined;
@@ -235,7 +237,7 @@ function banner() {
 	const items = [];
 	if (creator) {
 		items.push(make("strong", {}, t("studio.createWhere")));
-		for (const slot of ["composer", "workshop", "sidebar", "view"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
+		for (const slot of ["composer", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
 		items.push(button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
 			button(t("studio.close"), () => { creator = false; banner(); }));
 	} else if (!preview && proposal && current && proposal.revision !== current.revision) {

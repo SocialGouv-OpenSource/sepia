@@ -234,10 +234,17 @@ keep any images. Review the text and send it when ready.
 You can also build a design with **Ctrl+, → Compose the interface**. Start in the
 **Gallery** or create a card under **Widgets**, add blocks, rearrange them, and
 choose a location. A **Central view** becomes a tab alongside the conversation.
+A **Global page** also appears in the session sidebar.
 **Layout** controls colours, columns, the workshop, typography and the composer.
 **Designs** keeps named versions. Copy or import design JSON in **Source**.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
+
+Try **My day**. Check two of the three tasks and the progress bar shows 67%.
+Use **Local calculations** to combine fields, session facts and earlier results.
+Blocks can appear conditionally. For example, ask “Add a session counter, a +2
+button and a message when I reach four.” The page computes the results locally.
+When you undo a layout change, compatible fields retain their latest values.
 
 Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
 the current model and `{{local.topic}}` shows this widget’s `topic` field.

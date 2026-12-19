@@ -1326,6 +1326,18 @@ describe("a rule that is accepted", () => {
 		const declared = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).pi.extensions as string[];
 		for (const entry of declared) ((await import(path.join(root, entry))) as { default(pi: unknown): void }).default(pi);
 		assert.ok(registered.size >= 9, [...registered.keys()].join(" "));
+		// The message composer exists in GUI threads only. Include that registration
+		// when comparing the entire package's set of tools to the rule parser.
+		assert.equal(registered.has("compose_ui"), false);
+		const key = Symbol.for("sepia.guiProject"), owner = globalThis as { [key: symbol]: unknown };
+		const previous = owner[key];
+		try {
+			owner[key] = { project: root };
+			(await import("../extensions/ask-user.ts")).default(pi as import("@earendil-works/pi-coding-agent").ExtensionAPI);
+			assert.ok(registered.has("compose_ui"));
+		} finally {
+			if (previous === undefined) delete owner[key]; else owner[key] = previous;
+		}
 		const takesAnAddress = [...registered].filter(([, tool]) => Object.hasOwn(tool.parameters?.properties ?? {}, "url")).map(([name]) => name);
 		assert.deepEqual(takesAnAddress, ["web_fetch"]);
 		assert.deepEqual([...registered.keys()].filter((name) => name !== "web_fetch").sort(), [...TOOLS_WITHOUT_AN_ADDRESS].filter((name) => !["bash", "read", "edit", "write", "grep", "find", "ls", "glob"].includes(name)).sort());
