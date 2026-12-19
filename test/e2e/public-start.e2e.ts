@@ -63,12 +63,15 @@ it("authenticated public launcher runs strict CLI, resumes it, and serves its GU
   const bad=start(["--mode","json","-p","--session",name,"--","escape"]);const [code]=await until(bad.done,bad.child);
   assert.equal(code,78,JSON.stringify({name,stderr:bad.err()}));assert.ok(bad.err().includes("SEPIA_BOOTSTRAP_REFUSED\n")&&bad.err().includes("Reason BOOTSTRAP_FAILED: "),JSON.stringify({name,stderr:bad.err()}));assert.doesNotMatch(bad.out(),/"sepia_result"/,name);
  }
- // A name that is no transcript of the project is refused, never made into a new session: pi opens a path that is not there as a new session, and a name mistyped or of another project would then start one and spend a call. So by a GUI's name and by a UUID's: one refused record naming the file asked for, the reason on the error output, no file made, no call.
+ // The registry of the identities the host binds a session to: a refused resume binds none, so its bytes stand as they stood (compared, never printed).
+ const bindings=join(data,"agent","sepia","session-model-bindings.json"),boundBefore=readFileSync(bindings);
+ // A name that is no transcript of the project is refused, never made into a new session: pi opens a path that is not there as a new session, and a name mistyped or of another project would then start one and spend a call. So by a GUI's name and by a UUID's: one refused record naming the file asked for, the reason on the error output, no file made, no call, no identity bound.
  for(const absent of ["2026-12-19T09-00-00-000Z_00000000-0000-0000-0000-000000000000.jsonl","00000000-0000-4000-8000-000000000000.jsonl"]){
   const asked=start(["--mode","json","-p","--session",absent,"--","mistyped resume"]);const [code]=await until(asked.done,asked.child);
   assert.equal(code,78,asked.err());{const lines=asked.out().split("\n");assert.equal(lines.at(-1),"",asked.out());const result=JSON.parse(lines.at(-2)!);assert.deepEqual([result.type,result.status,result.exit,result.code,result.session],["sepia_result","refused",78,"SEPIA_CONTROLLER_ABSENT",absent]);assert.equal(asked.out().split('"sepia_result"').length,2);}
   assert.match(asked.err(),/^SEPIA_CONTROLLER_ABSENT: .+\n/m);assert.ok(asked.err().includes("Reason BOOTSTRAP_FAILED: ")&&!asked.err().includes(root),asked.err());assert.doesNotMatch(asked.out()+asked.err(),new RegExp(key));
  }
+ assert.ok(readFileSync(bindings).equals(boundBefore),"a refused resume bound an identity to a transcript that is not there");
  assert.equal(calls,4);assert.deepEqual(readdirSync(join(slot,"data")).sort(),[session,guiSession].sort());
  const pending=join(slot,"data/.pending-transcript");writeFileSync(pending,"synthetic interrupted staging",{mode:0o600});const saved=readFileSync(join(slot,"data",session));
  const recovery=start(["--mode","json","-p","--","recovery probe"]);assert.equal((await until(recovery.done,recovery.child))[0],81,recovery.err());assert.match(recovery.err(),/SEPIA_CONTROLLER_RECOVERY/);assert.doesNotMatch(recovery.err(),/SEPIA_SANDBOX_UNAVAILABLE|SEPIA_BOOTSTRAP_/);assert.equal(readFileSync(pending,"utf8"),"synthetic interrupted staging");assert.deepEqual(readFileSync(join(slot,"data",session)),saved);

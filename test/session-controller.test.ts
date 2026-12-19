@@ -230,7 +230,9 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  const line=(o:object)=>JSON.stringify(o)+"\n";
  const stream=[line({type:"session",version:3,id:"x"}),line({type:"agent_start"}),line({type:"message_end",message:{role:"assistant",content:[],stopReason:"stop"}}),line({type:"agent_settled",aborted:false})].join("");
  const program=helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(${JSON.stringify(seen)},JSON.stringify({args:r.Args,resume:r.Resume??null}));process.stdout.write(${JSON.stringify(stream)});}`);
- const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:"/broker",models:model()})}]);
+ // What the host does before a worker starts, for a session it is given: an identity is bound to it. The host's own look answers for that alone (the controller's own look comes later).
+ const bound:string[]=[];
+ const controller=await SessionController.prepare(program,[{request,broker:()=>({directory:"/broker",models:model()}),prepare:async(context)=>{bound.push(context.session);}}]);
  const paths=controller.paths(request.Project);assert.equal(paths.sessions,data);
  const collect=()=>{const parts:string[]=[];return {sink:new Writable({write(chunk,_e,done){parts.push(chunk.toString());done();}}),records:()=>parts.join("").split("\n").filter(Boolean).map(l=>JSON.parse(l))};};
  const told=()=>JSON.parse(readFileSync(seen,"utf8")) as {args:string[];resume:boolean|null};
@@ -252,10 +254,12 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
   assert.deepEqual(other.records().map(r=>[r.status,r.exit,r.code]),[["refused",78,"SEPIA_BOOTSTRAP_REFUSED"]]);
  }
  assert.equal(existsSync(seen),false,"no worker started for a file outside the session directory");
+ assert.deepEqual(bound,[],"an identity was bound to a session that is no transcript of the directory");
  // A transcript that stands there is resumed: the worker starts with it.
  writeFileSync(join(data,"current.jsonl"),line({type:"session",version:3,id:"known"}));
  const out=collect();const result=await startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,"current.jsonl"),stdout:out.sink,stderr:out.sink});
  assert.deepEqual([result.code,result.session,told().args.at(-3),out.records().at(-1)?.session],[0,join(data,"current.jsonl"),"/session/current.jsonl","current.jsonl"]);
+ assert.deepEqual(bound,[join(data,"current.jsonl")],"a standing transcript is the one session an identity is bound to");
  // The native side is told the session was named, and requires it under its own admission: a creation is not told so.
  assert.equal(told().resume,true);
  const fresh=collect();await startControllerCLI({controller,project:request.Project,prompt:"new",stdout:fresh.sink,stderr:fresh.sink});
