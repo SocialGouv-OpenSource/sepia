@@ -234,20 +234,27 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  const paths=controller.paths(request.Project);assert.equal(paths.sessions,data);
  const collect=()=>{const parts:string[]=[];return {sink:new Writable({write(chunk,_e,done){parts.push(chunk.toString());done();}}),records:()=>parts.join("").split("\n").filter(Boolean).map(l=>JSON.parse(l))};};
  const told=()=>JSON.parse(readFileSync(seen,"utf8")) as {args:string[];resume:boolean|null};
+ // The public start names a session by its path in the project's session directory. A path that is no transcript there, by the GUI's shape and by a UUID's: refused before a worker, by one record that names the file asked for.
  for(const name of ["2026-12-19T09-00-00-000Z_00000000-0000-0000-0000-000000000000.jsonl","00000000-0000-4000-8000-000000000000.jsonl"]){
-  const out=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:name,stdout:out.sink,stderr:out.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
+  const out=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,name),stdout:out.sink,stderr:out.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
   assert.deepEqual(out.records().map(r=>[r.type,r.status,r.exit,r.code,r.session]),[["sepia_result","refused",78,"SEPIA_CONTROLLER_ABSENT",name]]);
  }
  assert.equal(existsSync(seen),false,"no worker started for a name that is no transcript");
  // A folder, and a link, in the place of a transcript are no transcript.
  mkdirSync(join(data,"folder.jsonl"));writeFileSync(join(root,"target"),"x");symlinkSync(join(root,"target"),join(data,"link.jsonl"));
  for(const name of ["folder.jsonl","link.jsonl"]){
-  const out=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:name,stdout:out.sink,stderr:out.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
+  const out=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,name),stdout:out.sink,stderr:out.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
  }
  assert.equal(existsSync(seen),false,"no worker started for a folder or a link");
+ // A file that is not of the session directory is no transcript to look for: the mapping refuses it first, standing or not, by the bare refusal.
+ for(const outside of [join(root,"outside.jsonl"),join(data,"folder.jsonl","x.jsonl"),join(data,"..","other.jsonl")]){
+  const other=collect();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:outside,stdout:other.sink,stderr:other.sink}),{message:"SEPIA_SESSION_MAPPING_REFUSED"});
+  assert.deepEqual(other.records().map(r=>[r.status,r.exit,r.code]),[["refused",78,"SEPIA_BOOTSTRAP_REFUSED"]]);
+ }
+ assert.equal(existsSync(seen),false,"no worker started for a file outside the session directory");
  // A transcript that stands there is resumed: the worker starts with it.
  writeFileSync(join(data,"current.jsonl"),line({type:"session",version:3,id:"known"}));
- const out=collect();const result=await startControllerCLI({controller,project:request.Project,prompt:"resume",session:"current.jsonl",stdout:out.sink,stderr:out.sink});
+ const out=collect();const result=await startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,"current.jsonl"),stdout:out.sink,stderr:out.sink});
  assert.deepEqual([result.code,result.session,told().args.at(-3),out.records().at(-1)?.session],[0,join(data,"current.jsonl"),"/session/current.jsonl","current.jsonl"]);
  // The native side is told the session was named, and requires it under its own admission: a creation is not told so.
  assert.equal(told().resume,true);
@@ -255,6 +262,6 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  assert.equal(told().resume,null);
  // The native side's own refusal, read off its private descriptor: the same record.
  const late=await SessionController.prepare(helper(`if(r.Operation==='provision')process.stdout.write(${binding});else{fs.writeFileSync(5,'SEPIA_CONTROLLER_ABSENT\\n');process.exitCode=78;}`),[{request,broker:()=>({directory:"/broker",models:model()})}]);
- const refusedByNative=collect();await assert.rejects(startControllerCLI({controller:late,project:request.Project,prompt:"resume",session:"current.jsonl",stdout:refusedByNative.sink,stderr:refusedByNative.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
+ const refusedByNative=collect();await assert.rejects(startControllerCLI({controller:late,project:request.Project,prompt:"resume",session:join(data,"current.jsonl"),stdout:refusedByNative.sink,stderr:refusedByNative.sink}),{message:"SEPIA_CONTROLLER_ABSENT"});
  assert.deepEqual(refusedByNative.records().map(r=>[r.status,r.exit,r.code,r.session]),[["refused",78,"SEPIA_CONTROLLER_ABSENT","current.jsonl"]]);
 });

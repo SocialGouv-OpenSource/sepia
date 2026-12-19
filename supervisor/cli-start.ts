@@ -20,11 +20,13 @@ export async function startControllerCLI(options:{controller:SessionController;p
  const paths=options.controller.paths(options.project);
  if(options.session!==undefined){
   // A session named is resumed, never made. pi opens a path that is not there as a new session,
-  // so a name mistyped or of another project would start one and spend a call: the name must be
-  // a transcript of this project, a file standing in its session directory, before anything is
-  // bound or started. The controller looks again under the admission it holds on the project
+  // so a name mistyped or of another project would start one and spend a call. The session the
+  // caller names is a file of the project's session directory, which the mapping says before any
+  // look, and it must stand there as a regular file before anything is bound or started. The
+  // controller looks again under the admission it holds on the project
   // (carrier/product/control_linux_amd64.go), where a release of the slot racing this look ends.
-  session=join(paths.sessions,options.session);
+  paths.arguments(["--session-dir",paths.sessions,"--session",options.session]);
+  session=options.session;
   const standing=lstatSync(session,{throwIfNoEntry:false});
   if(standing===undefined||!standing.isFile())throw new Error("SEPIA_CONTROLLER_ABSENT");
  }
