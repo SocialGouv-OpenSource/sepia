@@ -259,6 +259,10 @@ Blocks can appear conditionally. For example, ask “Add a session counter, a +2
 button and a message when I reach four.” The page computes the results locally.
 When you undo a layout change, compatible fields retain their latest values.
 
+Use **Writing goal** to choose a word count with a slider. Progress updates
+as you type. Ask “Show a reminder above my message at 200 words.” To set it
+yourself, add a condition on a block with `{{words}}`, **Is at least** and 200.
+
 In **Message formatting**, select a word and click **Bold** to wrap it in
 double asterisks. A button can also insert text at the cursor or add a paragraph
 at the beginning or end. In **Writing horizon**, the sun’s position follows the

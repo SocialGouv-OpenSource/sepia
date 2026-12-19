@@ -1612,6 +1612,12 @@ number or division by zero displays a dash. No expression text is evaluated.
 When undoing a layout change, the latest input wins if the id, field key, type
 and constraints still match. Removed fields come back with their saved values.
 
+A `slider` declares integer `min` and `max` within ±99,999. A `step` button
+respects this range. A block can declare a single `when` comparison against
+a local key or live binding such as `{"key":"{{words}}","atLeast":100}`.
+Comparisons are `equals`, `differs`, `atLeast` or `below`. Missing values
+never trigger the condition. Only counts, never draft contents, reach widgets.
+
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
 Wrapping requires a `suffix`. The host editor alone works with the selection.
 A `drawing` block has an accessibility label, height in 32–240, and 1–36

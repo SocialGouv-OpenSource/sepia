@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, shapes, insertions, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { kinds, shapes, comparisons, insertions, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -77,6 +77,9 @@ export function editWidget(widget, widgets, ui) {
 			}
 			if (block.marks.length < 36) node.append(click(t("studio.addMark"), () => { block.marks.push(newMark("circle")); refresh(); }));
 		}
+		if (block.kind === "slider") fields.append(
+			input(t("studio.minimum"), block.min, v => { block.min = Number(v); }),
+			input(t("studio.max"), block.max, v => { block.max = Number(v); }));
 		if (block.kind === "progress") {
 			fields.append(input(t("studio.value"), block.value, v => { block.value = numberOrText(v); }),
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
@@ -116,15 +119,26 @@ export function editWidget(widget, widgets, ui) {
 			refresh();
 		}, v => t("studio.source." + v)));
 		if (block.kind === "check") fields.append(onOff(t("studio.initial"), !!block.initial, v => { block.initial = v; }));
-		if (["note", "field", "choice", "counter"].includes(block.kind)) fields.append(input(t("studio.initial"), block.initial ?? "", v => {
+		if (["note", "field", "choice", "counter", "slider"].includes(block.kind)) fields.append(input(t("studio.initial"), block.initial ?? "", v => {
 			if (v === "") delete block.initial;
-			else block.initial = block.kind === "counter" ? Number(v) : v;
+			else block.initial = block.kind === "counter" || block.kind === "slider" ? Number(v) : v;
 		}));
 		if (block.when) {
+			const match = comparisons.find(key => Object.hasOwn(block.when, key));
+			const name = { equals: "studio.equals", differs: "studio.differs", atLeast: "studio.atLeast", below: "studio.below" };
 			fields.append(input(t("studio.condition"), block.when.key, v => { block.when.key = v; }),
-				input(t("studio.equals"), block.when.equals, v => { block.when.equals = v === "true" ? true : v === "false" ? false : numberOrText(v); }),
+				select(t("studio.compareValue"), comparisons, match, v => {
+					const value = block.when[match];
+					const numeric = v === "atLeast" || v === "below";
+					block.when = { key: block.when.key, [v]: numeric && typeof value !== "number" ? 1 : value };
+					refresh();
+				}, v => t(name[v])),
+				input(t("studio.threshold"), block.when[match], v => {
+					block.when[match] = match === "atLeast" || match === "below" ? Number(v) :
+						v === "true" ? true : v === "false" ? false : numberOrText(v);
+				}),
 				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
-		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "", equals: true }; refresh(); }));
+		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
 		node.append(fields);
 		if ("text" in block) node.append(input(t("studio.content"), block.text, v => { block.text = v; }, true));
 		if (["checklist", "chart", "choice"].includes(block.kind) || (block.kind === "list" && !block.source)) {

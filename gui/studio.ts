@@ -48,6 +48,7 @@ function fields(design: Design) {
 function fits(block: Block | undefined, value: unknown) {
 	switch (block?.kind) {
 		case "check": return typeof value === "boolean";
+		case "slider": return typeof value === "number" && Number.isSafeInteger(value) && value >= block.min! && value <= block.max!;
 		case "counter": return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 99999;
 		case "field": return text(value, 1000);
 		case "note": return text(value, 4000);

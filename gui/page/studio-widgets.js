@@ -14,6 +14,7 @@ function initial(b) {
 	switch (b.kind) {
 		case "check": return b.initial ?? false;
 		case "counter": return b.initial ?? 0;
+		case "slider": return b.initial ?? b.min;
 		case "choice": return b.initial ?? b.items[0];
 		case "checklist": return (b.items ?? []).map(text => ({ text, done: false }));
 		case "timer": return { seconds: b.minutes * 60, until: 0 };
@@ -35,8 +36,19 @@ function live(name) {
 	}
 }
 
-// Calculations read single bindings. They never parse expressions or receive
-// scope objects. Dependencies are ordered and bounded in the shared validator.
+// A missing measurement cannot trigger a conditional action.
+function visibleWhen(condition, values) {
+	const { key } = condition;
+	const name = key.startsWith("{{") ? key.slice(2, -2) : undefined;
+	const value = !name ? values.get(key) : name.startsWith("local.") ? values.get(name.slice(6)) : live(name);
+	if (value == null) return false;
+	if ("equals" in condition) return value === condition.equals;
+	if ("differs" in condition) return value !== condition.differs;
+	if (!(typeof value === "number" || typeof value === "string" && value.trim())) return false;
+	const n = Number(value);
+	return Number.isFinite(n) && ("atLeast" in condition ? n >= condition.atLeast : n < condition.below);
+}
+// Calculations read single bindings in the dependency order of the design.
 function calculate(item, values) {
 	const args = item.args.map(arg => {
 		if (typeof arg === "number") return arg;
@@ -166,7 +178,10 @@ function widget(w, saved, actions, listeners) {
 			case "view": return actions.view(b.target);
 			case "studio": return actions.edit(w.id);
 			case "toggle": return put(b.target, !values.get(b.target));
-			case "step": return put(b.target, Math.min(99999, Math.max(-99999, values.get(b.target) + b.value)));
+			case "step": {
+				const control = nodes.get(b.target);
+				return put(b.target, Math.min(control.max ?? 99999, Math.max(control.min ?? -99999, values.get(b.target) + b.value)));
+			}
 			case "clear": return put(b.target, initial(nodes.get(b.target)));
 		}
 	}
@@ -210,7 +225,20 @@ function widget(w, saved, actions, listeners) {
 			reactive.push(() => set(toggle, "aria-pressed", String(get())));
 			parent.append(toggle);
 		} else if (b.kind === "checklist") checklist(parent, b);
-		else if (b.kind === "timer" || b.kind === "counter") {
+		else if (b.kind === "slider") {
+			const label = make("label", { class: "sw-input" });
+			const row = box("sw-row"), number = make("strong");
+			const slider = make("input", { type: "range", "aria-label": b.label, min: String(b.min), max: String(b.max) });
+			row.append(make("span", {}, b.label), number);
+			slider.oninput = () => put(b.key, Number(slider.value), true);
+			slider.onchange = () => save(Number(slider.value));
+			reactive.push(() => {
+				putText(number, String(get()));
+				if (slider.value !== String(get())) slider.value = String(get());
+			});
+			label.append(row, slider);
+			parent.append(label);
+		} else if (b.kind === "timer" || b.kind === "counter") {
 			const row = box("sw-row");
 			const amount = make("span", { class: "sw-amount" });
 			reactive.push(() => putText(amount, display(get())));
@@ -337,7 +365,7 @@ function widget(w, saved, actions, listeners) {
 		if (!b.when) return wrap;
 		const section = make("section");
 		section.append(wrap);
-		reactive.push(() => set(section, "hidden", values.get(b.when.key) !== b.when.equals));
+		reactive.push(() => set(section, "hidden", !visibleWhen(b.when, values)));
 		return section;
 	}
 	const outer = box(["studio-widget", "sw-" + (w.chrome ?? "card")].join(" "));

@@ -393,3 +393,40 @@ for (const desktop of [false, true]) {
 		assert.deepEqual(commands(), []);
 	});
 }
+
+it("updates a live goal as the operator types, moves a slider or uses a step button without exposing a draft", async () => {
+	const design = compose(blankDesign(), { widgets: [{
+		id: "goal", title: "Progress", slot: "composer", computed: [
+			{ key: "ratio", op: "percent", args: ["{{words}}", "{{local.goal}}"] },
+		], body: { kind: "stack", children: [
+			{ kind: "slider", label: "Target", key: "goal", min: 1, max: 10, initial: 4 },
+			{ kind: "badge", text: "Reached", when: { key: "ratio", atLeast: 100 } },
+			{ kind: "text", text: "Keep going", when: { key: "{{local.ratio}}", below: 100 } },
+			{ kind: "badge", text: "Long", when: { key: "{{words}}", atLeast: 4 } },
+			{ kind: "button", label: "More", action: "step", target: "goal", value: 10 },
+		] },
+	}] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer");
+	const slider = byTag(slot, "input")[0];
+	const hidden = () => byTag(slot, "section").map(el => el.hidden);
+	assert.equal(slider.getAttribute("type"), "range");
+	assert.equal(slider.value, "4");
+	enter(p.element("message"), "Test draft only");
+	await wait();
+	assert.deepEqual(hidden(), [true, false, true]);
+	enter(slider, "3");
+	await wait();
+	assert.deepEqual(hidden(), [false, true, true]);
+	assert.equal((await read()).values["goal.goal"], 3);
+	enter(p.element("message"), "A second test draft");
+	await wait();
+	assert.deepEqual(hidden(), [false, true, false]);
+	await click(slot, "More");
+	assert.equal(slider.value, "10");
+	assert.deepEqual(hidden(), [true, false, false]);
+	assert.equal((await read()).values["goal.goal"], 10);
+	assert.equal(p.element("message").value, "A second test draft");
+	assert.deepEqual(commands(), []);
+	assert.ok(!p.seen.some(event => JSON.stringify(event.fetch?.body ?? {}).includes("test draft")));
+});

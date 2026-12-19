@@ -23,18 +23,19 @@ export const bindings = ["title", "folder", "model", "level", "mode", "status", 
 export const shapes = ["rect", "circle", "line", "polygon", "arc"] as const;
 export type Mark = { shape: typeof shapes[number]; ink: string; points: (number | string)[]; weight?: number };
 export const insertions = ["append", "prepend", "caret", "wrap"] as const;
+export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const kinds = ["stack", "row", "grid", "tabs", "fold", "heading", "text", "badge", "code", "divider", "stat",
-	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "timer", "checklist"] as const;
+	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist"] as const;
 export type Layout = Record<string, string | number | string[]>;
 export type Block = {
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
-	value?: string | number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
+	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
 	height?: number; marks?: Mark[];
 	position?: typeof insertions[number]; suffix?: string;
-	tone?: string; when?: { key: string; equals: string | number | boolean };
+	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
 export type Widget = {
 	computed?: Calculation[];
@@ -108,8 +109,20 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
 	if ("when" in x) {
 		const w = x.when;
-		check(isRecord(w) && Object.keys(w).length === 2 && name(w.key) && (string(w.equals) || typeof w.equals === "boolean" || int(w.equals, -99999, 99999)), path + ".when");
-		ctx.references.add(w.key);
+		check(isRecord(w) && Object.keys(w).length === 2 && typeof w.key === "string", path + ".when");
+		const comparison = comparisons.find(key => Object.hasOwn(w, key));
+		check(comparison, path + ".when (choose exactly one comparison)");
+		const expected = w[comparison];
+		const number = typeof expected === "number" && Number.isFinite(expected) && Math.abs(expected) <= 1e12;
+		check(number || (comparison === "equals" || comparison === "differs") &&
+			(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
+		const ref = binding.exec(w.key);
+		if (ref && !ref[1]) check(oneOf(ref[2], bindings), path + ".when.key");
+		else {
+			const key = ref?.[2] ?? w.key;
+			check(name(key), path + ".when.key");
+			ctx.references.add(key);
+		}
 	}
 	const needsLabel = () => { allowed.push("label"); check(label(x.label), path + ".label"); };
 	const needsText = (limit = 2000) => { allowed.push("text"); check(string(x.text, limit) && x.text.trim(), path + ".text"); };
@@ -206,6 +219,12 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 					x.kind === "choice" ? oneOf(x.initial, x.items as string[]) : x.kind !== "checklist" && string(x.initial, 1000), path + ".initial");
 			}
 			break;
+		case "slider":
+			control();
+			allowed.push("min", "max", "initial");
+			check(int(x.min, -99999, 99999) && int(x.max, -99999, 99999) && Number(x.min) < Number(x.max), path + ".min / max");
+			check(!("initial" in x) || int(x.initial, Number(x.min), Number(x.max)), path + ".initial");
+			break;
 		case "timer":
 			control();
 			allowed.push("minutes");
@@ -261,7 +280,7 @@ export function checkedDesign(data: unknown): Design {
 			}
 		}
 		for (const key of ctx.clears) check(ctx.keys.has(key), at + " (clear requires an input)");
-		for (const key of ctx.steps) check(ctx.keys.get(key)?.kind === "counter", at + " (step requires a counter)");
+		for (const key of ctx.steps) check(oneOf(ctx.keys.get(key)?.kind, ["counter", "slider"]), at + " (step requires a counter or slider)");
 		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
 		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");
 	}

@@ -349,3 +349,21 @@ describe("reusable GUI widgets", () => {
 		assert.deepEqual(next.values, { "brief.memo": "new entry" });
 	});
 });
+
+it("validates live conditions and bounded slider values including after resizing the range", async () => {
+	const slider = { kind: "slider", label: "Goal", key: "goal", min: 1, max: 100, initial: 10 };
+	const conditional = (when: object) => make({ ...text("Goal"), when });
+	for (const when of [{ key: "{{missing}}", below: 10 }, { key: "{{local.missing}}", equals: 0 },
+		{ key: "{{words}}", atLeast: "100" }, { key: "{{words}}", below: 100, atLeast: 1 },
+		{ key: "{{words}}", unknown: true }]) assert.throws(() => conditional(when));
+	for (const patch of [{ min: 100 }, { max: 9 }, { min: -1e6 }, { initial: 1.1 }, { initial: "50" }]) {
+		assert.throws(() => make({ ...slider, ...patch }));
+	}
+	const agent = place();
+	await save(agent, 0, make(slider));
+	for (const value of [0, 101, 2.5, "12", true]) await assert.rejects(change(agent, "brief.goal", null, value), invalid);
+	await change(agent, "brief.goal", null, 83);
+	const resized = await save(agent, 1, make({ ...slider, max: 20 }));
+	assert.deepEqual(resized.values, {});
+	assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 2 })).values, { "brief.goal": 83 });
+});

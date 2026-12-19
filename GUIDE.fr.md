@@ -273,6 +273,12 @@ montre un message quand j’arrive à quatre ». Les calculs se font dans la pag
 Quand tu annules une modification de disposition, les champs compatibles gardent
 leur contenu le plus récent.
 
+Dans **Objectif de rédaction**, choisis un nombre de mots avec le curseur.
+La progression change pendant la frappe. Tu peux demander « Affiche un
+rappel au-dessus du message à partir de 200 mots ». Pour le faire toi-même,
+utilise **Afficher sous condition** sur un bloc avec `{{words}}`, **Est au moins
+égal à** et la valeur 200.
+
 Pour personnaliser le composeur, essaie **Mise en forme du message**. Sélectionne
 un mot et clique sur **Gras** pour l’entourer de doubles astérisques. Un bouton peut
 aussi insérer du texte au curseur ou ajouter un paragraphe au début ou à la fin.

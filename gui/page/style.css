@@ -705,7 +705,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .thread:has(.studio-widget) .dock { max-height: 62dvh; overflow-y: auto; }
 #main:has(#studio-bar:not([hidden])) .dock { max-height: 52dvh; overflow-y: auto; }
 #main:has(#studio-bar:not([hidden])) #studio-header { max-height: 11dvh; }
-#main:has(#question:not([hidden])) :is(#studio-header, #studio-composer, #studio-actions, #studio-tabs) { display: none; }
+#main:has(#question:not([hidden])) :is(#studio-bar, #studio-context, #studio-header, #studio-composer, #studio-actions, #studio-tabs) { display: none; }
 #main:has(#question:not([hidden])) #studio-view { display: none; }
 #main:has(#question:not([hidden])) #scroll { display: block; }
 .panels { display: flex; flex-direction: column; }
@@ -761,7 +761,10 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-input { gap: 3px; font-size: 12px; }
 .sw-input :is(input, select, textarea) { font-size: 14px; color: var(--fg); }
 .sw-input textarea { min-height: 76px; }
-.sw-row > :is(.sw-field, .sw-choice, .sw-note, .sw-progress) { flex: 1 1 130px; }
+.sw-slider .sw-row { justify-content: space-between; }
+.sw-slider input[type="range"] { margin: 0; padding: 0; width: 100%; height: 24px; accent-color: var(--accent); cursor: pointer; }
+.sw-slider strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.sw-row > :is(.sw-field, .sw-choice, .sw-note, .sw-slider, .sw-progress) { flex: 1 1 130px; }
 .sw-select, .sw-input select, .se-label select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); border-radius: 8px; font: inherit; padding: 7px 8px; }
 .sw-node summary { cursor: pointer; color: var(--accent); }
 .sw-node button { padding: 5px 9px; }
@@ -785,7 +788,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 	.sw-cols-3, .sw-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 420px) {
-	.sw-grid:has(:is(.sw-checklist, .sw-note, .sw-counter, .sw-timer, .sw-field, .sw-choice)) { grid-template-columns: minmax(0, 1fr); }
+	.sw-grid:has(:is(.sw-checklist, .sw-note, .sw-counter, .sw-timer, .sw-field, .sw-choice, .sw-slider)) { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 200px) {
 	.sw-grid { grid-template-columns: minmax(0, 1fr); }

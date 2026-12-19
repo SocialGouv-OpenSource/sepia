@@ -49,6 +49,14 @@ export function starters() {
 			{ key: "shift", op: "multiply", args: ["{{local.words}}", 3.2] },
 			{ key: "sun", op: "sum", args: ["{{local.shift}}", 40] },
 		], body: stack(horizon("{{local.sun}}"), { kind: "progress", label: t("studio.draftWords"), value: "{{words}}", max: 100 }) },
+		{ id: "goal", slot: "composer", title: t("studio.goal"), chrome: "plain", computed: [
+			{ key: "ratio", op: "percent", args: ["{{words}}", "{{local.goal}}"] },
+			{ key: "percent", op: "round", args: ["{{local.ratio}}"] },
+		], body: grid(
+			{ kind: "slider", label: t("studio.targetWords"), key: "goal", min: 10, max: 1000, initial: 100 },
+			stack({ kind: "progress", label: t("studio.draftWords"), value: "{{local.percent}}" },
+				{ kind: "text", text: "{{words}} / {{local.goal}}", when: { key: "ratio", below: 100 } },
+				{ kind: "badge", text: t("studio.goalMet"), when: { key: "ratio", atLeast: 100 } })) },
 		{ id: "overview", slot: "view", title: t("studio.overview"), body: stack(
 			{ kind: "heading", text: "{{title}}" }, { kind: "badge", text: "{{model}} · {{level}}" },
 			grid(stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)),
@@ -93,6 +101,7 @@ export function newBlock(kind, key) {
 		case "list": return { kind, source: "tasks" };
 		case "button": return { kind, label, action: "insert", text: t("studio.reviewText") };
 		case "choice": return { kind, label, key, items: [t("studio.plan"), t("studio.explain")] };
+		case "slider": return { kind, label, key, min: 0, max: 100, initial: 50 };
 		case "timer": return { kind, label, key, minutes: 25 };
 		default: return { kind, label, key };
 	}
