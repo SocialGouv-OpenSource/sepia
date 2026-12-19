@@ -4,7 +4,7 @@ import { $, focused, make, set } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters } from "/studio-catalog.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget } from "/studio-editor.js";
@@ -47,6 +47,44 @@ function input(label, value, onEdit, lines = false) {
 	controls.push(field);
 	wrap.append(field);
 	return wrap;
+}
+// Retain the text field for exact values, clearing and keyboard use. The
+// native colour control always has a concrete fallback, even when inherited.
+function palette(owner) {
+	const fields = group("se-fields"), defaults = { paper: "#fbf6e4", accent: "#7b5a13", darkPaper: "#1c1a15", darkAccent: "#e5c271" };
+	const original = owner?.colors ?? (owner ? {} : draft.layout);
+	for (const key of paletteKeys) {
+		const label = t("studio.key." + key);
+		const wrap = group("se-color");
+		const field = make("input", { "aria-label": label, autocomplete: "off", placeholder: t("studio.default"), maxlength: "7" });
+		const picker = make("input", { type: "color", "aria-label": t("studio.pickColor", { label }) });
+		function sync() {
+			const root = owner ? draft.layout : {};
+			const day = key === "darkAccent" ? "accent" : key === "darkPaper" ? "paper" : key;
+			const value = original[key] ?? original[day] ?? root[key] ?? root[day];
+			picker.value = /^#[a-f0-9]{6}$/i.test(value) ? value : defaults[key];
+		}
+		field.value = original[key] ?? "";
+		sync();
+		const change = () => {
+			const value = field.value.trim();
+			if (value) original[key] = value; else delete original[key];
+			if (owner) {
+				if (Object.keys(original).length) owner.colors = original;
+				else delete owner.colors;
+			}
+			sync();
+			sample?.();
+		};
+		field.oninput = change;
+		picker.oninput = () => { field.value = picker.value; change(); };
+		const text = make("label", { class: "se-label" }, label);
+		text.append(field);
+		wrap.append(text, picker);
+		controls.push(field, picker);
+		fields.append(wrap);
+	}
+	return fields;
 }
 function select(label, options, value, onEdit, text = v => v) {
 	const wrap = make("label", { class: "se-label" }, label);
@@ -205,7 +243,7 @@ function edit() {
 	sample = () => {
 		try {
 			checkedDesign(draft);
-			sampleBox.replaceChildren(widgetSample(w));
+			sampleBox.replaceChildren(widgetSample(w, draft.layout));
 		} catch (error) {
 			sampleBox.replaceChildren(hint(error?.field ? t("studio.badField", { field: error.field }) : t("said.studio.invalid")));
 		}
@@ -213,6 +251,7 @@ function edit() {
 	sample();
 	return [row(change, back),
 		row(saved, copyWidget), hint(t("studio.collectHint")), container,
+		make("strong", {}, t("studio.widgetColors")), palette(w),
 		editWidget(w, draft.widgets, { row, group, input, select, click, refresh: draw, option, onOff }),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
 }
@@ -225,7 +264,8 @@ function layout() {
 	for (const [k, [lo, hi]] of Object.entries(layoutRanges)) {
 		grid.append(input(t("studio.key." + k) + " (" + lo + "–" + hi + ")", values[k] ?? "", v => setValue(k, v.trim() ? Number(v) : "")));
 	}
-	for (const k of ["accent", "paper", "placeholder"]) grid.append(input(t("studio.key." + k), values[k] ?? "", v => setValue(k, v.trim())));
+	grid.append(input(t("studio.key.placeholder"), values.placeholder ?? "", v => setValue("placeholder", v.trim())));
+	const colors = palette();
 	const order = group("se-card");
 	order.append(make("strong", {}, t("studio.key.panels")));
 	const names = values.panels ?? [...panels];
@@ -240,7 +280,7 @@ function layout() {
 		if (i >= 0 && i < names.length - 1) line.append(click(t("studio.down"), () => swap(1)));
 		order.append(line);
 	}
-	return [hint(t("studio.colorHelp")), grid, order, click(t("studio.resetLayout"), () => { draft.layout = {}; draw(); })];
+	return [grid, hint(t("studio.colorHelp")), colors, order, click(t("studio.resetLayout"), () => { draft.layout = {}; draw(); })];
 }
 function library() {
 	const state = host.state();

@@ -1602,6 +1602,12 @@ submit messages, approve dialogs or access the network. The only dynamic CSS
 values are typed measurements, derived colours, panel order and bounded bar
 widths. The recovery strip and operator questions stay outside the widget tree.
 
+The `layout` and each widget’s `colors` can set `accent`, `paper`,
+`darkAccent` and `darkPaper`. The two dark overrides follow the selected
+scheme. The renderer derives legible foregrounds from the six-digit colours
+and applies the widget palette only at that widget’s root. Patching one
+colour preserves the other three. A null patch resets a colour.
+
 The ten slots include a conversation tab (`view`) and a global dashboard
 (`page`) with a sidebar entry. An insert button returns to the conversation and
 leaves the combined draft for review. Each widget may include up to twelve

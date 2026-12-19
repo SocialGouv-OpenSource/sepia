@@ -240,6 +240,12 @@ A **Global page** also appears in the session sidebar.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
 
+Pick a palette under **Layout** or use **Widget colours** in the **…** menu
+of one widget. Set the paper and accent, with optional dark mode overrides.
+Clear a field to inherit its colour. Sepia adjusts text contrast. You can ask
+“Give my notepad lavender paper by day and a midnight blue background in dark
+mode. Keep the other colours.”
+
 To reuse a widget, open its **…** menu and choose **Save to gallery**.
 Under **Gallery → My widgets**, **Add a copy** inserts it into the current
 design along with its linked views. The gallery holds twelve personal templates.

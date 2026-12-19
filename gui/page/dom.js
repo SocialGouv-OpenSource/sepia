@@ -276,8 +276,8 @@ export function link(raw) {
 
 // Style values enter CSS through these finite properties only. No raw selectors,
 // style strings, URL values, or CSS from the proposed widget tree.
-export function studioTokens(layout, colors) {
-	const root = document.documentElement.style;
+export function studioPalette(element, colors) {
+	const root = element.style;
 	if (!root) return;
 	for (const name of ["bg", "bg-side", "bg-card", "bg-raise", "fg", "fg-dim", "line", "line-soft", "edge", "danger", "accent", "accent-quiet", "on-accent"]) {
 		const pair = colors[name];
@@ -285,6 +285,11 @@ export function studioTokens(layout, colors) {
 			root.setProperty("--" + name, "light-dark(" + pair[0] + ", " + pair[1] + ")");
 		} else root.removeProperty("--" + name);
 	}
+}
+export function studioTokens(layout, colors) {
+	studioPalette(document.documentElement, colors);
+	const root = document.documentElement.style;
+	if (!root) return;
 	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont"]) {
 		const n = layout[k];
 		if (Number.isSafeInteger(n) && n >= 0 && n <= 1600) root.setProperty("--ui-" + k, n + "px");

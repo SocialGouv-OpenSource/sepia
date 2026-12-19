@@ -1,6 +1,7 @@
 // Small, composable controls. Only leaves listening to a changed value update.
 // In particular an incoming token never recreates a text field or steals focus.
-import { $, barWidth, focused, make, set } from "/dom.js";
+import { studioColors } from "/studio-colors.js";
+import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
@@ -369,6 +370,7 @@ function widget(w, saved, actions, listeners) {
 		return section;
 	}
 	const outer = box(["studio-widget", "sw-" + (w.chrome ?? "card")].join(" "));
+	if (w.colors || actions.sample) studioPalette(outer, studioColors(actions.layout, w.colors));
 	set(outer, "role", "group");
 	set(outer, "aria-label", t("studio.widget", { title: w.title }));
 	const header = box("sw-head");
@@ -389,9 +391,9 @@ function widget(w, saved, actions, listeners) {
 
 /** The editor shows a non-interactive sample. It has no connection to the
  * saved workspace, its values, page actions or refresh timer. */
-export function widgetSample(spec) {
+export function widgetSample(spec, layout = {}) {
 	const ignore = () => {};
-	return widget(spec, {}, { store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore }, []);
+	return widget(spec, {}, { layout, sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore }, []);
 }
 
 let updates = [], timer, activeView, showChat;
@@ -413,7 +415,7 @@ export function renderWidgets(design, saved, callbacks) {
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	for (const w of widgets) {
-		const element = widget(w, saved, { ...callbacks, view }, updates);
+		const element = widget(w, saved, { ...callbacks, layout: design.layout, view }, updates);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else $("studio-" + w.slot).append(element);
 	}

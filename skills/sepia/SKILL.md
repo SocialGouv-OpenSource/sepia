@@ -27,6 +27,10 @@ calculation use `computed` fields in dependency order and reference each result
 as `{{local.key}}`. Use a `drawing` block to illustrate a widget with shapes
 or show its progress graphically, and `insert` with `position: "wrap"` to format
 the user’s selection without reading it. Get the exact grammar with `inspect`.
+Use a widget’s `colors` for local colours, and `layout` for global colours.
+Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
+condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
+on the draft without reading its contents.
 Within a conversation a new proposal builds on its last pending design.
 If the user attached manual changes, inspect before proposing so you can keep
 the placement and block structure the user already chose. To revise

@@ -7,6 +7,8 @@ export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
 export const MAX_DESIGN = 48 * 1024;
 export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page"] as const;
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
+export const paletteKeys = ["accent", "paper", "darkAccent", "darkPaper"] as const;
+export type Palette = Partial<Record<typeof paletteKeys[number], string>>;
 export const layoutChoices = {
 	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
 	font: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
@@ -38,7 +40,7 @@ export type Block = {
 	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
 export type Widget = {
-	computed?: Calculation[];
+	computed?: Calculation[]; colors?: Palette;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
 };
@@ -63,6 +65,9 @@ function only(obj: Record<string, unknown>, fields: string[], path: string) {
 function strings(x: unknown, max: number, length = 200): x is string[] {
 	return Array.isArray(x) && x.length > 0 && x.length <= max && x.every(item => label(item, length));
 }
+function color(value: unknown) {
+	return typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
+}
 function layoutOf(layout: unknown): Layout {
 	check(isRecord(layout), "layout");
 	for (const [k, x] of Object.entries(layout)) {
@@ -71,10 +76,10 @@ function layoutOf(layout: unknown): Layout {
 		else if (Object.hasOwn(layoutRanges, k)) {
 			const [low, high] = layoutRanges[k as keyof typeof layoutRanges];
 			ok = int(x, low, high);
-		} else if (k === "accent" || k === "paper") ok = typeof x === "string" && /^#[\da-f]{6}$/i.test(x);
+		} else if (oneOf(k, paletteKeys)) ok = color(x);
 		else if (k === "placeholder") ok = label(x, 160);
 		else if (k === "panels") ok = Array.isArray(x) && x.length <= panels.length && new Set(x).size === x.length && x.every(p => oneOf(p, panels));
-		check(ok, "layout." + (name(k) || Object.hasOwn(layoutRanges, k) ? k : "?"));
+		check(ok, "layout." + (name(k) || oneOf(k, paletteKeys) || Object.hasOwn(layoutRanges, k) ? k : "?"));
 	}
 	return layout as Layout;
 }
@@ -252,7 +257,11 @@ export function checkedDesign(data: unknown): Design {
 	const ctx: Context = { drawings: 0, clears: new Set(), steps: new Set(), toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors"], at);
+		if ("colors" in w) {
+			check(isRecord(w.colors) && Object.keys(w.colors).length, at + ".colors");
+			for (const [k, value] of Object.entries(w.colors)) check(oneOf(k, paletteKeys) && color(value), at + ".colors");
+		}
 		check(label(w.title, 80) && oneOf(w.slot, slots), at + ".title / slot");
 		check(!("order" in w) || int(w.order, -1000, 1000), at + ".order");
 		check(!("enabled" in w) || typeof w.enabled === "boolean", at + ".enabled");
@@ -358,7 +367,19 @@ export function compose(base: Design, changes: unknown): Design {
 		for (const item of changes.widgets) {
 			check(isRecord(item) && name(item.id) && !seen.has(item.id), "widgets.id");
 			seen.add(item.id);
-			map.set(item.id, { ...(map.get(item.id) ?? {}), ...item });
+			const before = map.get(item.id) as Widget | undefined;
+			const merged: Record<string, unknown> = { ...before, ...item };
+			if (item.colors === null) delete merged.colors;
+			else if ("colors" in item) {
+				check(isRecord(item.colors), "widgets.colors");
+				const next: Record<string, unknown> = { ...before?.colors };
+				for (const [k, value] of Object.entries(item.colors)) {
+					check(oneOf(k, paletteKeys), "widgets.colors key");
+					if (value === null) delete next[k]; else next[k] = value;
+				}
+				if (Object.keys(next).length) merged.colors = next; else delete merged.colors;
+			}
+			map.set(item.id, merged);
 		}
 	}
 	if ("edit" in changes) {

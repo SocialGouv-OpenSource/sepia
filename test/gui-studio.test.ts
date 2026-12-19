@@ -430,3 +430,41 @@ it("updates a live goal as the operator types, moves a slider or uses a step but
 	assert.deepEqual(commands(), []);
 	assert.ok(!p.seen.some(event => JSON.stringify(event.fetch?.body ?? {}).includes("test draft")));
 });
+
+it("uses the color wells or exact values on one widget and inherits the page's other colours", async () => {
+	const design = compose(blankDesign(), { layout: { paper: "#eef9ff", darkPaper: "#141630" },
+		widgets: [{ id: "brief", slot: "composer", title: "Test", body: { kind: "text", text: "Hello" } }] });
+	const { p, read } = await open(design);
+	const { studioColors } = await p.module("studio-colors.js") as { studioColors(x: object, y?: object): Record<string, string[]> };
+	const plain = studioColors(design.layout), local = studioColors(design.layout, { accent: "#501956", darkAccent: "#ffaaff" });
+	assert.deepEqual(local.bg, ["#eef9ff", "#141630"]);
+	assert.notDeepEqual(plain.accent, local.accent);
+	assert.deepEqual(studioColors(design.layout, { darkPaper: "raw" }), {});
+	const panel = p.element("panel-studio");
+	byTag(p.element("studio-composer"), "button")[0].onclick!();
+	await wait();
+	const field = (label: string) => {
+		const item = byTag(panel, "input").find(n => n.getAttribute("aria-label") === label);
+		assert.ok(item);
+		return item;
+	};
+	const picker = field("Choisir · Couleur d’accent");
+	assert.equal(picker.getAttribute("type"), "color");
+	enter(picker, "#501956");
+	assert.equal(field("Couleur d’accent").value, "#501956");
+	enter(field("Accent en mode sombre"), "#ffaaff");
+	assert.equal(field("Choisir · Accent en mode sombre").value, "#ffaaff");
+	await click(panel, "Aperçu");
+	assert.deepEqual((await read()).design, design);
+	await click(p.element("studio-bar"), "Appliquer");
+	const saved = await read();
+	assert.deepEqual(saved.design.layout, design.layout);
+	assert.deepEqual(saved.design.widgets[0].colors, { accent: "#501956", darkAccent: "#ffaaff" });
+	byTag(p.element("studio-composer"), "button")[0].onclick!();
+	await wait();
+	enter(field("Couleur d’accent"), "");
+	enter(field("Accent en mode sombre"), "");
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	assert.deepEqual((await read()).design, design);
+});

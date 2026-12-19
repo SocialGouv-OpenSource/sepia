@@ -41,10 +41,14 @@ function palette(paper, accent, dark) {
 	return Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, hex(v)]));
 }
 
-export function studioColors(layout) {
-	if (!layout.paper && !layout.accent) return {};
-	for (const c of [layout.paper, layout.accent]) if (c !== undefined && !/^#[a-f0-9]{6}$/i.test(c)) return {};
-	const light = palette(layout.paper, layout.accent, false);
-	const dark = palette(layout.paper, layout.accent, true);
+export function studioColors(layout, local = {}) {
+	const paper = local.paper ?? layout.paper, accent = local.accent ?? layout.accent;
+	const darkPaper = local.darkPaper ?? local.paper ?? layout.darkPaper ?? paper;
+	const darkAccent = local.darkAccent ?? local.accent ?? layout.darkAccent ?? accent;
+	const colors = [paper, accent, darkPaper, darkAccent];
+	if (colors.every(c => c === undefined)) return {};
+	if (colors.some(c => c !== undefined && (typeof c !== "string" || !/^#[a-f0-9]{6}$/i.test(c)))) return {};
+	const light = palette(paper, accent, false);
+	const dark = palette(darkPaper, darkAccent, true);
 	return Object.fromEntries(Object.keys(light).map(k => [k, [light[k], dark[k]]]));
 }

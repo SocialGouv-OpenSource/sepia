@@ -1878,7 +1878,7 @@ export const EN = Object.freeze({
 	"studio.askEdit": "Edit with AI",
 	"studio.bindings": "Available data",
 	"studio.default": "Default",
-	"studio.colorHelp": "Sizes are in pixels. Use #RRGGBB colours. Sepia adjusts contrast to keep text readable.",
+	"studio.colorHelp": "Sizes are in pixels. Pick a colour or enter its #RRGGBB code. Clear the field to inherit the colour. Sepia adjusts text contrast.",
 	"studio.resetLayout": "Reset layout",
 	"studio.libraryHint": "Name the applied interface to keep it here. Personal input is excluded.",
 	"studio.saveName": "Design name",
@@ -2091,4 +2091,8 @@ export const EN = Object.freeze({
 	"studio.below": "Is below",
 	"studio.compareValue": "Comparison",
 	"studio.threshold": "Comparison value",
+	"studio.key.darkPaper": "Dark mode paper",
+	"studio.key.darkAccent": "Dark mode accent",
+	"studio.pickColor": "Choose · {label}",
+	"studio.widgetColors": "Widget colours",
 });

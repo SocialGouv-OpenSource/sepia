@@ -1877,7 +1877,7 @@ export const FR = Object.freeze({
 	"studio.askEdit": "Modifier avec l’IA",
 	"studio.bindings": "Données disponibles",
 	"studio.default": "Par défaut",
-	"studio.colorHelp": "Les dimensions sont en pixels. Utilisez des couleurs au format #RRGGBB. Sepia ajuste le contraste pour garder le texte lisible.",
+	"studio.colorHelp": "Les dimensions sont en pixels. Choisissez une couleur ou saisissez son code #RRGGBB. Videz le champ pour hériter de la couleur. Sepia ajuste le contraste du texte.",
 	"studio.resetLayout": "Réinitialiser la disposition",
 	"studio.libraryHint": "Enregistrez l’interface appliquée sous un nom pour la retrouver ici. Les saisies personnelles sont exclues.",
 	"studio.saveName": "Nom de la variante",
@@ -2090,4 +2090,8 @@ export const FR = Object.freeze({
 	"studio.below": "Est inférieur à",
 	"studio.compareValue": "Comparaison",
 	"studio.threshold": "Valeur de référence",
+	"studio.key.darkPaper": "Fond en mode sombre",
+	"studio.key.darkAccent": "Accent en mode sombre",
+	"studio.pickColor": "Choisir · {label}",
+	"studio.widgetColors": "Couleurs de ce widget",
 });

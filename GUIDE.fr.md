@@ -250,6 +250,13 @@ gardent des compositions nommées. **Source** permet de copier ou d’importer u
 composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
 
+Pour changer la palette générale, ouvre **Disposition**. Pour un seul
+widget, ouvre son menu **…** puis **Couleurs de ce widget**. Choisis le fond
+et l’accent. Les deux couleurs du mode sombre sont facultatives. Vider un
+champ rend la couleur héritée. Sepia ajuste le contraste du texte. Tu peux
+aussi demander « Donne à mon bloc-notes un fond lavande le jour et un fond
+bleu nuit en mode sombre, garde les autres couleurs ».
+
 Pour réutiliser un seul widget, ouvre son menu **…** et choisis **Garder dans
 la galerie**. Dans **Galerie → Mes widgets**, **Ajouter une copie** l’insère
 dans la composition en cours avec les vues qu’il ouvre. Tu peux conserver

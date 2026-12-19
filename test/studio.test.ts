@@ -367,3 +367,19 @@ it("validates live conditions and bounded slider values including after resizing
 	assert.deepEqual(resized.values, {});
 	assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 2 })).values, { "brief.goal": 83 });
 });
+
+it("applies independent light and dark colour patches without erasing a widget's structure", () => {
+	const initial = design();
+	const widget = (colors: unknown) => ({ id: "brief", colors });
+	const base = compose(initial, { layout: { darkPaper: "#0f172a", darkAccent: "#52dddd" },
+		widgets: [widget({ paper: "#ffeed0", darkAccent: "#eb9971" })] });
+	const result = compose(base, { widgets: [widget({ accent: "#933300", darkAccent: null })] });
+	assert.deepEqual(result.widgets[0].colors, { paper: "#ffeed0", accent: "#933300" });
+	assert.equal(result.layout.darkAccent, "#52dddd");
+	assert.deepEqual(result.widgets[0].body, initial.widgets[0].body);
+	assert.deepEqual(compose(result, { widgets: [widget(null)], layout: { darkAccent: null, darkPaper: null } }), initial);
+	for (const colors of ["red", { accent: "tomato" }, { paper: "url(file)" }, { darkPaper: "#fff" }, { other: "#ffffff" }]) {
+		assert.throws(() => compose(initial, { widgets: [widget(colors)] }));
+	}
+	assert.throws(() => compose(initial, { layout: { darkAccent: "tomato" } }));
+});
