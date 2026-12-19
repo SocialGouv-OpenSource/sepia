@@ -5,6 +5,7 @@ import { questionWords } from "/question-presentation.js";
 // the desktop application's — selects its thread, at once where the attention stream lists it,
 // else once it does; a thread the stream says is gone is no longer followed. Every choice of what
 // the page shows is applied in the order the user made it (`choose`, `stands`).
+import { studioFacts, studioThread, studioRevision } from "/studio-data.js";
 import { language, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
@@ -67,6 +68,7 @@ function noticed(before, thread) {
  */
 function attended(record) {
 	attentionIs(record);
+	if (record.type === "studio_revision") { studioRevision(record.revision); return; }
 	if (record.type === "snapshot") {
 		const before = threads;
 		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
@@ -105,7 +107,7 @@ function goneFromTheServer(entry) {
 	const id = selected;
 	controller?.abort(); controller = undefined;
 	stopDrawing();
-	selected = undefined; selectedName = "";
+	selected = undefined; studioThread(); selectedName = "";
 	const kept = leftBehind(id, entry); forgetQuestion(); showQuestion([]); set($("question"), "hidden", true);
 	clearPreview(); clearTranscript(); drawQueue(queueOf(undefined));
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); runningIs(false);
@@ -308,6 +310,7 @@ async function drawSnapshot(record) {
 	const mine = drawing;
 	held = [];
 	try {
+		studioThread(selected, record.studio);
 		clearTranscript(); drawQuestionAnew();
 		permissionCommand = record.permissionCommand;
 		// « Sans dossier » comes without a label, which the page names; a thread without a title is a new session.
@@ -347,6 +350,7 @@ async function drawSnapshot(record) {
 let scrolledTo;
 
 function apply(record) {
+	if (record.type === "studio") { studioThread(selected, record.proposal); return; }
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
 	if (record.type === "child_exit") { interrupted(); runEnds(); runIs(false); exitedIs(true); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); connectionSays(() => childExitText(record.code, record.signal)); return; }
@@ -367,7 +371,7 @@ function apply(record) {
 	if (record.type === "history_nested") drawNested();
 	if (record.type !== "extension_ui_request") return;
 	if (record.method === "notify") drawMessage({ role: "custom", content: questionWords(record)?.title ?? record.message });
-	if (record.method === "setTitle") putText($("heading"), record.title);
+	if (record.method === "setTitle") { studioFacts({ title: record.title }); putText($("heading"), record.title); }
 	if (record.method === "set_editor_text" && !editorRequests.has(`${selected}:${record.id}`)) {
 		editorRequests.add(`${selected}:${record.id}`);
 		putDraft(record.text);
@@ -386,7 +390,7 @@ export async function select(id, name, choice = choose(), continuing = false) {
 	controller?.abort();
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
-	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
+	selected = id; studioThread(id); forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
 	follow(id);
@@ -434,6 +438,7 @@ export function selectedThread() { return selected; }
 
 /** The bar's title: the folder's label, then the session's title. */
 function crumb(label, title) {
+	studioFacts({ title, folder: label });
 	$("heading").replaceChildren(make("span", { class: "crumb" }, label), make("span", { class: "crumbsep" }, " › "), make("span", { class: "ctitle" }, title));
 }
 
@@ -461,7 +466,7 @@ export function openDraft(draft, firstRun = false, focus = true, choice = choose
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
-	selected = DRAFT; forgetQuestion(); composeFor(DRAFT); settingsFor(undefined); set($("question"), "hidden", true);
+	selected = DRAFT; studioThread(DRAFT); forgetQuestion(); composeFor(DRAFT); settingsFor(undefined); set($("question"), "hidden", true);
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); clearTranscript();
 	enabledDraft(); set($("end"), "disabled", true);
 	connectionSays(() => DRAFT_LINE);
@@ -484,7 +489,7 @@ export async function endThread() {
 	await api("end", { thread: id });
 	// The user ended it: its draft is kept apart as a thread gone's, never sent (composer.js).
 	threadGone(id, threads.get(id));
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); connectionSays(() => t("threads.ended")); currentIs(undefined); }
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; studioThread(); clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); connectionSays(() => t("threads.ended")); currentIs(undefined); }
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

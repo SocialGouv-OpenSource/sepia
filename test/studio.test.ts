@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { blankDesign, checkedDesign, compose, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { StudioSession, studioRequest } from "../gui/studio.ts";
+import { GuiError } from "../gui/protocol.ts";
+
+const place = () => mkdtempSync(join(tmpdir(), "sepia-studio-"));
+const file = (agent: string) => join(agent, "sepia", "studio.json");
+const read = (agent: string) => studioRequest(agent, { action: "read" });
+const save = (agent: string, revision: number, design: Design) => studioRequest(agent, { action: "save", revision, design });
+const change = (agent: string, key: string, before: unknown, value: unknown, revision = 1) =>
+	studioRequest(agent, { action: "value", revision, key, before, value });
+const invalid = (error: unknown) => error instanceof GuiError && error.status === 400;
+const stale = (error: unknown) => error instanceof GuiError && error.status === 409;
+const text = (value: string) => ({ kind: "text", text: value });
+const make = (body: unknown) => compose(blankDesign(), { widgets: [{ id: "brief", title: "Test", slot: "composer", body }] });
+const design = () => make({ kind: "stack", children: [
+	{ kind: "field", label: "Topic", key: "subject" },
+	{ kind: "button", label: "Plan", action: "insert", text: "Plan {{local.subject}}" },
+	{ kind: "grid", columns: 2, children: [{ kind: "check", label: "On", key: "enabled" }, { kind: "note", label: "Notes", key: "memo" }] },
+] });
+
+describe("composable GUI data", () => {
+	it("moves, edits, inserts and deletes a subtree without rewriting siblings or the input design", () => {
+		const before = design();
+		const result = compose(before, {
+			layout: { accent: "#EE7331", sessions: "right", panels: ["todo", "context"] },
+			widgets: [{ id: "brief", slot: "view" }],
+			edit: [
+				{ id: "brief", path: [1], set: { label: "Outline" } },
+				{ id: "brief", path: [2], insert: { at: 1, block: text("Added") } },
+				{ id: "brief", path: [2], deleteChild: 0 },
+			],
+		});
+		assert.deepEqual(before, design());
+		const w = result.widgets[0];
+		assert.equal(w.slot, "view");
+		assert.equal(w.body.children![1].label, "Outline");
+		assert.equal(w.body.children![1].text, "Plan {{local.subject}}");
+		assert.deepEqual(w.body.children![2].children, [text("Added"), before.widgets[0].body.children![2].children![1]]);
+		assert.deepEqual(compose(result, { layout: { accent: null }, remove: ["brief"] }),
+			{ layout: { sessions: "right", panels: ["todo", "context"] }, widgets: [] });
+		assert.deepEqual(compose(result, { reset: true }), blankDesign());
+	});
+
+	it("keeps labels with their tab, validates local references and forbids edits outside the tree", () => {
+		const tabs = make({ kind: "tabs", items: ["One"], children: [text("A")] });
+		const edit = (operation: object) => compose(tabs, { edit: [{ id: "brief", path: [], ...operation }] });
+		const two = edit({ insert: { block: text("B"), tab: "Two" } });
+		assert.deepEqual(two.widgets[0].body.items, ["One", "Two"]);
+		assert.deepEqual(compose(two, { edit: [{ id: "brief", path: [], deleteChild: 1 }] }), tabs);
+		for (const op of [{ insert: { block: text("B") } }, { path: [5], set: text("C") },
+			{ deleteChild: 0 }, { set: { script: "never" } }, { set: text("x"), deleteChild: 1 },
+			{ path: [-1], set: { text: "bad" } }, { path: ["__proto__"], set: { text: "no" } }]) assert.throws(() => edit(op));
+		assert.throws(() => compose(design(), { edit: [{ id: "brief", path: [], deleteChild: 0 }] }));
+	});
+
+	it("rejects arbitrary code, unknown capabilities, invalid layouts and unbounded structures", () => {
+		for (const body of [
+			{ kind: "script", text: "no" }, { kind: "button", action: "send", text: "no", label: "x" },
+			{ kind: "button", action: "insert", text: "  /memory", label: "x" },
+			{ ...text("test"), html: "<b>" }, { ...text("x"), href: "outside" },
+			{ ...text("x"), style: "display:none" }, { ...text("x"), when: { key: "absent", equals: 1 } },
+			{ kind: "list", source: "environment" }, { kind: "timer", key: "clock", label: "A", minutes: 0 },
+			{ kind: "note", key: "constructor", label: "A" }, { kind: "counter", key: "__proto__", label: "x" },
+			{ kind: "stack", children: [{ kind: "note", key: "one", label: "A" }, { kind: "check", key: "one", label: "B" }] },
+			{ kind: "button", action: "view", target: "gone", label: "View" }, text("X\u202eY"),
+			{ kind: "grid", columns: 12, children: [text("a")] }, { kind: "table", columnsText: ["A"], rows: [["A", "B"]] },
+			{ kind: "stack", children: Array.from({ length: 10 }, () => ({ kind: "row", children: Array(20).fill(text("a")) })) },
+			{ kind: "stack", children: Array(16).fill(text("é".repeat(1800))) },
+		]) assert.throws(() => make(body));
+		let tree: unknown = text("OK");
+		for (let i = 0; i < 6; i++) tree = { kind: "stack", children: [tree] };
+		assert.throws(() => make(tree));
+		for (const layout of [{ fontSize: 24 }, { sessionWidth: 12.5 }, { placeholder: "\u001b[0m" }, { panels: ["todo", "todo"] },
+			{ paper: "#f00" }, { accent: "url(file)" }, { theme: "bad" }, { messages: "hidden" }, { question: false },
+			JSON.parse('{"__proto__":{"bad":true}}')]) assert.throws(() => compose(blankDesign(), { layout }));
+		assert.throws(() => checkedDesign({ ...design(), permissions: {} }));
+		assert.throws(() => compose(blankDesign(), { apply: true }));
+		assert.doesNotThrow(() => make(text("<img onerror=never>")));
+	});
+
+	it("keeps worker proposals separate and exposes only the structure, never private content", async () => {
+		const agent = place(), one = new StudioSession(), two = new StudioSession();
+		const propose = (changes: unknown) => one.request(agent, { action: "propose", changes });
+		propose(design());
+		propose({ layout: { placeholder: "private placeholder" }, edit: [{ id: "brief", path: [1], set: { text: "private prompt" } }] });
+		const proposal = one.proposal!;
+		assert.equal(proposal.sequence, 2);
+		assert.equal(proposal.design.widgets.length, 1);
+		assert.equal(existsSync(file(agent)), false);
+		assert.equal(two.request(agent, { action: "inspect" }).widgets.length, 0);
+		assert.throws(() => one.request(agent, { action: "save", design: blankDesign() }), invalid);
+		assert.throws(() => one.request(agent, { action: "inspect", include: "values" }), invalid);
+		assert.throws(() => propose({ layout: { accent: "red" } }));
+		assert.throws(() => one.discard(1), stale);
+		assert.equal(one.proposal, proposal);
+		await save(agent, 0, proposal.design);
+		await change(agent, "brief.memo", null, "private note");
+		const inspected = JSON.stringify(two.request(agent, { action: "inspect" }));
+		assert.doesNotMatch(inspected, /private|Topic|Plan|Notes|Test/);
+		assert.match(inspected, /"key":"memo"/);
+		one.discard(2);
+		assert.equal(one.proposal, undefined);
+	});
+});
+
+describe("operator-owned GUI designs", () => {
+	it("round trips named designs, notes, undo and redo with no personal values in presets", async () => {
+		const agent = place();
+		assert.deepEqual((await read(agent)).design, blankDesign());
+		await save(agent, 0, design());
+		assert.equal(statSync(file(agent)).mode & 0o777, 0o600);
+		await change(agent, "brief.memo", null, "one\ntwo");
+		const booked = await studioRequest(agent, { action: "bookmark", revision: 1, name: "Review" });
+		const data = JSON.parse(readFileSync(file(agent), "utf8"));
+		assert.deepEqual(data.library, [{ name: "Review", design: design() }]);
+		assert.deepEqual(booked.library, ["Review"]);
+		const empty = await save(agent, booked.revision, blankDesign());
+		assert.deepEqual(empty.values, {});
+		const loaded = await studioRequest(agent, { action: "load", name: "Review" });
+		assert.deepEqual("preview" in loaded && loaded.preview, design());
+		assert.deepEqual((await read(agent)).design, blankDesign());
+		const back = await studioRequest(agent, { action: "undo", revision: empty.revision });
+		assert.deepEqual(back.design, design());
+		assert.equal(back.values["brief.memo"], "one\ntwo");
+		const forward = await studioRequest(agent, { action: "redo", revision: back.revision });
+		assert.deepEqual(forward.design, blankDesign());
+		assert.deepEqual((await studioRequest(agent, { action: "forget", name: "Review", revision: forward.revision })).library, []);
+	});
+	it("serializes concurrent edits, checks each value separately and refuses stale writes", async () => {
+		const agent = place(), left = design(), right = compose(left, { layout: { composer: "top" } });
+		const results = await Promise.allSettled([save(agent, 0, left), save(agent, 0, right)]);
+		assert.deepEqual(results.map(r => r.status).sort(), ["fulfilled", "rejected"]);
+		await Promise.all([change(agent, "brief.memo", null, "saved"), change(agent, "brief.enabled", null, true)]);
+		await assert.rejects(change(agent, "brief.memo", null, "stale"), stale);
+		await assert.rejects(change(agent, "brief.unknown", null, false), invalid);
+		await assert.rejects(change(agent, "brief.enabled", true, "true"), invalid);
+		await assert.rejects(change(agent, "brief.memo", "saved", "x".repeat(4001)), invalid);
+		await assert.rejects(studioRequest(agent, { action: "read", thread: "x" }), invalid);
+		await assert.rejects(save(agent, 0, blankDesign()), stale);
+		assert.deepEqual((await read(agent)).values, { "brief.memo": "saved", "brief.enabled": true });
+	});
+	it("validates all persisted control types and limits the history", async () => {
+		const agent = place();
+		const body: Block = { kind: "row", children: [
+			{ kind: "choice", label: "Choice", key: "choice", items: ["a", "b"] },
+			{ kind: "checklist", label: "List", key: "list" },
+			{ kind: "timer", label: "Timer", key: "timer", minutes: 5 },
+			{ kind: "counter", label: "Count", key: "count" },
+		] };
+		await save(agent, 0, make(body));
+		for (const [k, ok, wrong] of [
+			["choice", "a", "c"], ["timer", { seconds: 200, until: 0 }, { seconds: 320, until: 0 }],
+			["count", 1, 0.1], ["list", [{ text: "ok", done: true }], [{ text: "bad", done: null }]],
+		] as const) {
+			await change(agent, "brief." + k, null, ok);
+			await assert.rejects(change(agent, "brief." + k, ok, wrong), invalid);
+		}
+		for (let revision = 1; revision <= 14; revision++) await save(agent, revision, compose(make(body), { layout: { radius: revision } }));
+		const state = await read(agent);
+		assert.equal(state.undo, 12);
+		assert.equal(state.values["brief.count"], 1);
+	});
+	it("never overwrites a malformed, future or linked store", async () => {
+		const agent = place();
+		mkdirSync(join(agent, "sepia"));
+		const outside = join(agent, "outside");
+		for (const data of ["{", '{"version":2}', '{"version":1,"values":{}}']) {
+			writeFileSync(file(agent), data);
+			await assert.rejects(save(agent, 0, design()), stale);
+			assert.equal(readFileSync(file(agent), "utf8"), data);
+		}
+		writeFileSync(outside, "unrelated");
+		const other = place();
+		mkdirSync(join(other, "sepia"));
+		symlinkSync(outside, file(other));
+		await assert.rejects(read(other), stale);
+		await assert.rejects(save(other, 0, design()), stale);
+		assert.equal(readFileSync(outside, "utf8"), "unrelated");
+	});
+});

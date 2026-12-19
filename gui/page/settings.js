@@ -1,3 +1,4 @@
+import { studioFacts } from "/studio-data.js";
 import { profileThread, profileOverride } from "/profiles-panel.js";
 import { grantsThread } from "/grants-panel.js";
 // The row under the composer: the selected thread's permission mode, its model and thinking
@@ -87,7 +88,7 @@ function labelled(element, label, value) {
 }
 
 /** The mode the package's status names, in the page's words; unknown for none or a name the page does not know. */
-export function modeIs(name) { shownMode = name; labelled($("permissions"), t("settings.mode"), typeof name === "string" && Object.hasOwn(MODE_NAMES, name) ? MODE_NAMES[name] : t("settings.unknown")); }
+export function modeIs(name) { studioFacts({ mode: name }); shownMode = name; labelled($("permissions"), t("settings.mode"), typeof name === "string" && Object.hasOwn(MODE_NAMES, name) ? MODE_NAMES[name] : t("settings.unknown")); }
 
 /** The context gauge: the share of the model's window the conversation takes, or unknown; the window's tokens are the atelier's. */
 function gaugeOf(usage) {
@@ -115,6 +116,7 @@ export function sessionIs(session) {
 		model = slash > 0 ? { provider: reference.slice(0, slash), id: reference.slice(slash + 1) } : undefined;
 		level = profileEffective.thinking;
 	}
+	studioFacts({ model: model?.id, level: levelName(level) });
 	labelled($("model"), t("settings.model"), model ? `${model.provider}/${model.id}` : t("settings.unknown"));
 	labelled($("level"), t("settings.level"), levelName(level) ?? t("settings.unknownLevel"));
 	gaugeOf(stats?.contextUsage);

@@ -10,6 +10,7 @@ import { runtimeHarness } from "./shared/harness.ts";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { registerStudioTool } from "./shared/studio-tool.ts";
 import { ask } from "./shared/dialogs.ts";
 import { printable, visible } from "./shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
@@ -25,6 +26,7 @@ const shownAs = (option: { label: string; description?: string }): string => (op
 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
+	registerStudioTool(pi);
 	if (!runtimeHarness(getAgentDir()).questionTool) return;
 	pi.registerTool({
 		name: "ask_user",

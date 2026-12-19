@@ -1,0 +1,312 @@
+// Small, composable controls. Only leaves listening to a changed value update.
+// In particular an incoming token never recreates a text field or steals focus.
+import { $, barWidth, focused, make, set } from "/dom.js";
+import { t, language } from "/i18n.js";
+import { button } from "/controls.js";
+import { putText } from "/text.js";
+import { facts } from "/studio-data.js";
+import { slots, bindings } from "../../extensions/shared/studio-design.ts";
+
+const box = name => make("div", { class: name });
+const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+const remaining = value => value.until ? Math.max(0, Math.ceil((value.until - Date.now()) / 1000)) : value.seconds;
+function initial(b) {
+	switch (b.kind) {
+		case "check": return b.initial ?? false;
+		case "counter": return b.initial ?? 0;
+		case "choice": return b.initial ?? b.items[0];
+		case "checklist": return (b.items ?? []).map(text => ({ text, done: false }));
+		case "timer": return { seconds: b.minutes * 60, until: 0 };
+		default: return b.initial ?? "";
+	}
+}
+function display(value) {
+	if (Array.isArray(value)) return value.filter(row => row.done).length + "/" + value.length;
+	if (value && typeof value === "object") return clock(remaining(value));
+	if (typeof value === "boolean") return value ? "✓" : "○";
+	return String(value ?? "—");
+}
+function live(name) {
+	switch (name) {
+		case "time": return new Date().toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" });
+		case "date": return new Date().toLocaleDateString(language(), { day: "numeric", month: "long", weekday: "long" });
+		case "elapsed": return facts.since ? clock(Math.max(0, Math.floor((Date.now() - facts.since) / 1000))) : "—";
+		default: return facts[name];
+	}
+}
+
+function widget(w, saved, actions, listeners) {
+	const values = new Map(), nodes = new Map();
+	const init = block => {
+		if (block.key) {
+			nodes.set(block.key, block);
+			values.set(block.key, saved[w.id + "." + block.key] ?? initial(block));
+		}
+		block.children?.forEach(init);
+	};
+	init(w.body);
+	function put(key, value, persist = true) {
+		values.set(key, value);
+		if (persist) actions.store(w.id + "." + key, value);
+		refresh();
+	}
+	const reactive = [];
+	function refresh() { for (const fn of reactive) fn(); }
+	// Replace one level of placeholders. Local values are literal text, even when
+	// they themselves contain a token. There is no expression evaluator.
+	function fill(source) {
+		let used = 0;
+		return String(source).replace(/\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}/g, (token, local, key) => {
+			if (used >= 4096) return "";
+			const value = local ? values.get(key) : bindings.includes(key) ? live(key) : token;
+			const text = display(value).slice(0, 4096 - used);
+			used += text.length;
+			return text;
+		}).slice(0, 6000);
+	}
+	const bound = (element, source) => {
+		let previous;
+		const update = () => {
+			const next = fill(source);
+			if (next !== previous) putText(element, next);
+			previous = next;
+		};
+		if (source.includes("{{")) reactive.push(update); else update();
+		return element;
+	};
+	function bar(row, value, max) {
+		const track = box("sw-track"), fillBar = box("sw-fill");
+		track.append(fillBar);
+		row.append(track);
+		reactive.push(() => {
+			const percent = value() * 100 / max();
+			barWidth(fillBar, Number.isFinite(percent) ? percent : 0);
+		});
+	}
+	function click(b) {
+		switch (b.action) {
+			case "insert": return actions.insert(fill(b.text));
+			case "focus": return actions.focus();
+			case "panel": return actions.panel(b.target);
+			case "view": return actions.view(b.target);
+			case "studio": return actions.edit(w.id);
+			case "toggle": return put(b.target, !values.get(b.target));
+			case "clear": return put(b.target, initial(nodes.get(b.target)));
+		}
+	}
+	function checklist(parent, b) {
+		const rows = box("sw-stack"), entry = box("sw-row");
+		const input = make("input", { "aria-label": b.label, placeholder: t("studio.item"), maxlength: "160", autocomplete: "off" });
+		const add = () => {
+			const items = values.get(b.key);
+			if (!input.value.trim() || items.length >= 40) return;
+			put(b.key, [...items, { text: input.value.trim(), done: false }]);
+			input.value = "";
+			input.focus();
+		};
+		input.onkeydown = event => {
+			if (!event.isComposing && event.key === "Enter") { event.preventDefault(); add(); }
+		};
+		entry.append(input, button(t("studio.add"), add));
+		parent.append(make("strong", {}, b.label), rows, entry);
+		let before;
+		reactive.push(() => {
+			const items = values.get(b.key);
+			if (before === items) return;
+			before = items;
+			rows.replaceChildren(...items.map((item, index) => {
+				const row = box("sw-row");
+				const toggle = button(item.text, () => put(b.key, items.map((v, i) => i === index ? { ...v, done: !v.done } : v)));
+				set(toggle, "class", "sw-check");
+				set(toggle, "aria-pressed", String(item.done));
+				const remove = button("×", () => put(b.key, items.filter((_, i) => i !== index)));
+				set(remove, "aria-label", t("studio.removeItem", { item: item.text }));
+				row.append(toggle, remove);
+				return row;
+			}));
+		});
+	}
+	function control(parent, b) {
+		const get = () => values.get(b.key), save = value => put(b.key, value);
+		if (b.kind === "check") {
+			const toggle = button(b.label, () => save(!get()));
+			set(toggle, "class", "sw-check");
+			reactive.push(() => set(toggle, "aria-pressed", String(get())));
+			parent.append(toggle);
+		} else if (b.kind === "checklist") checklist(parent, b);
+		else if (b.kind === "timer" || b.kind === "counter") {
+			const row = box("sw-row");
+			const amount = make("span", { class: "sw-amount" });
+			reactive.push(() => putText(amount, display(get())));
+			if (b.kind === "timer") {
+				const playing = () => get().until > Date.now();
+				const start = button("", () => {
+					const seconds = remaining(get()) || b.minutes * 60;
+					save({ seconds, until: playing() ? 0 : Date.now() + seconds * 1000 });
+				});
+				reactive.push(() => putText(start, t(playing() ? "studio.pause" : "studio.start")));
+				row.append(amount, start, button(t("studio.zero"), () => save(initial(b))));
+			} else {
+				const step = by => save(Math.min(99999, Math.max(-99999, get() + by)));
+				const down = button("−", () => step(-1)), up = button("+", () => step(1));
+				set(down, "aria-label", t("studio.decrease", { label: b.label }));
+				set(up, "aria-label", t("studio.increase", { label: b.label }));
+				row.append(down, amount, up);
+			}
+			parent.append(make("strong", {}, b.label), row);
+		} else {
+			const label = make("label", { class: "sw-input" }, b.label);
+			const input = b.kind === "choice" ? make("select", { "aria-label": b.label }) :
+				b.kind === "note" ? make("textarea", { "aria-label": b.label, maxlength: "4000" }) :
+				make("input", { "aria-label": b.label, maxlength: "1000", autocomplete: "off" });
+			if (b.kind === "choice") for (const item of b.items) input.append(make("option", { value: item }, item));
+			reactive.push(() => { if (focused() !== input && input.value !== get()) input.value = get(); });
+			input.oninput = () => put(b.key, input.value, false);
+			input.onchange = () => save(input.value);
+			label.append(input);
+			parent.append(label);
+		}
+	}
+	function draw(b) {
+		const wrap = box(["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")].join(" "));
+		switch (b.kind) {
+			case "stack": case "row": case "grid":
+				if (b.kind === "grid") set(wrap, "class", ["sw-grid", "sw-cols-" + b.columns, "sw-tone-" + (b.tone ?? "normal")].join(" "));
+				wrap.append(...b.children.map(draw));
+				break;
+			case "fold": {
+				const fold = make("details");
+				fold.append(make("summary", {}, b.label), ...b.children.map(draw));
+				wrap.append(fold);
+				break;
+			}
+			case "tabs": {
+				const row = box("sw-row");
+				const pages = b.children.map(child => {
+					const section = make("section");
+					section.append(draw(child));
+					return section;
+				});
+				const tabs = b.items.map((text, i) => button(text, () => show(i)));
+				const show = index => pages.forEach((section, i) => {
+					set(section, "hidden", i !== index);
+					set(tabs[i], "aria-pressed", String(i === index));
+				});
+				row.append(...tabs);
+				wrap.append(row, ...pages);
+				show(0);
+				break;
+			}
+			case "stat": wrap.append(make("span", {}, b.label), bound(make("strong"), b.text)); break;
+			case "heading": case "badge": case "text": case "code":
+				wrap.append(bound(make(b.kind === "heading" ? "h4" : b.kind === "code" ? "pre" : "span"), b.text));
+				break;
+			case "divider": break;
+			case "progress": {
+				const row = box("sw-row");
+				row.append(make("span", {}, b.label), bound(make("strong"), String(b.value) + (b.max ? " / " + b.max : "%")));
+				wrap.append(row);
+				bar(wrap, () => Number(fill(b.value)), () => b.max ?? 100);
+				break;
+			}
+			case "chart": {
+				const scores = b.rows.map(r => () => Math.max(0, Number(fill(r[0])) || 0));
+				b.items.forEach((label, i) => {
+					const row = box("sw-chart-row");
+					row.append(make("span", {}, label));
+					bar(row, scores[i], () => Math.max(1, ...scores.map(score => score())));
+					row.append(bound(make("strong"), b.rows[i][0]));
+					wrap.append(row);
+				});
+				break;
+			}
+			case "table": {
+				const table = make("table"), head = make("thead"), tr = make("tr"), body = make("tbody");
+				for (const text of b.columnsText) tr.append(make("th", {}, text));
+				head.append(tr);
+				for (const cells of b.rows) {
+					const row = make("tr");
+					for (const text of cells) row.append(bound(make("td"), text));
+					body.append(row);
+				}
+				table.append(head, body);
+				wrap.append(table);
+				break;
+			}
+			case "list": {
+				const list = make("ul");
+				if (b.source) {
+					let last;
+					reactive.push(() => {
+						const items = facts.lists?.[b.source] ?? [];
+						if (items === last) return;
+						last = items;
+						list.replaceChildren(...(items.length ? items.slice(0, 40) : [t("studio.empty")]).map(item => make("li", {}, item)));
+					});
+				} else for (const text of b.items) list.append(bound(make("li"), text));
+				wrap.append(list);
+				break;
+			}
+			case "button": {
+				const run = button(b.label, () => click(b));
+				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", { text: fill(b.text).slice(0, 320) })));
+				wrap.append(run);
+				break;
+			}
+			default: control(wrap, b);
+		}
+		if (!b.when) return wrap;
+		const section = make("section");
+		section.append(wrap);
+		reactive.push(() => set(section, "hidden", values.get(b.when.key) !== b.when.equals));
+		return section;
+	}
+	const outer = box(["studio-widget", "sw-" + (w.chrome ?? "card")].join(" "));
+	set(outer, "role", "group");
+	set(outer, "aria-label", t("studio.widget", { title: w.title }));
+	const header = box("sw-head");
+	const edit = button("…", () => actions.edit(w.id));
+	set(edit, "aria-label", t("studio.edit", { title: w.title }));
+	set(edit, "title", t("studio.edit", { title: w.title }));
+	header.append(make("strong", {}, w.title), edit);
+	const content = draw(w.body);
+	if (w.collapsed) {
+		const details = make("details");
+		details.append(make("summary", {}, w.title), content);
+		outer.append(details, edit);
+	} else outer.append(header, content);
+	refresh();
+	listeners.push(refresh);
+	return outer;
+}
+
+let updates = [], timer, activeView;
+export function updateWidgets() { for (const fn of updates) fn(); }
+export function renderWidgets(design, saved, callbacks) {
+	clearInterval(timer);
+	updates = [];
+	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+	const views = new Map(), tabs = new Map();
+	function view(id) {
+		activeView = views.has(id) ? id : undefined;
+		$("studio-view").replaceChildren(...(activeView ? [views.get(activeView)] : []));
+		for (const [key, tab] of tabs) set(tab, "aria-pressed", String(activeView === key));
+	}
+	for (const id of slots) $("studio-" + id).replaceChildren();
+	$("studio-tabs").replaceChildren();
+	for (const w of widgets) {
+		const element = widget(w, saved, { ...callbacks, view }, updates);
+		if (w.slot === "view") views.set(w.id, element);
+		else $("studio-" + w.slot).append(element);
+	}
+	if (views.size) {
+		tabs.set(undefined, button(t("studio.conversation"), () => view()));
+		for (const w of widgets) if (w.slot === "view") tabs.set(w.id, button(w.title, () => view(w.id)));
+		$("studio-tabs").append(...tabs.values());
+		view(callbacks.openView ?? activeView);
+	} else activeView = undefined;
+	if (widgets.some(w => /"kind":"timer"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w.body)))) {
+		timer = setInterval(updateWidgets, 1000);
+		timer?.unref?.();
+	}
+}

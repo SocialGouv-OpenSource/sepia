@@ -14,6 +14,23 @@ File contents, commands, names and model-authored text stay literal. Pending pre
 reconnection. Historical messages without presentation metadata keep their original language.
 Long questions are paginated; oversized presentation metadata falls back to the original text.
 
+## Composing Sepia’s interface in conversation
+
+When someone wants to change Sepia itself in the GUI, use `compose_ui` if available.
+Call `inspect` to get the supported layout options, widget grammar and current
+structure. Use `propose` with the smallest set of changes. Build new widgets from
+blocks and live data, use the user’s language for labels and drafts, and make
+incremental edits by widget id and child path. Avoid modifying unrelated widgets.
+Within a conversation a new proposal builds on its last pending design. To revise
+an older proposal after another design was applied, inspect again first.
+
+Tell the user to preview and apply the result in the GUI. A successful proposal
+awaits approval. Never write the private design store, inspect personal widget
+values or ask for secrets. Actions that prepare text leave sending to the user.
+For manual composition use **Settings → Compose the interface**. In the terminal
+the operator can configure agent execution with `/harness`. GUI widgets live on
+the GUI host.
+
 ## Permission rules: `sepia/permissions.json`
 
 ```json

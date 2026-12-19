@@ -18,6 +18,7 @@ import { DESKTOP } from "/desktop.js";
 import { $, focused, make, set } from "/dom.js";
 import { shortcutsHere } from "/keys.js";
 import { closeProviders, onProviderSaved, providerControls, refreshProviders, showProviders, startProviderLogin } from "/providers-panel.js";
+import { showStudio, closeStudio, studioControls } from "/studio-panel.js";
 import { showHarness, closeHarness, harnessControls } from "/harness-panel.js";
 import { importPanel } from "/provider-import.js";
 
@@ -27,7 +28,7 @@ $("provider-grants").append(grantElement);
 onProviderSaved(offerProviderProfile);
 
 /** The tabs, in their order, by name: each is a button `tab-<name>` that shows the panel `panel-<name>`. */
-export const TABS = Object.freeze(["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"]);
+export const TABS = Object.freeze(["appearance", "language", "notifications", "providers", "harness", "studio", "shortcuts", "about"]);
 /** The tabs the page offers where it is drawn: no Notifications in the desktop application's window, which notifies by itself. */
 const offered = () => TABS.filter((name) => name !== "notifications" || !DESKTOP);
 /** The columns of the page the settings stand over, made inert while they are open. */
@@ -75,10 +76,17 @@ function showTab(name) {
 	if (name === "shortcuts") drawShortcuts();
 	if (name === "about") void about().catch(error);
 	if (name === "providers") showProviders();
+	if (name === "studio") showStudio();
 	if (name === "harness") void showHarness();
 }
 
 /** Opens the settings on the tab shown last, the focus on that tab, the page behind them inert. */
+export function openStudioSettings() {
+	if (open) { showTab("studio"); $("tab-studio").focus(); return; }
+	tab = "studio";
+	openSettings();
+}
+
 export function openSettings() {
 	if (open) return;
 	before = focused();
@@ -112,6 +120,7 @@ export function closeSettings() {
 	closeProviders();
 	importer.close();
 	closeHarness();
+	closeStudio();
 	set($("settings-modal"), "hidden", true);
 	for (const id of BEHIND) set($(id), "inert", false);
 	const back = before;
@@ -123,7 +132,7 @@ export function closeSettings() {
 
 /** The elements Tab goes round, in their order: the close button, the tab shown, its panel's controls that take the focus. */
 function ring() {
-	const panel = tab === "harness" ? harnessControls() : tab === "providers" ? [...providerControls(), ...importer.controls(), ...profileControls(), ...grantControls()] : CONTROLS[tab].map((id) => $(id));
+	const panel = tab === "studio" ? studioControls() : tab === "harness" ? harnessControls() : tab === "providers" ? [...providerControls(), ...importer.controls(), ...profileControls(), ...grantControls()] : CONTROLS[tab].map((id) => $(id));
 	return [$("settings-close"), $(`tab-${tab}`), ...panel.filter(takesFocus)];
 }
 

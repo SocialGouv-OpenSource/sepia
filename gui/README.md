@@ -1543,3 +1543,65 @@ Revoked agents may finish the current turn but cannot begin another; regranting 
 generation. Profile edits revoke persisted permissions before changing the profile, so undoing
 an edit cannot revive them. Session snapshots remain unchanged. An opaque OAuth rotation asks
 again conservatively. Mode inheritance and tightening remain in force.
+
+## Composing Sepia from a conversation
+
+The caller in a GUI thread gets the model-only `compose_ui` tool from
+`extensions/shared/studio-tool.ts`. It remains available when the optional
+`ask_user` tool is disabled. A terminal, an agent on a team and a task workspace
+do not get the GUI editor. The GUI also exposes **Settings → Compose the interface**
+for editing the same data without a model.
+
+- `inspect` describes the active design or this thread’s most recent preview. The
+  model sees the supported fields, layout, widget ids, slots and block structure.
+  Widget titles, free-form text, form input, history and named versions are
+  excluded. The GUI’s prompts are inserted in the visible draft for review.
+- `propose` submits changes over a reserved, bounded RPC request. The GUI host
+  intercepts it before human dialogs. The reply acknowledges a proposal only.
+  `StudioSession` retains one in memory for that thread, including across page
+  reconnections. Ordinary message text, replayed tool results, widgets and
+  status records cannot install a design.
+- The authenticated page can review the design, change a location, preview
+  the result, compare and apply it. `POST /api/studio` also handles manual
+  saves, history, presets and input changes. Design writes check the revision,
+  applying a proposal checks its thread and sequence too, and individual inputs
+  compare their prior value. A changed design invalidates old approvals.
+- `gui/studio.ts` serializes updates to `sepia/studio.json` in the host agent
+  directory. A missing file starts with the factory interface. The server
+  refuses malformed, oversized, newer or linked files. Personal inputs are
+  part of the local workspace history and are omitted from named designs and
+  exported JSON. The file is local plain text. Do not enter credentials.
+
+The common parser in `extensions/shared/studio-design.ts` checks the full tree.
+At most 24 widgets, 192 blocks, six levels and 48 KiB of design data are allowed.
+The renderer uses the page’s closed element builder. It only has local state,
+a fixed set of live session facts and operator actions. Text stays text, including
+markup. A button can prepare a draft or navigate a view. It cannot run commands,
+submit messages, approve dialogs or access the network. The only dynamic CSS
+values are typed measurements, derived colours, panel order and bounded bar
+widths. The recovery strip and operator questions stay outside the widget tree.
+
+For example, the following is a complete design for **Source**. It is also a
+valid `changes` object for `propose`. For a later change, use
+`{"edit":[{"id":"plan","path":[1],"set":{"label":"Outline"}}]}` to update
+the second block while retaining both fields and the rest of the interface.
+
+```json
+{
+  "layout": { "sessions": "right", "chatWidth": 940, "accent": "#4951ae" },
+  "widgets": [
+    {
+      "id": "plan",
+      "slot": "composer",
+      "title": "Plan a change",
+      "body": {
+        "kind": "row",
+        "children": [
+          { "kind": "field", "key": "topic", "label": "Topic" },
+          { "kind": "button", "action": "insert", "label": "Plan", "text": "Propose a plan for {{local.topic}}" }
+        ]
+      }
+    }
+  ]
+}
+```

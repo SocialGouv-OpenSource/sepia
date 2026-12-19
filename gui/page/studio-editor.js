@@ -1,0 +1,119 @@
+// An outline editor for the same tree as compose_ui. Every container can
+// accept any other block. Moving a tab also moves its caption.
+import { t } from "/i18n.js";
+import { make } from "/dom.js";
+import { kinds, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { newBlock } from "/studio-catalog.js";
+
+function freshKey(body) {
+	const taken = new Set();
+	function collect(b) { if (b.key) taken.add(b.key); b.children?.forEach(collect); }
+	collect(body);
+	let i = 1;
+	while (taken.has("field" + i)) i++;
+	return "field" + i;
+}
+const move = (items, from, to) => items.splice(to, 0, items.splice(from, 1)[0]);
+const lines = text => text.split("\n").map(row => row.trim()).filter(Boolean);
+const numberOrText = text => text.trim() && String(Number(text)) === text ? Number(text) : text;
+
+export function editWidget(widget, widgets, ui) {
+	const { row, group, input, select, click, refresh, option, onOff } = ui;
+	const outer = group("se-editor");
+	const settings = group("se-fields");
+	settings.append(
+		input(t("studio.name"), widget.title, v => { Object.assign(widget, { title: v }); }),
+		select(t("studio.place"), slots, widget.slot, v => { widget.slot = v; }, v => t("studio.slot." + v)),
+		select(t("studio.frame"), ["card", "quiet", "plain", "accent"], widget.chrome ?? "card", v => { widget.chrome = v; }, option),
+		input(t("studio.order"), widget.order ?? 0, v => { widget.order = Number(v); }),
+		onOff(t("studio.enabled"), widget.enabled !== false, v => { widget.enabled = v; }),
+		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
+	);
+	outer.append(settings, make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
+	function edit(block, depth, parent, index) {
+		const node = group("se-block");
+		const bar = row(make("strong", {}, t("studio.kind." + block.kind)));
+		const shift = offset => {
+			for (const values of [parent.children, parent.kind === "tabs" && parent.items]) if (values) move(values, index, index + offset);
+			refresh();
+		};
+		if (parent) {
+			if (index > 0) bar.append(click(t("studio.up"), () => shift(-1)));
+			if (index < parent.children.length - 1) bar.append(click(t("studio.down"), () => shift(1)));
+			if (parent.children.length > 1) bar.append(click(t("studio.remove"), () => {
+				parent.children.splice(index, 1);
+				if (parent.kind === "tabs") parent.items.splice(index, 1);
+				refresh();
+			}));
+		}
+		node.append(bar);
+		if (parent?.kind === "tabs") node.append(input(t("studio.tabLabel"), parent.items[index], v => { parent.items[index] = v; }));
+		const fields = group("se-fields");
+		fields.append(select(t("studio.tone"), ["normal", "muted", "accent", "strong"], block.tone ?? "normal", v => { block.tone = v; }, option));
+		if ("label" in block) fields.append(input(t("studio.label"), block.label, v => { block.label = v; }));
+		if (block.key) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
+		if (block.kind === "grid") fields.append(select(t("studio.columns"), ["1", "2", "3", "4"], String(block.columns), v => { block.columns = Number(v); }));
+		if (block.kind === "timer") fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }));
+		if (block.kind === "progress") {
+			fields.append(input(t("studio.value"), block.value, v => { block.value = numberOrText(v); }),
+				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
+		}
+		if (block.kind === "button") {
+			const choices = ["insert", "focus", "panel", "view", "studio", "toggle", "clear"];
+			fields.append(select(t("studio.action"), choices, block.action, v => {
+				Object.assign(block, { action: v });
+				delete block.text;
+				delete block.target;
+				if (v === "insert") block.text = t("studio.reviewText");
+				if (v === "panel") Object.assign(block, { target: "todo" });
+				if (v === "view") Object.assign(block, { target: widgets.find(w => w.slot === "view")?.id ?? "" });
+				if (v === "toggle" || v === "clear") Object.assign(block, { target: "" });
+				refresh();
+			}, v => t("studio.action." + v)));
+			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
+			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => w.slot === "view").map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
+			else if ("target" in block) fields.append(input(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }));
+		}
+		if (block.kind === "list") fields.append(select(t("studio.source"), ["tasks", "agents", "commands", "custom"], block.source ?? "custom", v => {
+			if (v === "custom") { delete block.source; block.items = [t("studio.sampleText")]; }
+			else { delete block.items; block.source = v; }
+			refresh();
+		}, v => t("studio.source." + v)));
+		if (block.kind === "check") fields.append(onOff(t("studio.initial"), !!block.initial, v => { block.initial = v; }));
+		if (["note", "field", "choice", "counter"].includes(block.kind)) fields.append(input(t("studio.initial"), block.initial ?? "", v => {
+			if (v === "") delete block.initial;
+			else block.initial = block.kind === "counter" ? Number(v) : v;
+		}));
+		node.append(fields);
+		if ("text" in block) node.append(input(t("studio.content"), block.text, v => { block.text = v; }, true));
+		if (["checklist", "chart", "choice"].includes(block.kind) || (block.kind === "list" && !block.source)) {
+			node.append(input(t("studio.items"), (block.items ?? []).join("\n"), v => {
+				block.items = lines(v);
+				if (!block.items.length && block.kind === "checklist") delete block.items;
+			}, true));
+		}
+		if (block.columnsText) node.append(input(t("studio.headers"), block.columnsText.join("|"), v => { block.columnsText = v.split("|"); }));
+		if (block.rows) node.append(input(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
+		if (block.children) {
+			block.children.forEach((child, i) => node.append(edit(child, depth + 1, block, i)));
+			if (depth < 6 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
+		}
+		return node;
+	}
+	function addBlock(parent) {
+		let kind = "text";
+		return row(select(t("studio.block"), kinds, kind, v => { kind = v; }, v => t("studio.kind." + v)),
+			click(t("studio.addBlock"), () => {
+				const child = newBlock(kind, freshKey(widget.body));
+				if (!parent) widget.body = { kind: "stack", children: [widget.body, child] };
+				else {
+					parent.children.push(child);
+					if (parent.kind === "tabs") parent.items.push(t("studio.kind." + kind));
+				}
+				refresh();
+			}));
+	}
+	outer.append(edit(widget.body, 1));
+	if (!widget.body.children) outer.append(addBlock());
+	return outer;
+}

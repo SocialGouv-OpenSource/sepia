@@ -1,4 +1,5 @@
 import type { TaskService, TaskOperator } from "../supervisor/task-service.ts";
+import { STUDIO_CHANNEL, MAX_DESIGN } from "../extensions/shared/studio-design.ts";
 import { TASK_COMMAND, TASK_STATUS, TASK_OPERATOR, taskSelection, validTaskDefinition } from "../extensions/shared/task-workspace-protocol.ts";
 import type { TaskLaunchPlan } from "../supervisor/task-orders.ts";
 import { spawnNativeSession, nativeFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
@@ -109,6 +110,7 @@ export class ThreadChild {
  private language: "en"|"fr"="en";
  private admissionError?: GuiError;
 	private closed: Promise<void>;
+	private studio?: (request: unknown) => unknown;
 	private emit: (record: RecordData) => void;
 	private log?: (line: string) => void;
 	private requestMs: number;
@@ -154,7 +156,8 @@ export class ThreadChild {
 	 * is given after THREAD_ARGS: the server's folder of sessions, and the file it resumes, which
 	 * `file` holds until pi says its own.
 	 */
-	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
+	constructor(options: { studio?: (request: unknown) => unknown; launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
+		this.studio = options.studio;
 		this.emit = options.emit;this.language=processLanguage(options.env);
 		this.log = options.log;
 		this.requestMs = options.requestMs ?? 60_000;
@@ -259,6 +262,21 @@ export class ThreadChild {
 			this.grantFailure = typeof record.error === "string" && /\bgrants\.conflict\b/.test(record.error) ? "grants.conflict" : typeof record.error === "string" && /\bgrants\.invalid\b/.test(record.error) ? "grants.invalid" : "grants.unavailable";
 		} else if (typeof record.id === "string" && record.id.startsWith("sepia-host:")) {
    return;
+		} else if (record.type === "extension_ui_request" && record.method === "input" && record.title === STUDIO_CHANNEL && typeof record.placeholder === "string") {
+			// This channel can propose data only. It never consumes or answers a human dialog.
+			if (typeof record.id !== "string") return;
+			const answer = { type: "extension_ui_response", id: record.id };
+			if (!this.ready || this.closing || !this.studio || this.taskOperator || Buffer.byteLength(record.placeholder) > MAX_DESIGN + 8192) {
+				this.write({ ...answer, cancelled: true });
+				return;
+			}
+			let result: unknown;
+			try { result = this.studio(JSON.parse(record.placeholder)); }
+			catch (error) {
+				result = { error: error instanceof Error && error.message.startsWith("Invalid compose_ui field: ") ?
+					error.message : "GUI design unavailable or invalid. Inspect the schema and try a smaller change." };
+			}
+			this.write({ ...answer, value: JSON.stringify(result) });
   } else if (record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === TASK_STATUS) {
    try{if(typeof record.statusText==="string"&&Buffer.byteLength(record.statusText)<=16384){const value=JSON.parse(record.statusText);if(value.request===this.taskRequest)this.taskReply=value;}}catch{}
   } else if (record.type === "extension_ui_request" && record.method === "input" && record.title === TASK_OPERATOR) {

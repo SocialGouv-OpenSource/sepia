@@ -212,6 +212,41 @@ A profile change checks only the chosen provider. Authentication during applicat
 
 The classifier uses the chat override, then the profile classifier, then the provider default (Sonnet for Anthropic). A named judge never falls back to another provider or to the conversation model: if it is unavailable, Sepia asks you about the action. The GUI names the judge before its first auto-mode run; explicitly selecting auto mode asks for confirmation too. Without a named judge, the configured classifier list and its session-model fallback apply.
 
+## Compose the interface with AI
+
+In the app or browser, ask in a normal conversation. For example, “Move sessions
+to the right, enlarge the text and add a Topic field above my message with buttons
+for drafting a plan and a review.” **Create** in the message composer and **Add**
+in the workshop can also start a request. Both append to the current draft and
+keep any images. Review the text and send it when ready.
+
+1. The agent uses `compose_ui` to propose a design in that conversation. Pick where
+   each widget should appear in the card below the reply.
+2. Choose **Preview** to try the actual interface. **Details** lists the changes
+   and button actions. **Show original** lets you compare. Inputs in preview
+   widgets are temporary.
+3. Continue in the same conversation, for example “Keep the buttons and add a tab
+   showing progress on my tasks.” **Dismiss** drops the pending proposal.
+4. **Apply** saves the design for all folders of this agent directory. **Undo**
+   restores the previous version. If another window applies a design, review the
+   changes again before applying a stale proposal.
+
+You can also build a design with **Ctrl+, → Compose the interface**. Start in the
+**Gallery** or create a card under **Widgets**, add blocks, rearrange them, and
+choose a location. A **Central view** becomes a tab alongside the conversation.
+**Layout** controls colours, columns, the workshop, typography and the composer.
+**Designs** keeps named versions. Copy or import design JSON in **Source**.
+**Original interface** opens a preview before any reset. Up to twelve design
+changes can be undone.
+
+Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
+the current model and `{{local.topic}}` shows this widget’s `topic` field.
+Writing buttons append to the draft for you to send. Widgets cannot approve
+permissions, run commands or load code. Host-side `sepia/studio.json` holds personal
+input separately from named designs and data returned by `compose_ui`. Sending a
+draft shares its visible text with your model, including values inserted by
+buttons. Keep secrets out of widgets.
+
 ## Agent settings
 
 Open **Ctrl+, → Agent settings** in the application or browser. In a pi terminal,

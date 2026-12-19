@@ -220,6 +220,44 @@ Un changement de profil vérifie uniquement le fournisseur choisi. L’authentif
 
 Le classifieur utilise le réglage de la conversation, puis celui du profil, puis le défaut du fournisseur (Sonnet pour Anthropic). Un juge nommé ne se replie jamais vers un autre fournisseur ni vers le modèle de conversation : s’il est indisponible, Sepia te demande de décider de l’action. L’interface nomme le juge avant sa première exécution en mode auto ; choisir explicitement le mode auto demande aussi une confirmation. Sans juge nommé, la liste configurée des classifieurs et son repli vers le modèle de session s’appliquent.
 
+## Composer l’interface avec l’IA
+
+Dans l’application ou le navigateur, écris directement ta demande dans le fil.
+Par exemple, « Mets les sessions à droite, agrandis le texte et ajoute au-dessus du
+message un champ Sujet avec deux boutons pour préparer un plan ou une relecture. »
+Tu peux aussi cliquer sur **Créer** dans le composeur ou sur **Ajouter** dans
+l’atelier. Ces boutons ajoutent une suggestion à ton brouillon. Relis-la et
+complète-la avant de l’envoyer. Le texte présent et les images sont conservés.
+
+1. L’agent utilise `compose_ui` pour préparer une proposition dans le fil. Tu
+   peux changer l’emplacement de chaque widget sous la réponse.
+2. **Aperçu** te laisse essayer l’interface réelle. **Détails** montre les
+   changements, les boutons et leurs actions. **Voir l’original** permet de comparer.
+   Les saisies faites dans les widgets de l’aperçu restent temporaires.
+3. Continue dans le même fil, par exemple « Garde les boutons et ajoute un onglet
+   avec la progression de mes tâches ». **Écarter** abandonne la proposition.
+4. **Appliquer** enregistre l’interface pour tous les dossiers de ce répertoire
+   d’agent. **Annuler** restaure la version précédente. Une autre fenêtre qui
+   applique des changements oblige à vérifier à nouveau une proposition ancienne.
+
+Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
+fournit des exemples modifiables. Dans **Widgets**, crée ou duplique une carte,
+ajoute des blocs, déplace-les et choisis où les afficher. Une **Vue centrale**
+apparaît comme un onglet à côté de la conversation. **Disposition** règle la
+palette, les colonnes, l’atelier, le texte et le composeur. Les **Variantes**
+gardent des compositions nommées. **Source** permet de copier ou d’importer une
+composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
+avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
+
+Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
+Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la
+saisie du champ `sujet` de ce widget. Un bouton de rédaction complète le brouillon.
+C’est toi qui envoies le message. Aucun widget ne peut accepter une permission,
+lancer une commande ou charger du code. Les données saisies sont conservées dans
+`sepia/studio.json` côté hôte et séparées des variantes et des textes transmis par
+`compose_ui`. Un brouillon envoyé à ton modèle contient ce que tu y vois, y compris
+les valeurs qu’un bouton y a insérées. Ne saisis pas de secrets dans les widgets.
+
 ## Régler l’exécution de l’agent
 
 Dans l’application ou le navigateur, utilise **Ctrl+, → Exécution de l’agent**.

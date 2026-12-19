@@ -1,0 +1,199 @@
+/** The GUI host owns designs, their private control values and the undo stack.
+ * A worker can only prepare a thread-local preview. No worker response carries
+ * the operator's text, widget values, library, history or conversation data.
+ */
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { withPiLock } from "../extensions/shared/pi-lock.ts";
+import { readRegularBytes } from "../extensions/shared/regular-file.ts";
+import { blankDesign, checkedDesign, compose, isRecord, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { GuiError } from "./protocol.ts";
+
+type Values = Record<string, unknown>;
+type Workspace = { design: Design; values: Values };
+type Store = {
+	version: 1; revision: number; active: Workspace; past: Workspace[]; future: Workspace[];
+	library: { name: string; design: Design }[];
+};
+const HISTORY = 12, LIBRARY = 12, MAX_VALUES = 128 * 1024, MAX_BYTES = 4 << 20;
+const fileOf = (agent: string) => join(agent, "sepia", "studio.json");
+const invalid = (): never => { throw new GuiError(400, "studio.invalid"); };
+const conflict = (): never => { throw new GuiError(409, "studio.conflict"); };
+const unavailable = (): never => { throw new GuiError(409, "studio.unavailable"); };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function exact(x: Record<string, unknown>, ...keys: string[]) {
+	if (Object.keys(x).length !== keys.length || keys.some(k => !Object.hasOwn(x, k))) invalid();
+}
+function text(x: unknown, max: number): x is string {
+	return typeof x === "string" && x.length <= max && !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(x);
+}
+function label(x: unknown): x is string {
+	return text(x, 64) && x.trim() === x && !!x && !/[\n\t]/.test(x);
+}
+
+function fields(design: Design) {
+	const entries = new Map<string, Block>();
+	for (const widget of design.widgets) {
+		const visit = (block: Block) => {
+			if (block.key) entries.set(widget.id + "." + block.key, block);
+			block.children?.forEach(visit);
+		};
+		visit(widget.body);
+	}
+	return entries;
+}
+function fits(block: Block | undefined, value: unknown) {
+	switch (block?.kind) {
+		case "check": return typeof value === "boolean";
+		case "counter": return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 99999;
+		case "field": return text(value, 1000);
+		case "note": return text(value, 4000);
+		case "choice": return typeof value === "string" && block.items?.includes(value);
+		case "checklist": return Array.isArray(value) && value.length <= 40 && value.every(row =>
+			isRecord(row) && Object.keys(row).length === 2 && text(row.text, 160) && !!row.text.trim() && typeof row.done === "boolean");
+		case "timer": return isRecord(value) && Object.keys(value).length === 2 && typeof value.seconds === "number" &&
+			Number.isSafeInteger(value.seconds) && value.seconds >= 0 && value.seconds <= block.minutes! * 60 &&
+			typeof value.until === "number" && Number.isSafeInteger(value.until) && value.until >= 0 && value.until <= 8.64e15;
+		default: return false;
+	}
+}
+function validated(value: unknown): Design {
+	try { return checkedDesign(value); } catch { return invalid(); }
+}
+function workspace(value: unknown): Workspace {
+	if (!isRecord(value) || !isRecord(value.values)) return invalid();
+	exact(value, "design", "values");
+	const design = validated(value.design), controls = fields(design);
+	for (const [k, item] of Object.entries(value.values)) if (!fits(controls.get(k), item)) invalid();
+	if (Buffer.byteLength(JSON.stringify(value.values)) > MAX_VALUES) invalid();
+	return { design, values: value.values };
+}
+function read(agent: string): Store {
+	const data = readRegularBytes(fileOf(agent), MAX_BYTES, { follow: false });
+	if ("missing" in data) return { version: 1, revision: 0, active: { design: blankDesign(), values: {} }, past: [], future: [], library: [] };
+	if (!("bytes" in data)) return unavailable();
+	try {
+		const x: unknown = JSON.parse(data.bytes.toString("utf8"));
+		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
+			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
+			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
+		exact(x, "version", "revision", "active", "past", "future", "library");
+		const names = new Set<string>();
+		const library = x.library.map((entry: unknown) => {
+			if (!isRecord(entry) || !label(entry.name) || names.has(entry.name)) return unavailable();
+			exact(entry, "name", "design");
+			names.add(entry.name);
+			return { name: entry.name, design: validated(entry.design) };
+		});
+		return { version: 1, revision: x.revision, active: workspace(x.active), past: x.past.map(workspace), future: x.future.map(workspace), library };
+	} catch { return unavailable(); }
+}
+function view(state: Store) {
+	return { ...state.active, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
+}
+function change(state: Store, data: Record<string, unknown>) {
+	if (data.revision !== state.revision) conflict();
+	switch (data.action) {
+		case "save": {
+			exact(data, "action", "revision", "design");
+			const design = validated(data.design);
+			if (same(state.active.design, design)) return;
+			const before = fields(state.active.design), after = fields(design);
+			const values = Object.fromEntries(Object.entries(state.active.values).filter(([k, v]) =>
+				before.get(k)?.kind === after.get(k)?.kind && fits(after.get(k), v)));
+			state.past.push(state.active);
+			if (state.past.length > HISTORY) state.past.shift();
+			state.future = [];
+			state.active = { design, values };
+			break;
+		}
+		case "undo": case "redo": {
+			exact(data, "action", "revision");
+			const [from, to] = data.action === "undo" ? [state.past, state.future] : [state.future, state.past];
+			const previous = from.pop() ?? conflict();
+			to.push(state.active);
+			state.active = previous;
+			break;
+		}
+		case "bookmark": case "forget": {
+			exact(data, "action", "revision", "name");
+			if (!label(data.name)) return invalid();
+			const found = state.library.findIndex(entry => entry.name === data.name);
+			if (data.action === "bookmark") {
+				if (found !== -1 || state.library.length >= LIBRARY) return invalid();
+				state.library.push({ name: data.name, design: state.active.design });
+			} else {
+				if (found === -1) return conflict();
+				state.library.splice(found, 1);
+			}
+			break;
+		}
+		case "value": {
+			exact(data, "action", "revision", "key", "before", "value");
+			const key = data.key, values = state.active.values;
+			if (typeof key !== "string" || !fits(fields(state.active.design).get(key), data.value)) return invalid();
+			if (!same(values[key] ?? null, data.before)) return conflict();
+			values[key] = data.value;
+			if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) invalid();
+			// A note edit cannot invalidate a design preview. Each control has its own compare-and-swap.
+			return;
+		}
+		default: return invalid();
+	}
+	if (!Number.isSafeInteger(++state.revision)) unavailable();
+}
+
+/** Authenticated GUI path only. Invalid or future-version files are never replaced. */
+export async function studioRequest(agent: string, data: Record<string, unknown>) {
+	if (data.action === "read") { exact(data, "action"); return view(read(agent)); }
+	if (data.action === "load") {
+		exact(data, "action", "name");
+		const state = read(agent);
+		return { ...view(state), preview: state.library.find(entry => entry.name === data.name)?.design ?? conflict() };
+	}
+	const file = fileOf(agent);
+	try {
+		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+		return await withPiLock(file, () => {
+			const state = read(agent);
+			change(state, data);
+			const json = JSON.stringify(state) + "\n";
+			if (Buffer.byteLength(json) > MAX_BYTES) return invalid();
+			const tmp = file + "." + process.pid + ".tmp";
+			writeFileSync(tmp, json, { flag: "wx", mode: 0o600, flush: true });
+			try { renameSync(tmp, file); } catch (error) { unlinkSync(tmp); throw error; }
+			return view(state);
+		});
+	} catch (error) { if (error instanceof GuiError) throw error; return unavailable(); }
+}
+
+export type Proposal = { sequence: number; revision: number; design: Design };
+/** A worker cannot install, publish, clear or read a pending preview's contents. */
+export class StudioSession {
+	private sequence = 0;
+	proposal?: Proposal;
+	discard(sequence: unknown) {
+		if (!this.proposal || this.proposal.sequence !== sequence) return conflict();
+		this.proposal = undefined;
+	}
+	request(agent: string, request: unknown) {
+		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose")) return invalid();
+		const proposing = request.action === "propose";
+		exact(request, "action", ...(proposing ? ["changes"] : []));
+		const saved = read(agent);
+		const pending = this.proposal?.revision === saved.revision ? this.proposal : undefined;
+		let design = pending?.design ?? saved.active.design;
+		if (proposing) {
+			design = compose(design, request.changes);
+			this.proposal = { sequence: ++this.sequence, revision: saved.revision, design };
+		}
+		const { placeholder, ...layout } = design.layout;
+		const outline = (b: Block): object => ({ kind: b.kind, key: b.key, children: b.children?.map(outline) });
+		return {
+			state: proposing || pending ? "preview awaiting user approval" : "active",
+			layout, customPlaceholder: !!placeholder,
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, body }) =>
+				({ id, slot, order, enabled, collapsed, chrome, body: outline(body) })),
+		};
+	}
+}

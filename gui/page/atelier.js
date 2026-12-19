@@ -9,6 +9,8 @@
 // the messages (transcript.js), the changes (review.js), pi's session (settings.js), the
 // questions (dialogs.js) and the run (threads.js). Nothing is asked of the server. What a model
 // wrote reaches the page through putText(); a name, a command and a path are `literal`.
+import { studioFacts } from "/studio-data.js";
+import { revealStudioPanel } from "/dom.js";
 import { cost, count as counted, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { headOf } from "/bounds.js";
 import { button } from "/controls.js";
@@ -315,10 +317,11 @@ function chip(sign, words, panel, hot = false) {
 
 /** Opens the rail, at a panel: unfolded, on screen, the panel open and in view. */
 export function openPanel(id) {
+	revealStudioPanel(id);
 	set($("rail-toggle"), "aria-pressed", "true");
 	const panel = $(id);
 	panelChoices.set(id, true);
-	set(panel, "open", true);
+	if (id !== "budget-panel") set(panel, "open", true);
 	panel.scrollIntoView?.({ block: "start" });
 }
 
@@ -394,6 +397,16 @@ function draw() {
 	});
 	// The bar: the run line, the question pill and the triage jumps.
 	const words = runWords(counts);
+	studioFacts({
+		tasks: todo.all, done: todo.done, progress: todo.all ? Math.round(todo.done * 100 / todo.all) : 0,
+		files: changes.files, added: changes.plus, removed: changes.minus, context: share,
+		tokens: session?.contextUsage?.tokens, capacity: session?.contextUsage?.contextWindow,
+		cost: isCount(session?.cost) ? cost(session.cost) : undefined, compactions,
+		commands: counts.commands, agents: counts.agents, questions, since: running ? runSince : undefined,
+		status: words.hot || words.cool || t("studio.idle"),
+		lists: { tasks: listed ?? tasks ?? [], agents: [...agents.values()].slice(-32).map(item => item.name + " · " + item.status),
+			commands: commands.slice(-32).map(item => item.tool + " · " + item.state) },
+	});
 	runLine($("runline"), words, false);
 	runLine($("runline-end"), words, true);
 	set($("runline-end"), "hidden", !running && !words.hot);

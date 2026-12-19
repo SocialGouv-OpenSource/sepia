@@ -1,0 +1,287 @@
+/**
+ * The data language shared by the GUI, the model tool and the operator's store.
+ * No document selectors, executable strings, URLs or generic actions. Changes are
+ * validated as a complete design, including references between controls.
+ */
+export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
+export const MAX_DESIGN = 48 * 1024;
+export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view"] as const;
+export const panels = ["background", "todo", "changes", "context", "budget"] as const;
+export const layoutChoices = {
+	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
+	font: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
+	messages: ["plain", "bubbles", "cards"], align: ["left", "split"], composer: ["bottom", "top"],
+	hints: ["show", "hide"], enter: ["send", "newline"], tools: ["default", "folded", "expanded"],
+} as const;
+export const layoutRanges = {
+	sessionWidth: [220, 380], workshopWidth: [240, 420], chatWidth: [480, 1600], fontSize: [13, 23],
+	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24],
+} as const;
+export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
+	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",
+	"words", "characters", "attachments", "date", "time", "elapsed"] as const;
+export const kinds = ["stack", "row", "grid", "tabs", "fold", "heading", "text", "badge", "code", "divider", "stat",
+	"progress", "table", "list", "chart", "button", "check", "field", "note", "choice", "counter", "timer", "checklist"] as const;
+export type Layout = Record<string, string | number | string[]>;
+export type Block = {
+	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
+	value?: string | number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
+	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
+	tone?: string; when?: { key: string; equals: string | number | boolean };
+};
+export type Widget = {
+	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
+	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
+};
+export interface Design { layout: Layout; widgets: Widget[] }
+export const blankDesign = (): Design => ({ layout: {}, widgets: [] });
+export const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+const oneOf = (x: unknown, values: readonly string[]) => typeof x === "string" && values.includes(x);
+const int = (x: unknown, low: number, high: number) => typeof x === "number" && Number.isSafeInteger(x) && x >= low && x <= high;
+const name = (x: unknown): x is string => typeof x === "string" && /^[a-z][a-z0-9_-]{0,39}$/.test(x) && !(x in Object.prototype);
+const string = (x: unknown, max = 256): x is string => typeof x === "string" && x.length <= max
+	&& !/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(x);
+const label = (x: unknown, max = 100): x is string => string(x, max) && !!x.trim() && !/[\n\t]/.test(x);
+function check(ok: unknown, where: string): asserts ok {
+	if (!ok) throw new Error("Invalid compose_ui field: " + where);
+}
+function only(obj: Record<string, unknown>, fields: string[], path: string) {
+	check(Object.keys(obj).every(k => fields.includes(k)), path + " (allowed: " + fields.join(", ") + ")");
+}
+function strings(x: unknown, max: number, length = 200): x is string[] {
+	return Array.isArray(x) && x.length > 0 && x.length <= max && x.every(item => label(item, length));
+}
+function layoutOf(layout: unknown): Layout {
+	check(isRecord(layout), "layout");
+	for (const [k, x] of Object.entries(layout)) {
+		let ok = false;
+		if (Object.hasOwn(layoutChoices, k)) ok = oneOf(x, layoutChoices[k as keyof typeof layoutChoices]);
+		else if (Object.hasOwn(layoutRanges, k)) {
+			const [low, high] = layoutRanges[k as keyof typeof layoutRanges];
+			ok = int(x, low, high);
+		} else if (k === "accent" || k === "paper") ok = typeof x === "string" && /^#[\da-f]{6}$/i.test(x);
+		else if (k === "placeholder") ok = label(x, 160);
+		else if (k === "panels") ok = Array.isArray(x) && x.length <= panels.length && new Set(x).size === x.length && x.every(p => oneOf(p, panels));
+		check(ok, "layout." + (name(k) || Object.hasOwn(layoutRanges, k) ? k : "?"));
+	}
+	return layout as Layout;
+}
+
+type Context = { toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+function block(x: unknown, ctx: Context, path: string, depth = 1): void {
+	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
+	const allowed = ["kind", "tone", "when"];
+	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
+	if ("when" in x) {
+		const w = x.when;
+		check(isRecord(w) && Object.keys(w).length === 2 && name(w.key) && (string(w.equals) || typeof w.equals === "boolean" || int(w.equals, -99999, 99999)), path + ".when");
+		ctx.references.add(w.key);
+	}
+	const needsLabel = () => { allowed.push("label"); check(label(x.label), path + ".label"); };
+	const needsText = (limit = 2000) => { allowed.push("text"); check(string(x.text, limit) && x.text.trim(), path + ".text"); };
+	const control = () => {
+		needsLabel();
+		allowed.push("key");
+		check(name(x.key) && !ctx.keys.has(x.key), path + ".key (unique within this widget)");
+		ctx.keys.set(x.key, x as Block);
+	};
+	switch (x.kind) {
+		case "stack": case "grid": case "row": case "tabs": case "fold": {
+			allowed.push("children");
+			check(Array.isArray(x.children) && x.children.length > 0 && x.children.length <= 24, path + ".children");
+			if (x.kind === "grid") {
+				allowed.push("columns");
+				check(int(x.columns, 1, 4), path + ".columns");
+			}
+			if (x.kind === "tabs") {
+				allowed.push("items");
+				check(strings(x.items, 8, 50) && x.items.length === x.children.length, path + ".items (one tab per child)");
+			}
+			if (x.kind === "fold") needsLabel();
+			x.children.forEach((v, i) => block(v, ctx, path + ".children[" + i + "]", depth + 1));
+			break;
+		}
+		case "heading": case "text": case "badge": case "code": needsText(); break;
+		case "divider": break;
+		case "stat": needsLabel(); needsText(200); break;
+		case "progress":
+			needsLabel();
+			allowed.push("value", "max");
+			check((int(x.value, 0, 1_000_000) || string(x.value, 80)) && (!("max" in x) || int(x.max, 1, 1_000_000)), path + ".value / max");
+			break;
+		case "table":
+			allowed.push("columnsText", "rows");
+			check(strings(x.columnsText, 8, 64), path + ".columnsText");
+			const width = x.columnsText.length;
+			check(Array.isArray(x.rows) && x.rows.length > 0 && x.rows.length <= 40 && x.rows.every(row => Array.isArray(row) && row.length === width && row.every(cell => string(cell, 200))), path + ".rows");
+			break;
+		case "list":
+			if ("source" in x) {
+				allowed.push("source");
+				check(oneOf(x.source, ["tasks", "agents", "commands"]), path + ".source");
+			} else {
+				allowed.push("items");
+				check(strings(x.items, 50, 400), path + ".items");
+			}
+			break;
+		case "chart":
+			allowed.push("items", "rows");
+			check(strings(x.items, 20, 50), path + ".items");
+			check(Array.isArray(x.rows) && x.rows.length === x.items.length && x.rows.every(row => Array.isArray(row) && row.length === 1 && string(row[0], 80)), path + ".rows (one numeric text per row)");
+			break;
+		case "button":
+			needsLabel();
+			allowed.push("action");
+			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "toggle", "clear"]), path + ".action");
+			if (x.action === "insert") {
+				needsText(4000);
+				check(!/^\s*\//.test(x.text as string), path + ".text (cannot insert commands)");
+			} else if (x.action === "panel" || x.action === "view" || x.action === "toggle" || x.action === "clear") {
+				allowed.push("target");
+				check(name(x.target), path + ".target");
+				if (x.action === "panel") check(oneOf(x.target, panels), path + ".target (panel)");
+				else if (x.action === "view") check(ctx.views.has(x.target), path + ".target (view)");
+				else if (x.action === "toggle") ctx.toggles.add(x.target);
+				else ctx.references.add(x.target);
+			}
+			break;
+		case "check": case "field": case "note": case "choice": case "counter": case "checklist":
+			control();
+			if (x.kind === "choice" || x.kind === "checklist") {
+				allowed.push("items");
+				check((x.kind === "checklist" && x.items === undefined) || strings(x.items, 24, 120), path + ".items");
+			}
+			if ("initial" in x) {
+				allowed.push("initial");
+				check(x.kind === "check" ? typeof x.initial === "boolean" : x.kind === "counter" ? int(x.initial, -99999, 99999) :
+					x.kind === "choice" ? oneOf(x.initial, x.items as string[]) : x.kind !== "checklist" && string(x.initial, 1000), path + ".initial");
+			}
+			break;
+		case "timer":
+			control();
+			allowed.push("minutes");
+			check(int(x.minutes, 1, 1440), path + ".minutes");
+			break;
+	}
+	only(x, allowed, path);
+	// A local reference is explicit. Unknown braces (sample code, a literal template)
+	// stay text, never an expression or a lookup on an arbitrary object.
+	for (const field of [x.text, x.value, ...(Array.isArray(x.items) ? x.items : []), ...(Array.isArray(x.rows) ? x.rows.flat() : [])]) {
+		if (typeof field === "string") for (const match of field.matchAll(/\{\{local\.([a-z][a-z0-9_-]{0,39})\}\}/g)) ctx.references.add(match[1]);
+	}
+}
+
+export function checkedDesign(data: unknown): Design {
+	check(isRecord(data) && Array.isArray(data.widgets) && data.widgets.length <= 24, "design.widgets (max 24)");
+	only(data, ["layout", "widgets"], "design");
+	const layout = layoutOf(data.layout);
+	const ids = new Set<string>(), views = new Set<string>();
+	for (const w of data.widgets) {
+		check(isRecord(w) && name(w.id) && !ids.has(w.id), "widgets.id (unique lowercase id)");
+		ids.add(w.id);
+		if (w.slot === "view") views.add(w.id);
+	}
+	const ctx: Context = { toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
+	for (const [i, w] of data.widgets.entries()) {
+		const at = "widgets[" + i + "]";
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome"], at);
+		check(label(w.title, 80) && oneOf(w.slot, slots), at + ".title / slot");
+		check(!("order" in w) || int(w.order, -1000, 1000), at + ".order");
+		check(!("enabled" in w) || typeof w.enabled === "boolean", at + ".enabled");
+		check(!("collapsed" in w) || typeof w.collapsed === "boolean", at + ".collapsed");
+		check(!("chrome" in w) || oneOf(w.chrome, ["card", "quiet", "plain", "accent"]), at + ".chrome");
+		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear();
+		block(w.body, ctx, at + ".body");
+		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
+		for (const key of ctx.references) check(ctx.keys.has(key), at + " (unknown local field)");
+	}
+	const design = { layout, widgets: data.widgets as Widget[] };
+	check(new TextEncoder().encode(JSON.stringify(design)).length <= MAX_DESIGN, "design (max 48 KiB)");
+	return design;
+}
+
+/**
+ * Edit a leaf, insert a child or remove one by its path in a widget. A model
+ * that sees only the outline can refine it without obtaining private text.
+ * The new tree shares untouched subtrees and never mutates the active design.
+ */
+function editAt(body: Block, path: number[], edit: Record<string, unknown>): Block {
+	if (path.length) {
+		const [index, ...rest] = path;
+		check(body && Array.isArray(body.children) && index < body.children.length, "edit.path");
+		const children = body.children.slice();
+		children[index] = editAt(children[index], rest, edit);
+		return { ...body, children };
+	}
+	if ("set" in edit) {
+		check(isRecord(edit.set) && body && Object.keys(edit.set).length, "edit.set");
+		const result: Record<string, unknown> = { ...body };
+		for (const [k, v] of Object.entries(edit.set)) {
+			check(!(k in Object.prototype), "edit.set field");
+			if (v === null) delete result[k]; else result[k] = v;
+		}
+		return result as Block;
+	}
+	check(body && Array.isArray(body.children), "edit.path (container required)");
+	const children = body.children.slice();
+	const items = body.kind === "tabs" ? body.items?.slice() : undefined;
+	if ("insert" in edit) {
+		const op = edit.insert;
+		check(isRecord(op), "edit.insert");
+		only(op, ["at", "block", "tab"], "edit.insert");
+		const index = op.at ?? children.length;
+		check(int(index, 0, children.length) && isRecord(op.block), "edit.insert.at / block");
+		children.splice(index as number, 0, op.block as Block);
+		if (items) {
+			check(label(op.tab, 50), "edit.insert.tab");
+			items.splice(index as number, 0, op.tab);
+		} else check(!("tab" in op), "edit.insert.tab");
+	} else {
+		check(int(edit.deleteChild, 0, children.length - 1), "edit.deleteChild");
+		children.splice(edit.deleteChild as number, 1);
+		items?.splice(edit.deleteChild as number, 1);
+	}
+	return { ...body, children, ...(items ? { items } : {}) };
+}
+
+/** Incremental changes always start from the last preview of this conversation or the active design. */
+export function compose(base: Design, changes: unknown): Design {
+	check(isRecord(changes) && Object.keys(changes).length > 0, "changes");
+	only(changes, ["reset", "layout", "remove", "widgets", "edit"], "changes");
+	check(!("reset" in changes) || changes.reset === true, "reset");
+	const current = changes.reset ? blankDesign() : base;
+	const layout: Record<string, unknown> = { ...current.layout };
+	if ("layout" in changes) {
+		check(isRecord(changes.layout), "layout");
+		for (const [k, v] of Object.entries(changes.layout)) {
+			check(k !== "__proto__" && !(k in Object.prototype), "layout key");
+			if (v === null) delete layout[k]; else layout[k] = v;
+		}
+	}
+	const map = new Map<string, unknown>(current.widgets.map(w => [w.id, w]));
+	if ("remove" in changes) {
+		check(Array.isArray(changes.remove) && changes.remove.length <= 24, "remove");
+		for (const id of changes.remove) check(name(id) && map.delete(id), "remove (unknown widget)");
+	}
+	if ("widgets" in changes) {
+		check(Array.isArray(changes.widgets) && changes.widgets.length <= 24, "widgets");
+		const seen = new Set<string>();
+		for (const item of changes.widgets) {
+			check(isRecord(item) && name(item.id) && !seen.has(item.id), "widgets.id");
+			seen.add(item.id);
+			map.set(item.id, { ...(map.get(item.id) ?? {}), ...item });
+		}
+	}
+	if ("edit" in changes) {
+		check(Array.isArray(changes.edit) && changes.edit.length <= 32, "edit");
+		for (const edit of changes.edit) {
+			check(isRecord(edit) && name(edit.id) && map.has(edit.id) && Array.isArray(edit.path) &&
+				edit.path.length <= 5 && edit.path.every(i => int(i, 0, 23)), "edit.id / path");
+			only(edit, ["id", "path", "set", "insert", "deleteChild"], "edit");
+			check(Object.keys(edit).length === 3, "edit (one operation per path)");
+			const w = map.get(edit.id) as Widget;
+			map.set(w.id, { ...w, body: editAt(w.body, edit.path, edit) });
+		}
+	}
+	return checkedDesign({ layout, widgets: [...map.values()] });
+}

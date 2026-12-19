@@ -12,7 +12,8 @@ import { action, connectionSays, enabled, error } from "/controls.js";
 import { toQuestion } from "/dialogs.js";
 import { $, icon, set } from "/dom.js";
 import { beginHarness } from "/harness-panel.js";
-import { defaultDetails, toggleDetails } from "/fold.js";
+import { beginStudio, wireStudio, studioDetails } from "/studio.js";
+import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { preferQueue, abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
 import { askCompact, chooseLevel, chooseModel, closeSessionMenu, rowThread, settingsFor, toggleRow, wireSessionMenu } from "/settings.js";
@@ -30,7 +31,7 @@ const ICONS_OF_THE_PAGE = Object.freeze([
 	["new", "plus"], ["search-icon", "search"], ["sheet", "folder"], ["folder-control", "folder"], ["goto-question", "question"], ["next-error", "failed"], ["next-wait", "ring"], ["details", "details"], ["rail-toggle", "rail"],
 ["backto", "down"], ["queue-send", "queue"], ["send", "up"], ["abort", "stopped"],
 	["h-background", "half"], ["h-todo", "tasks"], ["h-changes", "edit"], ["h-context", "gauge"],
-	["panel-filter", "filter"], ["rail-new", "plus"], ["rail-search", "search"], ["rail-all", "details"], ["gear", "gear"], ["rail-gear", "gear"],
+	["panel-filter", "filter"], ["rail-new", "plus"], ["rail-search", "search"], ["rail-all", "details"], ["studio-home", "compose"], ["studio-compose", "compose"], ["gear", "gear"], ["rail-gear", "gear"],
 ]);
 for (const [id, name] of ICONS_OF_THE_PAGE) $(id).prepend(icon(name));
 
@@ -95,6 +96,7 @@ addEventListener("drop", refuseDrop);
 listenKeys();
 wirePanel();
 wireSettings();
+wireStudio();
 /** Trades a code; a page that had no key yet then follows the attention of the threads, which lists them, and is ready once it knows the folders. */
 function begin(code) {
 	const first = !hasKey();
@@ -104,8 +106,9 @@ function begin(code) {
 		void refreshProfiles().catch(error);
 		void beginHarness(values => {
 			preferQueue(values.queueEnter === 1);
-			defaultDetails(values.openDetails === 1);
+			studioDetails(values.openDetails === 1);
 		}).catch(error);
+		void beginStudio().catch(error);
 		void beginPanel().catch(error);
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();

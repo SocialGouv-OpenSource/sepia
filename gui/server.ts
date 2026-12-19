@@ -6,6 +6,7 @@ import { budgetChange } from "../supervisor/provider-monitor.ts";
 import { checkpointAction } from "../supervisor/checkpoints.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
+import { StudioSession, studioRequest } from "./studio.ts";
 import { harnessView, saveHarness } from "../extensions/shared/harness.ts";
 import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -94,6 +95,13 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/harness-panel.js", { file: new URL("./page/harness-panel.js", import.meta.url), type: SCRIPT }],
+	["/studio.js", { file: new URL("./page/studio.js", import.meta.url), type: SCRIPT }],
+	["/studio-data.js", { file: new URL("./page/studio-data.js", import.meta.url), type: SCRIPT }],
+	["/studio-colors.js", { file: new URL("./page/studio-colors.js", import.meta.url), type: SCRIPT }],
+	["/studio-catalog.js", { file: new URL("./page/studio-catalog.js", import.meta.url), type: SCRIPT }],
+	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],
+	["/studio-widgets.js", { file: new URL("./page/studio-widgets.js", import.meta.url), type: SCRIPT }],
+	["/studio-panel.js", { file: new URL("./page/studio-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
 	["/providers-panel.js", { file: new URL("./page/providers-panel.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
@@ -106,6 +114,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
 	// package spell out the same characters.
+	["/extensions/shared/studio-design.ts", { file: new URL("../extensions/shared/studio-design.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/classifier-defaults.ts", { file: new URL("../extensions/shared/classifier-defaults.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/visible.ts", { file: new URL("../extensions/shared/visible.ts", import.meta.url), type: SCRIPT, strip: true }],
 	// The one definition of the change a permission question publishes beside it, which review.js
@@ -128,7 +137,7 @@ export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
 	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
-	"/api/harness", "/api/harness/save",
+	"/api/studio", "/api/harness", "/api/harness/save",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -176,6 +185,7 @@ export const checkoutLaunch: Launch = (args) => ({ program: process.execPath, ar
 type ThreadFolder = { key: string | undefined; path: string; private: boolean; sessions: SessionFolder };
 
 interface Thread {
+	studio: StudioSession;
 	id: string;
 	/** The thread's name on the server's console (`Fil N`). */
 	name: string;
@@ -319,7 +329,7 @@ function historyRecords(file: string): RecordData[] {
 
 /** A thread as a page that joins it is sent it first. */
 function snapshotOf(thread: Thread, folder: FolderShown, language: Language = processLanguage()): RecordData {
-	const snapshot = { type: "snapshot", folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+	const snapshot = { type: "snapshot", studio: thread.studio.proposal, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
 	let first = thread.events.length;
@@ -733,6 +743,33 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				exactly(data);
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
+			if (route === "/api/studio") {
+				if (data.action === "discard") {
+					exactly(data, "action", "thread", "sequence");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread) throw new GuiError(409, "studio.conflict");
+					thread.studio.discard(data.sequence);
+					for (const client of thread.clients) stream(client, { type: "studio" });
+					json(response, 200, {}); return;
+				}
+				// Applying a reviewed design only retires the proposal that was on screen.
+				// A later proposal and the drafts of every other thread remain recoverable.
+				const applying = data.action === "apply";
+				const owner = applying && typeof data.thread === "string" ? threads.get(data.thread) : undefined;
+				if (applying) {
+					exactly(data, "action", "revision", "design", "thread", "sequence");
+					const proposal = owner?.studio.proposal;
+					if (!proposal || proposal.sequence !== data.sequence || proposal.revision !== data.revision) throw new GuiError(409, "studio.conflict");
+				}
+				const result = await studioRequest(agent, applying ? { action: "save", revision: data.revision, design: data.design } : data);
+				if (owner && owner.studio.proposal?.sequence === data.sequence) {
+					owner.studio.discard(data.sequence);
+					for (const client of owner.clients) stream(client, { type: "studio" });
+				}
+				json(response, 200, result);
+				if (data.action !== "read" && data.action !== "load" && data.action !== "value") toAttention({ type: "studio_revision", revision: result.revision });
+				return;
+			}
 			if (route === "/api/harness") { exactly(data); json(response, 200, harnessView(agent)); return; }
 			if (route === "/api/harness/save") {
 				exactly(data, "expected", "values");
@@ -970,7 +1007,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -989,7 +1026,16 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
      if(options.controller)preparedLaunch=await options.controller.open(folder.path,["--mode","rpc","--no-mcp"],folder.sessions.argsFor(file),language??processLanguage(env),selectedProfile);
      if(ending)throw new GuiError(503,STOPPING);
      let used=false;
-     thread.child = new ThreadChild({ launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+     thread.child = new ThreadChild({
+				studio: request => {
+					const previous = thread.studio.proposal;
+					const result = thread.studio.request(agent, request);
+					if (previous !== thread.studio.proposal) {
+						for (const client of thread.clients) stream(client, { type: "studio", proposal: thread.studio.proposal });
+					}
+					return result;
+				},
+				launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
      if(options.controller&&record.type==="extension_ui_request"&&record.method==="setStatus"&&record.statusKey===GRANTS_STATUS)return;
 					thread.state.take(record);
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.

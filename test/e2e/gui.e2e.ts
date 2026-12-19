@@ -1183,3 +1183,44 @@ it("Memory GUI links an approved publication and shows a stale link after withdr
 		await f.gui.close();
 	}
 });
+
+it("Studio GUI composes through pi, refines the same preview, and only the page installs it", { timeout: 120_000 }, async () => {
+	const widget = { id: "counter", title: "Focus", slot: "composer", body: { kind: "counter", label: "Items", key: "items" } };
+	const f = await fixture({ script: { lead: [
+		{ tool: "compose_ui", args: { action: "inspect" } },
+		{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget], layout: { sessions: "right" } } } },
+		{ text: "Preview ready" },
+		{ tool: "compose_ui", args: { action: "propose", changes: { edit: [{ id: widget.id, path: [], set: { label: "Points" } }] } } },
+		{ text: "Updated preview" },
+	] } });
+	const view = async () => (await (await f.api("studio", { action: "read" })).json()) as { revision: number; design: unknown };
+	try {
+		const thread = await f.newThread();
+		const live = await events(f, thread);
+		try {
+			await f.command(thread, { type: "prompt", message: "Add a counter above the message and swap columns." });
+			const first = (await live.until(r => r.type === "studio")).proposal as RecordData;
+			await live.until(r => r.type === "agent_settled");
+			assert.deepEqual(first, { sequence: 1, revision: 0, design: { layout: { sessions: "right" }, widgets: [widget] } });
+			assert.equal((await view()).revision, 0);
+			const rejoined = await events(f, thread);
+			try { assert.deepEqual((await rejoined.until(r => r.type === "snapshot")).studio, first); }
+			finally { await rejoined.close(); }
+			const at = live.records.length;
+			await f.command(thread, { type: "prompt", message: "Relabel the counter to Points." });
+			const second = (await live.until(r => r.type === "studio", at)).proposal as RecordData;
+			await live.until(r => r.type === "agent_settled", at);
+			assert.deepEqual(second.design, { layout: { sessions: "right" }, widgets: [{ ...widget, body: { ...widget.body, label: "Points" } }] });
+			assert.equal(live.records.some(r => questions(r).length > 0), false);
+			assert.equal(live.records.some(r => r.type === "tool_execution_end" && r.toolName === "compose_ui" && r.isError === true), false);
+			assert.equal((await f.api("studio", { action: "discard", thread, sequence: first.sequence })).status, 409);
+			assert.equal((await f.api("studio", { action: "apply", thread, ...first })).status, 409);
+			assert.equal((await view()).revision, 0);
+			assert.equal((await f.api("studio", { action: "apply", thread, ...second })).status, 200);
+			assert.deepEqual((await view()).design, second.design);
+			assert.equal((await f.api("studio", { action: "apply", thread, ...second })).status, 409);
+			assert.equal((await f.api("studio", { action: "undo", revision: 1 })).status, 200);
+			assert.deepEqual((await view()).design, { layout: {}, widgets: [] });
+		} finally { await live.close(); }
+	} finally { await f.gui.close(); }
+});

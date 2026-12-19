@@ -42,7 +42,7 @@ export const TAGS = Object.freeze({
 	label: Object.freeze(["class"]),
 	select: Object.freeze(["aria-label", "disabled"]),
 	option: Object.freeze(["value"]),
-	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
+	textarea: Object.freeze(["aria-label", "placeholder", "disabled", "maxlength"]),
 	section: Object.freeze(["hidden", "aria-label"]),
 	// The panels of index.html, named in the page's language as it loads (i18n.js), and made inert
 	// behind the settings while they are open (settings-modal.js), as the thread's column is.
@@ -96,6 +96,7 @@ export const ICONS = Object.freeze({
 	lock: Object.freeze({ kind: "line", d: Object.freeze(["M4 7.5h8v6H4zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"]) }),
 	filter: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z"]) }),
 	clock: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M8 5v3.2l2.2 1.4"]) }),
+	compose: Object.freeze({ kind: "line", d: Object.freeze(["M2 2h5v5H2zM9 9h5v5H9zM2 9h5v5H2zM11.5 1.5v5M9 4h5"]) }),
 	gear: Object.freeze({ kind: "line", d: Object.freeze(["M5.5 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"]) }),
 	// The signs of a state: a static shape beside words, never colour alone.
 	planned: Object.freeze({ kind: "line", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0"]) }),
@@ -271,4 +272,37 @@ export function link(raw) {
 	const whole = make("span", { class: "link" });
 	whole.append(anchor, make("span", { class: "host literal" }, ` (${url.host})`));
 	return { anchor, whole };
+}
+
+// Style values enter CSS through these finite properties only. No raw selectors,
+// style strings, URL values, or CSS from the proposed widget tree.
+export function studioTokens(layout, colors) {
+	const root = document.documentElement.style;
+	if (!root) return;
+	for (const name of ["bg", "bg-side", "bg-card", "bg-raise", "fg", "fg-dim", "line", "line-soft", "edge", "danger", "accent", "accent-quiet", "on-accent"]) {
+		const pair = colors[name];
+		if (Array.isArray(pair) && pair.length === 2 && pair.every(c => typeof c === "string" && /^#[a-f0-9]{6}$/i.test(c))) {
+			root.setProperty("--" + name, "light-dark(" + pair[0] + ", " + pair[1] + ")");
+		} else root.removeProperty("--" + name);
+	}
+	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont"]) {
+		const n = layout[k];
+		if (Number.isSafeInteger(n) && n >= 0 && n <= 1600) root.setProperty("--ui-" + k, n + "px");
+		else root.removeProperty("--ui-" + k);
+	}
+}
+
+export function studioPanelOrder(id, order) {
+	const panel = $(id);
+	if (panel?.style && Number.isInteger(order) && order >= -1 && order < 5) {
+		panel.style.order = String(order);
+		panel.style.display = order === -1 ? "none" : "";
+	}
+}
+export function revealStudioPanel(id) {
+	const panel = $(id);
+	if (panel?.style) panel.style.display = "";
+}
+export function barWidth(bar, value) {
+	if (bar.style && Number.isFinite(value)) bar.style.width = Math.min(100, Math.max(0, value)) + "%";
 }

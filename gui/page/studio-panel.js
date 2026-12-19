@@ -1,0 +1,236 @@
+// Manual composition, AI launchers and the library share one draft. A preview
+// always uses the same validator and live renderer as the server's proposals.
+import { $, focused, make, set } from "/dom.js";
+import { t, onLanguageChange } from "/i18n.js";
+import { putText } from "/text.js";
+import { blankDesign, checkedDesign, layoutChoices, layoutRanges, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { starters } from "/studio-catalog.js";
+import { editWidget } from "/studio-editor.js";
+
+let host, draft, target, active, status, controls = [], page = "gallery", source, revision, locked = false;
+export function connectStudio(service) { host = service; }
+export function targetWidget(id) { target = id; }
+export function studioControls() { return controls; }
+export function closeStudio() { active = false; controls = []; draft = undefined; source = undefined; target = undefined; }
+const group = name => make("div", { class: name });
+const row = (...items) => { const r = group("se-row"); r.append(...items); return r; };
+const panel = () => $("panel-studio");
+const option = value => t("studio.option." + value);
+const hint = text => make("p", { class: "note" }, text);
+function note(text) { putText(status, text); status.scrollIntoView?.({ block: "nearest" }); }
+function click(label, run, primary = false) {
+	const element = make("button", { type: "button", class: primary ? "primary" : "se-button" }, label);
+	element.onclick = async () => {
+		if (locked) return;
+		locked = true;
+		try { await run(); }
+		catch (error) { note(error?.code ? error.message : t("said.studio.invalid")); }
+		finally { locked = false; }
+	};
+	controls.push(element);
+	return element;
+}
+function input(label, value, onEdit, lines = false) {
+	const wrap = make("label", { class: "se-label" }, label);
+	const field = lines ? make("textarea", { "aria-label": label }) : make("input", { "aria-label": label, autocomplete: "off" });
+	field.value = String(value);
+	field.oninput = () => onEdit(field.value);
+	controls.push(field);
+	wrap.append(field);
+	return wrap;
+}
+function select(label, options, value, onEdit, text = v => v) {
+	const wrap = make("label", { class: "se-label" }, label);
+	const field = make("select", { "aria-label": label });
+	for (const item of options) field.append(make("option", { value: item }, text(item)));
+	field.value = value;
+	field.onchange = () => onEdit(field.value);
+	controls.push(field);
+	wrap.append(field);
+	return wrap;
+}
+const onOff = (name, value, edit) => select(name, ["on", "off"], value ? "on" : "off", v => edit(v === "on"), option);
+function loadDraft() {
+	const state = host.state();
+	draft = structuredClone(host.draft() ?? blankDesign());
+	revision = state?.revision;
+	source = undefined;
+}
+export function studioChanged() {
+	if (active) {
+		if (revision === undefined) { loadDraft(); draw(); }
+		else if (revision !== host.state()?.revision) note(t("said.studio.conflict"));
+	}
+}
+export function showStudio() {
+	if (active) return;
+	active = true;
+	page = target === ":review" ? "review" : target ? "edit" : "gallery";
+	loadDraft();
+	draw();
+	if (!host.state()) void host.refresh().catch(() => { if (active) note(t("said.studio.unavailable")); });
+}
+function goTo(name, id) {
+	page = name;
+	target = id;
+	draw();
+	panel().scrollTop = 0;
+}
+function nextId(base) {
+	let value = base, i = 1;
+	while (draft.widgets.some(w => w.id === value)) value = base.slice(0, 34) + "-" + (++i);
+	return value;
+}
+function add(widget) {
+	const added = { ...structuredClone(widget), id: nextId(widget.id) };
+	draft.widgets.push(added);
+	goTo("edit", added.id);
+}
+function remove(widget) {
+	// References remain explicit. A deleted view is never silently retargeted.
+	draft.widgets = draft.widgets.filter(w => w !== widget);
+	goTo("widgets");
+}
+function review() {
+	const base = host.state().design;
+	const list = [make("h3", {}, t("studio.diff"))];
+	for (const k of new Set([...Object.keys(base.layout), ...Object.keys(draft.layout)])) {
+		const before = base.layout[k], after = draft.layout[k];
+		if (JSON.stringify(before) === JSON.stringify(after)) continue;
+		const show = value => value === undefined ? t("studio.default") : Array.isArray(value) ? value.map(id => t("studio.panel." + id)).join(", ") :
+			Object.hasOwn(layoutChoices, k) ? option(value) : String(value);
+		list.push(row(make("strong", {}, t("studio.key." + k)), make("span", {}, show(before) + " → " + show(after))));
+	}
+	for (const w of base.widgets) if (!draft.widgets.some(item => item.id === w.id)) list.push(make("span", {}, "− " + w.title));
+	for (const w of draft.widgets) {
+		const previous = base.widgets.find(item => item.id === w.id);
+		if (JSON.stringify(w) === JSON.stringify(previous)) continue;
+		const item = group("se-card");
+		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
+			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
+		function describe(block) {
+			if (block.kind === "button") item.append(hint(block.label + " · " + t("studio.action." + block.action) + " " + (block.text ?? block.target ?? "")));
+			block.children?.forEach(describe);
+		}
+		describe(w.body);
+		list.push(item);
+	}
+	return list;
+}
+function gallery() {
+	const hero = group("se-hero");
+	hero.append(make("h3", {}, t("studio.hero")), make("p", {}, t("studio.example")));
+	let where = "";
+	const location = select(t("studio.place"), ["", ...slots], where, v => { where = v; }, v => v ? t("studio.slot." + v) : t("studio.whole"));
+	hero.append(row(location, click(t("studio.ask"), () => host.ask(where), true)), hint(t("studio.reviewFirst")));
+	const list = group("se-grid");
+	for (const w of starters()) {
+		const item = click("", () => add(w));
+		set(item, "class", "se-starter");
+		item.append(make("strong", {}, w.title), make("span", {}, t("studio.slot." + w.slot)));
+		list.append(item);
+	}
+	return [hero, make("h3", {}, t("studio.fromTemplate")), list];
+}
+function widgets() {
+	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
+		click(t("studio.ask"), () => host.ask("workshop")))];
+	if (!draft.widgets.length) nodes.push(hint(t("studio.noWidgets")));
+	for (const w of draft.widgets) {
+		const item = group("se-card");
+		item.append(row(make("strong", {}, w.title), click(t("studio.modify"), () => goTo("edit", w.id)),
+			click(t("studio.duplicate"), () => add(w)), click(t("studio.remove"), () => remove(w))));
+		item.append(row(select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)),
+			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; })));
+		nodes.push(item);
+	}
+	return nodes;
+}
+function edit() {
+	const w = draft.widgets.find(widget => widget.id === target);
+	if (!w) return widgets();
+	return [row(click(t("studio.widgets"), () => goTo("widgets")), click(t("studio.askEdit"), () => host.ask(w.slot, w))),
+		editWidget(w, draft.widgets, { row, group, input, select, click, refresh: draw, option, onOff }),
+		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
+}
+function layout() {
+	const grid = group("se-fields"), values = draft.layout;
+	function setValue(key, value) { if (value === "") delete values[key]; else values[key] = value; }
+	for (const [k, choices] of Object.entries(layoutChoices)) {
+		grid.append(select(t("studio.key." + k), ["", ...choices], values[k] ?? "", v => setValue(k, v), v => v ? option(v) : t("studio.default")));
+	}
+	for (const [k, [lo, hi]] of Object.entries(layoutRanges)) {
+		grid.append(input(t("studio.key." + k) + " (" + lo + "–" + hi + ")", values[k] ?? "", v => setValue(k, v.trim() ? Number(v) : "")));
+	}
+	for (const k of ["accent", "paper", "placeholder"]) grid.append(input(t("studio.key." + k), values[k] ?? "", v => setValue(k, v.trim())));
+	const order = group("se-card");
+	order.append(make("strong", {}, t("studio.key.panels")));
+	const names = values.panels ?? [...panels];
+	for (const name of [...names, ...panels.filter(n => !names.includes(n))]) {
+		const i = names.indexOf(name);
+		const line = row(onOff(t("studio.panel." + name), i !== -1, enabled => {
+			values.panels = enabled ? [...names, name] : names.filter(n => n !== name);
+			draw();
+		}));
+		const swap = by => { values.panels = names.slice(); values.panels.splice(i, 1); values.panels.splice(i + by, 0, name); draw(); };
+		if (i > 0) line.append(click(t("studio.up"), () => swap(-1)));
+		if (i >= 0 && i < names.length - 1) line.append(click(t("studio.down"), () => swap(1)));
+		order.append(line);
+	}
+	return [hint(t("studio.colorHelp")), grid, order, click(t("studio.resetLayout"), () => { draft.layout = {}; draw(); })];
+}
+function library() {
+	const state = host.state();
+	const nodes = [hint(t("studio.libraryHint"))];
+	let name = "";
+	nodes.push(row(input(t("studio.saveName"), "", v => { name = v; }), click(t("studio.bookmark"), async () => {
+		await host.change("bookmark", { name: name.trim() });
+		loadDraft(); draw();
+	}, true)));
+	for (const saved of state.library) {
+		nodes.push(row(make("strong", {}, saved), click(t("studio.preview"), () => host.load(saved)),
+			click(t("studio.forget"), async () => { await host.change("forget", { name: saved }); loadDraft(); draw(); })));
+	}
+	return nodes;
+}
+function inspect() {
+	source ??= JSON.stringify(draft, null, 2);
+	return [hint(t("studio.sourceHint")), input(t("studio.json"), source, value => { source = value; }, true),
+		click(t("studio.readJson"), () => { draft = checkedDesign(JSON.parse(source)); source = undefined; goTo("widgets"); })];
+}
+function draw() {
+	if (!active) return;
+	const before = controls.indexOf(focused());
+	controls = [];
+	status = make("p", { class: "se-status" });
+	const state = host.state();
+	const top = group("se-top");
+	const reload = () => host.refresh().then(() => { if (active) { loadDraft(); draw(); } });
+	if (!state) {
+		top.append(hint(t("studio.loading")), click(t("studio.reload"), reload), status);
+		panel().replaceChildren(top);
+		return;
+	}
+	const nav = row();
+	for (const [id, label] of [["gallery", "studio.gallery"], ["widgets", "studio.widgets"], ["layout", "studio.layout"], ["library", "studio.library"], ["source", "studio.source"]]) {
+		const tab = click(t(label), () => goTo(id));
+		set(tab, "aria-pressed", String(page === id || (id === "widgets" && page === "edit")));
+		nav.append(tab);
+	}
+	const preview = click(t("studio.preview"), () => {
+		if (revision !== host.state().revision) return note(t("said.studio.conflict"));
+		host.preview(checkedDesign(page === "source" && source !== undefined ? JSON.parse(source) : draft));
+	}, true);
+	const commands = row(preview);
+	for (const [key, label] of [["undo", "studio.undo"], ["redo", "studio.redo"]]) if (state[key]) {
+		commands.append(click(t(label), async () => { await host.change(key); loadDraft(); draw(); }));
+	}
+	commands.append(click(t("studio.reset"), () => host.preview(blankDesign())), click(t("studio.reload"), reload));
+	top.append(nav, commands, status);
+	const content = group(page === "source" ? "se-content se-source" : "se-content");
+	if (page !== "source") source = undefined;
+	content.append(...({ gallery, widgets, layout, edit, library, review, source: inspect })[page]());
+	panel().replaceChildren(top, content);
+	if (before >= 0) controls[before]?.focus();
+}
+onLanguageChange(draw);

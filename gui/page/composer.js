@@ -16,6 +16,7 @@
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
 // message as typed when it writes none (the name typed whole, or nothing offered).
+import { studioDraft } from "/studio-data.js";
 import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
 import { action, button, connectionSays, copyButton, error } from "/controls.js";
@@ -135,8 +136,26 @@ export function preferQueue(value) {
 	showKeys();
 }
 
+let newline = false;
+export function studioEnter(value) {
+	newline = value === "newline";
+	showKeys();
+}
+
+/** A widget or creator suggestion appends a visible paragraph. No send and no new draft. */
+export function appendStudioDraft(text) {
+	if (!onScreen || $("message").disabled || !text.trim() || /^\s*\//.test(text)) return false;
+	const current = $("message").value;
+	const next = current + (current ? "\n\n" : "") + editableText(text);
+	if (next.length > 120000) return false;
+	$("message").value = next;
+	typed();
+	$("message").focus();
+	return true;
+}
+
 function showKeys() {
-	putText($("keys"), running ? queueOnEnter ? t("composer.queueFirst") : KEYS.running : KEYS.idle);
+	putText($("keys"), newline ? t("studio.newlineHint") : running ? queueOnEnter ? t("composer.queueFirst") : KEYS.running : KEYS.idle);
 	putText($("send-label"), running ? SEND.running : SEND.idle);
 }
 
@@ -153,6 +172,7 @@ function imageItem(draft, image, drawn) {
 /** The images of the draft on screen, each its own canvas, and a word while one is made. */
 function showImages() {
 	const draft = onScreen;
+	studioDraft(draft?.text ?? "", draft?.images.length ?? 0);
 	$("images").replaceChildren(...(draft?.images ?? []).map((image) => imageItem(draft, image, showImages)));
 	if (draft?.preparing > 0) $("images").append(make("p", { class: "note" }, t("composer.preparing")));
 }
@@ -376,6 +396,7 @@ function write(name, { start, end }) {
 function keep() {
 	if (onScreen === undefined) return;
 	onScreen.text = $("message").value;
+	studioDraft(onScreen.text, onScreen.images.length);
 	onScreen.textRevision++;
 }
 
@@ -670,6 +691,7 @@ export function onKey(event) {
 	if (event.isComposing || event.keyCode === 229) return;
 	if (event.shiftKey || event.ctrlKey || event.metaKey) return;
 	if (choosing(event)) return;
+	if (newline && isShortcut("send", event)) return;
 	if (isShortcut("send", event) || isShortcut("queue", event)) {
 		event.preventDefault();
 		action(() => send(isShortcut("queue", event) !== queueOnEnter ? "followUp" : "steer"))();

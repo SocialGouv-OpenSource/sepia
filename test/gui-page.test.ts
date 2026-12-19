@@ -58,6 +58,7 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/harness", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/studio", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: { action: "read" } } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		// The page opens on a new session's draft (openAtStart of threads.js).
@@ -84,13 +85,14 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/harness", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/studio", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: { action: "read" } } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, OPENED_ON_A_DRAFT);
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
-		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(7))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(8))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
 	});
 	it("says that an address that has served opens nothing", async () => {
 		const p = await page("#spent", () => ({ status: 403, body: { error: "key.spent", params: {} } }));
@@ -294,7 +296,7 @@ describe("dom.js, the closed builder of the page", () => {
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds, the texts of index.html and the theme and the language of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-current", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
+			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-current", "button aria-expanded", "button aria-label", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
 			"div aria-label", "div class", "div role", "html data-theme", "html lang", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section aria-label", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
 			"textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class", "ul aria-label", "ul class", "ul role",
 		].sort());
@@ -2103,9 +2105,9 @@ describe("the attention of the threads", () => {
 			await settled();
 			assert.deepEqual(listed(p), [...threads.slice(1).map((_, index) => `Fil ${index + 2} · ouvert`), `Fil ${count + 1} · ouvert`], String(count));
 			// One request follows them all, one asks the folders, one lists the saved sessions (again once a thread is gone, its session saved), and the page opens no thread's stream until one is selected.
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/studio", "/api/sessions", "/api/sessions"], String(count));
 			await choose(p, 0);
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/studio", "/api/sessions", "/api/sessions", "/api/events"], String(count));
 		}
 	});
 	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
@@ -2140,7 +2142,7 @@ describe("the attention of the threads", () => {
 		await until(() => listed(p)[0] === "Fil 1 · ouvert");
 		assert.deepEqual(listed(p), ["Fil 1 · ouvert", "Fil 2 · fini, non vu"]);
 		// Opening the thread is what the page tells the server: no request of its own says it saw it.
-		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/events"]);
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/studio", "/api/sessions", "/api/events"]);
 	});
 	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
 		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });

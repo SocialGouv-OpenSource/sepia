@@ -111,6 +111,7 @@ const INTERNAL_TOOLS = new Set([
 	"todo",
 	"team_tasks", "team_context", "team_messages",
 	"ask_user",
+	"compose_ui",
 	PLAN_TOOL,
 	"agent",
 	"send_message",
@@ -998,6 +999,11 @@ export default function (pi: ExtensionAPI) {
 			// interface or the session from starting. This agent directory's folder, and any other's by name.
 			`edit(${agentDir}/sepia/holds/**)`,
 			"edit(/**/sepia/holds/**)",
+			// Saved designs include private notes and input fields. Only the GUI host owns this store.
+			...["read", "edit"].flatMap(op => [
+				`${op}(${agentDir}/sepia/studio.json*)`,
+				`${op}(/**/sepia/studio.json*)`,
+			]),
 			// Only the settings panel and the operator's terminal edit harness preferences.
 			`edit(${agentDir}/sepia/harness.json)`,
 			`edit(${agentDir}/sepia/harness.json.*)`,

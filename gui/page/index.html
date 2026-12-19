@@ -13,6 +13,7 @@
  <div class="pfull">
  <h1 class="brand">sepia <span id="brand-local"></span></h1>
  <button id="new" type="button" class="new"><span id="new-label" class="nlabel"></span><span id="new-key" class="nkey">Alt+N</span></button>
+ <div id="studio-sidebar" class="studio-slot"></div>
  <div class="psearch"><span id="search-icon" class="sico"></span><input id="search" maxlength="200"><span class="skey">Ctrl+K</span></div>
  <div class="viewrow"><div id="view" class="seg" role="group"><button id="view-folders" type="button" aria-pressed="true"></button><button id="view-chrono" type="button" aria-pressed="false"></button></div><button id="panel-filter" type="button" class="filterbtn" aria-expanded="false"><span id="filter-label"></span><span id="filter-count" class="fcount"></span></button></div>
  <section id="filter-chips" hidden></section>
@@ -26,6 +27,7 @@
  <section id="pinned" hidden></section>
  <section id="groups"></section>
  <div class="foot">
+  <button id="studio-home" type="button" class="gear" aria-haspopup="dialog"><span id="studio-home-label"></span></button>
   <button id="gear" type="button" class="gear" aria-haspopup="dialog"><span id="gear-label"></span></button>
  </div>
  </div>
@@ -43,13 +45,21 @@
   <section id="session-actions-anchor"><details id="session-menu" class="session-menu"><summary id="session-menu-label" class="barbtn"></summary><div class="session-actions"><span id="session" class="usage"></span><button id="rename" type="button" disabled></button><button id="fork" type="button" disabled></button><button id="compact" type="button" class="compact" disabled></button><button id="memory" type="button" disabled></button><button id="task-workspaces" type="button" disabled></button><button id="end" type="button" class="end" disabled></button></div></details></section>
  </header>
  <div id="chips" class="chips"></div>
+ <div id="studio-layout"></div>
+ <section id="studio-bar" aria-live="polite" hidden></section>
+ <div id="studio-header" class="studio-slot"></div>
+ <div id="studio-tabs"></div>
  <div class="thread">
+  <div id="studio-view" class="studio-slot"></div>
   <div id="scroll" class="scroll"><div class="wrap">
    <p id="connection" role="status"></p>
    <p id="error" role="alert"></p>
+   <div id="studio-chat" class="studio-slot"></div>
    <section id="messages"><p id="messages-empty" class="empty big"></p></section>
    <section id="active"></section>
-   <div class="empty-thread"><p id="empty-thread" class="empty big"></p><p id="empty-thread-note" class="empty"></p></div>
+   <section id="studio-offer" hidden></section>
+   <div class="empty-thread"><div id="studio-welcome" class="studio-slot"></div><p id="empty-thread" class="empty big"></p><p id="empty-thread-note" class="empty"></p></div>
+   <div id="studio-footer" class="studio-slot"></div>
    <section id="status"></section>
    <section id="runline-end" class="runline" hidden></section>
    <button id="backto" type="button" class="backto" hidden><span id="backto-text"></span></button>
@@ -57,16 +67,19 @@
   <div class="dock"><div class="dock-inner">
    <section id="question" hidden></section>
    <section id="queue" hidden></section>
-   <form id="composer" class="composer"><section id="aside" hidden></section><label id="message-label" for="message" class="visually-hidden"></label><div class="ta"><textarea id="message" rows="2" disabled></textarea><div id="images" class="images"></div></div><p id="send-state" class="note" role="status"></p><section id="mentions" hidden></section><div class="toolsrow"><button id="folder-control" type="button" class="fbtn" aria-expanded="false" hidden><span id="folder-control-label" class="fl"></span><span id="folder-chosen" class="fv"></span></button><section id="folder-popover" hidden></section><p id="keys" class="keys"></p><button id="queue-send" type="button" disabled><span id="queue-send-label"></span></button><button id="send" class="primary" disabled><span id="send-label"></span></button><button id="abort" type="button" class="dang" disabled><span id="abort-label"></span></button></div></form>
+   <div id="studio-composer" class="studio-slot"></div>
+   <form id="composer" class="composer"><section id="aside" hidden></section><label id="message-label" for="message" class="visually-hidden"></label><div class="ta"><textarea id="message" rows="2" disabled></textarea><div id="images" class="images"></div></div><p id="send-state" class="note" role="status"></p><section id="mentions" hidden></section><div class="toolsrow"><button id="folder-control" type="button" class="fbtn" aria-expanded="false" hidden><span id="folder-control-label" class="fl"></span><span id="folder-chosen" class="fv"></span></button><section id="folder-popover" hidden></section><p id="keys" class="keys"></p><button id="studio-compose" type="button" class="studio-magic"><span id="studio-compose-label"></span></button><button id="queue-send" type="button" disabled><span id="queue-send-label"></span></button><button id="send" class="primary" disabled><span id="send-label"></span></button><button id="abort" type="button" class="dang" disabled><span id="abort-label"></span></button></div></form>
+   <div id="studio-actions" class="studio-slot"></div>
    <section id="settings" class="staterow"><button id="more" type="button" class="sbtn more" aria-pressed="false">…</button><button id="profile" type="button" class="sbtn"></button><button id="classifier" type="button" class="sbtn" disabled></button><span id="profile-state" class="usage" role="status"></span><button id="permissions" type="button" class="sbtn" disabled></button><button id="model" type="button" class="sbtn" disabled></button><button id="level" type="button" class="sbtn" disabled></button><span id="context" class="sbtn"></span><span id="usage" class="usage"></span><span id="compacting" class="usage"></span></section>
    <section id="picker" hidden></section>
   </div></div>
  </div>
 </main>
 <aside id="atelier" class="atelier">
- <div class="railhead"><h2 id="atelier-title"></h2><button id="rail-fold" type="button" class="quiet"></button></div>
+ <div class="railhead"><h2 id="atelier-title"></h2><button id="studio-add" class="quiet" type="button"></button><button id="rail-fold" type="button" class="quiet"></button></div>
  <div id="rail-chips" class="rail-chips"></div>
  <div class="panels">
+  <div id="studio-workshop" class="studio-slot"></div>
   <section id="budget-panel" hidden></section>
   <details id="p-background" class="panel"><summary id="h-background"><span id="name-background" class="pname"></span><span id="count-background" class="count"></span></summary><div class="pbody"><p id="sect-agents" class="sect"></p><div id="agents"></div><p id="sect-commands" class="sect"></p><div id="commands"></div><p id="note-background" class="pnote"></p></div></details>
   <details id="p-todo" class="panel"><summary id="h-todo"><span id="name-todo" class="pname"></span><span id="count-todo" class="count"></span></summary><div class="pbody"><section id="todo" hidden></section><p id="empty-todo" class="empty"></p></div></details>
@@ -84,6 +97,7 @@
     <button id="tab-notifications" type="button" role="tab" aria-selected="false" aria-controls="panel-notifications" tabindex="-1"></button>
     <button id="tab-providers" type="button" role="tab" aria-selected="false" aria-controls="panel-providers" tabindex="-1"></button>
     <button id="tab-harness" type="button" role="tab" aria-selected="false" aria-controls="panel-harness" tabindex="-1"></button>
+    <button id="tab-studio" type="button" role="tab" aria-selected="false" aria-controls="panel-studio" tabindex="-1"></button>
     <button id="tab-shortcuts" type="button" role="tab" aria-selected="false" aria-controls="panel-shortcuts" tabindex="-1"></button>
     <button id="tab-about" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1"></button>
    </div>
@@ -103,6 +117,7 @@
     <div id="provider-manager"></div><div id="provider-import"></div><div id="provider-profiles"></div><div id="provider-grants"></div>
    </section>
    <section id="panel-harness" class="mpanel" role="tabpanel" aria-labelledby="tab-harness" hidden></section>
+   <section id="panel-studio" class="mpanel" role="tabpanel" aria-labelledby="tab-studio" hidden></section>
    <section id="panel-shortcuts" class="mpanel" role="tabpanel" aria-labelledby="tab-shortcuts" tabindex="0" hidden>
     <h3 id="shortcuts-title"></h3>
     <div id="shortcut-list" class="shortcuts"></div>
