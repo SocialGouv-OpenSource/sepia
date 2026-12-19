@@ -254,7 +254,9 @@ keeps your layout. Copies include initial values and omit personal entries.
 
 You can combine both workflows. Move a proposed widget and choose **Refine
 with AI**, or open it in **Widgets** and choose **Edit with AI**. Sepia attaches
-the design to your draft. Choose **Detach** to remove it before sending.
+the design to your draft. On a nested block, **Edit block
+with AI** identifies its position so you can target one of two similar
+buttons. Choose **Detach** to remove the design before sending.
 When you send the message, the host prepares this design in the thread and the
 agent can inspect its structure. Neither its JSON nor private input values are
 added to your message. If another window changed the proposal, your draft waits.
@@ -277,8 +279,9 @@ in **Illustration**. The drawing receives only counts from the draft.
 
 Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
 the current model and `{{local.topic}}` shows this widget’s `topic` field.
-Writing buttons append to the draft for you to send. Widgets cannot approve
-permissions, run commands or load code. Host-side `sepia/studio.json` holds personal
+Writing buttons prepare a draft for you to send. A button can also open the
+settings for appearance, language, agent execution, interface design or keyboard
+shortcuts. Widgets cannot approve permissions, run commands or load code. Host-side `sepia/studio.json` holds personal
 input separately from named designs and data returned by `compose_ui`. Sending a
 draft shares its visible text with your model, including values inserted by
 buttons. Keep secrets out of widgets.

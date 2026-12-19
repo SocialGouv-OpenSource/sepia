@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, shapes, comparisons, insertions, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { kinds, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -17,6 +17,10 @@ const move = (items, from, to) => items.splice(to, 0, items.splice(from, 1)[0]);
 const lines = text => text.split("\n").map(row => row.trim()).filter(Boolean);
 const numberOrText = text => text.trim() && String(Number(text)) === text ? Number(text) : text;
 
+export function settingsLabel(key) {
+	const labels = { appearance: "html.tabAppearance", language: "html.tabLanguage", harness: "harness.title", studio: "studio.title", shortcuts: "html.tabShortcuts" };
+	return t(labels[key]);
+}
 export function editWidget(widget, widgets, ui) {
 	const { row, group, input, select, click, refresh, option, onOff } = ui;
 	const outer = group("se-editor");
@@ -30,7 +34,7 @@ export function editWidget(widget, widgets, ui) {
 		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
 	);
 	outer.append(settings, make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
-	function edit(block, depth, parent, index) {
+	function edit(block, path, parent, index) {
 		const node = group("se-block");
 		const bar = row(make("strong", {}, t("studio.kind." + block.kind)));
 		const shift = offset => {
@@ -38,6 +42,7 @@ export function editWidget(widget, widgets, ui) {
 			refresh();
 		};
 		if (parent) {
+			bar.append(click(t("studio.askBlock"), () => ui.askBlock(block.kind, path)));
 			if (index > 0) bar.append(click(t("studio.up"), () => shift(-1)));
 			if (index < parent.children.length - 1) bar.append(click(t("studio.down"), () => shift(1)));
 			if (parent.children.length > 1) bar.append(click(t("studio.remove"), () => {
@@ -85,7 +90,7 @@ export function editWidget(widget, widgets, ui) {
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
 		}
 		if (block.kind === "button") {
-			const choices = ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"];
+			const choices = ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"];
 			fields.append(select(t("studio.action"), choices, block.action, v => {
 				Object.assign(block, { action: v });
 				delete block.position;
@@ -95,6 +100,7 @@ export function editWidget(widget, widgets, ui) {
 				delete block.value;
 				if (v === "step") block.value = 1;
 				if (v === "insert") block.text = t("studio.reviewText");
+				if (v === "settings") Object.assign(block, { target: "harness" });
 				if (v === "panel") Object.assign(block, { target: "todo" });
 				if (v === "view") Object.assign(block, { target: widgets.find(w => (w.slot === "view" || w.slot === "page"))?.id ?? "" });
 				if (v === "toggle" || v === "clear" || v === "step") Object.assign(block, { target: "" });
@@ -110,6 +116,7 @@ export function editWidget(widget, widgets, ui) {
 			}
 			if (block.action === "step") fields.append(input(t("studio.step"), block.value, v => { block.value = Number(v); }));
 			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
+			else if (block.action === "settings") fields.append(select(t("studio.target"), widgetSettings, block.target, v => { Object.assign(block, { target: v }); }, settingsLabel));
 			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => (w.slot === "view" || w.slot === "page")).map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
 			else if ("target" in block) fields.append(input(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }));
 		}
@@ -150,8 +157,8 @@ export function editWidget(widget, widgets, ui) {
 		if (block.columnsText) node.append(input(t("studio.headers"), block.columnsText.join("|"), v => { block.columnsText = v.split("|"); }));
 		if (block.rows) node.append(input(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
 		if (block.children) {
-			block.children.forEach((child, i) => node.append(edit(child, depth + 1, block, i)));
-			if (depth < 6 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
+			block.children.forEach((child, i) => node.append(edit(child, [...path, i], block, i)));
+			if (path.length < 5 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
 		}
 		return node;
 	}
@@ -168,7 +175,7 @@ export function editWidget(widget, widgets, ui) {
 				refresh();
 			}));
 	}
-	outer.append(edit(widget.body, 1));
+	outer.append(edit(widget.body, []));
 	if (!widget.body.children) outer.append(addBlock());
 	const calculations = group("se-card");
 	calculations.append(make("strong", {}, t("studio.calculations")), make("p", { class: "note" }, t("studio.calcHint")));

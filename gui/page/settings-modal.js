@@ -81,9 +81,10 @@ function showTab(name, review) {
 }
 
 /** Opens the settings on the tab shown last, the focus on that tab, the page behind them inert. */
-export function openStudioSettings() {
-	if (open) { showTab("studio"); $("tab-studio").focus(); return; }
-	tab = "studio";
+export function openSettingsTab(name) {
+	if (!offered().includes(name)) return;
+	if (open) { showTab(name); $("tab-" + name).focus(); return; }
+	tab = name;
 	openSettings();
 }
 

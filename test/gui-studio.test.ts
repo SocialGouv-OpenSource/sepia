@@ -468,3 +468,48 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 	await click(p.element("studio-bar"), "Appliquer");
 	assert.deepEqual((await read()).design, design);
 });
+
+it("addresses a nested block by position for an AI edit without attaching its text or sending the draft", async () => {
+	const design = compose(blankDesign(), { widgets: [{
+		id: "brief", title: "Scratchpad", slot: "composer", body: { kind: "stack", children: [
+			{ kind: "field", label: "Topic", key: "subject" },
+			{ kind: "row", children: [
+				{ kind: "button", action: "insert", label: "First", text: "First selection" },
+				{ kind: "button", action: "insert", label: "Second", text: "Second selection" },
+			] },
+		] },
+	}] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer");
+	const panel = p.element("panel-studio");
+	enter(p.element("message"), "Keep this");
+	enter(byTag(slot, "input")[0], "Private subject");
+	byTag(slot, "button")[0].onclick!();
+	await wait();
+	const targets = byTag(panel, "button").filter(b => b.textContent === "Cibler avec l’IA");
+	assert.equal(targets.length, 4);
+	targets[3].onclick!();
+	await wait();
+	const prompt = p.element("message").value;
+	assert.match(prompt, /^Keep this\n\n.*compose_ui.*brief.*\[1,1\]/);
+	assert.doesNotMatch(prompt, /Scratchpad|Private|selection|Second|First/);
+	assert.equal(p.element("settings-modal").hidden, true);
+	assert.equal((await read()).values["brief.subject"], "Private subject");
+	assert.deepEqual(commands(), []);
+});
+
+it("opens a configured settings tab on click without applying a setting or sending a command", async () => {
+	const entry = (target: string) => ({ kind: "button", label: "My settings", action: "settings", target });
+	const widget = (target: string) => ({ widgets: [{ id: "prefs", title: "Preferences", slot: "actions", body: entry(target) }] });
+	for (const target of ["permissions", "save", "other", "notifications", "send"]) assert.throws(() => compose(blankDesign(), widget(target)));
+	for (const target of ["harness", "language", "studio", "shortcuts", "appearance"]) {
+		const { p, commands, read } = await open(compose(blankDesign(), widget(target)), true);
+		assert.equal(p.element("settings-modal").hidden, true);
+		await click(p.element("studio-actions"), "My settings");
+		assert.equal(p.element("settings-modal").hidden, false);
+		assert.equal(p.element("panel-" + target).hidden, false);
+		assert.ok(!p.seen.some(event => event.fetch?.url.endsWith("/save")));
+		assert.equal((await read()).revision, 1);
+		assert.deepEqual(commands(), []);
+	}
+});

@@ -64,7 +64,7 @@ function keysAskedByPrefix(): string[] {
 		kind: kinds, slot: slots, panel: panels, op: operations, position: insertions, shape: shapes,
 		key: [...Object.keys(layoutChoices), ...Object.keys(layoutRanges), ...paletteKeys, "placeholder", "panels"],
 		option: [...Object.values(layoutChoices).flat(), "card", "quiet", "accent", "on", "off", "muted", "strong"],
-		action: ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"],
+		action: ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"],
 		source: ["tasks", "agents", "commands", "custom"],
 	}).flatMap(([prefix, values]) => values.map(key => "studio." + prefix + "." + key));
 	return [...studio, ...harness, ...activities.map((kind) => `transcript.activity.${kind}`), ...summaries.map((kind) => `listing.summary.${kind}`), ...Object.keys(CODES).map((name) => `said.${name}`), ...lists.map((name) => `join.${name}`), "error.unknown", "error.notSaid"];

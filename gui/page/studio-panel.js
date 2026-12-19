@@ -7,7 +7,7 @@ import { putText } from "/text.js";
 import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters } from "/studio-catalog.js";
 import { widgetSample } from "/studio-widgets.js";
-import { editWidget } from "/studio-editor.js";
+import { editWidget, settingsLabel } from "/studio-editor.js";
 
 let host, draft, target, active, status, sample, controls = [], page = "gallery", source, revision, owner, locked = false;
 export function connectStudio(service) { host = service; }
@@ -164,7 +164,8 @@ function review() {
 		function describe(block) {
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
-				item.append(hint(block.label + " · " + how + " " + (block.text ?? block.target ?? "") +
+				const destination = block.action === "settings" ? settingsLabel(block.target) : block.text ?? block.target ?? "";
+				item.append(hint(block.label + " · " + how + " " + destination +
 					(block.suffix ? "…" + block.suffix : "") + (block.action === "step" ? " (" + block.value + ")" : "")));
 			}
 			block.children?.forEach(describe);
@@ -174,9 +175,9 @@ function review() {
 	}
 	return list;
 }
-function askForChanges(where, widget) {
+function askForChanges(where, widget, block) {
 	if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
-	host.ask(where, widget, checkedDesign(draft));
+	host.ask(where, widget, checkedDesign(draft), block);
 }
 function gallery() {
 	const hero = group("se-hero");
@@ -252,7 +253,10 @@ function edit() {
 	return [row(change, back),
 		row(saved, copyWidget), hint(t("studio.collectHint")), container,
 		make("strong", {}, t("studio.widgetColors")), palette(w),
-		editWidget(w, draft.widgets, { row, group, input, select, click, refresh: draw, option, onOff }),
+		editWidget(w, draft.widgets, {
+			row, group, input, select, click, refresh: draw, option, onOff,
+			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
+		}),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
 }
 function layout() {

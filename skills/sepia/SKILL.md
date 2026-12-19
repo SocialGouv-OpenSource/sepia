@@ -27,6 +27,8 @@ calculation use `computed` fields in dependency order and reference each result
 as `{{local.key}}`. Use a `drawing` block to illustrate a widget with shapes
 or show its progress graphically, and `insert` with `position: "wrap"` to format
 the user’s selection without reading it. Get the exact grammar with `inspect`.
+For a specific block selected in the editor, use its `path` in `edit` and
+keep the sibling blocks. A `settings` button opens one of the listed tabs.
 Use a widget’s `colors` for local colours, and `layout` for global colours.
 Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
 condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback

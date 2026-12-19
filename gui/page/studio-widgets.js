@@ -178,6 +178,7 @@ function widget(w, saved, actions, listeners) {
 			case "panel": return actions.panel(b.target);
 			case "view": return actions.view(b.target);
 			case "studio": return actions.edit(w.id);
+			case "settings": return actions.settings(b.target);
 			case "toggle": return put(b.target, !values.get(b.target));
 			case "step": {
 				const control = nodes.get(b.target);
@@ -393,7 +394,7 @@ function widget(w, saved, actions, listeners) {
  * saved workspace, its values, page actions or refresh timer. */
 export function widgetSample(spec, layout = {}) {
 	const ignore = () => {};
-	return widget(spec, {}, { layout, sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore }, []);
+	return widget(spec, {}, { layout, sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
 }
 
 let updates = [], timer, activeView, showChat;

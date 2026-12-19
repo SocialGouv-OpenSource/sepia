@@ -6,6 +6,7 @@
 export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
 export const MAX_DESIGN = 48 * 1024;
 export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page"] as const;
+export const widgetSettings = ["appearance", "language", "studio", "harness", "shortcuts"] as const;
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
 export const paletteKeys = ["accent", "paper", "darkAccent", "darkPaper"] as const;
 export type Palette = Partial<Record<typeof paletteKeys[number], string>>;
@@ -189,7 +190,7 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		case "button":
 			needsLabel();
 			allowed.push("action");
-			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"]), path + ".action");
+			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"]), path + ".action");
 			if (x.action === "insert") {
 				needsText(4000);
 				allowed.push("position");
@@ -199,6 +200,9 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 					check(string(x.suffix, 1000) && x.suffix.length, path + ".suffix");
 				}
 				check(!/^\s*\//.test(x.text as string), path + ".text (cannot insert commands)");
+			} else if (x.action === "settings") {
+				allowed.push("target");
+				check(oneOf(x.target, widgetSettings), path + ".target (settings tab)");
 			} else if (x.action === "panel" || x.action === "view" || x.action === "toggle" || x.action === "clear" || x.action === "step") {
 				allowed.push("target");
 				check(name(x.target), path + ".target");

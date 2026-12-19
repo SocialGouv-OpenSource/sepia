@@ -267,7 +267,9 @@ les valeurs initiales et laissent de côté les saisies personnelles.
 Tu peux mélanger les deux façons de travailler. Déplace un widget dans la
 proposition puis choisis **Ajuster avec l’IA**, ou ouvre-le dans **Widgets**
 et clique sur **Modifier avec l’IA**. Sepia joint la composition au brouillon.
-**Détacher** la retire avant l’envoi. Quand tu envoies, l’hôte prépare la
+Sur un bloc imbriqué, **Cibler avec l’IA** précise sa position dans le
+brouillon, ce qui aide à distinguer deux boutons semblables.
+**Détacher** retire la composition avant l’envoi. Quand tu envoies, l’hôte prépare la
 composition pour ce fil et l’agent peut en consulter la structure. Les
 saisies privées et le JSON de la composition ne sont pas ajoutés au message.
 Si une autre fenêtre a changé la proposition, ton brouillon reste en attente.
@@ -296,8 +298,10 @@ le bloc **Illustration**. Le dessin ne reçoit que les compteurs du brouillon.
 Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
 Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la
 saisie du champ `sujet` de ce widget. Un bouton de rédaction complète le brouillon.
-C’est toi qui envoies le message. Aucun widget ne peut accepter une permission,
-lancer une commande ou charger du code. Les données saisies sont conservées dans
+C’est toi qui envoies le message. Un bouton peut aussi ouvrir les réglages
+d’apparence, de langue, d’exécution, de composition ou de raccourcis clavier.
+Aucun widget ne peut accepter une permission, lancer une commande ou charger
+du code. Les données saisies sont conservées dans
 `sepia/studio.json` côté hôte et séparées des variantes et des textes transmis par
 `compose_ui`. Un brouillon envoyé à ton modèle contient ce que tu y vois, y compris
 les valeurs qu’un bouton y a insérées. Ne saisis pas de secrets dans les widgets.

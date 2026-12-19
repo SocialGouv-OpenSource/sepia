@@ -302,7 +302,9 @@ export class StudioSession {
 			this.proposal = { sequence: ++this.sequence, revision: saved.revision, design };
 		}
 		const { placeholder, ...layout } = design.layout;
-		const outline = (b: Block): object => ({ kind: b.kind, key: b.key, children: b.children?.map(outline) });
+		const outline = (b: Block): object => ({
+			kind: b.kind, key: b.key, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
+		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
 			layout, customPlaceholder: !!placeholder,

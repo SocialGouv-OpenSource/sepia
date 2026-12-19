@@ -1597,7 +1597,9 @@ The common parser in `extensions/shared/studio-design.ts` checks the full tree.
 At most 24 widgets, 192 blocks, six levels and 48 KiB of design data are allowed.
 The renderer uses the page’s closed element builder. It only has local state,
 a fixed set of live session facts and operator actions. Text stays text, including
-markup. A button can prepare a draft or navigate a view. It cannot run commands,
+markup. A button can prepare a draft, navigate a view, or open a settings
+tab. The `settings` action accepts `appearance`, `language`, `studio`,
+`harness` and `shortcuts`. It cannot run commands,
 submit messages, approve dialogs or access the network. The only dynamic CSS
 values are typed measurements, derived colours, panel order and bounded bar
 widths. The recovery strip and operator questions stay outside the widget tree.

@@ -7,7 +7,7 @@ import { onLanguageChange, t } from "/i18n.js";
 import { appendStudioDraft, detachDesign, studioEnter } from "/composer.js";
 import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
-import { closeSettings, openStudioSettings, reviewHarness } from "/settings-modal.js";
+import { closeSettings, openSettingsTab, reviewHarness } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, studioFacts } from "/studio-data.js";
 import { studioColors } from "/studio-colors.js";
@@ -66,14 +66,15 @@ function refine() {
 	const design = preview?.design ?? comparing?.design ?? placedDesign();
 	insert(t("studio.refinePrompt"), undefined, undefined, prepared(design));
 }
-function ask(slot, w, design) {
-	const text = w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
+function ask(slot, w, design, block) {
+	const text = block ? t("studio.editBlockPrompt", { id: w.id, kind: t("studio.kind." + block.kind), path: JSON.stringify(block.path) }) :
+		w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
 	insert(text, undefined, undefined, prepared(design));
 }
 function edit(id) {
 	targetWidget(id);
-	openStudioSettings();
+	openSettingsTab("studio");
 }
 function render(openView) {
 	const design = shown();
@@ -81,7 +82,7 @@ function render(openView) {
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
-		openView, insert, focus, edit, closeSheet,
+		openView, insert, focus, edit, closeSheet, settings: openSettingsTab,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));

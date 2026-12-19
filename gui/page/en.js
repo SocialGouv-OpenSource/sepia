@@ -2095,4 +2095,7 @@ export const EN = Object.freeze({
 	"studio.key.darkAccent": "Dark mode accent",
 	"studio.pickColor": "Choose · {label}",
 	"studio.widgetColors": "Widget colours",
+	"studio.askBlock": "Edit block with AI",
+	"studio.editBlockPrompt": "Use compose_ui to change just the “{kind}” block of widget {id} (path {path}). Keep the rest of the interface. I would like…",
+	"studio.action.settings": "Open settings",
 });
