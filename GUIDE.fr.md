@@ -258,6 +258,13 @@ montre un message quand j’arrive à quatre ». Les calculs se font dans la pag
 Quand tu annules une modification de disposition, les champs compatibles gardent
 leur contenu le plus récent.
 
+Pour personnaliser le composeur, essaie **Mise en forme du message**. Sélectionne
+un mot et clique sur **Gras** pour l’entourer de doubles astérisques. Un bouton peut
+aussi insérer du texte au curseur ou ajouter un paragraphe au début ou à la fin.
+**Horizon de rédaction** dessine un soleil dont la position suit le nombre de mots.
+Demande à l’IA de changer la scène ou édite les formes et leurs coordonnées dans
+le bloc **Illustration**. Le dessin ne reçoit que les compteurs du brouillon.
+
 Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
 Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la
 saisie du champ `sujet` de ce widget. Un bouton de rédaction complète le brouillon.

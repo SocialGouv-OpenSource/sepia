@@ -571,11 +571,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("settings-box").getClientRects().length > 0 && document.activeElement.id === "tab-appearance"`);
 			assert.deepEqual(await browser.evaluate(`["fils", "main", "atelier"].map((id) => document.getElementById(id).inert)`), [true, true, true]);
 			const walked: string[] = [];
-			for (const step of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) {
+			for (const step of [...Array(8).fill("ArrowDown"), "ArrowUp", "Home", "End"]) {
 				await browser.evaluate(keyOn("document.activeElement", { key: step }));
 				walked.push(await where());
 			}
-			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-providers tab-providers", "tab-harness tab-harness", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
+			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-providers tab-providers", "tab-harness tab-harness", "tab-studio tab-studio", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
 			// The versions of the package and of the pi it runs, as the server read them.
 			await browser.until(`document.getElementById("about").textContent.includes("pi ${version("../../node_modules/@earendil-works/pi-coding-agent/package.json")}")`);
 			assert.match(await browser.evaluate<string>(`document.getElementById("about").textContent`), new RegExp(`^sepia ${version("../../package.json").replaceAll(".", "\\.")}pi `));
@@ -1116,7 +1116,7 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 							const { TAGS } = await import("/dom.js");
 							const box = document.getElementById("settings-box");
 							const outside = [];
-							for (const id of ["shortcut-list", "about", "provider-manager", "provider-import", "provider-profiles", "provider-grants"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+							for (const id of ["shortcut-list", "about", "provider-manager", "provider-import", "provider-profiles", "provider-grants", "panel-harness", "panel-studio"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 								if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 								for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
 							}
@@ -1133,13 +1133,15 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 						await browser.until(`(async () => { const { t } = await import("/i18n.js"); return [...document.querySelectorAll(${JSON.stringify(root)} + " button")].some(button => button.textContent === t(${JSON.stringify(key)}) && !button.disabled); })()`);
 						await browser.evaluate(`(async () => { const { t } = await import("/i18n.js"); const control = [...document.querySelectorAll(${JSON.stringify(root)} + " button")].find(button => button.textContent === t(${JSON.stringify(key)})); if (!control || control.disabled) throw new Error("Missing settings control: " + ${JSON.stringify(key)}); control.click(); return true; })()`);
 					};
-					for (const tab of ["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"]) {
+					for (const tab of ["appearance", "language", "notifications", "providers", "harness", "studio", "shortcuts", "about"]) {
 						await browser.evaluate(`document.getElementById("tab-${tab}").click(); true`);
 						await browser.until(`!document.getElementById("panel-${tab}").hidden`);
 						if (tab === "providers") {
 							await browser.until(`(async () => { const { t } = await import("/i18n.js"); return document.querySelectorAll("#provider-manager .provider-row").length === 2 && document.getElementById("provider-grants").textContent.includes(t("grants.ui.empty")) && [...document.querySelectorAll("#provider-profiles button")].some(button => button.textContent === t("profiles.add")); })()`);
 						}
-						await auditSettings(tab);
+						if (tab === "studio") await browser.until('document.querySelector("#panel-studio .se-starter") !== null');
+						if (tab === "harness") await browser.until('document.querySelector("#panel-harness input") !== null');
+						await auditSettings(tab, tab === "harness" ? 17 : tab === "studio" ? 1 : 0);
 						if (tab !== "providers") continue;
 						// The public fixture supplies one custom destination with one model, and a stored builtin account.
 						await clickSetting("#provider-manager .provider-row", "provider.edit");

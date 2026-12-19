@@ -30,7 +30,7 @@ import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
 import { choose, entryOf, openDraft, openThread, provisionalWriting, select, startThread, waitsOnAQuestion, writing } from "/threads.js";
 import { nameOf } from "/triage.js";
-import { isShortcut, queueOnEnter, setQueueOnEnter } from "/keys.js";
+import { isShortcut, queueOnEnter, setQueueOnEnter, newline, setNewline } from "/keys.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
 export const DRAFT = "draft";
@@ -136,21 +136,36 @@ export function preferQueue(value) {
 	showKeys();
 }
 
-let newline = false;
 export function studioEnter(value) {
-	newline = value === "newline";
+	setNewline(value === "newline");
 	showKeys();
 }
 
-/** A widget or creator suggestion appends a visible paragraph. No send and no new draft. */
-export function appendStudioDraft(text) {
-	if (!onScreen || $("message").disabled || !text.trim() || /^\s*\//.test(text)) return false;
-	const current = $("message").value;
-	const next = current + (current ? "\n\n" : "") + editableText(text);
-	if (next.length > 120000) return false;
-	$("message").value = next;
+/** A widget writes into the visible draft without erasing any existing text
+ * or passing its contents back to the widget. No keyboard events or send. */
+export function appendStudioDraft(text, position = "append", suffix = "") {
+	const field = $("message");
+	if (!onScreen || field.disabled || !text.trim() || /^\s*\//.test(text)) return false;
+	const current = field.value, before = editableText(text), gap = current ? "\n\n" : "";
+	let next, start, end;
+	if (position === "wrap" || position === "caret") {
+		const left = field.selectionStart, right = position === "wrap" ? field.selectionEnd : left;
+		next = current.slice(0, left) + before + current.slice(left, right) +
+			(position === "wrap" ? editableText(suffix) : "") + current.slice(right);
+		start = left + before.length;
+		end = right + before.length;
+	} else if (position === "prepend") {
+		next = before + gap + current;
+		start = end = before.length + gap.length;
+	} else {
+		next = current + gap + before;
+		start = end = next.length;
+	}
+	if (next.length > 120000 || /^\s*\//.test(next)) return false;
+	field.value = next;
+	field.setSelectionRange(start, end);
 	typed();
-	$("message").focus();
+	field.focus();
 	return true;
 }
 

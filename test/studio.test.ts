@@ -219,3 +219,25 @@ it("allows only ordered local calculations, with bounded arity and typed targets
 	]) assert.throws(() => create(values));
 	for (const action of ["clear", "toggle", "step"]) assert.throws(() => create([valid], [{ kind: "button", label: "No", action, target: "rate", ...(action === "step" ? { value: 1 } : {}) }]));
 });
+
+it("bounds artwork dimensions, marks, colours, field references and drawing count", () => {
+	const mark = { shape: "circle", points: ["{{words}}", 30, 20], ink: "#a999ff" };
+	const art = { kind: "drawing", height: 100, label: "Horizon", marks: [mark] };
+	assert.doesNotThrow(() => make(art));
+	for (const change of [
+		{ ink: "#bad" }, { ink: "url(example)" }, { points: ["{{local.missing}}", 0, 0] },
+		{ shape: "script" }, { weight: 5 }, { points: [900, 0, 30] }, { points: [NaN, 0, 0] },
+		{ points: ["{{html}}", 30, 5] }, { href: "x" }, { shape: "line", points: [0, 1, 2] },
+		{ shape: "line", points: [0, 1, 2, 3], weight: 300 }, { shape: "arc", points: [0, 1, 2, 3] },
+	]) assert.throws(() => make({ ...art, marks: [{ ...mark, ...change }] }));
+	for (const bad of [{ height: 241 }, { height: -1 }, { marks: [] }, { marks: Array(37).fill(mark) }])
+		assert.throws(() => make({ ...art, ...bad }));
+	assert.throws(() => make({ kind: "row", children: Array(7).fill(art) }));
+});
+
+it("validates insert modes and only accepts a suffix when wrapping", () => {
+	const button = { kind: "button", label: "Draft", action: "insert", text: "**" };
+	assert.doesNotThrow(() => make({ ...button, position: "wrap", suffix: "**" }));
+	for (const bad of [{ position: "replace" }, { suffix: "**" }, { position: "wrap" }, { position: "wrap", suffix: "{{local.absent}}" }])
+		assert.throws(() => make({ ...button, ...bad }));
+});

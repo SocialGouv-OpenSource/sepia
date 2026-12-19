@@ -1591,6 +1591,15 @@ number or division by zero displays a dash. No expression text is evaluated.
 When undoing a layout change, the latest input wins if the id, field key, type
 and constraints still match. Removed fields come back with their saved values.
 
+An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
+Wrapping requires a `suffix`. The host editor alone works with the selection.
+A `drawing` block has an accessibility label, height in 32–240, and 1–36
+shapes, with up to six drawings per design. The raster drawing area has a fixed
+logical width of 400. Each mark has `shape` (`rect`, `circle`, `line`,
+`polygon` or `arc`), `ink` (#rrggbb), `points` (bounded coordinates or single
+bindings) and optional stroke `weight` for lines and arcs. An unavailable
+coordinate skips that mark. Only the local canvas receives drawing operations.
+
 For example, the following is a complete design for **Source**. It is also a
 valid `changes` object for `propose`. For a later change, use
 `{"edit":[{"id":"plan","path":[1],"set":{"label":"Outline"}}]}` to update

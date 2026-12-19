@@ -257,9 +257,10 @@ export class ElementDouble {
 		if (before !== this) { before?.onblur?.(); this.onfocus?.(); }
 	}
 	/** A canvas's drawing: what it was drawn, which the test does not look into. */
-	getContext(kind: string): { fillStyle: string; fillRect(): void; drawImage(): void } {
+	getContext(kind: string) {
 		if (this.localName !== "canvas" || kind !== "2d") throw new Error(`no ${kind} context on a ${this.localName}`);
-		return { fillStyle: "", fillRect() {}, drawImage() {} };
+		return { fillStyle: "", fillRect() {}, drawImage() {}, scale() {}, clearRect() {}, beginPath() {}, arc() {},
+			moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {} };
 	}
 	/** A canvas's image as a blob of its type, of the bytes `encode` gives for it. */
 	toBlob(callback: (blob: Blob | null) => void, type = "image/png", quality?: number): void {

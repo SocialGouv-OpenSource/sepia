@@ -716,6 +716,9 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-node :is(p, pre, ul), .sw-node h4 { margin: 0; }
 .sw-stack, .sw-fold details[open], .sw-chart, .sw-input, .sw-checklist, .sw-tabs { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 .sw-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sw-drawing { overflow: hidden; border-radius: var(--ui-radius, 8px); }
+.sw-drawing canvas { display: block; width: 100%; height: auto; }
+.sw-row > .sw-drawing { flex: 1 1 180px; }
 .sw-grid { display: grid; gap: 10px; }
 .sw-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sw-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -849,8 +852,8 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 @media (max-width: 719px) {
 	.mbox:has(#panel-studio:not([hidden])) { max-height: calc(100dvh - 16px); }
 	.mbody:has(#panel-studio:not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-	.mbody:has(#panel-studio:not([hidden])) .mtabs { flex-direction: row; overflow-x: auto; padding: 6px; border-bottom: 1px solid var(--line); }
-	.mbody:has(#panel-studio:not([hidden])) .mtabs button { flex: none; }
+	.mbody:has(#panel-studio:not([hidden])) .mtabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(114px, 100%), 1fr)); padding: 4px; max-height: 24dvh; border-bottom: 1px solid var(--line); }
+	.mbody:has(#panel-studio:not([hidden])) .mtabs button { min-width: 0; overflow-wrap: anywhere; padding: 4px 6px; }
 	#panel-studio { padding: 0 10px 10px; }
 	.se-hero { padding: 12px; }
 	.se-top { position: static; }

@@ -199,3 +199,33 @@ it("opens a global page, calculates dependent fields and returns to a populated 
 	assert.equal(p.element("message").value, "Estimate 960");
 	assert.deepEqual(commands(), []);
 });
+
+it("inserts around a selection or at the caret and keeps images and the rest of the draft", async () => {
+	const insert = (label: string, text: string, position: string, suffix?: string) =>
+		({ kind: "button", action: "insert", text, position, label, ...(suffix ? { suffix } : {}) });
+	const design = compose(blankDesign(), { widgets: [{ id: "format", title: "Shortcuts", slot: "actions",
+		body: { kind: "row", children: [
+			insert("Bold", "**", "wrap", "**"), insert("Dot", "• ", "caret"), insert("Prefix", "Before", "prepend"),
+			{ kind: "field", label: "Text", key: "t" }, insert("Custom", "{{local.t}}", "append"),
+		] } }] });
+	const { p, commands } = await open(design);
+	const message = p.element("message"), buttons = p.element("studio-actions");
+	enter(message, "a b c");
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await wait();
+	const canvas = byTag(p.element("images"), "canvas")[0];
+	assert.ok(canvas);
+	message.setSelectionRange(2, 3);
+	await click(buttons, "Bold");
+	assert.equal(message.value, "a **b** c");
+	assert.deepEqual([message.selectionStart, message.selectionEnd], [4, 5]);
+	message.setSelectionRange(0, 0);
+	await click(buttons, "Dot");
+	await click(buttons, "Prefix");
+	assert.equal(message.value, "Before\n\n• a **b** c");
+	enter(byTag(buttons, "input")[0], "  /memory");
+	await click(buttons, "Custom");
+	assert.equal(message.value, "Before\n\n• a **b** c");
+	assert.equal(byTag(p.element("images"), "canvas")[0], canvas);
+	assert.deepEqual(commands(), []);
+});

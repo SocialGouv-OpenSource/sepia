@@ -2,8 +2,8 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
-import { newBlock } from "/studio-catalog.js";
+import { kinds, shapes, insertions, operations, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
 	const taken = new Set();
@@ -54,6 +54,29 @@ export function editWidget(widget, widgets, ui) {
 		if (block.key) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
 		if (block.kind === "grid") fields.append(select(t("studio.columns"), ["1", "2", "3", "4"], String(block.columns), v => { block.columns = Number(v); }));
 		if (block.kind === "timer") fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }));
+		if (block.kind === "drawing") {
+			fields.append(input(t("studio.sceneHeight"), block.height, v => { block.height = Number(v); }));
+			node.append(make("p", { class: "note" }, t("studio.sceneHint")));
+			for (const [j, mark] of block.marks.entries()) {
+				const layer = group("se-card");
+				const selectors = group("se-fields");
+				selectors.append(select(t("studio.shape"), shapes, mark.shape, v => {
+					block.marks[j] = { ...newMark(v), ink: mark.ink };
+					refresh();
+				}, v => t("studio.shape." + v)), input(t("studio.ink"), mark.ink, v => { mark.ink = v.trim(); }));
+				if (mark.shape === "line" || mark.shape === "arc") selectors.append(input(t("studio.weight"), mark.weight ?? 2, v => { mark.weight = Number(v); }));
+				layer.append(selectors, input(t("studio.coordinates"), mark.points.join(", "), v => {
+					mark.points = v.split(",").map(a => numberOrText(a.trim()));
+				}));
+				const actions = row();
+				if (j > 0) actions.append(click(t("studio.up"), () => { move(block.marks, j, j - 1); refresh(); }));
+				if (j + 1 < block.marks.length) actions.append(click(t("studio.down"), () => { move(block.marks, j, j + 1); refresh(); }));
+				if (block.marks.length > 1) actions.append(click(t("studio.remove"), () => { block.marks.splice(j, 1); refresh(); }));
+				layer.append(actions);
+				node.append(layer);
+			}
+			if (block.marks.length < 36) node.append(click(t("studio.addMark"), () => { block.marks.push(newMark("circle")); refresh(); }));
+		}
 		if (block.kind === "progress") {
 			fields.append(input(t("studio.value"), block.value, v => { block.value = numberOrText(v); }),
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
@@ -62,6 +85,8 @@ export function editWidget(widget, widgets, ui) {
 			const choices = ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"];
 			fields.append(select(t("studio.action"), choices, block.action, v => {
 				Object.assign(block, { action: v });
+				delete block.position;
+				delete block.suffix;
 				delete block.text;
 				delete block.target;
 				delete block.value;
@@ -72,6 +97,14 @@ export function editWidget(widget, widgets, ui) {
 				if (v === "toggle" || v === "clear" || v === "step") Object.assign(block, { target: "" });
 				refresh();
 			}, v => t("studio.action." + v)));
+			if (block.action === "insert") {
+				fields.append(select(t("studio.insertion"), insertions, block.position ?? "append", v => {
+					block.position = v;
+					if (v === "wrap") block.suffix ??= "**"; else delete block.suffix;
+					refresh();
+				}, v => t("studio.position." + v)));
+				if (block.position === "wrap") fields.append(input(t("studio.suffix"), block.suffix, v => { block.suffix = v; }, true));
+			}
 			if (block.action === "step") fields.append(input(t("studio.step"), block.value, v => { block.value = Number(v); }));
 			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
 			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => (w.slot === "view" || w.slot === "page")).map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));

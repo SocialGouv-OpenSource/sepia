@@ -11,6 +11,8 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
+import { defaults, groups, limits } from "../../extensions/shared/harness.ts";
+import { blankDesign } from "../../extensions/shared/studio-design.ts";
 import { PAGE, ROUTES } from "../../gui/server.ts";
 import { CSP } from "../../gui/security.ts";
 import { CHANGE_KEY, changeMark, publishedChange } from "../../extensions/shared/change.ts";
@@ -166,6 +168,8 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			else if (route === "/api/folders") send(empty ? none : folders);
 			else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : typeof asked.query === "string" && asked.query !== "" ? found : sessions);
 			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false, kept: false });
+			else if (route === "/api/studio") send({ design: blankDesign(), values: {}, revision: 0, undo: 0, redo: 0, library: [] });
+			else if (route === "/api/harness") send({ values: defaults, limits, groups, profiles: [] });
 			else if (route === "/api/about") send({ sepia: "0.1.0", pi: "1.5.2", license: "MIT" });
 			// Public synthetic projections only: no credential, provider request or login occurs.
 			else if (route === "/api/providers") send(answers.providers);

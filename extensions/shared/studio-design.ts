@@ -20,15 +20,20 @@ export const layoutRanges = {
 export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
 	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",
 	"words", "characters", "attachments", "date", "time", "elapsed"] as const;
+export const shapes = ["rect", "circle", "line", "polygon", "arc"] as const;
+export type Mark = { shape: typeof shapes[number]; ink: string; points: (number | string)[]; weight?: number };
+export const insertions = ["append", "prepend", "caret", "wrap"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const kinds = ["stack", "row", "grid", "tabs", "fold", "heading", "text", "badge", "code", "divider", "stat",
-	"progress", "table", "list", "chart", "button", "check", "field", "note", "choice", "counter", "timer", "checklist"] as const;
+	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "timer", "checklist"] as const;
 export type Layout = Record<string, string | number | string[]>;
 export type Block = {
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
+	height?: number; marks?: Mark[];
+	position?: typeof insertions[number]; suffix?: string;
 	tone?: string; when?: { key: string; equals: string | number | boolean };
 };
 export type Widget = {
@@ -70,7 +75,30 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = { drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+const binding = /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/;
+function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
+	check(++ctx.drawings <= 6 && int(x.height, 32, 240), path + ".height / drawing limit");
+	check(Array.isArray(x.marks) && x.marks.length > 0 && x.marks.length <= 36, path + ".marks");
+	for (const [index, item] of x.marks.entries()) {
+		const at = path + ".marks[" + index + "]";
+		check(isRecord(item) && oneOf(item.shape, shapes), at + ".shape");
+		const stroke = item.shape === "line" || item.shape === "arc";
+		only(item, stroke ? ["shape", "ink", "points", "weight"] : ["shape", "ink", "points"], at);
+		check(typeof item.ink === "string" && /^#[\da-f]{6}$/i.test(item.ink), at + ".ink");
+		check(!("weight" in item) || int(item.weight, 1, 24), at + ".weight");
+		const points = item.points;
+		const size = item.shape === "rect" ? 4 : item.shape === "circle" ? 3 : item.shape === "arc" ? 5 : undefined;
+		check(Array.isArray(points) && (size ? points.length === size :
+			points.length % 2 === 0 && points.length >= (stroke ? 4 : 6) && points.length <= 64), at + ".points");
+		for (const coordinate of points) {
+			const ref = typeof coordinate === "string" && binding.exec(coordinate);
+			if (ref && ref[1]) ctx.references.add(ref[2]);
+			else check(ref ? oneOf(ref[2], bindings) : typeof coordinate === "number" && Number.isFinite(coordinate) && Math.abs(coordinate) <= 800, at + ".points (coordinate or binding)");
+		}
+	}
+}
+
 function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
 	const allowed = ["kind", "tone", "when"];
@@ -127,6 +155,11 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 				check(strings(x.items, 50, 400), path + ".items");
 			}
 			break;
+		case "drawing":
+			needsLabel();
+			allowed.push("height", "marks");
+			drawing(x, ctx, path);
+			break;
 		case "chart":
 			allowed.push("items", "rows");
 			check(strings(x.items, 20, 50), path + ".items");
@@ -138,6 +171,12 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"]), path + ".action");
 			if (x.action === "insert") {
 				needsText(4000);
+				allowed.push("position");
+				check(!("position" in x) || oneOf(x.position, insertions), path + ".position");
+				if (x.position === "wrap") {
+					allowed.push("suffix");
+					check(string(x.suffix, 1000) && x.suffix.length, path + ".suffix");
+				}
 				check(!/^\s*\//.test(x.text as string), path + ".text (cannot insert commands)");
 			} else if (x.action === "panel" || x.action === "view" || x.action === "toggle" || x.action === "clear" || x.action === "step") {
 				allowed.push("target");
@@ -173,7 +212,7 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	only(x, allowed, path);
 	// A local reference is explicit. Unknown braces (sample code, a literal template)
 	// stay text, never an expression or a lookup on an arbitrary object.
-	for (const field of [x.text, x.value, ...(Array.isArray(x.items) ? x.items : []), ...(Array.isArray(x.rows) ? x.rows.flat() : [])]) {
+	for (const field of [x.text, x.value, x.suffix, ...(Array.isArray(x.items) ? x.items : []), ...(Array.isArray(x.rows) ? x.rows.flat() : [])]) {
 		if (typeof field === "string") for (const match of field.matchAll(/\{\{local\.([a-z][a-z0-9_-]{0,39})\}\}/g)) ctx.references.add(match[1]);
 	}
 }
@@ -188,7 +227,7 @@ export function checkedDesign(data: unknown): Design {
 		ids.add(w.id);
 		if (w.slot === "view" || w.slot === "page") views.add(w.id);
 	}
-	const ctx: Context = { clears: new Set(), steps: new Set(), toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
+	const ctx: Context = { drawings: 0, clears: new Set(), steps: new Set(), toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
 		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed"], at);
@@ -210,7 +249,7 @@ export function checkedDesign(data: unknown): Design {
 					oneOf(item.op, ["subtract", "divide", "percent"]) ? 2 : undefined;
 				check(Array.isArray(item.args) && (arity ? item.args.length === arity : item.args.length >= 1 && item.args.length <= 12), where + ".args");
 				for (const arg of item.args) {
-					const ref = typeof arg === "string" && /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/.exec(arg);
+					const ref = typeof arg === "string" && binding.exec(arg);
 					const valid = ref && (ref[1] ? local.has(ref[2]) : oneOf(ref[2], bindings));
 					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && ctx.keys.get(ref[2])?.kind === "checklist", where + ".args (checklist)");
 					else check(valid || typeof arg === "number" && Number.isFinite(arg) && Math.abs(arg) <= 1e12, where + ".args (number or earlier binding)");

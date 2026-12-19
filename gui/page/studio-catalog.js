@@ -6,6 +6,26 @@ const stat = (label, text) => ({ kind: "stat", label, text });
 const grid = (...children) => ({ kind: "grid", columns: 2, children });
 const stack = (...children) => ({ kind: "stack", children });
 const insert = (label, text) => ({ kind: "button", action: "insert", label, text });
+export function newMark(shape) {
+	const points = {
+		rect: [0, 0, 400, 80], circle: [200, 36, 20], polygon: [0, 80, 120, 25, 300, 80],
+		line: [100, 40, 200, 10, 300, 40], arc: [200, 40, 24, 180, 360],
+	}[shape];
+	return { shape, points, ink: "#7066ad" };
+}
+
+function horizon(sun) {
+	return { kind: "drawing", height: 72, label: t("studio.scenery"), marks: [
+		{ shape: "rect", points: [0, 0, 400, 72], ink: "#f7debd" },
+		{ shape: "circle", points: [sun, 29, 19], ink: "#e67950" },
+		{ shape: "line", points: [16, 22, 38, 22], weight: 3, ink: "#fff1d8" },
+		{ shape: "line", points: [26, 17, 47, 17], weight: 3, ink: "#fff1d8" },
+		{ shape: "line", points: [305, 13, 341, 13], weight: 3, ink: "#fff1d8" },
+		{ shape: "polygon", points: [0, 46, 22, 37, 54, 43, 101, 28, 149, 43, 198, 32, 262, 50, 304, 34, 400, 52, 400, 72, 0, 72], ink: "#bd8891" },
+		{ shape: "polygon", points: [0, 43, 45, 54, 92, 48, 141, 54, 204, 39, 242, 55, 315, 47, 369, 26, 400, 38, 400, 72, 0, 72], ink: "#77638a" },
+		{ shape: "polygon", points: [0, 52, 72, 67, 144, 59, 216, 67, 253, 57, 300, 62, 364, 47, 400, 43, 400, 72, 0, 72], ink: "#454364" },
+	] };
+}
 export function starters() {
 	const context = { kind: "progress", label: t("studio.context"), value: "{{context}}" };
 	const progress = { kind: "progress", label: t("studio.tasks"), value: "{{progress}}" };
@@ -24,6 +44,11 @@ export function starters() {
 		], body: stack({ kind: "progress", label: t("studio.progress"), value: "{{local.percent}}" },
 			grid({ kind: "checklist", key: "items", label: t("studio.daily"), items: [t("studio.plan"), t("studio.tests"), t("studio.review")] },
 				stack({ kind: "timer", minutes: 25, key: "focus", label: t("studio.focus") }, { kind: "note", key: "notes", label: t("studio.notes") }))) },
+		{ id: "horizon", slot: "composer", title: t("studio.horizon"), chrome: "plain", computed: [
+			{ key: "words", op: "minimum", args: ["{{words}}", 100] },
+			{ key: "shift", op: "multiply", args: ["{{local.words}}", 3.2] },
+			{ key: "sun", op: "sum", args: ["{{local.shift}}", 40] },
+		], body: stack(horizon("{{local.sun}}"), { kind: "progress", label: t("studio.draftWords"), value: "{{words}}", max: 100 }) },
 		{ id: "overview", slot: "view", title: t("studio.overview"), body: stack(
 			{ kind: "heading", text: "{{title}}" }, { kind: "badge", text: "{{model}} · {{level}}" },
 			grid(stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)),
@@ -33,6 +58,13 @@ export function starters() {
 		{ id: "daily", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },
 		{ id: "shortcuts", slot: "actions", title: t("studio.shortcuts"), chrome: "plain",
 			body: { kind: "row", children: [insert(t("studio.review"), t("studio.reviewText")), insert(t("studio.tests"), t("studio.testsText")), insert(t("studio.summary"), t("studio.summaryText"))] } },
+		{ id: "format", slot: "actions", title: t("studio.format"), chrome: "plain",
+			body: { kind: "row", children: [
+				{ ...insert(t("studio.bold"), "**"), position: "wrap", suffix: "**" },
+				{ ...insert(t("studio.snippet"), "```\n"), position: "wrap", suffix: "\n```" },
+				{ ...insert(t("studio.bullet"), "• "), position: "caret" },
+				{ ...insert(t("studio.context"), t("studio.contextText")), position: "prepend" },
+			] } },
 		{ id: "meter", slot: "header", title: t("studio.meter"), chrome: "plain", body: { kind: "row", children: [
 			{ kind: "badge", text: "{{model}}" }, { kind: "text", text: "{{tokens}} / {{capacity}} · {{context}}%" }, { kind: "text", text: "{{cost}}", tone: "accent" },
 		] } },
@@ -55,6 +87,7 @@ export function newBlock(kind, key) {
 		case "heading": case "badge": case "text": case "code": return { kind, text: label };
 		case "stat": return { kind, label, text: "{{tokens}}" };
 		case "progress": return { kind, label, value: "{{context}}" };
+		case "drawing": return horizon(200);
 		case "chart": return { kind, items: [label], rows: [["{{done}}"]] };
 		case "table": return { kind, columnsText: [label], rows: [["{{model}}"]] };
 		case "list": return { kind, source: "tasks" };

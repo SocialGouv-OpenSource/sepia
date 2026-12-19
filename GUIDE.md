@@ -246,6 +246,12 @@ Blocks can appear conditionally. For example, ask “Add a session counter, a +2
 button and a message when I reach four.” The page computes the results locally.
 When you undo a layout change, compatible fields retain their latest values.
 
+In **Message formatting**, select a word and click **Bold** to wrap it in
+double asterisks. A button can also insert text at the cursor or add a paragraph
+at the beginning or end. In **Writing horizon**, the sun’s position follows the
+word count. Ask the agent to change the scene, or edit the shapes and coordinates
+in **Illustration**. The drawing receives only counts from the draft.
+
 Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
 the current model and `{{local.topic}}` shows this widget’s `topic` field.
 Writing buttons append to the draft for you to send. Widgets cannot approve

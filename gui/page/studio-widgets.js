@@ -59,6 +59,54 @@ function calculate(item, values) {
 	return Number.isFinite(result) ? Number(result.toPrecision(12)) : undefined;
 }
 
+// Draw into a fixed raster surface. Shapes contain neither path expressions
+// nor text, URLs, CSS or callbacks. A missing measurement skips its mark.
+function illustration(parent, block, fill, reactive) {
+	const canvas = make("canvas", { width: "800", height: String(2 * block.height) });
+	set(parent, "role", "img");
+	set(parent, "aria-label", block.label);
+	parent.append(canvas);
+	const pen = canvas.getContext("2d");
+	if (!pen) { parent.replaceChildren(make("span", {}, block.label)); return; }
+	pen.scale(2, 2);
+	pen.lineJoin = "round";
+	pen.lineCap = "round";
+	let previous;
+	const paint = () => {
+		const rows = block.marks.map(mark => mark.points.map(v => {
+			const n = typeof v === "number" ? v : Number(fill(v));
+			return Number.isFinite(n) ? Math.min(800, Math.max(-800, n)) : null;
+		}));
+		const next = JSON.stringify(rows);
+		if (next === previous) return;
+		previous = next;
+		pen.clearRect(0, 0, 400, block.height);
+		for (const [i, mark] of block.marks.entries()) {
+			const points = rows[i];
+			if (points.includes(null)) continue;
+			const [x, y, a, b, c] = points;
+			pen.fillStyle = mark.ink;
+			if (mark.shape === "rect") { pen.fillRect(x, y, a, b); continue; }
+			pen.beginPath();
+			if (mark.shape === "circle" || mark.shape === "arc") {
+				if (a <= 0) continue;
+				if (mark.shape === "circle") pen.arc(x, y, a, 0, 2 * Math.PI);
+				else pen.arc(x, y, a, b * Math.PI / 180, c * Math.PI / 180);
+			} else {
+				pen.moveTo(x, y);
+				for (let j = 2; j < points.length; j += 2) pen.lineTo(points[j], points[j + 1]);
+			}
+			if (mark.shape === "line" || mark.shape === "arc") {
+				pen.lineWidth = mark.weight ?? 2;
+				pen.strokeStyle = mark.ink;
+				pen.stroke();
+			} else { pen.closePath(); pen.fill(); }
+		}
+	};
+	if (block.marks.some(mark => mark.points.some(p => typeof p === "string"))) reactive.push(paint);
+	else paint();
+}
+
 function widget(w, saved, actions, listeners) {
 	const values = new Map(), nodes = new Map();
 	const init = block => {
@@ -112,7 +160,7 @@ function widget(w, saved, actions, listeners) {
 	}
 	function click(b) {
 		switch (b.action) {
-			case "insert": return actions.insert(fill(b.text));
+			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
 			case "focus": return actions.focus();
 			case "panel": return actions.panel(b.target);
 			case "view": return actions.view(b.target);
@@ -237,6 +285,7 @@ function widget(w, saved, actions, listeners) {
 				bar(wrap, () => Number(fill(b.value)), () => b.max ?? 100);
 				break;
 			}
+			case "drawing": illustration(wrap, b, fill, reactive); break;
 			case "chart": {
 				const scores = b.rows.map(r => () => Math.max(0, Number(fill(r[0])) || 0));
 				b.items.forEach((label, i) => {
@@ -277,7 +326,9 @@ function widget(w, saved, actions, listeners) {
 			}
 			case "button": {
 				const run = button(b.label, () => click(b));
-				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", { text: fill(b.text).slice(0, 320) })));
+				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
+					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
+				})));
 				wrap.append(run);
 				break;
 			}

@@ -7,7 +7,7 @@
  */
 import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
-import { kinds, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
+import { kinds, shapes, insertions, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { EN } from "../gui/page/en.js";
@@ -61,7 +61,7 @@ function keysAskedByPrefix(): string[] {
 	const groups = [...new Set(fields.map(key => limits[key].group))];
 	const harness = [...fields, "profile", ...groups, ...groups.map(key => key + "Hint")].map(key => "harness." + key);
 	const studio = Object.entries({
-		kind: kinds, slot: slots, panel: panels, op: operations,
+		kind: kinds, slot: slots, panel: panels, op: operations, position: insertions, shape: shapes,
 		key: [...Object.keys(layoutChoices), ...Object.keys(layoutRanges), "paper", "accent", "placeholder", "panels"],
 		option: [...Object.values(layoutChoices).flat(), "card", "quiet", "accent", "on", "off", "muted", "strong"],
 		action: ["insert", "focus", "panel", "view", "studio", "toggle", "clear", "step"],

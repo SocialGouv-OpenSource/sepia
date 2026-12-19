@@ -48,7 +48,7 @@ export const TAGS = Object.freeze({
 	// behind the settings while they are open (settings-modal.js), as the thread's column is.
 	aside: Object.freeze(["aria-label", "inert"]),
 	main: Object.freeze(["inert"]),
-	// An image of the user's own file, drawn at its size (images.js): no address is ever given it.
+	// A local attachment or a widget drawing. Only the raster dimensions are attributes.
 	canvas: Object.freeze(["width", "height"]),
 	// An icon of the page's own table, drawn by icon() alone: the shape of its paths is never anyone else's text.
 	svg: Object.freeze(["class", "viewBox", "aria-hidden"]),

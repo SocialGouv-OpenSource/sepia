@@ -24,7 +24,9 @@ incremental edits by widget id and child path. Avoid modifying unrelated widgets
 Use `page` for a dashboard in the session sidebar, `view` for a conversation
 tab, `composer` above a message or `actions` inside the composer. For a live
 calculation use `computed` fields in dependency order and reference each result
-as `{{local.key}}`. The host supplies the exact grammar with `inspect`.
+as `{{local.key}}`. Use a `drawing` block to illustrate a widget with shapes
+or show its progress graphically, and `insert` with `position: "wrap"` to format
+the user’s selection without reading it. Get the exact grammar with `inspect`.
 Within a conversation a new proposal builds on its last pending design. To revise
 an older proposal after another design was applied, inspect again first.
 

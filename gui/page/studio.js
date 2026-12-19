@@ -49,8 +49,8 @@ function focus() {
 	closeSheet();
 	$("message").focus();
 }
-function insert(text) {
-	if (!appendStudioDraft(text)) throw new Error(t("studio.cannotInsert"));
+function insert(text, position, suffix) {
+	if (!appendStudioDraft(text, position, suffix)) throw new Error(t("studio.cannotInsert"));
 	creator = false;
 	banner();
 	focus();
@@ -237,7 +237,7 @@ function banner() {
 	const items = [];
 	if (creator) {
 		items.push(make("strong", {}, t("studio.createWhere")));
-		for (const slot of ["composer", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
+		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
 		items.push(button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
 			button(t("studio.close"), () => { creator = false; banner(); }));
 	} else if (!preview && proposal && current && proposal.revision !== current.revision) {
