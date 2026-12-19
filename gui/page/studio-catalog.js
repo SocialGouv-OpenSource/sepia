@@ -83,6 +83,38 @@ export function starters() {
 	];
 }
 
+/** These are ordinary compositions. The gallery previews their settings
+ * and adds copies of their widgets, leaving existing controls intact. */
+export function workspaces(samples) {
+	const use = (...ids) => ids.map(id => samples.find(w => w.id === id));
+	return [
+		{
+			name: t("studio.writing"), description: t("studio.writingTools"), symbol: "edit",
+			layout: {
+				font: "serif", messages: "cards", chatWidth: 920, composerHeight: 100, workshop: "open",
+				paper: "#f6fbf7", accent: "#226154", darkPaper: "#162621", darkAccent: "#88dec6",
+			},
+			widgets: use("goal", "format", "pad"),
+		},
+		{
+			name: t("studio.project"), description: t("studio.projectTools"), symbol: "gauge",
+			layout: {
+				sessions: "right", density: "compact", font: "system", workshop: "open", messages: "plain",
+				paper: "#f4f6fe", accent: "#40559f", darkPaper: "#19223a", darkAccent: "#b2c7ff",
+			},
+			widgets: use("overview", "meter", "changes", "shortcuts"),
+		},
+		{
+			name: t("studio.reading"), description: t("studio.readingTools"), symbol: "read",
+			layout: {
+				font: "serif", fontSize: 18, messages: "plain", density: "airy", sidebar: "rail", workshop: "rail", chatWidth: 760,
+				paper: "#fff7eb", accent: "#883d1d", darkPaper: "#271e1d", darkAccent: "#ffc4a4",
+			},
+			widgets: use("horizon"),
+		},
+	];
+}
+
 export function newBlock(kind, key) {
 	const label = t("studio.kind." + kind);
 	const child = { kind: "text", text: t("studio.sampleText") };

@@ -698,3 +698,41 @@ it("inserts live and local references at the selection and limits formula and ac
 	assert.deepEqual(commands(), []);
 	assert.equal((await read()).values["helper.topic"], "Private");
 });
+
+it("previews complete workspaces without overwriting existing widgets, then accepts or refines them", async () => {
+	const original = compose(blankDesign(), { layout: { radius: 16 }, widgets: [{
+		id: "goal", slot: "sidebar", title: "Existing", body: { kind: "note", key: "pad", label: "Local" },
+	}] });
+	const { p, commands, read } = await open(original);
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	const choose = async (label: string) => {
+		p.element("studio-home").onclick!();
+		await wait();
+		const item = byTag(panel, "button").find(b => b.className === "se-design" && b.textContent.startsWith(label));
+		assert.ok(item, label);
+		item.onclick!();
+		await wait();
+		assert.ok(p.element("settings-modal").hidden);
+		assert.equal((await read()).revision, 1);
+	};
+	enter(byTag(p.element("studio-sidebar"), "textarea")[0], "Private");
+	await choose("Lecture");
+	assert.equal(byTag(p.element("studio-composer"), "canvas").length, 1);
+	await click(bar, "Écarter");
+	await choose("Suivi de projet");
+	assert.equal(p.element("studio-view").children.length, 1);
+	await click(bar, "Écarter");
+	await choose("Rédaction");
+	assert.equal(p.element("studio-actions").children.length, 1);
+	await click(bar, "Ajuster avec l’IA");
+	assert.ok(p.element("studio-context").textContent.includes("Composition jointe"));
+	assert.doesNotMatch(p.element("message").value, /Private|Existing|goal/);
+	await click(bar, "Appliquer");
+	const state = await read();
+	assert.equal(state.design.layout.radius, 16);
+	assert.equal(state.design.layout.font, "serif");
+	assert.deepEqual(state.design.widgets.map(w => w.id), ["goal", "goal-2", "format", "pad"]);
+	assert.deepEqual(state.design.widgets[0], original.widgets[0]);
+	assert.equal(state.values["goal.pad"], "Private");
+	assert.deepEqual(commands(), []);
+});

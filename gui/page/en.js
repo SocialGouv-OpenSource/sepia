@@ -2140,4 +2140,11 @@ export const EN = Object.freeze({
 	"studio.binding.date": "Today’s date",
 	"studio.binding.time": "Local time",
 	"studio.binding.elapsed": "Elapsed time",
+	"studio.tryDesign": "Try a workspace",
+	"studio.writing": "Writing",
+	"studio.writingTools": "Word goal, formatting and notes",
+	"studio.project": "Project tracking",
+	"studio.projectTools": "Dashboard, changes and shortcuts",
+	"studio.reading": "Reading",
+	"studio.readingTools": "Larger text, folded panels and a landscape",
 });

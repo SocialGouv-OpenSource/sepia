@@ -234,7 +234,10 @@ current draft and keep any images. Review the text and send it when ready.
    undid. If another window applies a design, review the changes again.
 
 You can also build a design with **Ctrl+, → Compose the interface**. Start in the
-**Gallery** or create a card under **Widgets**, add blocks, rearrange them, and
+**Gallery** with **Writing**, **Project tracking** or **Reading** to preview a
+palette, a layout and new widgets alongside your existing ones. Choose
+**Refine with AI** to continue from this preview. You can also create a card
+under **Widgets**, add blocks, rearrange them, and
 choose a location. A **Central view** becomes a tab alongside the conversation.
 A **Global page** also appears in the session sidebar.
 **Layout** controls colours, columns, the workshop, typography and the composer.

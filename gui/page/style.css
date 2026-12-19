@@ -814,6 +814,10 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-hero .se-row { gap: 12px; align-items: end; }
 .se-hero .se-row button { font-size: 14px; padding: 8px 14px; }
 .se-grid, .se-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); gap: 10px; }
+.se-designs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 10px; }
+.se-design { display: grid; align-content: start; gap: 5px; background: var(--bg-side); color: var(--fg); padding: 12px; border-left: 4px solid var(--accent); }
+.se-design strong { display: flex; align-items: center; color: var(--accent); font-size: 15px; }
+.se-design span { font-size: 12px; line-height: 1.4; }
 .se-starter { display: grid; gap: 4px; background: var(--bg-card); padding: 12px; align-content: start; border: 1px solid var(--line); border-radius: 10px; }
 .se-render { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .se-sample { padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; max-height: 25dvh; overflow: auto; }
@@ -906,7 +910,7 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-view.studio-page:not(:empty) { padding: clamp(8px, 2vw, 36px); }
 #studio-view.studio-page .studio-widget { font-size: 15px; }
 #studio-view.studio-page .sw-head strong { font-size: 18px; }
-#main:has(.studio-page:not(:empty)):has(#question[hidden]):has(#abort:disabled):has(#aside[hidden]):has(#queue[hidden]) .dock { display: none; }
+#main:has(.studio-page:not(:empty)):has(#question[hidden]):has(#runline-end[hidden]):has(#aside[hidden]):has(#queue[hidden]) .dock { display: none; }
 #main:has(.studio-page:not(:empty)):has(#question[hidden]) #studio-header { display: none; }
 @media (max-width: 719px) {
 	body:has(#sheet[aria-pressed="true"]) #atelier .panels { display: flex; }

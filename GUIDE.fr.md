@@ -245,7 +245,11 @@ images. Complète ta demande et envoie-la quand tu es prêt.
    changements, vérifie à nouveau la proposition.
 
 Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
-fournit des exemples modifiables. Dans **Widgets**, crée ou duplique une carte,
+propose trois espaces complets et des exemples de widgets modifiables. Essaie
+**Rédaction**, **Suivi de projet** ou **Lecture**. Chaque aperçu combine une
+palette, une disposition et de nouveaux widgets, en gardant les tiens.
+Choisis **Ajuster avec l’IA** pour poursuivre à partir de cet aperçu.
+Dans **Widgets**, crée ou duplique une carte,
 ajoute des blocs, déplace-les et choisis où les afficher. Une **Vue centrale**
 apparaît comme un onglet à côté de la conversation. Une **Page globale** est
 aussi accessible depuis la barre des sessions. **Disposition** règle la palette,

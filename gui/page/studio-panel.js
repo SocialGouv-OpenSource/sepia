@@ -1,11 +1,12 @@
 // Manual composition, AI launchers and the library share one draft. A preview
 // always uses the same validator and live renderer as the server's proposals.
-import { $, focused, make, set } from "/dom.js";
+import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
 import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
-import { starters } from "/studio-catalog.js";
+import { starters, workspaces } from "/studio-catalog.js";
+import { studioColors } from "/studio-colors.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
 
@@ -242,15 +243,30 @@ function gallery() {
 		if (design.widgets.length > 1) card.append(hint(t("studio.linked", { count: design.widgets.length - 1 })));
 		personal.push(card);
 	}
+	const examples = starters();
+	const designs = group("se-designs");
+	for (const { name, description, symbol, layout, widgets } of workspaces(examples)) {
+		const item = click("", () => {
+			if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
+			const combined = appendWidgets(draft, { layout, widgets });
+			host.preview(checkedDesign({ ...combined, layout: { ...combined.layout, ...layout } }));
+		});
+		set(item, "class", "se-design");
+		studioPalette(item, studioColors(layout));
+		const title = make("strong", {}, name);
+		title.prepend(icon(symbol));
+		item.append(title, make("span", {}, description));
+		designs.append(item);
+	}
 	const list = group("se-grid");
-	for (const w of starters()) {
+	for (const w of examples) {
 		const item = click("", () => add(w));
 		set(item, "class", "se-starter");
 		item.append(make("strong", {}, w.title), make("span", {}, t("studio.slot." + w.slot)));
 		list.append(item);
 	}
 	return [hero, ...(personal.length ? [make("h3", {}, t("studio.myWidgets")), ...personal] : []),
-		make("h3", {}, t("studio.fromTemplate")), list];
+		make("h3", {}, t("studio.tryDesign")), designs, make("h3", {}, t("studio.fromTemplate")), list];
 }
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
