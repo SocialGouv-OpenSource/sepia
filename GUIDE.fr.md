@@ -250,8 +250,9 @@ ajoute des blocs, déplace-les et choisis où les afficher. Une **Vue centrale**
 apparaît comme un onglet à côté de la conversation. Une **Page globale** est
 aussi accessible depuis la barre des sessions. **Disposition** règle la palette,
 les colonnes, l’atelier, le texte et le composeur. Les **Variantes**
-gardent des compositions nommées. **Source** permet de copier ou d’importer une
-composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
+gardent des compositions nommées. Dans **Source**, sélectionne un fichier JSON
+ou colle une composition. **Aperçu** te permet de l’essayer avant de l’appliquer.
+**Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
 
 Pour changer la palette générale, ouvre **Disposition**. Pour un seul

@@ -300,9 +300,37 @@ function library() {
 	}
 	return nodes;
 }
+// An explicit local choice fills Source only. Validate before showing
+// anything and ignore a late read after editing, choosing again or closing.
+function importFile() {
+	const label = make("label", { class: "se-label" }, t("studio.openFile"));
+	const file = make("input", { type: "file", accept: ".json,application/json", "aria-label": t("studio.openFile") });
+	const screen = status;
+	let generation = 0;
+	file.onchange = async () => {
+		const item = file.files?.[0], before = source, attempt = ++generation;
+		if (!item) return;
+		file.value = "";
+		if (!(item.size > 0 && item.size <= 256 * 1024)) return note(t("studio.fileSize"));
+		const pending = () => active && status === screen && source === before && attempt === generation;
+		try {
+			const text = await item.text();
+			if (!pending()) return;
+			const clean = checkedDesign(JSON.parse(text));
+			source = JSON.stringify(clean, null, 2);
+			draw();
+			note(t("studio.fileReady"), true);
+		} catch (error) {
+			if (pending()) note(error instanceof SyntaxError ? t("studio.badJSON") : t("studio.badFile"));
+		}
+	};
+	controls.push(file);
+	label.append(file);
+	return label;
+}
 function inspect() {
 	source ??= JSON.stringify(draft, null, 2);
-	return [hint(t("studio.sourceHint")), input(t("studio.json"), source, value => { source = value; }, true),
+	return [hint(t("studio.sourceHint")), importFile(), input(t("studio.json"), source, value => { source = value; }, true),
 		row(click(t("studio.copyDesign"), async () => {
 			const clean = checkedDesign(JSON.parse(source));
 			await copy(JSON.stringify(clean, null, 2));

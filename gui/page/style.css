@@ -826,6 +826,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-label textarea { min-height: 5em; }
 .se-color { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: end; gap: 5px; }
 .se-color input[type="color"] { cursor: pointer; height: 36px; width: 36px; padding: 3px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--edge); }
+.se-source input[type="file"] { width: 100%; max-width: 100%; min-width: 0; cursor: pointer; }
 .se-source textarea { min-height: 38dvh; font: 13px/1.5 ui-monospace, monospace; }
 .se-block, .se-card { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-side); }
 .se-block .se-block { border: 0; border-top: 1px solid var(--line); border-left: 2px solid var(--accent-quiet); border-radius: 0; padding: 10px 0 0 10px; }

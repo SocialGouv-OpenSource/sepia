@@ -2103,4 +2103,8 @@ export const FR = Object.freeze({
 	"studio.createPage": "Créer une page avec l’IA",
 	"studio.viewShortcut": "+ Vue",
 	"studio.createView": "Créer une vue avec l’IA",
+	"studio.openFile": "Ouvrir une composition JSON",
+	"studio.fileSize": "Choisissez un fichier non vide de 256 Kio au maximum.",
+	"studio.fileReady": "Composition chargée dans Source. Essayez-la avec Aperçu ou ajoutez seulement les widgets.",
+	"studio.badFile": "Impossible de lire ce fichier comme une composition Sepia.",
 });

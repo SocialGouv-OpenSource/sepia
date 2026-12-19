@@ -38,7 +38,7 @@ export const TAGS = Object.freeze({
 	details: Object.freeze(["class", "open"]),
 	summary: Object.freeze([]),
 	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex", "aria-selected"]),
-	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled", "type", "autocomplete", "min", "max"]),
+	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled", "type", "autocomplete", "min", "max", "accept"]),
 	label: Object.freeze(["class"]),
 	select: Object.freeze(["aria-label", "disabled"]),
 	option: Object.freeze(["value"]),

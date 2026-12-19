@@ -1578,7 +1578,9 @@ for editing the same data without a model.
   intact. Each template bundles one widget and the transitive closure of its
   linked views. Only the authenticated GUI sees this collection. Inserting a
   copy or pasting widgets remaps view links when identifiers overlap and
-  leaves the destination layout intact.
+  leaves the destination layout intact. Source can also read a user-selected
+  JSON file locally (up to 256 KiB including whitespace). A validated design
+  fills the editor only. A late read cannot overwrite a subsequent edit.
 - `gui/studio.ts` serializes updates to `sepia/studio.json` in the host agent
   directory. A missing file starts with the factory interface. The server
   refuses malformed, oversized, newer or linked files. Personal inputs are

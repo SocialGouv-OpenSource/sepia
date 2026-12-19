@@ -238,7 +238,8 @@ You can also build a design with **Ctrl+, → Compose the interface**. Start in 
 choose a location. A **Central view** becomes a tab alongside the conversation.
 A **Global page** also appears in the session sidebar.
 **Layout** controls colours, columns, the workshop, typography and the composer.
-**Designs** keeps named versions. Copy or import design JSON in **Source**.
+**Designs** keeps named versions. In **Source**, select a JSON file or paste
+a design. Choose **Preview** to try it before applying it.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
 

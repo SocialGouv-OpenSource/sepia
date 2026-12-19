@@ -2104,4 +2104,8 @@ export const EN = Object.freeze({
 	"studio.createPage": "Create a page with AI",
 	"studio.viewShortcut": "+ View",
 	"studio.createView": "Create a view with AI",
+	"studio.openFile": "Open a JSON design",
+	"studio.fileSize": "Choose a non-empty file of at most 256 KiB.",
+	"studio.fileReady": "Design loaded in Source. Try Preview or add just the widgets.",
+	"studio.badFile": "This file could not be read as a Sepia design.",
 });

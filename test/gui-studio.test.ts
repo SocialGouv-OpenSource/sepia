@@ -562,3 +562,61 @@ it("opens a configured settings tab on click without applying a setting or sendi
 		assert.deepEqual(commands(), []);
 	}
 });
+
+for (const desktop of [false, true]) {
+	it("reads only a chosen design into Source and ignores stale file reads " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const { p, read, commands } = await open(compose(blankDesign(), { layout: { density: "compact" } }));
+		const panel = p.element("panel-studio");
+		p.element("studio-home").onclick!();
+		await wait();
+		await click(panel, "Source");
+		const field = () => byTag(panel, "textarea")[0];
+		const file = () => byTag(panel, "input").find(e => e.getAttribute("type") === "file")!;
+		assert.ok(file());
+		assert.ok(file().getAttribute("accept")?.includes(".json"));
+		const original = field().value;
+		const choose = (text: () => Promise<string>, size = 200) => {
+			const picker = file();
+			Object.assign(picker, { files: [{ size, text }] });
+			picker.onchange!();
+			return wait();
+		};
+		let opened = 0;
+		await choose(async () => { opened++; return original; }, 256 * 1024 + 1);
+		assert.equal(opened, 0);
+		assert.ok(panel.textContent.includes("256 Kio"));
+		await choose(async () => "not a design");
+		assert.ok(panel.textContent.includes("JSON valide"));
+		await choose(async () => JSON.stringify({ ...blankDesign(), extra: "unrelated file" }));
+		assert.ok(!panel.textContent.includes("unrelated file"));
+		assert.equal(field().value, original);
+		const design = compose(blankDesign(), { layout: { density: "airy" }, widgets: [
+			{ id: "file", title: "From a file", slot: "composer", body: { kind: "button", label: "Ask", action: "insert", text: "My question" } },
+		] });
+		const json = JSON.stringify(design);
+		let finish!: (value: string) => void;
+		await choose(() => new Promise(resolve => { finish = resolve; }));
+		enter(field(), "new text");
+		finish(json);
+		await wait();
+		assert.equal(field().value, "new text");
+		await choose(() => new Promise(resolve => { finish = resolve; }));
+		await choose(async () => json);
+		finish(original);
+		await wait();
+		assert.deepEqual(JSON.parse(field().value), design);
+		assert.ok(panel.textContent.includes("Composition chargée"));
+		assert.equal((await read()).revision, 1);
+		assert.equal(p.element("studio-composer").children.length, 0);
+		await click(panel, "Ajouter seulement les widgets");
+		await click(panel, "Aperçu");
+		assert.equal((await read()).revision, 1);
+		await click(p.element("studio-composer"), "Ask");
+		assert.equal(p.element("message").value, "My question");
+		await click(p.element("studio-bar"), "Appliquer");
+		const applied = await read();
+		assert.equal(applied.design.layout.density, "compact");
+		assert.deepEqual(applied.design.widgets, design.widgets);
+		assert.deepEqual(commands(), []);
+	});
+}
