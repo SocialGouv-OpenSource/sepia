@@ -58,7 +58,7 @@ export const mutations = [
 	{ name: "the question pill focuses nothing", file: "gui/page/dialogs.js", find: "\tfirstChoice?.focus();\n", replace: "", expect: BAR, tests: ["test/gui-page.test.ts"] },
 	{ name: "the atelier lets the task list go while a question waits", file: "gui/page/atelier.js", find: "\tif (lines === undefined && questions > 0 && tasks !== undefined) return;\n", replace: "", expect: TODO, tests: ["test/gui-page.test.ts"] },
 	{ name: "a todo call's result draws no task list", file: "gui/page/atelier.js", find: "\tconst lines = listed ?? tasks ?? [];", replace: "\tconst lines = tasks ?? [];", expect: TODO, tests: ["test/gui-page.test.ts"] },
-	{ name: "a chip opens no panel", file: "gui/page/atelier.js", find: "\tset(panel, \"open\", true);\n", replace: "", expect: CHIPS, tests: ["test/gui-page.test.ts"] },
+	{ name: "a chip opens no panel", file: "gui/page/atelier.js", find: "\tif (id !== \"budget-panel\") set(panel, \"open\", true);\n", replace: "", expect: CHIPS, tests: ["test/gui-page.test.ts"] },
 	{ name: "the atelier is never folded", file: "gui/page/atelier.js", find: "\tset(toggle, \"aria-pressed\", String(toggle.getAttribute(\"aria-pressed\") !== \"true\"));", replace: "\tset(toggle, \"aria-pressed\", \"true\");", expect: CHIPS, tests: ["test/gui-page.test.ts"] },
 	{ name: "selecting a thread leaves the sheet open", file: "gui/page/threads.js", find: "\tcloseSheet(); questionsAre(0);", replace: "\tquestionsAre(0);", expect: CHIPS, tests: ["test/gui-page.test.ts"] },
 	{ name: "a question's head says no authorization", file: "gui/page/dialogs.js", find: "t(delta ? \"dialogs.authorization\" : \"dialogs.question\")", replace: "t(\"dialogs.question\")", expect: HEAD, tests: ["test/gui-page.test.ts"] },
