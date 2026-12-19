@@ -240,6 +240,12 @@ A **Global page** also appears in the session sidebar.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
 
+To reuse a widget, open its **…** menu and choose **Save to gallery**.
+Under **Gallery → My widgets**, **Add a copy** inserts it into the current
+design along with its linked views. The gallery holds twelve personal templates.
+**Copy widget** prepares JSON you can paste in **Source**. **Add widgets only**
+keeps your layout. Copies include initial values and omit personal entries.
+
 You can combine both workflows. Move a proposed widget and choose **Refine
 with AI**, or open it in **Widgets** and choose **Edit with AI**. Sepia attaches
 the design to your draft. Choose **Detach** to remove it before sending.

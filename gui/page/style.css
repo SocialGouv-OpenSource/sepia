@@ -802,6 +802,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-row button { padding: 5px 9px; font-size: 12px; }
 .se-status { margin: 0; color: var(--danger); }
 .se-status:empty { display: none; }
+.se-success { margin: 0; color: var(--accent); }
 .se-hero { border-radius: 12px; background: var(--bg-side); border: 1px solid var(--line); padding: 18px; gap: 12px; }
 .se-hero h3 { font-size: 19px; }
 .se-hero p { margin: 0; font-size: 15px; line-height: 1.5; }

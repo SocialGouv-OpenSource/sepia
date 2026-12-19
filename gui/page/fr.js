@@ -2071,4 +2071,13 @@ export const FR = Object.freeze({
 	"harness.saveReview": "Enregistrer les réglages",
 	"harness.prompt": "Utilise compose_ui avec inspect_settings puis propose_settings pour préparer les réglages d’exécution suivants…",
 	"harness.refinePrompt": "Modifie la proposition de réglages d’exécution avec compose_ui et propose_settings. Je souhaite…",
+	"studio.myWidgets": "Mes widgets",
+	"studio.collect": "Garder dans la galerie",
+	"studio.copyWidget": "Copier le widget",
+	"studio.collectHint": "Le modèle inclut les vues reliées par des boutons et les valeurs initiales. Les saisies personnelles sont exclues.",
+	"studio.linked": "Vues liées · {count}",
+	"studio.collected": "Widget disponible dans la galerie.",
+	"studio.galleryFull": "La galerie contient déjà douze widgets. Oubliez un modèle pour en garder un autre.",
+	"studio.addTemplate": "Ajouter une copie",
+	"studio.addFromJson": "Ajouter seulement les widgets",
 });

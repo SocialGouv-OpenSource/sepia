@@ -357,6 +357,11 @@ export function wireStudio() {
 		owner: () => JSON.stringify([thread, proposal?.sequence]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),
+		async gallery(data) {
+			const state = current;
+			const result = await request({ ...data, revision: state.revision, edition: state.gallery?.edition ?? 0 });
+			if (state === current) state.gallery = result.gallery;
+		},
 		load: async name => tryDesign((await request({ action: "load", name })).preview),
 	});
 	$("studio-home").onclick = action(() => edit());

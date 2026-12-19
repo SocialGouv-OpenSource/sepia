@@ -2072,4 +2072,13 @@ export const EN = Object.freeze({
 	"harness.saveReview": "Save settings",
 	"harness.prompt": "Use compose_ui with inspect_settings then propose_settings to prepare the following execution settings…",
 	"harness.refinePrompt": "Use compose_ui and propose_settings to refine the execution preferences. I want…",
+	"studio.myWidgets": "My widgets",
+	"studio.collect": "Save to gallery",
+	"studio.copyWidget": "Copy widget",
+	"studio.collectHint": "Templates include views linked by buttons and initial values. Personal entries are excluded.",
+	"studio.linked": "Linked views · {count}",
+	"studio.collected": "Widget saved to the gallery.",
+	"studio.galleryFull": "The gallery already holds twelve widgets. Remove a template to keep another.",
+	"studio.addTemplate": "Add a copy",
+	"studio.addFromJson": "Add widgets only",
 });

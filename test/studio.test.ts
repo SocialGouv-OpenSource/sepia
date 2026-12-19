@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { blankDesign, checkedDesign, compose, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -296,4 +296,56 @@ it("prepares bounded execution settings independently of appearance or operator-
 	session.execution.discard(3);
 	assert.equal(session.execution.suggestion, undefined);
 	assert.equal((await read(agent)).revision, 0);
+});
+
+describe("reusable GUI widgets", () => {
+	it("follows linked views once, remaps their links on paste and preserves unrelated widgets", () => {
+		const link = (target: string) => ({ kind: "button", action: "view", target, label: "Open" });
+		const source = compose(design(), { layout: { density: "airy" }, widgets: [
+			{ id: "index", title: "Shortcuts", slot: "actions", body: link("a") },
+			{ id: "b", title: "Board", slot: "page", body: link("a") },
+			{ id: "a", title: "Overview", slot: "view", body: link("b") },
+		] });
+		const bundle = widgetBundle(source, "index");
+		assert.deepEqual(bundle.layout, {});
+		assert.deepEqual(bundle.widgets.map(w => w.id), ["index", "a", "b"]);
+		const original = compose(source, { layout: { density: "compact" } });
+		const next = appendWidgets(original, bundle);
+		assert.deepEqual(next.layout, { density: "compact" });
+		assert.deepEqual(next.widgets.slice(0, 4), original.widgets);
+		assert.deepEqual(next.widgets.slice(4).map(w => [w.id, w.body.target]), [
+			["index-2", "a-2"], ["a-2", "b-2"], ["b-2", "a-2"],
+		]);
+		assert.equal(bundle.widgets[0].body.target, "a");
+		assert.throws(() => appendWidgets(original, blankDesign()));
+		assert.throws(() => widgetBundle(source, "gone"));
+	});
+
+	it("keeps a private gallery independent of previews, control edits and undo", async () => {
+		const agent = place(), session = new StudioSession();
+		await save(agent, 0, design());
+		await change(agent, "brief.memo", null, "local entry");
+		session.request(agent, { action: "propose", changes: { layout: { composer: "top" } } });
+		const input = compose(design(), { widgets: [{ id: "brief", title: "Saved template" }] });
+		const collect = (design: unknown, edition = 0) => studioRequest(agent, { action: "collect", design, revision: 1, edition });
+		const result = await collect(input);
+		assert.equal(result.revision, 1);
+		assert.deepEqual(result.gallery, { edition: 1, items: [input] });
+		assert.doesNotMatch(JSON.stringify(result.gallery), /local entry/);
+		assert.deepEqual((await collect(input, 1)).gallery, result.gallery);
+		await assert.rejects(collect(input), stale);
+		await assert.rejects(collect({ ...input, layout: { font: "serif" } }, 1), invalid);
+		await assert.rejects(collect({ ...input, values: { "brief.memo": "other" } }, 1), invalid);
+		await assert.rejects(collect(compose(input, { widgets: [{ id: "unrelated", slot: "view", title: "More", body: text("Extra") }] }), 1), invalid);
+		const inspect = session.request(agent, { action: "inspect" });
+		assert.equal(inspect.layout.composer, "top");
+		assert.doesNotMatch(JSON.stringify(inspect), /Saved template|local entry/);
+		assert.equal((await read(agent)).undo, 1);
+		await change(agent, "brief.memo", "local entry", "new entry");
+		await assert.rejects(studioRequest(agent, { action: "uncollect", revision: 1, edition: 0, index: 0 }), stale);
+		const next = await studioRequest(agent, { action: "uncollect", revision: 1, edition: 1, index: 0 });
+		assert.deepEqual(next.gallery, { edition: 2, items: [] });
+		assert.deepEqual(next.design, design());
+		assert.deepEqual(next.values, { "brief.memo": "new entry" });
+	});
 });

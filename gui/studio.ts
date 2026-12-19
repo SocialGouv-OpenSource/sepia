@@ -7,12 +7,14 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { blankDesign, checkedDesign, compose, isRecord, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, compose, isRecord, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
 type Workspace = { design: Design; values: Values };
+type Gallery = { edition: number; items: Design[] };
 type Store = {
+	gallery?: Gallery;
 	version: 1; revision: number; active: Workspace; past: Workspace[]; future: Workspace[];
 	library: { name: string; design: Design }[];
 };
@@ -69,6 +71,18 @@ function workspace(value: unknown): Workspace {
 	if (Buffer.byteLength(JSON.stringify(value.values)) > MAX_VALUES) invalid();
 	return { design, values: value.values };
 }
+function portable(value: unknown): Design {
+	const design = validated(value);
+	const first = design.widgets[0];
+	if (!first || Object.keys(design.layout).length || !same(widgetBundle(design, first.id), design)) return invalid();
+	return design;
+}
+function checkedGallery(value: unknown): Gallery {
+	if (!isRecord(value) || typeof value.edition !== "number" || !Number.isSafeInteger(value.edition) || value.edition < 0 ||
+		!Array.isArray(value.items) || value.items.length > LIBRARY) return invalid();
+	exact(value, "edition", "items");
+	return { edition: value.edition, items: value.items.map(portable) };
+}
 function read(agent: string): Store {
 	const data = readRegularBytes(fileOf(agent), MAX_BYTES, { follow: false });
 	if ("missing" in data) return { version: 1, revision: 0, active: { design: blankDesign(), values: {} }, past: [], future: [], library: [] };
@@ -78,7 +92,8 @@ function read(agent: string): Store {
 		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
 			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
 			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
-		exact(x, "version", "revision", "active", "past", "future", "library");
+		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []));
+		const gallery = "gallery" in x ? checkedGallery(x.gallery) : undefined;
 		const names = new Set<string>();
 		const library = x.library.map((entry: unknown) => {
 			if (!isRecord(entry) || !label(entry.name) || names.has(entry.name)) return unavailable();
@@ -86,11 +101,11 @@ function read(agent: string): Store {
 			names.add(entry.name);
 			return { name: entry.name, design: validated(entry.design) };
 		});
-		return { version: 1, revision: x.revision, active: workspace(x.active), past: x.past.map(workspace), future: x.future.map(workspace), library };
+		return { version: 1, revision: x.revision, active: workspace(x.active), past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
 	} catch { return unavailable(); }
 }
 function view(state: Store) {
-	return { ...state.active, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
+	return { ...state.active, gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
 // A design change is not an edit to the user's notes. Restore removed controls
 // from history, but retain newer input when the field is still compatible.
@@ -136,6 +151,25 @@ function change(state: Store, data: Record<string, unknown>) {
 				state.library.splice(found, 1);
 			}
 			break;
+		}
+		case "collect": case "uncollect": {
+			// A template edit does not displace a preview or invalidate a note.
+			const adding = data.action === "collect";
+			exact(data, "action", "revision", "edition", adding ? "design" : "index");
+			const gallery = state.gallery ??= { edition: 0, items: [] };
+			if (data.edition !== gallery.edition) return conflict();
+			if (adding) {
+				const item = portable(data.design);
+				if (gallery.items.some(other => same(other, item))) return;
+				if (gallery.items.length >= LIBRARY) return invalid();
+				gallery.items.push(item);
+			} else {
+				const i = data.index;
+				if (typeof i !== "number" || !Number.isSafeInteger(i) || i < 0 || i >= gallery.items.length) return invalid();
+				gallery.items.splice(i, 1);
+			}
+			if (!Number.isSafeInteger(++gallery.edition)) return unavailable();
+			return;
 		}
 		case "value": {
 			exact(data, "action", "revision", "key", "before", "value");

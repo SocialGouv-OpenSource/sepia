@@ -347,3 +347,49 @@ it("flushes typing when hidden and keeps the local note visible after a competin
 	await click(p.element("studio-bar"), "Recharger");
 	assert.equal(byTag(p.element("studio-sidebar"), "textarea")[0].value, "Elsewhere");
 });
+
+for (const desktop of [false, true]) {
+	it("collects one composer tool, reuses it with a new id and copies its clean source" + (desktop ? " on desktop" : " in the browser"), async () => {
+		const design = compose(blankDesign(), { layout: { fontSize: 17 }, widgets: [
+			{ id: "brief", title: "My brief", slot: "composer", body: { kind: "field", label: "Topic", key: "subject" } },
+			{ id: "side", title: "Elsewhere", slot: "sidebar", body: { kind: "text", text: "Other content" } },
+		] });
+		const { p, commands, read } = await open(design, desktop);
+		const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+		enter(byTag(slot, "input")[0], "only here");
+		await wait();
+		byTag(slot, "button")[0].onclick!();
+		await wait();
+		await click(panel, "Garder dans la galerie");
+		await until(() => panel.textContent.includes("Widget disponible"));
+		assert.equal((await read()).revision, 1);
+		await click(panel, "Copier le widget");
+		const exported = p.seen.find(s => s.copied)?.copied;
+		assert.ok(exported);
+		assert.deepEqual(JSON.parse(exported), { layout: {}, widgets: [design.widgets[0]] });
+		await click(panel, "Galerie");
+		assert.match(panel.textContent, /Mes widgets/);
+		await click(panel, "Ajouter une copie");
+		await click(panel, "Aperçu");
+		assert.equal(byTag(slot, "input").length, 2);
+		await click(p.element("studio-bar"), "Appliquer");
+		const saved = await read();
+		assert.deepEqual(saved.design.widgets.map(w => w.id), ["brief", "side", "brief-2"]);
+		assert.equal(saved.design.layout.fontSize, 17);
+		assert.equal(byTag(slot, "input")[0].value, "only here");
+		assert.equal(byTag(slot, "input")[1].value, "");
+		p.element("studio-home").onclick!();
+		await wait();
+		await click(panel, "Oublier");
+		await until(() => !panel.textContent.includes("Mes widgets"));
+		assert.deepEqual((await read()).gallery.items, []);
+		await click(panel, "Source");
+		enter(byTag(panel, "textarea")[0], exported);
+		await click(panel, "Ajouter seulement les widgets");
+		await click(panel, "Aperçu");
+		assert.equal(byTag(slot, "input").length, 3);
+		await click(p.element("studio-bar"), "Écarter");
+		assert.equal(byTag(slot, "input").length, 2);
+		assert.deepEqual(commands(), []);
+	});
+}

@@ -1573,6 +1573,12 @@ for editing the same data without a model.
   A conflict preserves the draft without sending any command. The message wire
   format is unchanged. The worker still receives only the outline through
   `inspect`. Applying a design rechecks the proposal after taking the file lock.
+- The gallery’s `collect` and `uncollect` actions check a separate edition under
+  the same lock. Keeping a template leaves pending design previews and notes
+  intact. Each template bundles one widget and the transitive closure of its
+  linked views. Only the authenticated GUI sees this collection. Inserting a
+  copy or pasting widgets remaps view links when identifiers overlap and
+  leaves the destination layout intact.
 - `gui/studio.ts` serializes updates to `sepia/studio.json` in the host agent
   directory. A missing file starts with the factory interface. The server
   refuses malformed, oversized, newer or linked files. Personal inputs are

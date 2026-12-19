@@ -355,3 +355,42 @@ export function compose(base: Design, changes: unknown): Design {
 	}
 	return checkedDesign({ layout, widgets: [...map.values()] });
 }
+
+/** A reusable widget carries its linked views, but never unrelated widgets,
+ * the global layout or runtime values. Visit cyclic navigation just once. */
+export function widgetBundle(design: Design, id: string): Design {
+	const wanted = new Set([id]), widgets: Widget[] = [];
+	function visit(b: Block) {
+		if (b.kind === "button" && b.action === "view") wanted.add(b.target!);
+		b.children?.forEach(visit);
+	}
+	for (const key of wanted) {
+		const item = design.widgets.find(w => w.id === key);
+		check(item, "widgets.id (missing linked view)");
+		widgets.push(item);
+		visit(item.body);
+	}
+	return checkedDesign({ layout: {}, widgets });
+}
+
+/** Paste widgets into a design without changing it or redirecting a link to
+ * an unrelated page that happens to have the same name in the destination. */
+export function appendWidgets(base: Design, source: Design): Design {
+	const incoming = structuredClone(checkedDesign(source).widgets);
+	check(incoming.length, "widgets (empty)");
+	const ids = new Set(base.widgets.map(w => w.id));
+	const rename = new Map<string, string>();
+	for (const w of incoming) {
+		let next = w.id, n = 1;
+		while (ids.has(next)) next = w.id.slice(0, 34) + "-" + (++n);
+		ids.add(next);
+		rename.set(w.id, next);
+		w.id = next;
+	}
+	function rewrite(b: Block) {
+		if (b.kind === "button" && b.action === "view") b.target = rename.get(b.target!)!;
+		b.children?.forEach(rewrite);
+	}
+	for (const w of incoming) rewrite(w.body);
+	return checkedDesign({ layout: base.layout, widgets: [...base.widgets, ...incoming] });
+}

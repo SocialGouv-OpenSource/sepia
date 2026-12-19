@@ -250,6 +250,13 @@ gardent des compositions nommées. **Source** permet de copier ou d’importer u
 composition JSON. **Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
 
+Pour réutiliser un seul widget, ouvre son menu **…** et choisis **Garder dans
+la galerie**. Dans **Galerie → Mes widgets**, **Ajouter une copie** l’insère
+dans la composition en cours avec les vues qu’il ouvre. Tu peux conserver
+douze modèles. **Copier le widget** prépare un JSON à coller dans **Source**.
+**Ajouter seulement les widgets** garde ta disposition. Les copies conservent
+les valeurs initiales et laissent de côté les saisies personnelles.
+
 Tu peux mélanger les deux façons de travailler. Déplace un widget dans la
 proposition puis choisis **Ajuster avec l’IA**, ou ouvre-le dans **Widgets**
 et clique sur **Modifier avec l’IA**. Sepia joint la composition au brouillon.

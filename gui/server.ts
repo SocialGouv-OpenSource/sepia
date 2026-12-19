@@ -776,7 +776,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
 				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
-				if (data.action !== "read" && data.action !== "load" && data.action !== "value") toAttention({ type: "studio_revision", revision: result.revision });
+				if (["save", "apply", "undo", "redo", "bookmark", "forget"].includes(String(data.action))) toAttention({ type: "studio_revision", revision: result.revision });
 				return;
 			}
 			if (route === "/api/harness") {

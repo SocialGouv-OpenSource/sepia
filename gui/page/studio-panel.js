@@ -4,7 +4,7 @@ import { $, focused, make, set } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { blankDesign, checkedDesign, layoutChoices, layoutRanges, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters } from "/studio-catalog.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget } from "/studio-editor.js";
@@ -19,7 +19,11 @@ const row = (...items) => { const r = group("se-row"); r.append(...items); retur
 const panel = () => $("panel-studio");
 const option = value => t("studio.option." + value);
 const hint = text => make("p", { class: "note" }, text);
-function note(text) { putText(status, text); status.scrollIntoView?.({ block: "nearest" }); }
+function note(text, success = false) {
+	set(status, "class", success ? "se-success" : "se-status");
+	putText(status, text);
+	status.scrollIntoView?.({ block: "nearest" });
+}
 function click(label, run, primary = false) {
 	const element = make("button", { type: "button", class: primary ? "primary" : "se-button" }, label);
 	element.onclick = async () => {
@@ -92,6 +96,11 @@ function add(widget) {
 	draft.widgets.push(added);
 	goTo("edit", added.id);
 }
+function paste(source) {
+	const at = draft.widgets.length;
+	draft = appendWidgets(draft, source);
+	goTo("edit", draft.widgets[at].id);
+}
 function remove(widget) {
 	// References remain explicit. A deleted view is never silently retargeted.
 	draft.widgets = draft.widgets.filter(w => w !== widget);
@@ -137,6 +146,19 @@ function gallery() {
 	let where = "";
 	const location = select(t("studio.place"), ["", ...slots], where, v => { where = v; }, v => v ? t("studio.slot." + v) : t("studio.whole"));
 	hero.append(row(location, click(t("studio.ask"), () => askForChanges(where), true)), hint(t("studio.reviewFirst")));
+	const personal = [];
+	for (const [index, design] of (host.state().gallery?.items ?? []).entries()) {
+		const w = design.widgets[0];
+		const card = group("se-card");
+		card.append(row(make("strong", {}, w.title), make("span", { class: "note" }, t("studio.slot." + w.slot)),
+			click(t("studio.addTemplate"), () => paste(design)),
+			click(t("studio.forget"), async () => {
+				await host.gallery({ action: "uncollect", index });
+				draw();
+			})));
+		if (design.widgets.length > 1) card.append(hint(t("studio.linked", { count: design.widgets.length - 1 })));
+		personal.push(card);
+	}
 	const list = group("se-grid");
 	for (const w of starters()) {
 		const item = click("", () => add(w));
@@ -144,7 +166,8 @@ function gallery() {
 		item.append(make("strong", {}, w.title), make("span", {}, t("studio.slot." + w.slot)));
 		list.append(item);
 	}
-	return [hero, make("h3", {}, t("studio.fromTemplate")), list];
+	return [hero, ...(personal.length ? [make("h3", {}, t("studio.myWidgets")), ...personal] : []),
+		make("h3", {}, t("studio.fromTemplate")), list];
 }
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
@@ -163,6 +186,19 @@ function widgets() {
 function edit() {
 	const w = draft.widgets.find(widget => widget.id === target);
 	if (!w) return widgets();
+	const bundle = () => widgetBundle(checkedDesign(draft), w.id);
+	const change = click(t("studio.askEdit"), () => askForChanges(w.slot, w));
+	const back = click(t("studio.widgets"), () => goTo("widgets"));
+	const saved = click(t("studio.collect"), async () => {
+		const design = bundle(), gallery = host.state().gallery?.items ?? [];
+		if (gallery.length >= 12 && !gallery.some(item => JSON.stringify(item) === JSON.stringify(design))) return note(t("studio.galleryFull"));
+		await host.gallery({ action: "collect", design });
+		note(t("studio.collected"), true);
+	});
+	const copyWidget = click(t("studio.copyWidget"), async () => {
+		await copy(JSON.stringify(bundle(), null, 2));
+		note(t("controls.copied"), true);
+	});
 	const sampleBox = make("div", { class: "se-sample", inert: true });
 	const container = group("se-render");
 	container.append(make("strong", {}, t("studio.sample")), sampleBox);
@@ -175,8 +211,8 @@ function edit() {
 		}
 	};
 	sample();
-	return [row(click(t("studio.widgets"), () => goTo("widgets")), click(t("studio.askEdit"), () => askForChanges(w.slot, w))),
-		container,
+	return [row(change, back),
+		row(saved, copyWidget), hint(t("studio.collectHint")), container,
 		editWidget(w, draft.widgets, { row, group, input, select, click, refresh: draw, option, onOff }),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
 }
@@ -226,8 +262,9 @@ function inspect() {
 		row(click(t("studio.copyDesign"), async () => {
 			const clean = checkedDesign(JSON.parse(source));
 			await copy(JSON.stringify(clean, null, 2));
-			note(t("controls.copied"));
+			note(t("controls.copied"), true);
 		}),
+		click(t("studio.addFromJson"), () => paste(JSON.parse(source))),
 		click(t("studio.readJson"), () => { draft = checkedDesign(JSON.parse(source)); source = undefined; goTo("widgets"); }))];
 }
 function draw() {
