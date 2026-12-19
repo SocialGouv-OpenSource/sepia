@@ -80,13 +80,14 @@ export function harnessView(agent: string) {
 	};
 }
 
-export async function saveHarness(agent: string, before: unknown, after: unknown): Promise<"saved" | "conflict" | "invalid" | "unavailable"> {
+export async function saveHarness(agent: string, before: unknown, after: unknown, stillCurrent?: () => boolean): Promise<"saved" | "conflict" | "invalid" | "unavailable"> {
 	const expected = checkedHarness(before), values = checkedHarness(after);
 	if (!expected || !values) return "invalid";
 	const file = fileOf(agent);
 	try {
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 		return await withPiLock(file, () => {
+			if (stillCurrent && !stillCurrent()) return "conflict";
 			const current = readHarness(agent);
 			if (!current) return "unavailable";
 			if (JSON.stringify(current) !== JSON.stringify(expected)) return "conflict";

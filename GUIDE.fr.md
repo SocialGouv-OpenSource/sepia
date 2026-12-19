@@ -284,6 +284,15 @@ les valeurs qu’un bouton y a insérées. Ne saisis pas de secrets dans les wid
 
 ## Régler l’exécution de l’agent
 
+Dans un fil, demande par exemple « Limite mes commandes à trente secondes et
+lance au plus deux sous-agents par lot ». **Créer → Exécution de l’agent** peut
+préparer le début de la demande. **Examiner** montre les valeurs actuelles et
+les propositions. Corrige les champs si nécessaire, puis clique sur
+**Enregistrer les réglages**. Tu peux aussi demander une retouche ou écarter
+la suggestion. Un profil de sous-agent se choisit dans la liste locale. L’IA
+ne reçoit ni ce nom ni son identifiant. Appliquer une composition graphique
+ne valide jamais les réglages d’exécution.
+
 Dans l’application ou le navigateur, utilise **Ctrl+, → Exécution de l’agent**.
 Dans le terminal pi, utilise **`/harness`**. Choisis une rubrique puis une valeur.
 **Enregistrer** applique le brouillon. Fermer sans enregistrer l’abandonne.

@@ -35,6 +35,10 @@ an older proposal after another design was applied, inspect again first.
 Tell the user to preview and apply the result in the GUI. A successful proposal
 awaits approval. Never write the private design store, inspect personal widget
 values or ask for secrets. Actions that prepare text leave sending to the user.
+For an explicit request to change execution preferences in the GUI, use
+`compose_ui` with `inspect_settings` then `propose_settings`. Submit only changed
+fields. Durations use milliseconds. A user chooses a profile in the local review
+panel. Ask the operator to review and save these settings separately.
 For manual composition use **Settings → Compose the interface**. In the terminal
 the operator can configure agent execution with `/harness`. GUI widgets live on
 the GUI host.

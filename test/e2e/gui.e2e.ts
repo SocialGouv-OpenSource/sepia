@@ -1191,6 +1191,8 @@ it("Studio GUI composes through pi, refines the same preview, and only the page 
 		{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget], layout: { sessions: "right" } } } },
 		{ text: "Preview ready" },
 		{ tool: "compose_ui", args: { action: "propose", changes: { edit: [{ id: widget.id, path: [], set: { label: "Points" } }] } } },
+		{ tool: "compose_ui", args: { action: "inspect_settings" } },
+		{ tool: "compose_ui", args: { action: "propose_settings", changes: { shellTimeout: 30000, concurrency: 2 } } },
 		{ text: "Updated preview" },
 	] } });
 	const view = async () => (await (await f.api("studio", { action: "read" })).json()) as { revision: number; design: unknown };
@@ -1206,11 +1208,23 @@ it("Studio GUI composes through pi, refines the same preview, and only the page 
 			const rejoined = await events(f, thread);
 			try { assert.deepEqual((await rejoined.until(r => r.type === "snapshot")).studio, first); }
 			finally { await rejoined.close(); }
+			const staged = { ...first, design: { layout: { sessions: "right" }, widgets: [{ ...widget, slot: "view" }] } };
+			assert.equal((await f.api("studio", { action: "stage", thread, ...staged })).status, 200);
+			await live.until(r => r.type === "studio" && (r.proposal as RecordData)?.sequence === 2);
+			assert.equal((await f.api("studio", { action: "stage", thread, ...staged })).status, 409);
 			const at = live.records.length;
-			await f.command(thread, { type: "prompt", message: "Relabel the counter to Points." });
+			await f.command(thread, { type: "prompt", message: "Relabel the counter to Points. Also suggest 30s for shell commands and launching two agents in parallel." });
 			const second = (await live.until(r => r.type === "studio", at)).proposal as RecordData;
 			await live.until(r => r.type === "agent_settled", at);
-			assert.deepEqual(second.design, { layout: { sessions: "right" }, widgets: [{ ...widget, body: { ...widget.body, label: "Points" } }] });
+			assert.deepEqual(second.design, { layout: { sessions: "right" }, widgets: [{ ...widget, slot: "view", body: { ...widget.body, label: "Points" } }] });
+			const suggestion = (await live.until(r => r.type === "studio_execution", at)).suggestion as RecordData;
+			assert.deepEqual(suggestion, { sequence: 1, changes: { shellTimeout: 30000, concurrency: 2 } });
+			const preferences = async () => (await (await f.api("harness")).json() as { values: Record<string, unknown> }).values;
+			const before = await preferences();
+			const reference = { thread, sequence: suggestion.sequence };
+			assert.equal(before.shellTimeout, 0);
+			assert.equal((await f.api("harness", { action: "review", thread, sequence: 0 })).status, 409);
+			assert.deepEqual((await (await f.api("harness", { action: "review", ...reference })).json() as RecordData).suggestion, suggestion);
 			assert.equal(live.records.some(r => questions(r).length > 0), false);
 			assert.equal(live.records.some(r => r.type === "tool_execution_end" && r.toolName === "compose_ui" && r.isError === true), false);
 			assert.equal((await f.api("studio", { action: "discard", thread, sequence: first.sequence })).status, 409);
@@ -1218,6 +1232,11 @@ it("Studio GUI composes through pi, refines the same preview, and only the page 
 			assert.equal((await view()).revision, 0);
 			assert.equal((await f.api("studio", { action: "apply", thread, ...second })).status, 200);
 			assert.deepEqual((await view()).design, second.design);
+			assert.deepEqual(await preferences(), before);
+			const settings = { ...reference, expected: before, values: { ...before, shellTimeout: 25000, concurrency: 2 } };
+			assert.equal((await f.api("harness/save", settings)).status, 200);
+			assert.equal((await preferences()).shellTimeout, 25000);
+			assert.equal((await f.api("harness/save", settings)).status, 409);
 			assert.equal((await f.api("studio", { action: "apply", thread, ...second })).status, 409);
 			assert.equal((await f.api("studio", { action: "undo", revision: 1 })).status, 200);
 			assert.deepEqual((await view()).design, { layout: {}, widgets: [] });

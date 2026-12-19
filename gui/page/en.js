@@ -2064,4 +2064,12 @@ export const EN = Object.freeze({
 	"studio.sample": "Widget preview",
 	"studio.badField": "Check the field {field}.",
 	"studio.badJSON": "The design is not valid JSON.",
+	"harness.proposed": "Proposed execution settings",
+	"harness.review": "Review",
+	"harness.reviewHint": "Review the proposed changes. Edit the fields below before saving. Appearance will stay unchanged.",
+	"harness.was": "Current value · {value}",
+	"harness.choose": "Choose from the list",
+	"harness.saveReview": "Save settings",
+	"harness.prompt": "Use compose_ui with inspect_settings then propose_settings to prepare the following execution settings…",
+	"harness.refinePrompt": "Use compose_ui and propose_settings to refine the execution preferences. I want…",
 });

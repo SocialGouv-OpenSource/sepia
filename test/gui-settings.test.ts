@@ -1022,3 +1022,42 @@ describe("interactive harness settings", () => {
 		await until(() => tagged(panel, "input")[0]?.value === "3");
 	});
 });
+
+describe("conversational execution preferences", () => {
+	for (const window of [false, true]) {
+		it("reviews, edits and explicitly saves a suggestion in " + (window ? "the desktop window" : "the browser"), async () => {
+			const suggestion = { sequence: 4, changes: { shellTimeout: 30000, active: 2, questionTool: 0, profile: "choose" } };
+			const events = new Feed();
+			events.push({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false, execution: suggestion });
+			const { p } = await settingsPage({ window, threads: [entry("chat", "Fil 1")], answer: (url, body) => {
+				if (url === "/api/events") return { status: 200, body: events };
+				if (url === "/api/harness") return { status: 200, body: { groups, limits, values: { ...defaults }, profiles: [],
+					...(body.action === "review" ? { suggestion } : {}) } };
+				if (url === "/api/harness/save") return { status: 200, body: { saved: true } };
+			} });
+			const panel = p.element("panel-harness"), banner = p.element("execution-offer");
+			p.threadRow(0).onclick!();
+			await until(() => !banner.hidden);
+			assert.deepEqual(bodies(p, "/api/harness/save"), []);
+			assert.equal(shown(p).open, false);
+			tagged(banner, "button")[0].onclick!();
+			await until(() => tagged(panel, "input").length > 0);
+			assert.deepEqual(shown(p).panels, ["harness"]);
+			assert.deepEqual(bodies(p, "/api/harness").at(-1), { action: "review", thread: "chat", sequence: 4 });
+			assert.match(panel.textContent, /0 → 30000/);
+			assert.match(panel.textContent, /À choisir dans la liste/);
+			const duration = tagged(panel, "input")[1];
+			assert.equal(duration.value, "30000");
+			duration.value = "25000";
+			duration.oninput!();
+			assert.deepEqual(bodies(p, "/api/harness/save"), []);
+			tagged(panel, "button").at(-1)!.onclick!();
+			await until(() => panel.textContent.includes("Enregistré pour les prochaines sessions"));
+			assert.deepEqual(bodies(p, "/api/harness/save"), [{ thread: "chat", sequence: 4, expected: defaults,
+				values: { ...defaults, shellTimeout: 25000, active: 2, questionTool: 0 } }]);
+			events.push({ type: "studio_execution" });
+			await until(() => banner.hidden);
+			assert.deepEqual(commands(p), []);
+		});
+	}
+});

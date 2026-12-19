@@ -269,6 +269,13 @@ buttons. Keep secrets out of widgets.
 
 ## Agent settings
 
+Ask in chat, for example “Limit my commands to thirty seconds and launch at
+most two subagents per batch.” **Create → Agent settings** can start the request.
+**Review** shows current and proposed values. Edit the fields if needed, then
+choose **Save settings**. You can also ask for a refinement or dismiss the
+suggestion. Choose a subagent profile in the local list. The agent gets neither
+its name nor its id. Applying a visual design never accepts execution settings.
+
 Open **Ctrl+, → Agent settings** in the application or browser. In a pi terminal,
 use **`/harness`**, choose a section and edit a value. **Save** commits the draft.
 Closing the settings discards unsaved edits. **Reset** or an empty numeric field

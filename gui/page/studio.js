@@ -7,7 +7,7 @@ import { onLanguageChange, t } from "/i18n.js";
 import { appendStudioDraft, detachDesign, studioEnter } from "/composer.js";
 import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
-import { closeSettings, openStudioSettings } from "/settings-modal.js";
+import { closeSettings, openStudioSettings, reviewHarness } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, studioFacts } from "/studio-data.js";
 import { studioColors } from "/studio-colors.js";
@@ -15,7 +15,7 @@ import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.
 import { blankDesign, checkedDesign, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
-let current, thread, proposal, preview, comparing, harnessDetails = false, creator = false, busy = false;
+let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
 const placements = new Map(), waiting = new Map();
 let saveTimer, failedSave = false, editNumber = 0;
 let lastLayout, notice, pendingSaves = Promise.resolve(), refreshAfter, lastRevision = 0;
@@ -193,6 +193,7 @@ function select(id, next) {
 	if (moved) {
 		showConversation();
 		thread = id;
+		offerExecution();
 		creator = false;
 		studioFacts({ title: undefined, folder: undefined });
 	}
@@ -288,6 +289,25 @@ function offer() {
 	set(prepare, "class", "primary");
 	area.append(prepare, button(t("studio.refine"), refine));
 }
+/** Execution limits use a separate panel and require their own explicit save. */
+function offerExecution(value) {
+	execution = value;
+	const region = $("execution-offer");
+	set(region, "hidden", !value);
+	region.replaceChildren();
+	if (!value) return;
+	const review = { thread, sequence: value.sequence };
+	const check = button(t("harness.review"), () => {
+		if (execution === value && thread === review.thread) reviewHarness(review);
+	});
+	set(check, "class", "primary");
+	region.append(make("strong", {}, t("harness.proposed")), check,
+		button(t("studio.refine"), () => insert(t("harness.refinePrompt"))),
+		button(t("studio.dismiss"), async () => {
+			await api("harness", { action: "dismiss", ...review });
+			if (execution === value && thread === review.thread) offerExecution();
+		}));
+}
 function banner() {
 	offer();
 	const bar = $("studio-bar");
@@ -298,7 +318,7 @@ function banner() {
 	} else if (creator) {
 		items.push(make("strong", {}, t("studio.createWhere")));
 		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page"]) items.push(button(t("studio.slot." + slot), () => ask(slot)));
-		items.push(button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
+		items.push(button(t("harness.title"), () => insert(t("harness.prompt"))), button(t("studio.whole"), () => ask()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
 			button(t("studio.close"), () => { creator = false; banner(); }));
 	} else if (!preview && !comparing && proposal && current && proposal.revision !== current.revision) {
 		items.push(make("strong", {}, t("studio.stale")), button(t("studio.refine"), () => insert(t("studio.rebasePrompt"))),
@@ -332,7 +352,7 @@ function banner() {
 }
 export function wireStudio() {
 	onVisibility(() => { if (!onScreen()) flushValues(); });
-	observeStudio({ select, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
+	observeStudio({ select, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({
 		owner: () => JSON.stringify([thread, proposal?.sequence]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
@@ -344,4 +364,4 @@ export function wireStudio() {
 	$("studio-add").onclick = action(() => ask("workshop"));
 }
 export async function beginStudio() { await refresh(); }
-onLanguageChange(() => { if (current) render(); else banner(); });
+onLanguageChange(() => { offerExecution(execution); if (current) render(); else banner(); });

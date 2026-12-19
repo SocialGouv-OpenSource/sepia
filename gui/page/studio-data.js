@@ -15,4 +15,5 @@ export function studioDraft(text, attachments) {
 	studioFacts({ words: text.match(/\S+/gu)?.length ?? 0, characters: [...text].length, attachments });
 }
 export function studioThread(id, proposal) { listener?.select(id, proposal); }
+export function studioExecution(value) { listener?.execution(value); }
 export function studioRevision(revision) { listener?.refresh(revision); }

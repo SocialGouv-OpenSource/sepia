@@ -1579,6 +1579,14 @@ for editing the same data without a model.
   part of the local workspace history and are omitted from named designs and
   exported JSON. The file is local plain text. Do not enter credentials.
 
+Execution preferences have a separate review. `inspect_settings` describes
+numeric fields and whether a profile was selected. `propose_settings` accepts
+a partial patch of bounded integers, `null` to reset a field, or `profile:
+"choose"` for local selection. Each thread keeps its own sequence and baseline.
+The GUI reopens this review through `/api/harness` and saves the values edited
+by the user through `/api/harness/save`. A changed baseline or sequence
+invalidates a stale review. A theme or widget has no path to save preferences.
+
 The common parser in `extensions/shared/studio-design.ts` checks the full tree.
 At most 24 widgets, 192 blocks, six levels and 48 KiB of design data are allowed.
 The renderer uses the page’s closed element builder. It only has local state,

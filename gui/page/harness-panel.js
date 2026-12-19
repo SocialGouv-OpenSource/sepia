@@ -25,12 +25,12 @@ function button(label, run) {
 	return node;
 }
 
-export async function showHarness() {
+export async function showHarness(review) {
 	if (current) return;
-	const state = current = { controls: [], inputs: new Map(), status: "harness.loading" };
+	const state = current = { review, controls: [], inputs: new Map(), status: "harness.loading" };
 	draw(state);
 	try {
-		const view = await (await api("harness")).json();
+		const view = await (await api("harness", review ? { action: "review", ...review } : {})).json();
 		if (current !== state) return;
 		if (view.values) {
 			revision++;
@@ -38,7 +38,7 @@ export async function showHarness() {
 			state.view = view;
 			state.status = "";
 		} else state.status = "said.harness.unavailable";
-	} catch { state.status = "said.harness.unavailable"; }
+	} catch (error) { state.status = error?.status === 409 && review ? "said.harness.conflict" : "said.harness.unavailable"; }
 	if (current === state) draw(state);
 }
 
@@ -77,13 +77,17 @@ async function save(state) {
 	status(state, "harness.saving");
 	for (const control of state.controls) set(control, "disabled", true);
 	try {
-		await api("harness/save", { expected: state.view.values, values });
+		await api("harness/save", { expected: state.view.values, values, ...state.review });
 		revision++;
 		afterSave?.(values);
 		if (current !== state) return;
 		state.view.values = values;
+		const reviewed = !!state.review;
+		state.review = undefined;
+		delete state.view.suggestion;
 		for (const [key, input] of state.inputs) input.value = String(values[key] ?? "");
 		status(state, "harness.saved");
+		if (reviewed) draw(state);
 	} catch (error) {
 		if (current === state) status(state, ["said.harness.conflict", "said.harness.invalid"].includes("said." + error.code) ? "said." + error.code : "said.harness.unavailable");
 	} finally {
@@ -92,6 +96,24 @@ async function save(state) {
 	}
 }
 
+function display(state, key, value) {
+	if (key === "profile") {
+		if (value === "choose") return t("harness.choose");
+		return value ? state.view.profiles.find(p => p.id === value)?.name ?? t("harness.missing") : t("harness.inherit");
+	}
+	return state.view.limits[key].max === 1 ? t(value === 1 ? "harness.yes" : "harness.no") : String(value);
+}
+function reviewSummary(state) {
+	const card = make("div", { class: "harness-summary" });
+	card.append(make("h3", {}, t("harness.proposed")), make("p", { class: "note" }, t("harness.reviewHint")));
+	const list = make("ul");
+	for (const [key, next] of Object.entries(state.view.suggestion.changes)) {
+		const old = state.view.values[key];
+		list.append(make("li", {}, t("harness." + key) + " · " + display(state, key, old) + " → " + display(state, key, next)));
+	}
+	card.append(list);
+	return card;
+}
 function field(state, key, spec, previous) {
 	const title = t("harness." + key);
 	const row = make("div", { class: "harness-row" });
@@ -107,7 +129,14 @@ function field(state, key, spec, previous) {
 	} else if (select) {
 		input.append(make("option", { value: "0" }, t("harness.no")), make("option", { value: "1" }, t("harness.yes")));
 	}
-	input.value = previous.get(key)?.value ?? String(state.view.values[key] ?? "");
+	const changes = state.view.suggestion?.changes;
+	const offered = changes && Object.hasOwn(changes, key);
+	const next = offered && changes[key] !== "choose" ? changes[key] : state.view.values[key];
+	if (offered) {
+		set(row, "class", "harness-row harness-suggested");
+		label.append(make("span", { class: "note" }, t("harness.was", { value: display(state, key, state.view.values[key]) })));
+	}
+	input.value = previous.get(key)?.value ?? String(next ?? "");
 	const changed = () => status(state, "harness.draft");
 	input.oninput = changed;
 	label.append(make("span", {}, title), input);
@@ -134,6 +163,7 @@ function draw(state) {
 		return;
 	}
 	const parts = [make("p", { class: "note" }, t("harness.scope"))];
+	if (state.view.suggestion) parts.unshift(reviewSummary(state));
 	for (const group of state.view.groups) {
 		const section = make("div", { class: "harness-group" });
 		section.append(make("h3", {}, t("harness." + group)), make("p", { class: "note" }, t(`harness.${group}Hint`)));
@@ -144,7 +174,7 @@ function draw(state) {
 		parts.push(section);
 	}
 	const bar = make("div", { class: "harness-actions" });
-	const apply = button(t("harness.save"), () => save(state));
+	const apply = button(t(state.review ? "harness.saveReview" : "harness.save"), () => save(state));
 	set(apply, "class", "harness-save");
 	bar.append(state.notice, retry, apply);
 	state.controls.push(retry, apply);

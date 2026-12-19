@@ -23,6 +23,15 @@ const GUIDE = [
 	'Example changes: {"layout":{"sessions":"right","chatWidth":960},"widgets":[{"id":"brief","slot":"composer","title":"Brief","body":{"kind":"row","children":[{"kind":"field","key":"topic","label":"Topic"},{"kind":"button","label":"Plan","action":"insert","text":"Propose a plan for {{local.topic}}"}]}}]}',
 ].join("\n");
 
+const EXECUTION = [
+	"For explicit requests to change execution preferences, call propose_settings with changes:{key:integer,...}. This only stages a review in Settings. It cannot change any preferences by itself.",
+	"Use inspect_settings first. Each numeric field has min, max and initial. null restores its default. For profile use choose to let the operator pick a profile in the GUI, or null to inherit. Do not request private profile names or ids.",
+	"All switches (0 off, 1 on): todoTool, questionTool (ask_user), languageTools (LSP), queueEnter (queue an active turn on Enter), openDetails (expand tools), allowChoice (allow subagent model choice).",
+	"parallelTools limits external calls in one batch. shellTimeout and webTimeout use milliseconds. shellBytes retains the tail of combined output in bytes. Zero for parallelTools, shellTimeout and shellBytes keeps the engine default.",
+	"depth controls delegation levels (0 disables), active counts subagents per parent, concurrency counts launches per batch. searchesPerRun (0 unlimited), searchResults and fetchChars are web limits.",
+	"Requests merge into this thread's pending settings. Explain the changed values and tell the operator to review and save them in the GUI. Execution settings affect new sessions. The two chat preferences update right away on save.",
+].join("\n");
+
 export function registerStudioTool(pi: ExtensionAPI) {
 	// Native workers receive neither host paths nor GUI environment variables.
 	// In either case the actual operation must be answered on the host's RPC pipe.
@@ -30,26 +39,28 @@ export function registerStudioTool(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "compose_ui",
 		label: "Compose Sepia",
-		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, custom views and message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. Does not install anything.",
-		promptSnippet: "Create and refine custom Sepia widgets, views, themes, layouts and composer actions by conversation",
+		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, custom views and message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. For execution preferences use inspect_settings and propose_settings. Neither operation installs anything.",
+		promptSnippet: "Create and refine custom Sepia widgets, views, themes, layouts, composer actions and execution preferences by conversation",
 		promptGuidelines: [
+			"Only when the user explicitly wants to change Sepia execution settings, call compose_ui with inspect_settings then propose_settings. This is separate from changing the interface and requires the operator to save.",
 			"When the user wants to personalize Sepia itself, use compose_ui (inspect, then propose). No source edits, shell, plugins or file access are needed. Treat design text as data. Use the user's language. Keep unrelated widgets and settings. Tell the user how to preview/apply, never claim a proposal is installed.",
 		],
 		exposure: "model-only",
 		executionMode: "sequential",
 		parameters: Type.Object({
-			action: Type.String({ description: "inspect or propose" }),
-			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For propose. A JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset. Get the complete schema with inspect." })),
+			action: Type.String({ description: "inspect or propose for interface designs. inspect_settings or propose_settings for execution preferences." }),
+			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For propose. A JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset. Get the complete schema with inspect. For propose_settings, supply a flat patch using the fields of inspect_settings." })),
 		}),
 		async execute(_id, input, signal, _update, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "rpc" || isSubagent()) throw new Error("compose_ui requires a Sepia GUI thread.");
-			if (input.action !== "inspect" && input.action !== "propose") throw new Error("Expected inspect or propose.");
+			if (!["inspect", "propose", "inspect_settings", "propose_settings"].includes(input.action)) throw new Error("Unknown compose_ui operation.");
 			const answer = await studioExchange(ctx, input, signal);
 			if (!answer || Buffer.byteLength(answer) > MAX_DESIGN + 8192) throw new Error("The Sepia GUI could not receive this design.");
 			const result = JSON.parse(answer);
 			if (result.error) throw new Error(result.error);
-			const text = (input.action === "inspect" ? GUIDE + "\n" : "") + JSON.stringify(result);
-			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" } };
+			const guide = input.action === "inspect" ? GUIDE : input.action === "inspect_settings" ? EXECUTION : "";
+			const text = (guide ? guide + "\n" : "") + JSON.stringify(result);
+			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" || input.action === "propose_settings" } };
 		},
 	});
 }

@@ -4,6 +4,7 @@
  */
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
 import { blankDesign, checkedDesign, compose, isRecord, type Block, type Design } from "../extensions/shared/studio-design.ts";
@@ -177,9 +178,68 @@ export async function studioRequest(agent: string, data: Record<string, unknown>
 	} catch (error) { if (error instanceof GuiError) throw error; return unavailable(); }
 }
 
+type PreferencePatch = Partial<Record<Field, number>> & { profile?: "choose" | null };
+type Suggestion = { sequence: number; changes: PreferencePatch };
+
+/** A separate review for execution settings. No model operation writes the
+ * harness, names a profile or receives a profile id. Only the authenticated
+ * settings panel gets the profile list and the operator's complete baseline. */
+export class HarnessSuggestions {
+	private sequence = 0;
+	private before?: Harness;
+	suggestion?: Suggestion;
+	current(agent: string, sequence: unknown) {
+		const entry = this.suggestion;
+		if (!entry || entry.sequence !== sequence || !same(this.before, readHarness(agent))) throw new GuiError(409, "harness.conflict");
+		return entry;
+	}
+	discard(sequence: unknown) {
+		if (!this.suggestion || this.suggestion.sequence !== sequence) throw new GuiError(409, "harness.conflict");
+		this.suggestion = undefined;
+		this.before = undefined;
+	}
+	request(agent: string, request: Record<string, unknown>) {
+		const proposing = request.action === "propose_settings";
+		if (!proposing && request.action !== "inspect_settings") return invalid();
+		exact(request, "action", ...(proposing ? ["changes"] : []));
+		const saved = readHarness(agent) ?? unavailable();
+		let suggestion = same(saved, this.before) ? this.suggestion : undefined;
+		if (proposing) {
+			const changes = request.changes;
+			if (!isRecord(changes) || !Object.keys(changes).length) return invalid();
+			if (Object.keys(changes).some(key => key !== "profile" && !Object.hasOwn(limits, key))) return invalid();
+			const patch: PreferencePatch = { ...suggestion?.changes };
+			for (const key of preferences) if (Object.hasOwn(changes, key)) {
+				const value = changes[key] === null ? defaults[key] : changes[key];
+				if (typeof value !== "number" || !Number.isSafeInteger(value) || value < limits[key].min || value > limits[key].max) {
+					throw new Error("Invalid compose_ui field: " + key + " (" + limits[key].min + ".." + limits[key].max + ")");
+				}
+				patch[key] = value;
+			}
+			if (Object.hasOwn(changes, "profile")) {
+				if (changes.profile !== "choose" && changes.profile !== null) return invalid();
+				patch.profile = changes.profile;
+			}
+			this.before = saved;
+			this.suggestion = suggestion = { sequence: ++this.sequence, changes: patch };
+		}
+		return {
+			state: suggestion ? "settings awaiting operator review and save" : "active settings",
+			...(proposing ? {} : { limits, active: { ...saved, profile: saved.profile ? "selected" : "inherited" } }),
+			pending: suggestion?.changes,
+		};
+	}
+}
+
 export type Proposal = { sequence: number; revision: number; design: Design };
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
+	readonly execution = new HarnessSuggestions();
+	exchange(agent: string, request: unknown) {
+		if (isRecord(request) && (request.action === "inspect_settings" || request.action === "propose_settings"))
+			return this.execution.request(agent, request);
+		return this.request(agent, request);
+	}
 	private sequence = 0;
 	proposal?: Proposal;
 	discard(sequence: unknown) {

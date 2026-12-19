@@ -63,7 +63,7 @@ export function settingsOpening() { return open ? openings : undefined; }
 export function settingsTab() { return tab; }
 
 /** The panel of a tab, and its button, shown or not; the tab's button alone selected, and in the tab order. */
-function showTab(name) {
+function showTab(name, review) {
 	tab = name;
 	for (const each of TABS) {
 		const shown = each === name;
@@ -77,7 +77,7 @@ function showTab(name) {
 	if (name === "about") void about().catch(error);
 	if (name === "providers") showProviders();
 	if (name === "studio") showStudio();
-	if (name === "harness") void showHarness();
+	if (name === "harness") void showHarness(review);
 }
 
 /** Opens the settings on the tab shown last, the focus on that tab, the page behind them inert. */
@@ -87,12 +87,17 @@ export function openStudioSettings() {
 	openSettings();
 }
 
-export function openSettings() {
+export function reviewHarness(review) {
+	if (open) return;
+	tab = "harness";
+	openSettings(review);
+}
+export function openSettings(review) {
 	if (open) return;
 	before = focused();
 	open = true;
 	openings++;
-	showTab(tab);
+	showTab(tab, review);
 	set($("settings-modal"), "hidden", false);
 	for (const id of BEHIND) set($(id), "inert", true);
 	$(`tab-${tab}`).focus();

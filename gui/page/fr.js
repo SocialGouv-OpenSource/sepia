@@ -2063,4 +2063,12 @@ export const FR = Object.freeze({
 	"studio.sample": "Aperçu du widget",
 	"studio.badField": "Vérifiez le champ {field}.",
 	"studio.badJSON": "La composition ne contient pas de JSON valide.",
+	"harness.proposed": "Réglages d’exécution proposés",
+	"harness.review": "Examiner",
+	"harness.reviewHint": "Vérifiez les changements proposés. Modifiez les champs ci-dessous avant d’enregistrer. L’apparence restera inchangée.",
+	"harness.was": "Valeur actuelle · {value}",
+	"harness.choose": "À choisir dans la liste",
+	"harness.saveReview": "Enregistrer les réglages",
+	"harness.prompt": "Utilise compose_ui avec inspect_settings puis propose_settings pour préparer les réglages d’exécution suivants…",
+	"harness.refinePrompt": "Modifie la proposition de réglages d’exécution avec compose_ui et propose_settings. Je souhaite…",
 });

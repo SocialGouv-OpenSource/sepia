@@ -5,7 +5,7 @@ import { questionWords } from "/question-presentation.js";
 // the desktop application's — selects its thread, at once where the attention stream lists it,
 // else once it does; a thread the stream says is gone is no longer followed. Every choice of what
 // the page shows is applied in the order the user made it (`choose`, `stands`).
-import { studioFacts, studioThread, studioRevision } from "/studio-data.js";
+import { studioFacts, studioThread, studioRevision, studioExecution } from "/studio-data.js";
 import { language, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
@@ -311,6 +311,7 @@ async function drawSnapshot(record) {
 	held = [];
 	try {
 		studioThread(selected, record.studio);
+		studioExecution(record.execution);
 		clearTranscript(); drawQuestionAnew();
 		permissionCommand = record.permissionCommand;
 		// « Sans dossier » comes without a label, which the page names; a thread without a title is a new session.
@@ -351,6 +352,7 @@ let scrolledTo;
 
 function apply(record) {
 	if (record.type === "studio") { studioThread(selected, record.proposal); return; }
+	if (record.type === "studio_execution") { studioExecution(record.suggestion); return; }
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
 	if (record.type === "child_exit") { interrupted(); runEnds(); runIs(false); exitedIs(true); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); connectionSays(() => childExitText(record.code, record.signal)); return; }

@@ -655,6 +655,13 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #picker .task-select .note { margin-left: auto; }
 #picker .task-change .diff { margin-top: 8px; padding: 8px; background: var(--bg-side); border-radius: 6px; }
 
+#execution-offer:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; max-height: 16dvh; overflow: auto; flex: none; background: var(--bg-side); border-bottom: 1px solid var(--line); font-size: 13px; }
+#execution-offer strong { flex: 1 1 150px; }
+#execution-offer button { padding: 5px 9px; font-size: 12px; }
+#main:has(#question:not([hidden])) #execution-offer { display: none; }
+.harness-summary { border: 1px solid var(--accent); background: var(--bg-card); border-radius: 10px; padding: 12px; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.harness-summary ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.harness-row.harness-suggested { border-left: 3px solid var(--accent); padding-left: 8px; }
 #panel-harness { padding-bottom: 0; gap: 20px; }
 .harness-group { display: grid; gap: 8px; min-width: 0; }
 .harness-row { border-top: 1px solid var(--line-soft); padding-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

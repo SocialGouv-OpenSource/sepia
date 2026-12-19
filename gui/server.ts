@@ -329,7 +329,7 @@ function historyRecords(file: string): RecordData[] {
 
 /** A thread as a page that joins it is sent it first. */
 function snapshotOf(thread: Thread, folder: FolderShown, language: Language = processLanguage()): RecordData {
-	const snapshot = { type: "snapshot", studio: thread.studio.proposal, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+	const snapshot = { type: "snapshot", studio: thread.studio.proposal, execution: thread.studio.execution.suggestion, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
 	let first = thread.events.length;
@@ -779,13 +779,38 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (data.action !== "read" && data.action !== "load" && data.action !== "value") toAttention({ type: "studio_revision", revision: result.revision });
 				return;
 			}
-			if (route === "/api/harness") { exactly(data); json(response, 200, harnessView(agent)); return; }
+			if (route === "/api/harness") {
+				if (data.action === "review" || data.action === "dismiss") {
+					exactly(data, "action", "thread", "sequence");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread) throw new GuiError(409, "harness.conflict");
+					const execution = thread.studio.execution;
+					if (data.action === "dismiss") {
+						execution.discard(data.sequence);
+						for (const client of thread.clients) stream(client, { type: "studio_execution" });
+						json(response, 200, {}); return;
+					}
+					const view = harnessView(agent);
+					const suggestion = execution.current(agent, data.sequence);
+					json(response, 200, { ...view, suggestion }); return;
+				}
+				exactly(data); json(response, 200, harnessView(agent)); return;
+			}
 			if (route === "/api/harness/save") {
-				exactly(data, "expected", "values");
-				const result = await saveHarness(agent, data.expected, data.values);
+				const reviewing = "thread" in data || "sequence" in data;
+				exactly(data, "expected", "values", ...(reviewing ? ["thread", "sequence"] : []));
+				const owner = reviewing && typeof data.thread === "string" ? threads.get(data.thread) : undefined;
+				if (reviewing && !owner) throw new GuiError(409, "harness.conflict");
+				const suggestion = owner?.studio.execution.current(agent, data.sequence);
+				const result = await saveHarness(agent, data.expected, data.values,
+					owner ? () => threads.get(owner.id) === owner && owner.studio.execution.suggestion === suggestion : undefined);
 				if (result === "conflict") throw new GuiError(409, "harness.conflict");
 				if (result === "invalid") throw new GuiError(400, "harness.invalid");
 				if (result !== "saved") throw new GuiError(409, "harness.unavailable");
+				if (owner && owner.studio.execution.suggestion === suggestion) {
+					owner.studio.execution.discard(data.sequence);
+					for (const client of owner.clients) stream(client, { type: "studio_execution" });
+				}
 				json(response, 200, { saved: true });
 				return;
 			}
@@ -1038,7 +1063,11 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
      thread.child = new ThreadChild({
 				studio: request => {
 					const previous = thread.studio.proposal;
-					const result = thread.studio.request(agent, request);
+					const before = thread.studio.execution.suggestion;
+					const result = thread.studio.exchange(agent, request);
+					if (before !== thread.studio.execution.suggestion) {
+						for (const client of thread.clients) stream(client, { type: "studio_execution", suggestion: thread.studio.execution.suggestion });
+					}
 					if (previous !== thread.studio.proposal) {
 						for (const client of thread.clients) stream(client, { type: "studio", proposal: thread.studio.proposal });
 					}

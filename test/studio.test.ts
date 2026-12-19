@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { blankDesign, checkedDesign, compose, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
 
@@ -261,4 +262,38 @@ it("incorporates the operator’s placement in the next conversational edit with
 	assert.throws(() => session.stage(agent, 0, next.sequence, moved), stale);
 	await save(agent, 0, design());
 	assert.throws(() => session.stage(agent, 0, 3, moved), stale);
+});
+
+it("prepares bounded execution settings independently of appearance or operator-owned profiles", async () => {
+	const agent = place(), session = new StudioSession(), another = new StudioSession();
+	const propose = (changes: unknown) => session.exchange(agent, { action: "propose_settings", changes });
+	assert.equal(readHarness(agent), defaults);
+	propose({ shellTimeout: 30000, concurrency: 2, profile: "choose" });
+	propose({ depth: 1, queueEnter: 1 });
+	assert.equal(readHarness(agent), defaults);
+	assert.equal(session.proposal, undefined);
+	const suggestion = session.execution.current(agent, 2);
+	assert.deepEqual(suggestion.changes, { shellTimeout: 30000, concurrency: 2, profile: "choose", depth: 1, queueEnter: 1 });
+	const inspected = session.exchange(agent, { action: "inspect_settings" });
+	assert.ok("pending" in inspected && "active" in inspected && inspected.active);
+	assert.equal(inspected.active.profile, "inherited");
+	assert.deepEqual(inspected.pending, suggestion.changes);
+	assert.equal(another.execution.suggestion, undefined);
+	for (const bad of [[], {}, { profile: "pr_unavailable" }, { permissions: true }, { depth: -1 }, { autoApprove: 1 },
+		{ depth: 1.1 }, { queueEnter: true }, { shellTimeout: 3600001 }, { concurrency: "2" }, JSON.parse('{"__proto__":9}')])
+		assert.throws(() => propose(bad));
+	assert.equal(session.execution.suggestion, suggestion);
+	assert.throws(() => session.execution.discard(1), stale);
+	assert.throws(() => session.exchange(agent, { action: "inspect_settings", changes: {} }), invalid);
+	assert.throws(() => session.exchange(agent, { action: "save", changes: {} }), invalid);
+	propose({ shellTimeout: null });
+	assert.equal(session.execution.current(agent, 3).changes.shellTimeout, defaults.shellTimeout);
+	assert.equal(await saveHarness(agent, defaults, { ...defaults, concurrency: 2 }, () => false), "conflict");
+	assert.equal(readHarness(agent), defaults);
+	assert.equal(await saveHarness(agent, defaults, { ...defaults, concurrency: 2 }), "saved");
+	assert.throws(() => session.execution.current(agent, 3), stale);
+	assert.equal((session.exchange(agent, { action: "inspect_settings" }) as { pending?: unknown }).pending, undefined);
+	session.execution.discard(3);
+	assert.equal(session.execution.suggestion, undefined);
+	assert.equal((await read(agent)).revision, 0);
 });
