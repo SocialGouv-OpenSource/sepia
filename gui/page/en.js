@@ -2108,4 +2108,7 @@ export const EN = Object.freeze({
 	"studio.fileSize": "Choose a non-empty file of at most 256 KiB.",
 	"studio.fileReady": "Design loaded in Source. Try Preview or add just the widgets.",
 	"studio.badFile": "This file could not be read as a Sepia design.",
+	"studio.wrap": "Group in",
+	"studio.chooseGroup": "Choose a group",
+	"studio.unwrap": "Ungroup",
 });

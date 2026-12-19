@@ -269,6 +269,11 @@ douze modèles. **Copier le widget** prépare un JSON à coller dans **Source**.
 **Ajouter seulement les widgets** garde ta disposition. Les copies conservent
 les valeurs initiales et laissent de côté les saisies personnelles.
 
+Pour placer un bouton à côté d’un champ existant, utilise **Grouper dans →
+Rangée**, puis **Ajouter un bloc**. Tu peux aussi demander « Mets ce champ et
+un bouton Planifier sur la même ligne ». **Dégrouper** enlève un groupe
+qui ne contient plus qu’un bloc.
+
 Tu peux mélanger les deux façons de travailler. Déplace un widget dans la
 proposition puis choisis **Ajuster avec l’IA**, ou ouvre-le dans **Widgets**
 et clique sur **Modifier avec l’IA**. Sepia joint la composition au brouillon.

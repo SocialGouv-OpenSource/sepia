@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
+import { kinds, containers, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -13,6 +13,7 @@ function freshKey(body) {
 	while (taken.has("field" + i)) i++;
 	return "field" + i;
 }
+const depth = block => 1 + Math.max(0, ...(block.children ?? []).map(depth));
 const move = (items, from, to) => items.splice(to, 0, items.splice(from, 1)[0]);
 const lines = text => text.split("\n").map(row => row.trim()).filter(Boolean);
 const numberOrText = text => text.trim() && String(Number(text)) === text ? Number(text) : text;
@@ -51,12 +52,21 @@ export function editWidget(widget, widgets, ui) {
 				refresh();
 			}));
 		}
+		const replace = replacement => {
+			if (parent) parent.children[index] = replacement;
+			else widget.body = replacement;
+			refresh();
+		};
+		if (block.children?.length === 1) bar.append(click(t("studio.unwrap"), () => replace(block.children[0])));
 		node.append(bar);
 		if (parent?.kind === "tabs") node.append(input(t("studio.tabLabel"), parent.items[index], v => { parent.items[index] = v; }));
 		const fields = group("se-fields");
 		fields.append(select(t("studio.tone"), ["normal", "muted", "accent", "strong"], block.tone ?? "normal", v => { block.tone = v; }, option));
+		if (path.length + depth(block) < 6) fields.append(select(t("studio.wrap"), ["", ...containers], "", kind => {
+			if (kind) replace({ ...newBlock(kind), children: [block] });
+		}, v => v ? t("studio.kind." + v) : t("studio.chooseGroup")));
 		if ("label" in block) fields.append(input(t("studio.label"), block.label, v => { block.label = v; }));
-		if (block.key) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
+		if ("key" in block) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
 		if (block.kind === "grid") fields.append(select(t("studio.columns"), ["1", "2", "3", "4"], String(block.columns), v => { block.columns = Number(v); }));
 		if (block.kind === "timer") fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }));
 		if (block.kind === "drawing") {

@@ -29,7 +29,8 @@ export const insertions = ["append", "prepend", "caret", "wrap"] as const;
 export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
-export const kinds = ["stack", "row", "grid", "tabs", "fold", "heading", "text", "badge", "code", "divider", "stat",
+export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
+export const kinds = [...containers, "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist"] as const;
 export type Layout = Record<string, string | number | string[]>;
 export type Block = {
@@ -315,6 +316,16 @@ function editAt(body: Block, path: number[], edit: Record<string, unknown>): Blo
 		children[index] = editAt(children[index], rest, edit);
 		return { ...body, children };
 	}
+	// Wrapping a leaf or group never requires the model to reproduce its
+	// contents. Validate the entire resulting tree and its depth below.
+	if ("wrap" in edit) {
+		check(body && isRecord(edit.wrap) && oneOf(edit.wrap.kind, containers) && !("children" in edit.wrap), "edit.wrap");
+		return { ...edit.wrap, children: [body] } as Block;
+	}
+	if ("unwrap" in edit) {
+		check(edit.unwrap === true && body && oneOf(body.kind, containers) && body.children?.length === 1, "edit.unwrap (one child)");
+		return body.children[0];
+	}
 	if ("set" in edit) {
 		check(isRecord(edit.set) && body && Object.keys(edit.set).length, "edit.set");
 		const result: Record<string, unknown> = { ...body };
@@ -338,6 +349,16 @@ function editAt(body: Block, path: number[], edit: Record<string, unknown>): Blo
 			check(label(op.tab, 50), "edit.insert.tab");
 			items.splice(index as number, 0, op.tab);
 		} else check(!("tab" in op), "edit.insert.tab");
+	} else if ("moveChild" in edit) {
+		const op = edit.moveChild;
+		check(isRecord(op), "edit.moveChild");
+		only(op, ["from", "to"], "edit.moveChild");
+		check(int(op.from, 0, children.length - 1) && int(op.to, 0, children.length - 1), "edit.moveChild.from / to");
+		function move<T>(list: T[], from: number, to: number) {
+			list.splice(to, 0, list.splice(from, 1)[0]);
+		}
+		move(children, op.from as number, op.to as number);
+		if (items) move(items, op.from as number, op.to as number);
 	} else {
 		check(int(edit.deleteChild, 0, children.length - 1), "edit.deleteChild");
 		children.splice(edit.deleteChild as number, 1);
@@ -391,7 +412,7 @@ export function compose(base: Design, changes: unknown): Design {
 		for (const edit of changes.edit) {
 			check(isRecord(edit) && name(edit.id) && map.has(edit.id) && Array.isArray(edit.path) &&
 				edit.path.length <= 5 && edit.path.every(i => int(i, 0, 23)), "edit.id / path");
-			only(edit, ["id", "path", "set", "insert", "deleteChild"], "edit");
+			only(edit, ["id", "path", "set", "insert", "deleteChild", "moveChild", "wrap", "unwrap"], "edit");
 			check(Object.keys(edit).length === 3, "edit (one operation per path)");
 			const w = map.get(edit.id) as Widget;
 			map.set(w.id, { ...w, body: editAt(w.body, edit.path, edit) });

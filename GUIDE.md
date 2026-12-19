@@ -255,6 +255,10 @@ design along with its linked views. The gallery holds twelve personal templates.
 **Copy widget** prepares JSON you can paste in **Source**. **Add widgets only**
 keeps your layout. Copies include initial values and omit personal entries.
 
+Use **Group in → Row** and **Add block** to put a new button beside an
+existing field. Or ask “Group this field and a Plan button on the same line.”
+**Ungroup** removes a group that has just one child.
+
 You can combine both workflows. Move a proposed widget and choose **Refine
 with AI**, or open it in **Widgets** and choose **Edit with AI**. Sepia attaches
 the design to your draft. On a nested block, **Edit block

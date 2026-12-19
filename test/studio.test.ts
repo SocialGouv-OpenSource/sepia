@@ -47,6 +47,34 @@ describe("composable GUI data", () => {
 		assert.deepEqual(compose(result, { reset: true }), blankDesign());
 	});
 
+	it("groups, inserts, reorders and unwraps a private block without copying its contents to the model", async () => {
+		const agent = place(), session = new StudioSession();
+		const before = make({ kind: "note", key: "pad", label: "Private caption", initial: "Private start" });
+		await save(agent, 0, before);
+		await change(agent, "brief.pad", null, "Unshared input");
+		const modify = (...ops: object[]) => session.request(agent, { action: "propose", changes: {
+			edit: ops.map(op => ({ id: "brief", path: [], ...op })),
+		} });
+		const result = modify({ wrap: { kind: "tabs", items: ["One"] } },
+			{ insert: { tab: "Two", block: text("Fresh") } }, { moveChild: { from: 0, to: 1 } });
+		assert.doesNotMatch(JSON.stringify(result), /Private|Unshared|Fresh|One|Two/);
+		const grouped = session.proposal!.design;
+		assert.deepEqual(grouped.widgets[0].body.items, ["Two", "One"]);
+		assert.deepEqual(grouped.widgets[0].body.children, [text("Fresh"), before.widgets[0].body]);
+		assert.deepEqual((await read(agent)).design, before);
+		for (const op of [{ wrap: { kind: "note" } }, { wrap: { kind: "stack", children: [] } }, { wrap: { kind: "grid" } },
+			{ unwrap: true }, { unwrap: false }, { moveChild: { from: -1, to: 0 } }, { moveChild: { from: 0, to: 2 } },
+			{ moveChild: { from: 0, to: 1, other: 2 } }, { moveChild: { from: 1, to: 0 }, deleteChild: 0 }]) {
+			assert.throws(() => modify(op));
+			assert.equal(session.proposal!.design, grouped);
+		}
+		modify({ deleteChild: 0 }, { unwrap: true });
+		assert.deepEqual(session.proposal!.design, before);
+		assert.throws(() => modify(...Array(6).fill({ wrap: { kind: "row" } })));
+		const state = await save(agent, 1, grouped);
+		assert.equal(state.values["brief.pad"], "Unshared input");
+	});
+
 	it("keeps labels with their tab, validates local references and forbids edits outside the tree", () => {
 		const tabs = make({ kind: "tabs", items: ["One"], children: [text("A")] });
 		const edit = (operation: object) => compose(tabs, { edit: [{ id: "brief", path: [], ...operation }] });

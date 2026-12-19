@@ -547,6 +547,33 @@ it("addresses a nested block by position for an AI edit without attaching its te
 	assert.deepEqual(commands(), []);
 });
 
+it("groups an existing input in the editor and adds a sibling without replacing its saved value", async () => {
+	const original = { kind: "field", label: "My wording", key: "topic" };
+	const { p, commands, read } = await open(compose(blankDesign(), { widgets: [
+		{ id: "plan", title: "Work", slot: "composer", body: original },
+	] }));
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+	enter(byTag(slot, "input")[0], "Private");
+	byTag(slot, "button")[0].onclick!();
+	await wait();
+	const choose = (name: string, value: string) => enter(byTag(panel, "select").find(s => s.getAttribute("aria-label") === name)!, value);
+	choose("Grouper dans", "grid");
+	await click(panel, "Dégrouper");
+	choose("Grouper dans", "row");
+	choose("Type de bloc", "button");
+	await click(panel, "Ajouter un bloc");
+	await click(panel, "Monter");
+	await click(panel, "Aperçu");
+	assert.equal(byTag(slot, "input")[0].value, "");
+	await click(p.element("studio-bar"), "Appliquer");
+	const body = (await read()).design.widgets[0].body;
+	assert.equal(body.kind, "row");
+	assert.deepEqual(body.children![1], original);
+	assert.equal(body.children![0].kind, "button");
+	assert.equal(byTag(slot, "input")[0].value, "Private");
+	assert.deepEqual(commands(), []);
+});
+
 it("opens a configured settings tab on click without applying a setting or sending a command", async () => {
 	const entry = (target: string) => ({ kind: "button", label: "My settings", action: "settings", target });
 	const widget = (target: string) => ({ widgets: [{ id: "prefs", title: "Preferences", slot: "actions", body: entry(target) }] });

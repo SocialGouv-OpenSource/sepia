@@ -1637,6 +1637,13 @@ logical width of 400. Each mark has `shape` (`rect`, `circle`, `line`,
 bindings) and optional stroke `weight` for lines and arcs. An unavailable
 coordinate skips that mark. Only the local canvas receives drawing operations.
 
+Use `edit` to rearrange blocks without reconstructing the text or defaults.
+At the target path, `"wrap":{"kind":"row"}` groups an existing block, so
+`insert` at that same path adds a sibling. A single-child group accepts
+`"unwrap":true`. In any container, `"moveChild":{"from":0,"to":2}` moves the
+first child to the third position, including its tab label if present.
+The complete result is validated before replacing a pending proposal.
+
 For example, the following is a complete design for **Source**. It is also a
 valid `changes` object for `propose`. For a later change, use
 `{"edit":[{"id":"plan","path":[1],"set":{"label":"Outline"}}]}` to update

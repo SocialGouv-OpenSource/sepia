@@ -2107,4 +2107,7 @@ export const FR = Object.freeze({
 	"studio.fileSize": "Choisissez un fichier non vide de 256 Kio au maximum.",
 	"studio.fileReady": "Composition chargée dans Source. Essayez-la avec Aperçu ou ajoutez seulement les widgets.",
 	"studio.badFile": "Impossible de lire ce fichier comme une composition Sepia.",
+	"studio.wrap": "Grouper dans",
+	"studio.chooseGroup": "Choisir un groupe",
+	"studio.unwrap": "Dégrouper",
 });
