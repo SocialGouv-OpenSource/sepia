@@ -29,6 +29,9 @@ func TestControllerPacketIsBoundedAndClosed(t *testing.T) {
 	if _, err := DecodeControl(strings.NewReader(good)); err != nil {
 		t.Fatal(err)
 	}
+	if request, err := DecodeControl(strings.NewReader(`{"Version":1,"Operation":"run","Resume":true,"Args":["--mode","json","-p"]}`)); err != nil || !request.Resume {
+		t.Fatal("the resume flag of a run was not read")
+	}
 	for _, body := range []string{"", `{`, good + ` {}`, `{"Version":2,"Operation":"run"}`, `{"Version":1,"Operation":"shell"}`, `{"Version":1,"Operation":"run","Unknown":true}`, good + strings.Repeat(" ", 2<<20+1)} {
 		if _, err := DecodeControl(strings.NewReader(body)); err == nil {
 			t.Fatal("bad packet admitted")
@@ -167,7 +170,7 @@ func TestControllerReturnsOnlyFixedFailureCodes(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
 		code string
-	}{{sessiond.ErrStale, "CHANGED"}, {errors.Join(transcriptstore.ErrQuota, sessiond.ErrCleanup), "RECOVERY"}, {transcriptstore.ErrQuota, "CAPACITY"}, {transcriptstore.ErrRecovery, "RECOVERY"}, {sessiond.ErrCapacity, "CAPACITY"}, {sessiond.ErrBusy, "BUSY"}, {sessiond.ErrRecovery, "RECOVERY"}, {sessiond.ErrCleanup, "RECOVERY"}, {errors.New("private synthetic detail"), "REFUSED"}, {&controlFailure{"RUNTIME", errors.New("private")}, "RUNTIME"}} {
+	}{{sessiond.ErrStale, "CHANGED"}, {errors.Join(transcriptstore.ErrQuota, sessiond.ErrCleanup), "RECOVERY"}, {transcriptstore.ErrQuota, "CAPACITY"}, {transcriptstore.ErrRecovery, "RECOVERY"}, {sessiond.ErrCapacity, "CAPACITY"}, {sessiond.ErrBusy, "BUSY"}, {sessiond.ErrRecovery, "RECOVERY"}, {sessiond.ErrCleanup, "RECOVERY"}, {ErrAbsent, "ABSENT"}, {&controlFailure{"RESUME", ErrAbsent}, "ABSENT"}, {errors.New("private synthetic detail"), "REFUSED"}, {&controlFailure{"RUNTIME", errors.New("private")}, "RUNTIME"}} {
 		if ControlCode(tc.err) != "SEPIA_CONTROLLER_"+tc.code {
 			t.Fatal("failure code")
 		}
@@ -203,6 +206,86 @@ func TestControllerBusyPrecedesRuntimeCopy(t *testing.T) {
 	}
 }
 
+func TestControllerResumeNeedsItsTranscriptUnderAdmission(t *testing.T) {
+	vault, project := t.TempDir(), t.TempDir()
+	if err := os.Chmod(vault, 0700); err != nil {
+		t.Fatal(err)
+	}
+	policy := sessiond.ProvisionLimits{Slots: 4, Bytes: 8 << 20, Entries: 400, Transcript: transcriptstore.Limits{Bytes: 64, FileBytes: 32, Files: 4}, Workspace: sandbox.Limits{Bytes: 4096, Entries: 4, Depth: 2}}
+	run := func(id string, resume bool, args []string) ControlRequest {
+		if _, err := Control(context.Background(), ControlRequest{Version: 1, Operation: "provision", Vault: vault, Project: project, ID: id, Policy: policy}, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(vault, "slots", id, "data"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return ControlRequest{Version: 1, Operation: "run", Resume: resume, Vault: vault, Project: project, ID: id, Policy: policy, Args: args}
+	}
+	session := func(name string) []string {
+		return []string{"--mode", "json", "-p", "--session-dir", "/session", "--session", "/session/" + name}
+	}
+	// A transcript that is not there is refused as absent, before the runtime is asked for, and the refusal frees the slot.
+	request := run("controller_resume_01", true, session("current.jsonl"))
+	transcript := filepath.Join(vault, "slots", "controller_resume_01", "data", "current.jsonl")
+	for i := 1; i <= 2; i++ {
+		if _, err := Control(context.Background(), request, nil, nil, nil); !errors.Is(err, ErrAbsent) || ControlCode(err) != "SEPIA_CONTROLLER_ABSENT" {
+			t.Fatalf("resume %d of an absent transcript: %v", i, err)
+		}
+	}
+	// A folder, a link to a file of the same directory and a link out of it, in the place of the
+	// transcript, are no transcript.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(transcript), "real.jsonl"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, made := range []func() error{
+		func() error { return os.Mkdir(transcript, 0700) },
+		func() error { return os.Symlink("real.jsonl", transcript) },
+		func() error { return os.Symlink(filepath.Join(t.TempDir(), "elsewhere"), transcript) },
+	} {
+		if err := os.Remove(transcript); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if err := made(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Control(context.Background(), request, nil, nil, nil); !errors.Is(err, ErrAbsent) {
+			t.Fatalf("a folder or a link resumed as a transcript: %v", err)
+		}
+	}
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	// Words that name no single session of the mount are unsafe, refused before any look for the
+	// file: no transcript stands, so a look would answer absent.
+	for _, args := range [][]string{
+		{"--mode", "json", "-p"},
+		append(session("current.jsonl"), session("other.jsonl")...),
+		{"--mode", "json", "-p", "--session", "/elsewhere/current.jsonl"},
+		{"--mode", "json", "-p", "--session", "/session/a/b.jsonl"},
+		append([]string{"--mode", "json", "-p"}, append([]string{"--"}, session("current.jsonl")...)...),
+	} {
+		request.Args = args
+		if _, err := Control(context.Background(), request, nil, nil, nil); !errors.Is(err, sessiond.ErrUnsafe) {
+			t.Fatalf("resume of words naming no single session: %v", err)
+		}
+	}
+	// A transcript that stands there is resumed: the run goes on to ask for its runtime.
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	request.Args = session("current.jsonl")
+	if _, err := Control(context.Background(), request, nil, nil, nil); err == nil || errors.Is(err, ErrAbsent) {
+		t.Fatalf("a standing transcript refused as absent, or run without a runtime: %v", err)
+	}
+	// A creation asks for no transcript: the same words, no transcript, without the resume.
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	creation := run("controller_resume_02", false, session("current.jsonl"))
+	if _, err := Control(context.Background(), creation, nil, nil, nil); err == nil || errors.Is(err, ErrAbsent) {
+		t.Fatalf("a creation asked for a transcript: %v", err)
+	}
+}
 func TestControllerSharedRuntimeRequiresSealsAndReusesBacking(t *testing.T) {
 	path := os.Getenv("SEPIA_TEST_SESSION_CAPSULE")
 	if path == "" {

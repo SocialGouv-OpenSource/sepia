@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { deployment, invocation } from "../supervisor/public-start.ts";
+import { deployment, invocation, refusalText } from "../supervisor/public-start.ts";
 const model={provider:"fixture",id:"main",name:"Fixture",api:"openai-completions",baseUrl:"http://127.0.0.1:42/v1",reasoning:false,input:["text"],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 const config=()=>({version:1,cgroup:"/sys/fs/cgroup/sepia-owned",projects:[{path:"/project",selection:["seed.txt"]}],provider:{model,credential:"fixture"}});
 it("strict public invocation accepts only bounded print sessions and GUI words",()=>{
@@ -8,6 +8,17 @@ it("strict public invocation accepts only bounded print sessions and GUI words",
  assert.deepEqual(invocation(["--mode","json","-p","--","--system-prompt x"]),{mode:"cli",prompt:"--system-prompt x"});
  const session="11111111-2222-4333-8444-555555555555.jsonl";assert.equal((invocation(["--mode","json","-p","--session",session,"--","resume"]) as any).session,session);
  for(const a of [null,[],["self","launch"],["self","gui","--port","65536"],["self","gui","--port","-1"],["self","gui","--port","01"],["--mode","rpc","-p","--","x"],["--mode","json","-p","x"],["--mode","json","-p","--","x","--no-session"],["--mode","json","-p","--","x".repeat((1<<20)+1)],["--mode","json","-p","--","a\0b"],["--mode","json","-p","--session","/tmp/session","--","x"]])assert.throws(()=>invocation(a),/SEPIA_BOOTSTRAP_REFUSED/);
+});
+
+it("strict print resumes GUI transcript names through the session mapping",()=>{
+ // The name the GUI gives a transcript it creates: the time, then a name nothing else has (gui/sessions.ts).
+ const gui="2026-12-13T21-00-00-000Z_11111111-2222-4333-8444-555555555555.jsonl";
+ for(const session of [gui,"current.jsonl"])assert.deepEqual(invocation(["--mode","json","-p","--session",session,"--","resume"]),{mode:"cli",session,prompt:"resume"});
+ // A word that is no transcript's name names no session: wherever it stands, and with the prompt missing too.
+ for(const session of ["../outside.jsonl","/outside.jsonl","a/b.jsonl","a..b.jsonl","a\n.jsonl","é.jsonl","outside.txt","a".repeat(161)+".jsonl","","/session/"+gui,"/tmp/session"])
+  for(const tail of [["--","resume"],["resume"]])assert.throws(()=>invocation(["--mode","json","-p","--session",session,...tail]),/SEPIA_BOOTSTRAP_REFUSED/);
+ // The prompt is still read after the fixed path words: a word of the name is never taken for one.
+ assert.deepEqual(invocation(["--mode","json","-p","--session",gui,"--","--session ../outside.jsonl"]),{mode:"cli",session:gui,prompt:"--session ../outside.jsonl"});
 });
 it("strict deployment pins finite project selection and never imports host authority into worker configuration",()=>{
  const good=config();const {config:worker}=deployment(good,"/project");assert.doesNotMatch(JSON.stringify(worker),/127.0.0.1|sepia-owned|credential/);assert.match(worker.broker,/sepia.invalid/);
@@ -60,4 +71,10 @@ it("strict task commands accept GUI transcript names through the session mapping
  for(const session of ["../outside.jsonl","/outside.jsonl","a/b.jsonl","a..b.jsonl","a\n.jsonl","a".repeat(161)+".jsonl"]){
   assert.throws(()=>invocation(["self","tasks","--session",session,"list"]),/SEPIA_BOOTSTRAP_REFUSED/);
  }
+});
+
+it("the host says why it refuses a session that is not there, and nothing else of it",()=>{
+ assert.match(refusalText(new Error("SEPIA_CONTROLLER_ABSENT")),/^SEPIA_CONTROLLER_ABSENT: .+\n$/);
+ // Any other text with it is not the code: the bare refusal, which names nothing.
+ assert.equal(refusalText(new Error("SEPIA_CONTROLLER_ABSENT /private/path")),"SEPIA_BOOTSTRAP_REFUSED\n");
 });

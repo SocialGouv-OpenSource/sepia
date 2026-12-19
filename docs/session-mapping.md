@@ -3,7 +3,11 @@
 `gui/SessionPaths` binds one trusted leased transcript directory to `/session`
 and one host workspace to `/project`. Only bounded simple JSONL basenames map.
 The immutable binding rejects normalization, traversal, nested paths and foreign
-prefixes. Its argument converter accepts exactly the owner's four-element
+prefixes. That grammar of a transcript's name is exported as `sessionBasename`
+and is the one every reader of this package admits: the files the GUI creates, a
+name handed back to a strict command (`--session` of the print, `self memory` and
+`self tasks`) and the name the print's result record gives back. It converts
+spelling; it grants nothing. Its argument converter accepts exactly the owner's four-element
 session tuple, never arbitrary CLI flags, resume aliases or prompt text.
 It converts spelling; it grants no filesystem authority. Native leases, private
 stable directories and read-only worker mounts remain mandatory.

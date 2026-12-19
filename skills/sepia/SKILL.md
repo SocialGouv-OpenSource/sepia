@@ -195,7 +195,10 @@ The operator can set `/ultracode budget tools=256 agents=16 minutes=30` between 
 inspect `/ultracode status`, and stop with `/ultracode stop` in either CLI or GUI.
 The counters cover all team tools including descendant codemode nesting, delegation
 attempts at every supported depth before consent, and wall time including waiting.
-Provider tokens and monetary cost are not counted. The model cannot increase these limits through a tool.
+Waiting for the coordinator to record a delegation or tool call also consumes wall
+time. A slow write alone does not mean the request failed. Check the registry and
+actual effects before retrying after a lost reply. The strict runtime tracks provider
+spending separately. The model cannot increase these limits through a tool.
 Use `todo` for bounded progress observations; retain concrete verification evidence
 in the conversation. Observations and budgets survive session restoration, but active
 work becomes interrupted and is never replayed. Inspect uncertain effects before a

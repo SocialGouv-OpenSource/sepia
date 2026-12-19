@@ -5,6 +5,7 @@
  * Every path out of this function, a throw included, leaves exactly that one record. */
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
 import { modelsUntilExit } from "./owned-model-channel.ts";
@@ -17,8 +18,21 @@ export async function startControllerCLI(options:{controller:SessionController;p
  try{
  if(typeof options.prompt!=="string"||Buffer.byteLength(options.prompt)>1<<20||options.signal?.aborted)throw new Error("SEPIA_CONTROLLER_REFUSED");
  const paths=options.controller.paths(options.project);
- session=options.session??join(paths.sessions,randomUUID()+".jsonl");
- const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language);
+ if(options.session!==undefined){
+  // A session named is resumed, never made. pi opens a path that is not there as a new session,
+  // so a name mistyped or of another project would start one and spend a call. The session the
+  // caller names is a file of the project's session directory, which the mapping says before any
+  // look, and it must stand there as a regular file before anything is bound or started. The
+  // controller looks again under the admission it holds on the project
+  // (carrier/product/control_linux_amd64.go), where a release of the slot racing this look ends.
+  paths.arguments(["--session-dir",paths.sessions,"--session",options.session]);
+  session=options.session;
+  const standing=lstatSync(session,{throwIfNoEntry:false});
+  if(standing===undefined||!standing.isFile())throw new Error("SEPIA_CONTROLLER_ABSENT");
+ }
+ session??=join(paths.sessions,randomUUID()+".jsonl");
+ // A session the operator named is told so to the native side, which requires it under its admission.
+ const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language,undefined,options.session!==undefined);
  // The prompt is appended only after the fixed owner-generated path arguments.
  const packet=JSON.parse(invocation.control!.toString("utf8"));packet.Args.push("--",options.prompt);
  let child;try{child=spawnNativeSession(invocation.program,Buffer.from(JSON.stringify(packet)));}catch(error){invocation.models?.revoke();throw error;}

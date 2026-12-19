@@ -80,7 +80,7 @@ export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"
  if(args.length===2&&args[0]==="self"&&args[1]==="gui")return {mode:"gui",port:0};
  if(args.length===4&&args[0]==="self"&&args[1]==="gui"&&args[2]==="--port"&&/^(0|[1-9][0-9]{0,4})$/.test(args[3])&&Number(args[3])<=65535)return {mode:"gui",port:Number(args[3])};
  if(args.length===5&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--"&&Buffer.byteLength(args[4])<=1<<20)return {mode:"cli",prompt:args[4]};
- if(args.length===7&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--session"&&/^[a-f0-9-]{36}\.jsonl$/.test(args[4])&&args[5]==="--"&&Buffer.byteLength(args[6])<=1<<20)return {mode:"cli",session:args[4],prompt:args[6]};
+ if(args.length===7&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--session"&&sessionNames.holds("/session/"+args[4])&&args[5]==="--"&&Buffer.byteLength(args[6])<=1<<20)return {mode:"cli",session:args[4],prompt:args[6]};
  return refused();
 }
 /** Why the authenticated host refuses a private deployment file. The set is closed; the code
@@ -236,6 +236,7 @@ function returnTooLarge():never{return refused();}
  * code, a deployment's closed code, or the bare refusal; never an error's own text otherwise. */
 export function refusalText(error:unknown):string{
  if(error instanceof Error && error.message==="SEPIA_MEMORY_TTY_REQUIRED")return "SEPIA_MEMORY_TTY_REQUIRED: "+tr("console.memoryTTY")+"\n";
+ if(error instanceof Error && error.message==="SEPIA_CONTROLLER_ABSENT")return "SEPIA_CONTROLLER_ABSENT: "+tr("console.session.absent")+"\n";
  if(error instanceof Error && error.message==="SEPIA_BUDGET_STALE")return "SEPIA_BUDGET_STALE: "+tr("said.budget.stale")+" (self budget --session FILE show)\n";
  if(error instanceof Error && error.message==="SEPIA_BUDGET_UNCONFIRMED")return "SEPIA_BUDGET_UNCONFIRMED: "+tr("said.budget.unconfirmed")+" (self budget --session FILE show)\n";
  const detail=sessionDiagnostic(error);

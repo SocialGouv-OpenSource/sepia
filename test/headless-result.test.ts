@@ -114,7 +114,12 @@ it("headless result is one trailing line that names no path",()=>{
  const whole=observe(text(stream("stop")));const after=resultLine(headlessResult(whole,exited,SESSION),whole);
  assert.ok(after.startsWith("{")&&after.endsWith("}\n")&&!after.slice(0,-1).includes("\n"));
  assert.doesNotMatch(after,/vault|slots|workspace/);
- assert.equal(headlessResult(whole,exited,"/foreign/current.jsonl").session,null);
+ // A transcript the GUI created is named by its own name, as a strict print takes it back; the folder it stands in never is.
+ const gui="2026-12-13T21-00-00-000Z_11111111-2222-4333-8444-555555555555.jsonl";
+ assert.equal(headlessResult(whole,exited,"/foreign/"+gui).session,gui);assert.equal(headlessResult(whole,exited,"/foreign/current.jsonl").session,"current.jsonl");
+ assert.doesNotMatch(JSON.stringify(headlessResult(whole,exited,"/foreign/"+gui)),/foreign/);
+ // A word that is no transcript's name names nothing: no last segment, a name with two dots, a control character, a letter outside the grammar, a name too long.
+ for(const path of ["","/foreign/","/foreign/a..b.jsonl","/foreign/a.jsonl\n","/foreign/é.jsonl","/foreign/"+"a".repeat(161)+".jsonl","/foreign/"+gui+"/"])assert.equal(headlessResult(whole,exited,path).session,null,JSON.stringify(path));
  assert.equal(headlessResult(whole,exited).session,null);
  const o2=new HeadlessObserver();o2.end();assert.throws(()=>o2.write(Buffer.from("x")),/SEPIA_HEADLESS_STREAM_ENDED/);
 });

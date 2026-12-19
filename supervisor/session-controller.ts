@@ -83,19 +83,21 @@ export class SessionController {
   const owned=this.#projects.get(project);if(!owned?.live)return refused();
   owned.paths.arguments(["--session-dir",owned.paths.sessions,"--session",file]);return owned.live(file);
  }
- async open(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr"="en",selection?:Selection):Promise<ReturnType<Launch>> {
+ // `resume` says the run opens a transcript the caller named: the native side then requires it to
+ // stand in the slot under the admission it holds. A launch of the GUI's, or a new session, is not one.
+ async open(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr"="en",selection?:Selection,resume:boolean=false):Promise<ReturnType<Launch>> {
   const owned=this.#projects.get(project);if(!owned)return refused();
   const capturedWords=[...words],capturedSession=[...session],capturedSelection=selection===undefined?undefined:structuredClone(selection);
   owned.paths.arguments(capturedSession);
   if(capturedWords.length!==3||capturedWords[0]!=="--mode"||!((capturedWords[1]==="rpc"&&capturedWords[2]==="--no-mcp")||(capturedWords[1]==="json"&&capturedWords[2]==="-p"))||language!=="en"&&language!=="fr")return refused();
   await owned.prepare?.({session:capturedSession[3]!,selection:capturedSelection});
-  return this.#launch(project,capturedWords,capturedSession,language,capturedSelection);
+  return this.#launch(project,capturedWords,capturedSession,language,capturedSelection,resume);
  }
  launch(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr"="en",selection?:Selection):ReturnType<Launch>{
   if(this.#projects.get(project)?.prepare)return refused();
-  return this.#launch(project,words,session,language,selection);
+  return this.#launch(project,words,session,language,selection,false);
  }
- #launch(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr",selection?:Selection):ReturnType<Launch>{
+ #launch(project:string,words:readonly string[],session:readonly string[],language:"en"|"fr",selection?:Selection,resume?:boolean):ReturnType<Launch>{
   const owned=this.#projects.get(project);if(!owned||!Array.isArray(words)||words.length>120||words.some(w=>typeof w!=="string"||w.includes("\0")))return refused();
   const mapped=owned.paths.arguments(session);
   if(language!=="en"&&language!=="fr")return refused();
@@ -107,7 +109,7 @@ export class SessionController {
    if(!pathOK(authority.directory)||authority.catalog!==undefined&&(typeof authority.catalog!=="string"||!/^[a-f0-9]{64}$/.test(authority.catalog)))return refused();
    const generated=authority.configuration;
    if(generated&&(typeof generated.settings!=="string"||typeof generated.broker!=="string"||generated.profiles!==undefined&&typeof generated.profiles!=="string"))return refused();
-   const control=Buffer.from(JSON.stringify({...owned.request,...(generated?{Settings:generated.settings,Models:generated.broker,Profiles:generated.profiles??""}:{}),Operation:"run",Broker:authority.directory,Catalog:authority.catalog??"",Args:[...words,...mapped],Language:language}));
+   const control=Buffer.from(JSON.stringify({...owned.request,...(generated?{Settings:generated.settings,Models:generated.broker,Profiles:generated.profiles??""}:{}),Operation:"run",Broker:authority.directory,Catalog:authority.catalog??"",Args:[...words,...mapped],Language:language,...(resume?{Resume:true}:{})}));
    if(control.length>2<<20)return refused();
    return {program:this.#program,args:[],control,models:authority.models,sessions:owned.paths};
   }catch(error){authority.models.revoke();throw error;}

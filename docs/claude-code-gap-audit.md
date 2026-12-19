@@ -40,7 +40,7 @@ product-parity guarantees, and synthetic test counts do not establish superiorit
 | LANG / P2 | Broader language coverage | Add languages required by target repositories through a pinned, confined server registry; run native navigation/editing acceptance for each (candidate priorities: Rust, Java, C/C++, C#). Not every advertised upstream LSP capability counts as delivered. |
 | UI / P2 | Operable team dashboard | Show dependency graph, owner, blocked reason, spent budget, results and recoverable interruptions; direct steering, keyboard accessibility and large-session performance. Existing CLI/GUI status is not a full scheduler dashboard. |
 | IDE / P2 | Supported editor adapter | Selection/context handoff, diagnostics, reviewable edits and reconnect to the same owned session; qualify one editor end to end before expanding. |
-| AUTO / P2 | Stable headless API and automation | Strict print sessions now append a versioned result and distinguish completion, provider errors, unavailable approvals and incomplete streams. Broader automation APIs, CI examples and scheduled/event-driven jobs using the same supervisor; durable result inbox and storage cleanup. Separate available pi/RPC primitives from a supported product contract. |
+| AUTO / P2 | Stable headless API and automation | Strict print sessions now append a versioned result and distinguish completion, provider errors, unavailable approvals and incomplete streams. SAFE/AUTO-2 (below) lets `--session` take back a GUI-created transcript by its name, and refuses one that is not there instead of making a session. Open: a strict command that lists a project's transcripts by name (the GUI shows none; a session's own name is read in its Project memory). Broader automation APIs, CI examples and scheduled/event-driven jobs using the same supervisor; durable result inbox and storage cleanup. Separate available pi/RPC primitives from a supported product contract. |
 | EXT / P2 | Extension lifecycle and interoperability | Document supported skills/plugins/hooks/MCP compatibility; explicit trust/capabilities, pinned installation, update/rollback, isolated execution and revocation tests. Inventory inherited features instead of claiming compatibility from their presence. |
 | REMOTE / P3 | Remote/cloud and platform reach | Authenticated reconnect/control and review on a remote environment, bounded data transfer and cancellation; qualify platform support separately from the current strict Linux amd64 product. Avoid pretending local sandbox guarantees cover remote services. |
 | MODEL / continuous | Real provider/model qualification | Synthetic auth/quota/server/stream/tool-argument faults now cover OpenAI completions, OpenAI responses and Anthropic messages; live receipts distinguish held/failed/blocked, never counting a block as a pass. Still required: current paid-account/API/OAuth/model matrix, long-stream pacing, compaction and model capability qualification. Synthetic success does not qualify a live model. |
@@ -55,15 +55,14 @@ commits. The completed scheduler and bounded-context lots do not start the remai
 R1 stays inactive: no automatic effect replay is authorized by this roadmap.
 No push is authorized. User-requested sudo operations remain manual in desktop.
 
-Additional local follow-up identified on December 13 (source inspection, not a
-completed acceptance result): strict print/JSON `--session` and its result trailer
-still accept UUID-only transcript basenames, while the GUI generates timestamped
-names. Extend that pair together using the mapped-session grammar and qualify a
-GUI-created transcript resumed through strict print/JSON, including its returned
-session name and durable prefix. The installed GIT2-B task controls accept GUI transcript names.
-Strict print/JSON remains an AUTO/SAFE cross-surface gap.
-See `supervisor/public-start.ts`, `supervisor/headless-result.ts` and
-`gui/session-paths.ts`.
+The cross-surface gap identified on December 13 is closed by SAFE/AUTO-2 (Claude,
+19 December, `claude/safe-auto-2`): strict print/JSON `--session` and its result
+record read the mapped-session grammar, as the GIT2-B task controls already did,
+so a transcript the GUI created is resumed under its own name, with the session's
+model and profile kept and one turn appended to the bytes it held. Two strict
+scenarios hold it: `test/e2e/public-start.e2e.ts` (the record names the file, no
+second file, one turn appended) and `test/e2e/memory.e2e.ts` (a shared topic
+survives the resume: same header, same memory records, no recall, no new link).
 
 Reference facts checked on December 10: Claude Code teams have shared tasks and
 dependencies, but remain experimental and do not restore in-process teammates on

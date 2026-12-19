@@ -584,7 +584,8 @@ export const mutations = [
   {"name": "A2 headless blocked status", "file": "supervisor/headless-result.ts", "find": "if (o.blocked > 0) return", "replace": "if (o.blocked > 0 && o.stopReason === \"stop\") return", "expect": "headless result maps a pi JSON stream to a closed status and exit", "tests": ["test/headless-result.test.ts"]},
   {"name": "A2 headless SIGINT exit", "file": "supervisor/headless-result.ts", "find": "return signal === \"SIGINT\" ? 130 : 143;", "replace": "return 143;", "expect": "headless result reports interruption and refusal with their own exits", "tests": ["test/headless-result.test.ts"]},
   {"name": "A2 headless refusal range", "file": "supervisor/headless-result.ts", "find": "ending.exit < 78 || ending.exit > 82 || ", "replace": "", "expect": "headless result reports interruption and refusal with their own exits", "tests": ["test/headless-result.test.ts"]},
-  {"name": "A2 headless session name only", "file": "supervisor/headless-result.ts", "find": "return /^[a-f0-9-]{36}\\.jsonl$/.test(name) ? name : null;", "replace": "return name;", "expect": "headless result is one trailing line that names no path", "tests": ["test/headless-result.test.ts"]},
+  {"name": "A2 headless session name only", "file": "supervisor/headless-result.ts", "find": "return sessionBasename(name) ? name : null;", "replace": "return name;", "expect": "headless result is one trailing line that names no path", "tests": ["test/headless-result.test.ts"]},
+  {"name": "A2 headless GUI session name", "file": "supervisor/headless-result.ts", "find": "return sessionBasename(name) ? name : null;", "replace": "return /^[a-f0-9-]{36}\\.jsonl$/.test(name) ? name : null;", "expect": "headless result is one trailing line that names no path", "tests": ["test/headless-result.test.ts"]},
   {"name": "A2 headless own line", "file": "supervisor/headless-result.ts", "find": "(o.endsWithLineFeed ? \"\" : \"\\n\") + ", "replace": "", "expect": "headless result is one trailing line that names no path", "tests": ["test/headless-result.test.ts"]},
   {"name": "A2 headless ended stream", "file": "supervisor/headless-result.ts", "find": "if (this.ended) throw new Error(\"SEPIA_HEADLESS_STREAM_ENDED\");", "replace": "", "expect": "headless result is one trailing line that names no path", "tests": ["test/headless-result.test.ts"]},
   {"name": "A2 CLI observes forwarded bytes", "file": "supervisor/cli-start.ts", "find": "child.stdout.on(\"data\",(chunk:Buffer)=>observer.write(chunk));", "replace": "", "expect": "CLI forwards the worker's events unchanged and ends with one headless result", "tests": ["test/session-controller.test.ts"]},
@@ -606,4 +607,46 @@ mutations.push(
 {"name": "A2 headless answer belongs to latest attempt", "file": "supervisor/headless-result.ts", "find": "this.state.stopReason = undefined;", "replace": "", "expect": "headless result does not reuse an earlier attempt's answer", "tests": ["test/headless-result.test.ts"]},
 {"name": "A2 headless observes aborted settlement", "file": "supervisor/headless-result.ts", "find": "this.state.aborted = event.aborted === true;", "replace": "this.state.aborted = false;", "expect": "headless result refuses success after an aborted settlement", "tests": ["test/headless-result.test.ts"]},
 {"name": "A2 headless aborted settlement cannot complete", "file": "supervisor/headless-result.ts", "find": "if (o.aborted || MODEL_ERRORS.has(o.stopReason!))", "replace": "if (MODEL_ERRORS.has(o.stopReason!))", "expect": "headless result refuses success after an aborted settlement", "tests": ["test/headless-result.test.ts"]}
+);
+
+mutations.push(
+{"name": "A2 CLI a named session is looked at", "file": "supervisor/cli-start.ts", "find": "if(options.session!==undefined){", "replace": "if(false){", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI looks for a transcript inside the session directory alone", "file": "supervisor/cli-start.ts", "find": "paths.arguments([\"--session-dir\",paths.sessions,\"--session\",options.session]);", "replace": "", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a named session must stand there", "file": "supervisor/cli-start.ts", "find": "standing===undefined||!standing.isFile()", "replace": "false", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a folder is no transcript", "file": "supervisor/cli-start.ts", "find": "||!standing.isFile()", "replace": "", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI a link is no transcript", "file": "supervisor/cli-start.ts", "find": "lstatSync(session,{throwIfNoEntry:false})", "replace": "statSync(session,{throwIfNoEntry:false})", "expect": "CLI resumes a session it is given only as a transcript of the project, and never makes one", "tests": ["test/session-controller.test.ts"]}
+);
+
+// The counters the scenario of a resumed GUI session reads (test/e2e/memory.e2e.ts): one of these is
+// the defect Sol found on 19 December, a recall counted in the body, where its line end is escaped.
+mutations.push(
+{"name": "A2 resume request counts no recall", "file": "test/fixtures/resume-request.ts", "find": "texts.split(recallPrefix.trimEnd()).length - 1", "replace": "0", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request counts a recall in the body", "file": "test/fixtures/resume-request.ts", "find": "texts.split(recallPrefix.trimEnd()).length - 1", "replace": "body.split(recallPrefix).length - 1", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request counts no note", "file": "test/fixtures/resume-request.ts", "find": "texts.split(topic).length - 1", "replace": "0", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request reads the user messages alone", "file": "test/fixtures/resume-request.ts", "find": "messages.map((message) => text(message.content)).join(\"\\n\")", "replace": "users.map((message) => text(message.content)).join(\"\\n\")", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request reads a prompt beside an image", "file": "test/fixtures/resume-request.ts", "find": "&& kinds(message?.content) === \"text\"", "replace": "", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request believes the first prompt", "file": "test/fixtures/resume-request.ts", "find": "alone(users[0], expected[0])", "replace": "true", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]},
+{"name": "A2 resume request believes the last prompt", "file": "test/fixtures/resume-request.ts", "find": "alone(users.at(-1), expected.at(-1))", "replace": "true", "expect": "the counters of a request see a recall and a note when one is there", "tests": ["test/memory-resume-request.test.ts"]}
+);
+
+// The same guard by the strict launcher: a mutant of a source the sealed runtime carries, judged
+// by a runtime built again with it planted.
+mutations.push(
+{"name": "A2 CLI a named session must stand there, by the strict launcher", "file": "supervisor/cli-start.ts", "find": "standing===undefined||!standing.isFile()", "replace": "false", "expect": "authenticated public launcher runs strict CLI, resumes it, and serves its GUI catalog", "tests": ["test/e2e/public-start.e2e.ts"]}
+);
+
+// The same look under the native admission: the host tells the controller the session was named,
+// and the controller requires the transcript in the slot before it allocates a runtime.
+const resume = "CLI resumes a session it is given only as a transcript of the project, and never makes one";
+mutations.push(
+{"name": "A2 CLI tells the controller of a named session", "file": "supervisor/cli-start.ts", "find": "options.language,undefined,options.session!==undefined);", "replace": "options.language);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 control carries the resume", "file": "supervisor/session-controller.ts", "find": "resume?{Resume:true}:{}", "replace": "{}", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 control opens with the resume it is given", "file": "supervisor/session-controller.ts", "find": "language,capturedSelection,resume);", "replace": "language,capturedSelection);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 native absent transcript is read", "file": "supervisor/native-session.ts", "find": "if(Buffer.from(\"SEPIA_CONTROLLER_ABSENT\\n\").equals(report.body))return new SessionFailure(\"REFUSED\",\"SEPIA_CONTROLLER_ABSENT\");", "replace": "", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 native resume is not asked", "file": "carrier/product/control_linux_amd64.go", "find": "if r.Resume {", "replace": "if false {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume needs a regular file", "file": "carrier/product/control_linux_amd64.go", "find": "info, err := root.Lstat(name)\n\tif err != nil || !info.Mode().IsRegular() {", "replace": "info, err := root.Lstat(name)\n\tif err != nil || info.Mode().IsRegular() {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume follows no link", "file": "carrier/product/control_linux_amd64.go", "find": "root.Lstat(name)", "replace": "root.Stat(name)", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume needs one session", "file": "carrier/product/control_linux_amd64.go", "find": "if count != 1 || !inSession", "replace": "if count < 1 || !inSession", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native resume reads no word after the prompt separator", "file": "carrier/product/control_linux_amd64.go", "find": "if at := slices.Index(args, \"--\"); at >= 0 {", "replace": "if at := slices.Index(args, \"--\"); at >= 0 && false {", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"},
+{"name": "A2 native absent transcript keeps its code", "file": "carrier/product/control_linux_amd64.go", "find": "case errors.Is(err, ErrAbsent):\n\t\treturn \"SEPIA_CONTROLLER_ABSENT\"", "replace": "case errors.Is(err, ErrAbsent) && false:\n\t\treturn \"SEPIA_CONTROLLER_ABSENT\"", "expect": "TestControllerResumeNeedsItsTranscriptUnderAdmission", "runner": "go"}
 );

@@ -1767,10 +1767,16 @@ stops the coordinator and requests shutdown of its owned direct agents. Use thes
 in the GUI composer too. Completed requests close their remaining idle helpers.
 
 Between runs, `/ultracode budget tools=256 agents=16 minutes=30` sets the next budget.
-Limits are 1–4096 tools, 0–64 team delegation attempts and 1–240 minutes. Consent
-waits and background work consume elapsed time. Attempts reserve before provider consent;
-failed or cancelled attempts are not refunded. Provider tokens and monetary cost are not counted;
-these budgets complement the strict runtime's OS quotas rather than replacing them.
+Limits are 1–4096 tools, 0–64 team delegation attempts and 1–240 minutes.
+Time spent waiting for consent, running background work or saving a session
+counts against the time limit. A delegate waits for the coordinator to save its
+request within that time limit. If a write seems slow, check `/ultracode status`
+before deciding whether to stop. If a reply is lost, inspect the task and its files
+before trying again.
+
+A delegation attempt uses a slot before provider consent. A failure or cancellation
+still counts. The strict runtime enforces its own OS quotas and tracks provider
+spending separately.
 
 Budgets and observations are saved in the current session branch. On restart or branch
 change, a previously active observation is marked interrupted. Nothing is replayed.
@@ -3482,6 +3488,16 @@ messages and codemode batches use host-issued access leases. New profile/account
 access is approved in the GUI; print CLI requires existing authority or a previous
 project approval. Revoking a grant cancels affected provider calls. Re-enabling it
 permits new leases, and never revives an old one.
+
+A script continues a strict session with `--mode json -p --session <file>.jsonl -- '<prompt>'`:
+the file a run's `sepia_result` record named, or a session the strict GUI created for the same
+project, by the name of its file. That name is read in the session itself: its memory picker's
+**Project memory** says `This session is strict/<file>.jsonl`. The run keeps that session's model
+and profile, adds one turn to what the file held and names the same file in its own record. The
+project's session must be idle: a GUI or another run holding it refuses the request with
+`SEPIA_CONTROLLER_BUSY`. A name that is no transcript of the project is refused with
+`SEPIA_CONTROLLER_ABSENT`, and nothing is started: a session is never made by resuming one. See
+[the headless result](docs/headless.md).
 
 The strict session admits four concurrent delegated leases. Its agents share its
 OS sandbox and resource budget; they do not have separate OS isolation from one

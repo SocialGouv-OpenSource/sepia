@@ -17,6 +17,7 @@ import (
 	"sepia/carrier/languageowner"
 	"sepia/carrier/sessiond"
 	"sepia/carrier/transcriptstore"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -46,6 +47,8 @@ type ControlRequest struct {
 	Args                                        []string
 	Language                                    string
 	LimitMS                                     int64
+	// Resume says the run opens a transcript the host named, which must stand in the slot already.
+	Resume bool
 }
 type Artifact struct {
 	Path, SHA256 string
@@ -172,6 +175,46 @@ func runtimeInput(a Artifact, limits capsule.Limits) (*capsule.Archive, error) {
 	return capsule.Snapshot(source, digest, a.Size, limits)
 }
 
+// ErrAbsent names a transcript an explicit resume asks for that the slot does not hold.
+var ErrAbsent = errors.New("session transcript absent")
+
+// resumedTranscript looks, under the admission the caller holds, for the transcript the worker is
+// told to open its session at: the one --session of its words names a file of the mounted session
+// directory, which must stand in the slot's data directory as a regular file. A link, a folder or
+// nothing in its place is absent; words that name no single session are unsafe. The directory is
+// reached through the lease's own descriptor, following no link on the way.
+func resumedTranscript(lease *sessiond.TranscriptLease, args []string) error {
+	words := args
+	if at := slices.Index(args, "--"); at >= 0 {
+		words = args[:at]
+	}
+	count, named := 0, ""
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] == "--session" {
+			count, named = count+1, words[i+1]
+		}
+	}
+	name, inSession := strings.CutPrefix(named, "/session/")
+	if count != 1 || !inSession || name == "" || name != filepath.Base(name) || strings.ContainsRune(name, 0) {
+		return sessiond.ErrUnsafe
+	}
+	data, err := lease.Data()
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	root, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", data.Fd()))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrAbsent
+	}
+	return nil
+}
+
 // Control provisions a durable catalog identity or runs its native owner.
 // The lifetime of caller-owned descriptors and broker authority includes this
 // whole call. No error or response includes request bytes or provider details.
@@ -219,6 +262,16 @@ func Control(ctx context.Context, r ControlRequest, stdin, stdout, stderr *os.Fi
 		return nil, err
 	}
 	defer func() { result = errors.Join(result, lease.Close()) }()
+	// A session the host names is resumed, never made: pi opens a path that is not there as a new
+	// session. The host looks before it binds anything; under the admission held here the transcript
+	// must still stand in the slot's data directory, so a release racing that look cannot turn the
+	// resume into a new session.
+	phase = "RESUME"
+	if r.Resume {
+		if err = resumedTranscript(lease, r.Args); err != nil {
+			return nil, err
+		}
+	}
 	phase = "RUNTIME"
 	runtime, err := runtimeInput(r.Runtime, r.RuntimeLimits)
 	if err != nil {
@@ -316,6 +369,8 @@ func ControlCode(err error) string {
 		return "SEPIA_CONTROLLER_CAPACITY"
 	case errors.Is(err, sessiond.ErrBusy):
 		return "SEPIA_CONTROLLER_BUSY"
+	case errors.Is(err, ErrAbsent):
+		return "SEPIA_CONTROLLER_ABSENT"
 	default:
 		var stage *controlFailure
 		if errors.As(err, &stage) {

@@ -118,6 +118,7 @@ export const EN = Object.freeze({
  "task.blockedChange": "This file cannot be fully reviewed or safely written.",
  "console.memoryConfirm": "Type {code} to confirm “{label}”",
  "console.memoryTTY": "Memory requires terminal input and output.",
+ "console.session.absent": "The session named is not a transcript of this project. Nothing was started.",
  "html.memory": "Memory",
  "said.memory.unavailable": "Memory is unavailable. Wait for the session to be idle and try again.",
  "ext.memoryDescription": "Review and manage sourced excerpts on this branch",

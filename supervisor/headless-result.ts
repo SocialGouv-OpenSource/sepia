@@ -10,6 +10,7 @@
  * processes inside the worker can also write to: it describes the run, it is no security verdict. */
 import type { Writable } from "node:stream";
 import { RecordReader } from "../extensions/shared/record-reader.ts";
+import { sessionBasename } from "../gui/session-paths.ts";
 import { sessionDiagnostic } from "./native-session.ts";
 
 /** The end of the reason the permission extension gives a call that needs an approval while no
@@ -164,11 +165,12 @@ export function headlessResult(o: HeadlessObservation, ending: HeadlessEnding, s
 	return { ...base, status: "completed", exit: 0 };
 }
 
-/** The session file's own name, as `--session` takes it back; nothing of the path above it. */
+/** The session file's own name, as `--session` takes it back; nothing of the path above it. A name
+ * that is no transcript's (`sessionBasename`) is said by no name. */
 function sessionName(session: string | undefined): string | null {
 	if (session === undefined) return null;
 	const name = session.slice(session.lastIndexOf("/") + 1);
-	return /^[a-f0-9-]{36}\.jsonl$/.test(name) ? name : null;
+	return sessionBasename(name) ? name : null;
 }
 
 /** The trailing record as written after the stream: on a line of its own, even after a stream cut

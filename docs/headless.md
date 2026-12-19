@@ -1,6 +1,6 @@
 # Headless result of a strict print session
 
-`SEPIA_SANDBOX=required sepia --mode json -p -- '<prompt>'` (and its `--session <uuid>.jsonl`
+`SEPIA_SANDBOX=required sepia --mode json -p -- '<prompt>'` (and its `--session <file>.jsonl`
 form) writes pi's JSON event stream on stdout, every byte as the worker's pi wrote it, then one
 record of the host's own, always the last stdout record:
 
@@ -53,7 +53,37 @@ text against `extensions/permissions/index.ts`. Calls refused by a deny rule are
 outcome and do not count.
 
 `session` is the session file's own name, which `--session` takes back; it never carries the
-path of the vault. `stopReason` is one of pi's stop reasons or `unknown`.
+path of the vault. A word that is no transcript's name names nothing (`null`). `stopReason` is
+one of pi's stop reasons or `unknown`.
+
+## Resuming a session
+
+`--session` takes back the file a run's record named, and a transcript the strict GUI created
+for the same project too, by the name the GUI gives it (`<time>_<uuid>.jsonl`). Both are read by
+the one grammar of a transcript's name (`sessionBasename` of `gui/session-paths.ts`). A path,
+`..`, a character outside letters, digits, `_`, `.` and `-`, or a name above 160 characters is
+not a print invocation the host recognises: no record is written and the process ends with 78,
+`SEPIA_BOOTSTRAP_REFUSED` on its error output.
+
+The name must be a transcript of the project, a file standing in its session directory. pi
+opens a path that is not there as a new session, which is what a name mistyped or of another
+project did until 19 December 2026: a transcript was made under it and a call was spent. Such a
+name is now refused before anything is bound or started: no transcript, no call, and one record,
+`{"status":"refused","exit":78,"code":"SEPIA_CONTROLLER_ABSENT"}`, naming the file asked for. The
+process ends with 78 and says `SEPIA_CONTROLLER_ABSENT: …` on its error output. A folder, or a
+link, in the place of a transcript is refused the same way. The host looks before it binds
+anything; the controller looks again under the admission it holds on the project's slot, before it
+allocates a runtime, and refuses the same way there: a release of the slot racing the first look
+cannot turn the resume into a new session.
+
+The name of a GUI session's file is read in that session: the picker's **Project memory** says
+`This session is strict/<file>.jsonl`, and `<file>.jsonl` is the name. No strict command lists a
+project's transcripts by name; that is an open point of the backlog.
+
+The run continues that transcript in the workspace of its project and keeps the model and
+profile the session was bound to when it was created, as the GUI continues it. The project's
+slot must be free: a GUI or another print session holding it refuses the run with
+`SEPIA_CONTROLLER_BUSY`.
 
 ## Status through the carrier
 

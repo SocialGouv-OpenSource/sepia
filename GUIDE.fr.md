@@ -1782,10 +1782,15 @@ d’une demande, les agents auxiliaires devenus inactifs sont fermés.
 
 Entre deux exécutions, `/ultracode budget tools=256 agents=16 minutes=30` fixe le
 prochain budget : 1–4096 outils, 0–64 tentatives de délégation dans l’équipe et 1–240 minutes.
-L’attente d’une approbation et le travail en arrière-plan consomment la durée. Une tentative
-réserve avant l’approbation du fournisseur ; échecs et annulations ne sont pas remboursés.
-Les jetons fournisseur et le coût monétaire ne sont pas comptés. Ces budgets
-complètent les quotas OS du runtime strict.
+Le temps consacré aux approbations, aux travaux en arrière-plan et aux sauvegardes
+compte dans cette durée. Dans ce délai, le sous-agent attend que le coordinateur
+enregistre sa demande. Si l’écriture te paraît lente, consulte `/ultracode status`
+avant de décider d’arrêter le travail. Si une réponse se perd, vérifie la tâche
+et ses fichiers avant de réessayer.
+
+Chaque tentative de délégation compte dès la demande d’approbation du fournisseur,
+y compris en cas d’échec ou d’annulation. Le runtime strict applique ses propres
+quotas système et comptabilise séparément les dépenses du fournisseur.
 
 `/ultracode status` affiche aussi le registre durable des délégations : identité stable de
 la tentative, parent, nom effectif de l’agent, résumé de sa tâche, état et compteurs d’outils.
@@ -3351,6 +3356,17 @@ Un nouvel accès à un profil ou compte s'approuve dans la GUI ; la CLI en mode 
 nécessite une autorité existante ou une approbation antérieure pour le projet.
 Révoquer un grant annule les appels concernés. Le réactiver permet de nouveaux
 baux, sans jamais réactiver les anciens.
+
+Un script reprend une session stricte avec `--mode json -p --session <fichier>.jsonl -- '<prompt>'` :
+le fichier nommé par l'enregistrement `sepia_result` d'un lancement, ou une session créée par le
+GUI strict pour le même projet, par le nom de son fichier. Ce nom se lit dans la session elle-même :
+la **Mémoire du projet** de son sélecteur de mémoire indique « Session ouverte strict/<fichier>.jsonl ».
+Le lancement conserve le modèle et le profil de cette session, ajoute un tour à ce que contenait le
+fichier et nomme le même fichier dans son propre enregistrement. La session du projet doit être au
+repos : une GUI ou un autre lancement qui la détient refuse la demande avec `SEPIA_CONTROLLER_BUSY`.
+Un nom qui n'est pas un transcript du projet est refusé avec `SEPIA_CONTROLLER_ABSENT`, et rien
+n'est lancé : une session ne se crée jamais en en reprenant une. Voir
+[le résultat headless](docs/headless.md).
 
 Une session stricte admet quatre baux de délégation simultanés. Ses agents partagent
 son sandbox système et ses quotas ; ils ne sont pas isolés entre eux au niveau OS.

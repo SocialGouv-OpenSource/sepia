@@ -40,6 +40,46 @@ export const mutations = [
     ]
   },
   {
+    "name": "S1 mapping name by the shared grammar",
+    "file": "gui/session-paths.ts",
+    "find": "const basename = sessionBasename;",
+    "replace": "const basename = (): boolean => true;",
+    "expect": "session namespace mapping admits only the bound directory and exact owner arguments",
+    "tests": [
+      "test/session-paths.test.ts"
+    ]
+  },
+  {
+    "name": "S1 mapping name beyond 160 characters",
+    "file": "gui/session-paths.ts",
+    "find": "value.length <= 160 && ",
+    "replace": "",
+    "expect": "session namespace mapping admits only the bound directory and exact owner arguments",
+    "tests": [
+      "test/session-paths.test.ts"
+    ]
+  },
+  {
+    "name": "S1 mapping name with two dots",
+    "file": "gui/session-paths.ts",
+    "find": " && !value.includes(\"..\")",
+    "replace": "",
+    "expect": "session namespace mapping admits only the bound directory and exact owner arguments",
+    "tests": [
+      "test/session-paths.test.ts"
+    ]
+  },
+  {
+    "name": "S1 mapping name of other characters",
+    "file": "gui/session-paths.ts",
+    "find": "/^[A-Za-z0-9][A-Za-z0-9_.-]*\\.jsonl$/.test(value)",
+    "replace": "value.trim().endsWith(\".jsonl\")",
+    "expect": "session namespace mapping admits only the bound directory and exact owner arguments",
+    "tests": [
+      "test/session-paths.test.ts"
+    ]
+  },
+  {
     "name": "S1 mapping foreign cwd",
     "file": "gui/session-paths.ts",
     "find": "cwd !== \"/project\"",

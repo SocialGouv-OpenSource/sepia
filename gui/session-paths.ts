@@ -6,7 +6,13 @@ import { posix } from "node:path";
 
 const refused = (): never => { throw new Error("SEPIA_SESSION_MAPPING_REFUSED"); };
 const directory = (value: string): boolean => typeof value === "string" && value.length <= 4096 && value !== "/" && posix.isAbsolute(value) && posix.normalize(value) === value && !value.endsWith("/") && !/[\x00-\x1f\x7f]/.test(value);
-const basename = (value: string): boolean => value.length >= 7 && value.length <= 160 && /^[A-Za-z0-9][A-Za-z0-9_.-]*\.jsonl$/.test(value) && !value.includes("..");
+/** A transcript's own name as every reader of this package admits it: 7 to 160 characters, a
+ * letter or a digit first, then letters, digits, `_`, `.` or `-`, ending in `.jsonl`, never `..`.
+ * The names the GUI gives the files it creates satisfy it, and a name handed back to a strict
+ * command is read by it: one grammar says what a session file is called. Spelling alone: it
+ * grants nothing. */
+export const sessionBasename = (value: string): boolean => value.length >= 7 && value.length <= 160 && /^[A-Za-z0-9][A-Za-z0-9_.-]*\.jsonl$/.test(value) && !value.includes("..");
+const basename = sessionBasename;
 
 export class SessionPaths {
  readonly sessions: string;
