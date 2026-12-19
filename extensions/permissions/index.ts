@@ -21,6 +21,7 @@ import { publishReadPolicy } from "../shared/read-policy.ts";
  * to the parent session over RPC.
  */
 
+import { runtimeHarness } from "../shared/harness.ts";
 import { tr, processLanguage } from "../shared/words.ts";
 import { text as p, render, joined, visibleText, textBlock, type Value } from "../shared/presentation.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -32,6 +33,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionContext,
 	getAgentDir,
+	truncateTail,
 	getMarkdownTheme,
 	getPackageDir,
 	type ToolCallEventResult,
@@ -377,6 +379,7 @@ function followedMode(): Mode {
 }
 
 export default function (pi: ExtensionAPI) {
+	const harness = runtimeHarness(getAgentDir());
  if(strictTask()){
   pi.registerTool({...createReadToolDefinition("/project"),executionMode:"sequential"});
   pi.registerTool({...createEditToolDefinition("/project"),executionMode:"sequential"});
@@ -995,6 +998,11 @@ export default function (pi: ExtensionAPI) {
 			// interface or the session from starting. This agent directory's folder, and any other's by name.
 			`edit(${agentDir}/sepia/holds/**)`,
 			"edit(/**/sepia/holds/**)",
+			// Only the settings panel and the operator's terminal edit harness preferences.
+			`edit(${agentDir}/sepia/harness.json)`,
+			`edit(${agentDir}/sepia/harness.json.*)`,
+			"edit(/**/sepia/harness.json)",
+			"edit(/**/sepia/harness.json.*)",
 			// The profiles are the user's choice, kept by the GUI's server alone (`shared/profiles.ts`): a
 			// profile an agent wrote would point the next session at a provider of its choosing. This agent
 			// directory's file, its drafts and its lock, and any other agent directory's by name.
@@ -1409,6 +1417,16 @@ export default function (pi: ExtensionAPI) {
 		}
 		const call: ToolCall = { toolName: event.toolName, input: event.input as Record<string, unknown> };
 		const meta = toolMeta(event.toolName);
+		// Pi prepares the entire batch before executing any call. Waiting for
+		// a slot here would deadlock. Ask for the excess in a later batch.
+		if (!meta.internal && harness.parallelTools && inFlight.size >= harness.parallelTools) {
+			return { block: true, reason: "Parallel tool limit reached. Send this call in the next step." };
+		}
+		if (event.toolName === "bash" && harness.shellTimeout) {
+			const seconds = harness.shellTimeout / 1000;
+			const requested = call.input.timeout;
+			if (requested === undefined || typeof requested === "number" && requested > seconds) call.input.timeout = seconds;
+		}
 		// A subagent follows its caller: if the user's session has moved to a stricter mode
 		// since this agent started, the stricter one applies.
 		let active = mode;let taskPolicyStamp:string|undefined,taskTargetStamp:string|undefined;
@@ -1489,6 +1507,20 @@ export default function (pi: ExtensionAPI) {
 			const file = (event.details as { fullOutputPath?: unknown } | undefined)?.fullOutputPath;
 			if (typeof file === "string" && path.dirname(path.resolve(file)) === path.resolve(os.tmpdir()) && BASH_OUTPUT_FILE.test(path.basename(file))) {
 				outputFiles.add(realOrSelf(file));
+			}
+			if (harness.shellBytes) {
+				const tail = (text: string) => truncateTail(text, { maxBytes: harness.shellBytes, maxLines: Infinity });
+				const result = tail(event.content.map(part => part.type === "text" ? part.text : "").join("\n"));
+				const data = event.structuredContent;
+				let structured = data;
+				if (data && typeof data === "object" && "output" in data && typeof data.output === "string") {
+					const clipped = tail(data.output);
+					if (clipped.truncated) structured = { ...data, output: clipped.content, truncated: true };
+				}
+				return {
+					content: result.truncated ? [{ type: "text", text: "[Earlier shell output omitted]\n" + result.content }] : event.content,
+					details: event.details, structuredContent: structured,
+				};
 			}
 			return undefined;
 		}

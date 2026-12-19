@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { defaults, saveHarness } from "../extensions/shared/harness.ts";
 import { ProductModels } from "../supervisor/product-models.ts";
 import { approveGrant, authorityFingerprint } from "../extensions/shared/agent-grants.ts";
 import type { ModelAdapter } from "../supervisor/model-channel.ts";
@@ -71,4 +72,18 @@ it("stale optional grants do not prevent resuming a valid primary model",async()
  const f=fixture();await approveGrant(f.agent,f.project,randomUUID(),{profile:null,provider:'fixture',model:'fixture/delegate',authority:authorityFingerprint('fixture',model.baseUrl,{ok:true,apiKey:key})},'project');
  writeFileSync(join(f.agent,'models.json'),JSON.stringify({providers:{fixture:{api:model.api,baseUrl:model.baseUrl,models:['primary','selected','judge'].map(id=>({...model,id,provider:undefined,baseUrl:undefined}))}}}));
  const p=await f.factory().prepare(f.project,f.file);try{assert.equal(p.primary,'fixture/selected');assert.equal(p.models.has('fixture/delegate'),false);}finally{p.revoke();}
+});
+
+it("copies validated harness limits into strict worker settings only on startup", async () => {
+ const f=fixture(),host=f.factory();
+ const values={...defaults,depth:0,searchResults:3,profile:f.profile.id};
+ assert.equal(await saveHarness(f.agent,defaults,values),"saved");
+ const first=await host.prepare(f.project,f.file);
+ assert.deepEqual(JSON.parse(first.configuration.settings).sepiaHarness,values);
+ assert.equal(await saveHarness(f.agent,values,defaults),"saved");
+ assert.deepEqual(JSON.parse(first.configuration.settings).sepiaHarness,values);
+ first.revoke();
+ const next=await host.prepare(f.project,f.file);
+ assert.deepEqual(JSON.parse(next.configuration.settings).sepiaHarness,defaults);
+ next.revoke();
 });

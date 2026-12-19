@@ -6,6 +6,8 @@ import { text as p, joined, render, type Value } from "./shared/presentation.ts"
  */
 
 import { processLanguage } from "./shared/words.ts";
+import { runtimeHarness } from "./shared/harness.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ask } from "./shared/dialogs.ts";
@@ -23,6 +25,7 @@ const shownAs = (option: { label: string; description?: string }): string => (op
 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
+	if (!runtimeHarness(getAgentDir()).questionTool) return;
 	pi.registerTool({
 		name: "ask_user",
 		label: "Ask user",

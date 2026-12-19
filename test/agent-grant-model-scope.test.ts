@@ -140,3 +140,15 @@ it("real grant consent carries both scope descriptions and positional choices ac
   if (kept.gui === undefined) delete process.env.SEPIA_GUI_HOST; else process.env.SEPIA_GUI_HOST = kept.gui;
  }
 });
+
+it("resolves the harness fallback by id and retains ordinary profile consent", async () => fixture(async f => {
+ const pinned = readProfiles(f.agentDir).profiles.find(p => p.name === "Pinned")!;
+ const first = await f.grants.prepare({}, {}, f.ctx, pinned.id);
+ assert.equal(first.model, "remote/small");
+ assert.equal(first.lease.target.profile?.id, pinned.id);
+ assert.equal(f.dialogs.length, 1);
+ await assert.rejects(f.grants.prepare({}, {}, f.ctx, "pr_" + "Z".repeat(22)));
+ const explicit = await f.grants.prepare({}, { model: "home/main" }, f.ctx, pinned.id);
+ assert.equal(explicit.model, "home/main");
+ assert.equal(explicit.lease.target.profile, null);
+}));

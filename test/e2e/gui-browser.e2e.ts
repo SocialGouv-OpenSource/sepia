@@ -571,11 +571,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("settings-box").getClientRects().length > 0 && document.activeElement.id === "tab-appearance"`);
 			assert.deepEqual(await browser.evaluate(`["fils", "main", "atelier"].map((id) => document.getElementById(id).inert)`), [true, true, true]);
 			const walked: string[] = [];
-			for (const step of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) {
+			for (const step of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End"]) {
 				await browser.evaluate(keyOn("document.activeElement", { key: step }));
 				walked.push(await where());
 			}
-			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-providers tab-providers", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
+			assert.deepEqual(walked, ["tab-language tab-language", "tab-notifications tab-notifications", "tab-providers tab-providers", "tab-harness tab-harness", "tab-shortcuts tab-shortcuts", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about", "tab-appearance tab-appearance", "tab-about tab-about"]);
 			// The versions of the package and of the pi it runs, as the server read them.
 			await browser.until(`document.getElementById("about").textContent.includes("pi ${version("../../node_modules/@earendil-works/pi-coding-agent/package.json")}")`);
 			assert.match(await browser.evaluate<string>(`document.getElementById("about").textContent`), new RegExp(`^sepia ${version("../../package.json").replaceAll(".", "\\.")}pi `));
@@ -1133,7 +1133,7 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 						await browser.until(`(async () => { const { t } = await import("/i18n.js"); return [...document.querySelectorAll(${JSON.stringify(root)} + " button")].some(button => button.textContent === t(${JSON.stringify(key)}) && !button.disabled); })()`);
 						await browser.evaluate(`(async () => { const { t } = await import("/i18n.js"); const control = [...document.querySelectorAll(${JSON.stringify(root)} + " button")].find(button => button.textContent === t(${JSON.stringify(key)})); if (!control || control.disabled) throw new Error("Missing settings control: " + ${JSON.stringify(key)}); control.click(); return true; })()`);
 					};
-					for (const tab of ["appearance", "language", "notifications", "providers", "shortcuts", "about"]) {
+					for (const tab of ["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"]) {
 						await browser.evaluate(`document.getElementById("tab-${tab}").click(); true`);
 						await browser.until(`!document.getElementById("panel-${tab}").hidden`);
 						if (tab === "providers") {

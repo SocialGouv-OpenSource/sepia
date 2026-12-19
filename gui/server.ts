@@ -6,6 +6,7 @@ import { budgetChange } from "../supervisor/provider-monitor.ts";
 import { checkpointAction } from "../supervisor/checkpoints.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
+import { harnessView, saveHarness } from "../extensions/shared/harness.ts";
 import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
@@ -92,6 +93,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
  ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
+	["/harness-panel.js", { file: new URL("./page/harness-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
 	["/providers-panel.js", { file: new URL("./page/providers-panel.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
@@ -126,6 +128,7 @@ export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
 	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
+	"/api/harness", "/api/harness/save",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
 	"/api/providers/catalog", "/api/providers/login/start", "/api/providers/login/state", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -729,6 +732,16 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/about") {
 				exactly(data);
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
+			}
+			if (route === "/api/harness") { exactly(data); json(response, 200, harnessView(agent)); return; }
+			if (route === "/api/harness/save") {
+				exactly(data, "expected", "values");
+				const result = await saveHarness(agent, data.expected, data.values);
+				if (result === "conflict") throw new GuiError(409, "harness.conflict");
+				if (result === "invalid") throw new GuiError(400, "harness.invalid");
+				if (result !== "saved") throw new GuiError(409, "harness.unavailable");
+				json(response, 200, { saved: true });
+				return;
 			}
 			if (route === "/api/profiles") { exactly(data); json(response, 200, profiles.list()); return; }
 			if (route === "/api/profiles/save") { json(response, 200, await profiles.save(data)); return; }

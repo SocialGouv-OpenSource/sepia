@@ -11,9 +11,10 @@ import { nextFailed, nextWaiting, toggleRail, toggleSheet, wireWorkshop } from "
 import { action, connectionSays, enabled, error } from "/controls.js";
 import { toQuestion } from "/dialogs.js";
 import { $, icon, set } from "/dom.js";
-import { toggleDetails } from "/fold.js";
+import { beginHarness } from "/harness-panel.js";
+import { defaultDetails, toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
-import { abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
+import { preferQueue, abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
 import { askCompact, chooseLevel, chooseModel, closeSessionMenu, rowThread, settingsFor, toggleRow, wireSessionMenu } from "/settings.js";
 import { togglePopover } from "/folders.js";
 import { listenKeys } from "/keys.js";
@@ -101,6 +102,10 @@ function begin(code) {
 		if (!first) return;
 		followAttention();
 		void refreshProfiles().catch(error);
+		void beginHarness(values => {
+			preferQueue(values.queueEnter === 1);
+			defaultDetails(values.openDetails === 1);
+		}).catch(error);
 		void beginPanel().catch(error);
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();

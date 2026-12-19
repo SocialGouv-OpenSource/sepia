@@ -1,3 +1,4 @@
+import { runtimeHarness } from "../shared/harness.ts";
 import { strictTask } from "../shared/strict-control.ts";
 import { randomUUID } from "node:crypto";
 import { ultracodeRun } from "../shared/ultracode-run.ts";
@@ -37,6 +38,7 @@ import { fileURLToPath } from "node:url";
 import type { Message, Usage } from "@earendil-works/pi-ai";
 import {
 	CONFIG_DIR_NAME,
+	getAgentDir,
 	type ExtensionAPI,
 	type ExtensionContext,
 	getMarkdownTheme,
@@ -82,10 +84,7 @@ import {
 } from "./team.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
-const MAX_DEPTH = 2;
-const MAX_CONCURRENCY = 4;
 const MAX_TASKS = 12;
-const MAX_LIVE_AGENTS = 12;
 /** Messages from other agents that may start a turn here; later ones wait for the user. */
 const MAX_INBOUND_MESSAGES = 60;
 /** What a record of each kind the runner reads held, said when one was passed over; a UI request is said by its method. */
@@ -322,6 +321,9 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_call", event => { if (!available.has(event.toolName)) return { block: true, reason: tr("ultra.blocked") }; });
  }
 	const store = holdSessionsToTheVerifiedStore(pi);
+	const harness = runtimeHarness(getAgentDir());
+	const { depth: MAX_DEPTH, active: MAX_LIVE_AGENTS } = harness;
+	const MAX_CONCURRENCY = Math.min(harness.concurrency, MAX_LIVE_AGENTS);
 	const depth = Number.parseInt(process.env[ENV_DEPTH] ?? "0", 10) || 0;
 	const selfName = currentAgentName();
 	const live = new Map<string, LiveAgent>();
@@ -621,6 +623,9 @@ export default function (pi: ExtensionAPI) {
 		const recoveryCurrent = () => !options.resumedFrom || options.recoveryBinding?.authorized() === true;
 		const fail = (error: string): AgentRun => { void admission?.finish("failed"); return { ...run, status: "failed", error }; };
 
+		if (!harness.allowChoice && (options.model !== undefined || options.profile !== undefined)) {
+			return fail("Subagent model and profile overrides are disabled by the operator.");
+		}
 		const definition = definitions.find((candidate) => candidate.name === options.agent);
 		if (!definition) {
 			return fail(`Unknown agent "${options.agent}". Available: ${definitions.map((candidate) => candidate.name).join(", ") || "none"}`);
@@ -652,7 +657,7 @@ export default function (pi: ExtensionAPI) {
 		let agentActivity = (_busy: boolean) => {};
   let turnText = "", turnIncomplete = false, settling: Promise<void> = Promise.resolve();
 		let prepared;
-		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx); }
+		try { if (!grants) return fail(grantError()); prepared = await grants.prepare(options, definition, ctx, harness.profile); }
 		catch { return fail(grantError()); }
 		const abandon = (result: AgentRun): AgentRun => { grants?.removeLease(prepared.lease.id); return result; };
 		// Approval may wait while a parallel batch reserves the last slot or this call is cancelled.

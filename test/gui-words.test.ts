@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { EN } from "../gui/page/en.js";
 import { FR } from "../gui/page/fr.js";
 import { CATALOGS, CATEGORIES, missed, textIn } from "../gui/page/words.js";
+import { fields, limits } from "../extensions/shared/harness.ts";
 import { CODES } from "../gui/said.ts";
 import { folders } from "./fixtures/gui-l9a-api.ts";
 import { attentionOf, cookieJar, desktopWindow, type Jar, page } from "./fixtures/gui-page.ts";
@@ -56,7 +57,9 @@ function keysAskedByPrefix(): string[] {
 	assert.match(listing, /t\(`listing\.summary\.\$\{kind\}`/);
 	const said = code("said.js");
 	const lists = Object.values(JSON.parse(/const LISTS = Object\.freeze\((\{[^}]*\})\);/.exec(said)![1].replace(/"?(\w[\w.]*)"?:/g, '"$1":')) as Record<string, string>);
-	return [...activities.map((kind) => `transcript.activity.${kind}`), ...summaries.map((kind) => `listing.summary.${kind}`), ...Object.keys(CODES).map((name) => `said.${name}`), ...lists.map((name) => `join.${name}`), "error.unknown", "error.notSaid"];
+	const groups = [...new Set(fields.map(key => limits[key].group))];
+	const harness = [...fields, "profile", ...groups, ...groups.map(key => key + "Hint")].map(key => "harness." + key);
+	return [...harness, ...activities.map((kind) => `transcript.activity.${kind}`), ...summaries.map((kind) => `listing.summary.${kind}`), ...Object.keys(CODES).map((name) => `said.${name}`), ...lists.map((name) => `join.${name}`), "error.unknown", "error.notSaid"];
 }
 
 describe("the catalogs", () => {

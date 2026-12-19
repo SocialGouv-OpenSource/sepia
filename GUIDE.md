@@ -212,6 +212,40 @@ A profile change checks only the chosen provider. Authentication during applicat
 
 The classifier uses the chat override, then the profile classifier, then the provider default (Sonnet for Anthropic). A named judge never falls back to another provider or to the conversation model: if it is unavailable, Sepia asks you about the action. The GUI names the judge before its first auto-mode run; explicitly selecting auto mode asks for confirmation too. Without a named judge, the configured classifier list and its session-model fallback apply.
 
+## Agent settings
+
+Open **Ctrl+, → Agent settings** in the application or browser. In a pi terminal,
+use **`/harness`**, choose a section and edit a value. **Save** commits the draft.
+Closing the settings discards unsaved edits. **Reset** or an empty numeric field
+restores the suggested default. **Reload** discards your draft and reads the
+latest settings, for example after a change in another window.
+
+- **Tool calls** limits concurrent external calls in one batch. Pi prepares the
+  whole batch before execution. Excess calls are refused and the agent can retry
+  them in the next step. Zero keeps pi’s behavior.
+- **Shell** limits the `bash` tool’s duration in milliseconds and the bytes kept
+  from the end of its combined output. Shorter timeouts requested by the model
+  still apply. Zero keeps the native behavior for that field.
+- **Subagents** controls depth (zero disables delegation), active agents per
+  parent and parallel launches per batch. A fallback profile applies when
+  neither the call nor the definition specifies a model or profile. You can
+  disable overrides in calls. Existing approvals and strict limits still apply.
+- **Web** controls searches per run, default result count, default page length
+  and request timeout. Zero results disables `web_search` and zero characters
+  disables `web_fetch`. Zero searches per run removes the count limit. Existing
+  site permissions still apply.
+- **Built-in tools** switches `todo`, `ask_user` and LSP tools on or off.
+  Permission prompts are independent of `ask_user`.
+- **Conversation** sets whether to expand details and what Enter does during a
+  run. Alt+Enter uses the other delivery mode. Changes apply immediately in the
+  saving window and on startup in other windows.
+
+Projects using the same agent directory share `sepia/harness.json`. Each
+process reads limits at startup. Running sessions retain their limits. In
+strict mode use the graphical settings to edit them. The strict terminal shows
+its read-only snapshot. An unreadable or incompatible file is preserved and
+sessions use defaults.
+
 ## Permission modes
 
 The current mode appears in the footer. `Shift+Tab` (or `Alt+M`) switches to the next one;
@@ -2484,7 +2518,7 @@ window), or Ctrl+, anywhere on the page, opens settings over the page. Their tab
 form a column: “Appearance” (the theme, above), “Language” (“System”, “English”,
 “Français”: the page immediately speaks the chosen language, without reloading, and
 the choice is saved like the theme), “Notifications” (in a browser only: in the
-application window, the application notifies), “Providers & models” (providers, imports, profiles and agent permissions), “Keyboard shortcuts” (every shortcut
+application window, the application notifies), “Providers & models” (providers, imports, profiles and agent permissions), “Agent settings” (limits, tools and conversation), “Keyboard shortcuts” (every shortcut
 the page handles, and what it does), and “About” (sepia and pi versions, the MIT
 license, and where to read notices for works sepia embeds:
 `/usr/share/doc/sepia-code/copyright` once the package is installed). The ↑ ↓ arrows, Home, and End

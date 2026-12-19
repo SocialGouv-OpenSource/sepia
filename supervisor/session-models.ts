@@ -6,6 +6,7 @@ import type { Api, Model, ModelAuth } from "@earendil-works/pi-ai";
 import { authorityFingerprint, leaseAllowed, leaseOf, type GrantLease } from "../extensions/shared/agent-grants.ts";
 import { defaultClassifierOf } from "../extensions/shared/classifier-defaults.ts";
 import { readProfiles, type Profile, type ThinkingLevel } from "../extensions/shared/profiles.ts";
+import { readHarness } from "../extensions/shared/harness.ts";
 import { workerConfiguration } from "./worker-config.ts";
 import { providerAdapter, type ProviderAuthority } from "./provider-process.ts";
 import type { ModelAdapter, ModelOperation } from "./model-channel.ts";
@@ -54,6 +55,8 @@ export function sessionModels(options: {
   auth: choice.auth, configuredHeaders:structuredClone(choice.configuredHeaders), live: choice.live, grant: choice.grant === undefined ? undefined : leaseOf(structuredClone(choice.grant)),
  }));
  const configuration = workerConfiguration(choices.map(c => c.model), reference(choices[0]!.model));
+ const harness = readHarness(agent);
+ if (harness) configuration.settings = JSON.stringify({ ...JSON.parse(configuration.settings), sepiaHarness: harness });
  if (choices.some((c, i) => !(c.auth instanceof StoredModelAuth) || i >= privileged && (!c.grant || c.grant.project !== project || c.grant.session !== session))) return refused();
  let revoked = false;
  const active = new Set<AbortController>();

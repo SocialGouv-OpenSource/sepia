@@ -7,6 +7,13 @@ import { $, make, set } from "/dom.js";
 /** What the button opens and closes: the folds of the transcript drawn now. */
 const folds = new Set();
 let opened = false;
+let preferred = false;
+
+export function defaultDetails(value) {
+	if (preferred === value) return;
+	preferred = value;
+	if (opened !== preferred) toggleDetails();
+}
 
 /** A fold under `summary`, open as the button says (or open whatever it says, for a turn), which the button opens and closes from now on. */
 export function fold(summary, open = false, given = {}) {

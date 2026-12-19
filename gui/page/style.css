@@ -654,3 +654,16 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #picker .task-select input { margin: 0; width: auto; accent-color: var(--accent); }
 #picker .task-select .note { margin-left: auto; }
 #picker .task-change .diff { margin-top: 8px; padding: 8px; background: var(--bg-side); border-radius: 6px; }
+
+#panel-harness { padding-bottom: 0; gap: 20px; }
+.harness-group { display: grid; gap: 8px; min-width: 0; }
+.harness-row { border-top: 1px solid var(--line-soft); padding-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.harness-field { flex: 1 1 240px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(92px, 38%); align-items: center; gap: 4px 8px; font-size: 13px; }
+.harness-field .note { grid-column: 1 / -1; }
+@media (min-width: 760px) { .harness-row:has(.note) > button { align-self: flex-start; } }
+.harness-field input, .harness-field select { min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--edge); border-radius: 6px; color: var(--fg); background: var(--bg-card); font: inherit; }
+.harness-actions { position: sticky; bottom: 0; background: var(--bg-card); padding: 12px 0; border-top: 1px solid var(--line); display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.harness-notice { flex: 1 1 140px; font-size: 13px; }
+.harness-save { background: var(--accent); color: var(--on-accent); }
+.harness-save:hover:enabled { color: var(--fg); }
+#panel-harness :is(button,input,select) { scroll-margin-block: 12px 100px; }

@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { changeIn, publishedChange } from "../extensions/shared/change.ts";
 import { editable, printable } from "../extensions/shared/visible.ts";
+import { defaults, readHarness } from "../extensions/shared/harness.ts";
 import { ROUTES, startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
@@ -281,7 +282,7 @@ describe("the routes of the GUI server", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		assert.deepEqual([...ROUTES].sort(), [
 			"/api/about", "/api/answer", "/api/attention", "/api/budget", "/api/checkpoints", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
-			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/grants/change", "/api/grants/list", "/api/key", "/api/new", "/api/open",
+			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/grants/change", "/api/grants/list", "/api/harness", "/api/harness/save", "/api/key", "/api/new", "/api/open",
 			"/api/profile", "/api/profiles", "/api/profiles/default", "/api/profiles/remove", "/api/profiles/save",
 			"/api/providers", "/api/providers/catalog", "/api/providers/credential", "/api/providers/discover",
 			"/api/providers/import/preview", "/api/providers/import/save", "/api/providers/login/answer", "/api/providers/login/cancel",
@@ -441,4 +442,21 @@ describe("the About tab's route", () => {
 			{ sepia: "4.5.6", pi: null, license: "ISC" },
 		]);
 	});
+});
+
+it("validates harness updates and rejects stale GUI saves without starting a thread", async () => {
+	const env = throwaway();
+	const gui = await startGui({ env, launch: () => { throw new Error("must not start"); } });
+	try {
+		const first = await asked(gui, "harness", {});
+		assert.deepEqual(first.body.values, defaults);
+		const values = { ...defaults, active: 2, shellTimeout: 9000 };
+		const update = { expected: defaults, values };
+		assert.equal((await asked(gui, "harness/save", { ...update, extra: true })).status, 400);
+		assert.equal((await asked(gui, "harness/save", { ...update, values: { ...values, active: 13 } })).status, 400);
+		assert.equal((await asked(gui, "harness/save", update)).status, 200);
+		assert.equal((await asked(gui, "harness/save", update)).status, 409);
+		assert.deepEqual(readHarness(env.PI_CODING_AGENT_DIR!), values);
+		assert.deepEqual((await asked(gui, "harness", {})).body.values, values);
+	} finally { await gui.close(); }
 });

@@ -100,17 +100,28 @@ export class AgentGrants {
   this.pi.sendMessage({ customType: "sepia-agent-grant-revoked", content, display: true, details: { presentation } }, { deliverAs: "steer", triggerTurn: false });
   notify(this.ctx, presentation, "warning");
  }
- async prepare(options: { model?: string; profile?: string }, definition: { model?: string; profile?: string; thinking?: string }, ctx: ExtensionContext): Promise<PreparedAgent> {
+ async prepare(options: { model?: string; profile?: string }, definition: { model?: string; profile?: string; thinking?: string }, ctx: ExtensionContext, fallback: string | null = null): Promise<PreparedAgent> {
   this.update(ctx);
   if (!await this.valid(ctx)) throw new GrantError("unavailable");
+  const useDefault = fallback !== null && options.model === undefined && options.profile === undefined && definition.model === undefined && definition.profile === undefined;
   if(this.strict){
    const request={model:options.model??definition.model,profile:options.profile??definition.profile,thinking:definition.thinking};
+   if(useDefault) {
+    const bootstrap = await strictCall("bootstrap", {});
+    request.profile = bootstrap.profiles?.find((p: Profile) => p.id === fallback)?.name;
+    if (!request.profile) throw new GrantError("unavailable");
+   }
    const answer=await strictPrepare(Object.fromEntries(Object.entries(request).filter(([,v])=>v!==undefined)));
+   // A concurrent rename must not switch the fallback to a different profile.
+   if(useDefault && answer.lease.target.profile?.id !== fallback) {
+    this.removeLease(answer.lease.id);
+    throw new GrantError("unavailable");
+   }
    this.strictValidity.set(answer.lease.id,true);return answer;
   }
   const profileName = options.profile ?? definition.profile;
   const profiles = readProfiles(this.agentDir);
-  const profile = profileName === undefined ? null : profiles.profiles.find((p) => p.name === profileName);
+  const profile = useDefault ? profiles.profiles.find(p => p.id === fallback) : profileName === undefined ? null : profiles.profiles.find((p) => p.name === profileName);
   if (profile === undefined) throw new GrantError("unavailable");
   const inherited = options.model === undefined && profile === null && definition.model === undefined;
   const thinking = (profile?.thinking ?? definition.thinking ?? (inherited ? ctx.thinkingLevel : undefined)) as ThinkingLevel | undefined;

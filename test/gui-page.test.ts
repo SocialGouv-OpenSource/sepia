@@ -56,6 +56,7 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/harness", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
@@ -81,6 +82,7 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/profiles", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/harness", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
@@ -88,7 +90,7 @@ describe("GUI page and its key", () => {
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
-		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(6))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(7))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
 	});
 	it("says that an address that has served opens nothing", async () => {
 		const p = await page("#spent", () => ({ status: 403, body: { error: "key.spent", params: {} } }));
@@ -1023,8 +1025,9 @@ const imageFile = (name: string, width: number, height: number, fields: Partial<
  * A page that has selected thread "t" of two, whose stream sends a snapshot of `state`, and
  * whose commands `command` answers. `encode` gives the bytes a canvas encodes to.
  */
-async function composing(state: unknown = NO_STATE, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), encode?: Encode) {
+async function composing(state: unknown = NO_STATE, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), encode?: Encode, preferences?: object) {
 	const p = await page("#code", (url, body) => {
+		if (url === "/api/harness") return { status: 200, body: { values: preferences } };
 		if (url === "/api/key") return { status: 200, body: { key: "k" } };
 		if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1"), entry("u", "Fil 2")]) };
 		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state, permissionCommand: "permissions", exited: false })}\n` };
@@ -2100,9 +2103,9 @@ describe("the attention of the threads", () => {
 			await settled();
 			assert.deepEqual(listed(p), [...threads.slice(1).map((_, index) => `Fil ${index + 2} · ouvert`), `Fil ${count + 1} · ouvert`], String(count));
 			// One request follows them all, one asks the folders, one lists the saved sessions (again once a thread is gone, its session saved), and the page opens no thread's stream until one is selected.
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
 			await choose(p, 0);
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
 		}
 	});
 	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
@@ -2137,7 +2140,7 @@ describe("the attention of the threads", () => {
 		await until(() => listed(p)[0] === "Fil 1 · ouvert");
 		assert.deepEqual(listed(p), ["Fil 1 · ouvert", "Fil 2 · fini, non vu"]);
 		// Opening the thread is what the page tells the server: no request of its own says it saw it.
-		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/folders", "/api/sessions", "/api/events"]);
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/profiles", "/api/harness", "/api/folders", "/api/sessions", "/api/events"]);
 	});
 	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
 		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });
@@ -3025,4 +3028,17 @@ it("keeps agent shutdown protocol metadata out of the visible status panel", asy
  const p = await composing(NO_STATE);
  p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-agent-stopped-v1:worker", statusText: undefined });
  assert.equal(p.element("status").textContent, "");
+});
+
+it("restores work details and swaps Enter and Alt+Enter during an active run", async () => {
+	const p = await composing(NO_STATE, undefined, undefined, { queueEnter: 1, openDetails: 1 });
+	assert.equal(p.element("details").getAttribute("aria-pressed"), "true");
+	p.event({ type: "agent_start" });
+	assert.match(p.element("keys").textContent, /Entrée pour mettre en file/);
+	for (const altKey of [false, true]) {
+		p.element("message").value = "message";
+		assert.ok(press(p, "Enter", { altKey }).prevented);
+		await until(() => p.element("message").value === "");
+	}
+	assert.deepEqual(commands(p).map(item => item.command.streamingBehavior), ["followUp", "steer"]);
 });

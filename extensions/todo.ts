@@ -8,6 +8,8 @@ import { text as p } from "./shared/presentation.ts";
 
 import { tr } from "./shared/words.ts";
 import { StringEnum } from "@earendil-works/pi-ai";
+import { runtimeHarness } from "./shared/harness.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -45,6 +47,7 @@ const lineOf = (todo: Partial<Todo>): string => `${(todo.status && MARKS[todo.st
 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
+	if (!runtimeHarness(getAgentDir()).todoTool) return;
 	let todos: Todo[] = [];
 
 	function render(ctx: ExtensionContext): void {

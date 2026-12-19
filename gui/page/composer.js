@@ -29,7 +29,7 @@ import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
 import { choose, entryOf, openDraft, openThread, provisionalWriting, select, startThread, waitsOnAQuestion, writing } from "/threads.js";
 import { nameOf } from "/triage.js";
-import { isShortcut } from "/keys.js";
+import { isShortcut, queueOnEnter, setQueueOnEnter } from "/keys.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
 export const DRAFT = "draft";
@@ -130,8 +130,13 @@ function aside() {
 /** How many drafts hold a send under way or are kept apart: OPEN_SENDS at most before a send is refused. */
 function openCount() { return new Set([...[...pending].map((send) => send.draft), ...aside()]).size; }
 
+export function preferQueue(value) {
+	setQueueOnEnter(value);
+	showKeys();
+}
+
 function showKeys() {
-	putText($("keys"), running ? KEYS.running : KEYS.idle);
+	putText($("keys"), running ? queueOnEnter ? t("composer.queueFirst") : KEYS.running : KEYS.idle);
 	putText($("send-label"), running ? SEND.running : SEND.idle);
 }
 
@@ -667,7 +672,7 @@ export function onKey(event) {
 	if (choosing(event)) return;
 	if (isShortcut("send", event) || isShortcut("queue", event)) {
 		event.preventDefault();
-		action(() => send(isShortcut("queue", event) ? "followUp" : "steer"))();
+		action(() => send(isShortcut("queue", event) !== queueOnEnter ? "followUp" : "steer"))();
 	} else if (isShortcut("interrupt", event)) {
 		event.preventDefault();
 		action(() => {

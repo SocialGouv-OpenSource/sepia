@@ -190,6 +190,9 @@ export const CODES = Object.freeze({
 	"notice.pinNotWritten": ["detail"],
 	"notice.activityNotWritten": ["detail"],
 	// Providers (providers.ts, extensions/shared/discovery.ts, the refresh of a thread: child.ts).
+	"harness.conflict": [],
+	"harness.invalid": [],
+	"harness.unavailable": [],
 	"profiles.invalid": [],
 	"profiles.unavailable": [],
  "budget.refused": [],

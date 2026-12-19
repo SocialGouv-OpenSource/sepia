@@ -220,6 +220,43 @@ Un changement de profil vérifie uniquement le fournisseur choisi. L’authentif
 
 Le classifieur utilise le réglage de la conversation, puis celui du profil, puis le défaut du fournisseur (Sonnet pour Anthropic). Un juge nommé ne se replie jamais vers un autre fournisseur ni vers le modèle de conversation : s’il est indisponible, Sepia te demande de décider de l’action. L’interface nomme le juge avant sa première exécution en mode auto ; choisir explicitement le mode auto demande aussi une confirmation. Sans juge nommé, la liste configurée des classifieurs et son repli vers le modèle de session s’appliquent.
 
+## Régler l’exécution de l’agent
+
+Dans l’application ou le navigateur, utilise **Ctrl+, → Exécution de l’agent**.
+Dans le terminal pi, utilise **`/harness`**. Choisis une rubrique puis une valeur.
+**Enregistrer** applique le brouillon. Fermer sans enregistrer l’abandonne.
+**Rétablir** ou un champ numérique vide reprend la valeur proposée.
+**Recharger** relit les réglages sur disque et abandonne les changements locaux,
+par exemple après une modification dans une autre fenêtre.
+
+- **Appels d’outils** limite les appels externes simultanés d’un lot. Pi prépare
+  tout le lot avant de l’exécuter. Les appels en trop sont refusés et l’agent peut
+  les redemander à l’étape suivante. Zéro conserve le comportement de pi.
+- **Terminal** limite la durée de l’outil `bash` en millisecondes et le nombre
+  d’octets conservés à la fin de sa sortie combinée. Un délai plus court demandé
+  par le modèle reste valable. Zéro conserve la limite habituelle pour chaque champ.
+- **Sous-agents** règle la profondeur (zéro désactive la délégation), le nombre
+  d’agents actifs par parent et les lancements parallèles par lot. Le profil de
+  secours sert quand ni l’appel ni la définition ne précisent de modèle ou de
+  profil. Tu peux interdire à l’appel de choisir les siens. Les autorisations
+  habituelles et les plafonds du mode strict restent en vigueur.
+- **Web** règle le nombre de recherches par exécution, les résultats par défaut,
+  la longueur de page par défaut et le délai. Zéro résultat désactive `web_search`,
+  zéro caractère désactive `web_fetch`. La limite de recherches à zéro laisse
+  le nombre de recherches libre. Les règles par site restent actives.
+- **Outils intégrés** active ou désactive `todo`, `ask_user` et les outils LSP.
+  Les demandes de permission restent indépendantes de `ask_user`.
+- **Conversation** règle l’ouverture des détails et le rôle d’Entrée pendant une
+  exécution. Alt+Entrée prend l’autre rôle. Ces choix s’appliquent immédiatement
+  dans la fenêtre qui enregistre et dès l’ouverture des suivantes.
+
+Les réglages sont communs aux projets du même dossier d’agent, dans
+`sepia/harness.json`. Les limites sont lues au démarrage de chaque processus.
+Une session ouverte garde ses limites. En mode strict, modifie-les depuis
+l’interface graphique. Le terminal strict affiche les valeurs reçues en lecture seule.
+Un fichier illisible ou incompatible reste intact et les sessions utilisent les
+valeurs par défaut.
+
 ## Modes de permission
 
 Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) passe au suivant ;
@@ -2469,7 +2506,7 @@ partout dans la page, ouvre les réglages par-dessus la page. Leurs onglets sont
 « Apparence » (le thème, ci-dessus), « Langue » (« Système », « English », « Français » : la page
 parle aussitôt la langue choisie, sans être rechargée, et le choix est gardé comme le thème),
 « Notifications » (dans un navigateur seulement : dans la fenêtre de l'application, c'est elle qui
-notifie), « Fournisseurs et modèles » (fournisseurs, imports, profils et autorisations des agents), « Raccourcis clavier » (chaque raccourci que la page entend, et ce qu'il fait) et « À
+notifie), « Fournisseurs et modèles » (fournisseurs, imports, profils et autorisations des agents), « Exécution de l’agent » (limites, outils et conversation), « Raccourcis clavier » (chaque raccourci que la page entend, et ce qu'il fait) et « À
 propos » (les versions de sepia et de pi, la licence MIT, et où lire les mentions des œuvres que sepia
 embarque : `/usr/share/doc/sepia-code/copyright` une fois le paquet installé). Les flèches ↑ ↓, Début et Fin passent d'un onglet
 à l'autre, Tab fait le tour de leurs boutons sans en sortir ; Échap, « Fermer » ou un clic à côté les

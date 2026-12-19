@@ -9,6 +9,7 @@
 import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { defaults, groups, limits } from "../extensions/shared/harness.ts";
 import { EN } from "../gui/page/en.js";
 import { FR } from "../gui/page/fr.js";
 import * as contract from "./fixtures/gui-l9a-api.ts";
@@ -85,8 +86,8 @@ async function settingsPage({ threads = [], window = false, attention, folders =
 /** Whether the settings are open, on which tab, and what is inert behind them. */
 const shown = (p: Page) => ({
 	open: !p.element("settings-modal").hidden,
-	tab: ["appearance", "language", "notifications", "providers", "shortcuts", "about"].filter((name) => p.element(`tab-${name}`).getAttribute("aria-selected") === "true"),
-	panels: ["appearance", "language", "notifications", "providers", "shortcuts", "about"].filter((name) => !p.element(`panel-${name}`).hidden),
+	tab: ["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"].filter((name) => p.element(`tab-${name}`).getAttribute("aria-selected") === "true"),
+	panels: ["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"].filter((name) => !p.element(`panel-${name}`).hidden),
 	inert: ["fils", "main", "atelier"].filter((id) => p.element(id).hasAttribute("inert")),
 });
 const focusedNow = (p: Page) => p.focusedElements.at(-1);
@@ -99,7 +100,7 @@ describe("the settings of the page", () => {
 		const box = p.element("settings-box");
 		assert.deepEqual([box.getAttribute("role"), box.getAttribute("aria-modal"), box.getAttribute("aria-labelledby"), text(p.element("settings-title"))], ["dialog", "true", "settings-title", "Réglages"]);
 		assert.deepEqual([p.element("settings-tabs").getAttribute("role"), p.element("settings-tabs").getAttribute("aria-orientation")], ["tablist", "vertical"]);
-		for (const name of ["appearance", "language", "notifications", "providers", "shortcuts", "about"]) {
+		for (const name of ["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"]) {
 			assert.deepEqual([p.element(`tab-${name}`).getAttribute("role"), p.element(`tab-${name}`).getAttribute("aria-controls"), p.element(`panel-${name}`).getAttribute("role"), p.element(`panel-${name}`).getAttribute("aria-labelledby")], ["tab", `panel-${name}`, "tabpanel", `tab-${name}`], name);
 		}
 		assert.deepEqual(shown(p), { open: false, tab: ["appearance"], panels: ["appearance"], inert: [] });
@@ -148,7 +149,7 @@ describe("the settings of the page", () => {
 		await settled();
 		assert.deepEqual(shown(p).tab, ["shortcuts"]);
 		assert.deepEqual(shown(p).panels, ["shortcuts"]);
-		assert.deepEqual(["appearance", "language", "notifications", "providers", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "-1", "0", "-1"]);
+		assert.deepEqual(["appearance", "language", "notifications", "providers", "harness", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "-1", "-1", "0", "-1"]);
 		const down = key(p, { key: "ArrowDown", target: p.element("tab-shortcuts") });
 		await settled();
 		assert.deepEqual([down.prevented, down.stopped], [true, true]);
@@ -963,5 +964,61 @@ describe("the order of the user's choices", () => {
 		p.element("settings-close").onclick!();
 		await settled();
 		assert.ok(focusedNow(p) === p.element("search"), "the search has the focus");
+	});
+});
+
+describe("interactive harness settings", () => {
+	it("retains a draft across tabs and languages, validates, resets and saves from the keyboard ring", async () => {
+		const { p } = await settingsPage({ answer: url => {
+			if (url === "/api/harness") return { status: 200, body: { groups, limits, values: defaults, profiles: [] } };
+			if (url === "/api/harness/save") return { status: 200, body: { saved: true } };
+		} });
+		const panel = p.element("panel-harness");
+		const inputs = () => tagged(panel, "input");
+		const save = () => tagged(panel, "button").at(-1)!.onclick!();
+		p.element("gear").onclick!();
+		p.element("tab-harness").onclick!();
+		await until(() => inputs().length > 0);
+		assert.deepEqual(shown(p).panels, ["harness"]);
+		p.element("tab-harness").focus();
+		key(p, { key: "Tab", target: p.element("tab-harness") });
+		await until(() => focusedNow(p) === inputs()[0]);
+		inputs()[0].value = "-1";
+		save();
+		assert.match(panel.textContent, /Vérifiez/);
+		assert.deepEqual(bodies(p, "/api/harness/save"), []);
+		tagged(panel, "button")[0].onclick!();
+		assert.equal(inputs()[0].value, "0");
+		inputs()[1].value = "9000";
+		p.element("tab-language").onclick!();
+		p.element("language-en").onclick!();
+		await until(() => panel.textContent.includes("Tool calls"));
+		p.element("tab-harness").onclick!();
+		assert.equal(inputs()[1].value, "9000");
+		save();
+		await until(() => panel.textContent.includes("Saved for future sessions"));
+		assert.deepEqual(bodies(p, "/api/harness/save"), [{ expected: defaults, values: { ...defaults, shellTimeout: 9000 } }]);
+		inputs()[1].value = "1";
+		p.element("settings-close").onclick!();
+		assert.equal(bodies(p, "/api/harness/save").length, 1);
+	});
+
+	it("keeps conflicting fields visible and reloads the latest values on request", async () => {
+		let n = 0;
+		const { p } = await settingsPage({ window: true, answer: url => {
+			if (url === "/api/harness") return { status: 200, body: { groups, limits, values: { ...defaults, parallelTools: ++n }, profiles: [] } };
+			if (url === "/api/harness/save") return { status: 409, body: { error: "harness.conflict" } };
+		} });
+		const panel = p.element("panel-harness");
+		p.element("gear").onclick!();
+		p.element("tab-harness").onclick!();
+		await until(() => tagged(panel, "input").length > 0);
+		const input = tagged(panel, "input")[0];
+		input.value = "7";
+		tagged(panel, "button").at(-1)!.onclick!();
+		await until(() => panel.textContent.includes("modifiés ailleurs"));
+		assert.equal(input.value, "7");
+		tagged(panel, "button").at(-2)!.onclick!();
+		await until(() => tagged(panel, "input")[0]?.value === "3");
 	});
 });

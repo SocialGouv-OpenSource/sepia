@@ -8,7 +8,8 @@
  * reported, so that the next call is judged on where it really goes.
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { runtimeHarness } from "../shared/harness.ts";
+import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "./html.ts";
@@ -16,7 +17,6 @@ import { htmlToText, pageTitle, parseDuckDuckGoResults } from "./html.ts";
 const USER_AGENT = "Mozilla/5.0 (compatible; sepia/0.1; +https://pi.dev)";
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 3 * 1024 * 1024;
-const DEFAULT_MAX_CHARS = 40_000;
 const SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
 const MAX_REDIRECTS = 5;
 
@@ -79,8 +79,8 @@ async function readBody(response: Response, url: string): Promise<string> {
  * address that was asked: each step is held to that address, not to the step before it, so a
  * chain cannot walk away from it. One that leaves it throws RedirectElsewhere.
  */
-export async function download(url: string, signal: AbortSignal | undefined): Promise<{ body: string; contentType: string; finalUrl: string }> {
-	const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+export async function download(url: string, signal: AbortSignal | undefined, timeoutMs = FETCH_TIMEOUT_MS): Promise<{ body: string; contentType: string; finalUrl: string }> {
+	const timeout = AbortSignal.timeout(timeoutMs);
 	const asked = new URL(url);
 	let current = url;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -121,7 +121,8 @@ function requireHttpUrl(value: string): URL {
 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
-	pi.registerTool({
+	const { searchResults, fetchChars, webTimeout, searchesPerRun } = runtimeHarness(getAgentDir());
+	if (fetchChars) pi.registerTool({
 		name: "web_fetch",
 		label: "Web fetch",
 		description:
@@ -132,14 +133,14 @@ export default function (pi: ExtensionAPI) {
 		],
 		parameters: Type.Object({
 			url: Type.String({ description: "Absolute http(s) URL" }),
-			maxChars: Type.Optional(Type.Number({ description: `Maximum characters to return (default ${DEFAULT_MAX_CHARS})` })),
+			maxChars: Type.Optional(Type.Number({ description: `Maximum characters to return (default ${fetchChars})` })),
 		}),
 		annotations: { readOnlyHint: true, openWorldHint: true },
 		async execute(_toolCallId, params, signal) {
 			const url = requireHttpUrl(params.url);
 			let page: Awaited<ReturnType<typeof download>>;
 			try {
-				page = await download(url.toString(), signal);
+				page = await download(url.toString(), signal, webTimeout);
 			} catch (error) {
 				if (!(error instanceof RedirectElsewhere)) throw error;
 				// Not followed: permission was given for the address that was asked for.
@@ -150,7 +151,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			const { body, contentType, finalUrl } = page;
 			const html = contentType.includes("html") || /^\s*<(!doctype|html)/i.test(body);
-			const limit = Math.max(1000, Math.floor(params.maxChars ?? DEFAULT_MAX_CHARS));
+			const limit = params.maxChars === undefined ? fetchChars : Math.max(1000, Math.floor(params.maxChars));
 			// The text is built for what is kept of it: its links are written whole up to the characters returned, not for the whole page.
 			const text = html ? htmlToText(body, finalUrl, limit) : body;
 			const title = html ? pageTitle(body) : undefined;
@@ -163,19 +164,22 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerTool({
+	let searches = 0;
+	if (searchResults && searchesPerRun) pi.on("agent_start", () => { searches = 0; });
+	if (searchResults) pi.registerTool({
 		name: "web_search",
 		label: "Web search",
 		description: "Search the web and return result titles, URLs and snippets. Follow up with web_fetch to read a result.",
 		promptSnippet: "Search the web for pages",
 		parameters: Type.Object({
 			query: Type.String({ description: "Search query" }),
-			limit: Type.Optional(Type.Number({ description: "Maximum number of results (default 8, at most 20)" })),
+			limit: Type.Optional(Type.Number({ description: `Maximum number of results (default ${searchResults}, at most 20)` })),
 		}),
 		annotations: { readOnlyHint: true, openWorldHint: true },
 		async execute(_toolCallId, params, signal) {
-			const limit = Math.min(20, Math.max(1, Math.floor(params.limit ?? 8)));
-			const { body } = await download(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(params.query)}`, signal);
+			if (searchesPerRun && searches++ >= searchesPerRun) throw new Error("Web search limit reached for this run.");
+			const limit = Math.min(20, Math.max(1, Math.floor(params.limit ?? searchResults)));
+			const { body } = await download(`${SEARCH_ENDPOINT}?q=${encodeURIComponent(params.query)}`, signal, webTimeout);
 			const results = parseDuckDuckGoResults(body, limit);
 			if (results.length === 0) {
 				// Either nothing matches or the engine answered with something other than a result page.

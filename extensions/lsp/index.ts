@@ -1,6 +1,7 @@
 import {CatalogResume} from './catalog-resume.ts';
 import {CallGraph} from './call-graph.ts';
-import type {ExtensionAPI} from '@earendil-works/pi-coding-agent';
+import {runtimeHarness} from '../shared/harness.ts';
+import {getAgentDir,type ExtensionAPI} from '@earendil-works/pi-coding-agent';
 import {Type} from 'typebox';
 import {strictCall,strictWorker} from '../shared/strict-control.ts';
 import {readPolicy,readPolicyRevision} from '../shared/read-policy.ts';
@@ -21,6 +22,7 @@ export function projectLocations(value:unknown,base:string,paths:ReadonlySet<str
 }
 export default function(pi:ExtensionAPI){
  holdSessionsToTheVerifiedStore(pi);
+ if(!runtimeHarness(getAgentDir()).languageTools)return;
  let context:Parameters<typeof readPolicyRevision>[0];
  const index=new SourceIndex('/project'),catalogSource=new SourceIndex('/project'),catalog=new MonorepoIndex(catalogSource,()=>readPolicyRevision(context)),edits=new EditProposals(index,catalog,()=>readPolicyRevision(context)),graph=new CallGraph(index,catalog);const resume=new CatalogResume(catalog,(request,signal)=>strictCall('language',{request},'/run/model.sock',{signal,requestBytes:2<<20}),()=>readPolicy(context),()=>readPolicyRevision(context));pi.on('session_shutdown',async()=>{resume.close();edits.close();catalog.close();catalogSource.close();index.close();});
  pi.registerTool({name:'lsp_apply',label:tr("lsp.applyLabel"),description:tr("lsp.applyDescription"),parameters:Type.Object({proposal:Type.String()}),annotations:{readOnlyHint:false,openWorldHint:false},

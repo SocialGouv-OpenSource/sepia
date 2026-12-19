@@ -22,6 +22,7 @@
 import { text as p, joined, type Value } from "./shared/presentation.ts";
 import { tr } from "./shared/words.ts";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { harnessCommand } from "./shared/harness-command.ts";
 import { sessionProfiles } from "./shared/session-profile-extension.ts";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
 import { APIS, isPlainEndpoint, modelsFileOf, type ModelsRead, type Refusal, readModels, removeProvider as removeStored, saveProvider, VARIABLE_NAME } from "./shared/provider-store.ts";
@@ -114,6 +115,7 @@ function failureSaid(found: DiscoveryFailure, keyVariable: string | undefined): 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
 	sessionProfiles(pi);
+	harnessCommand(pi);
 	/**
 	 * The models the session can use, read from models.json as it is on disk now. pi re-reads
 	 * that file only when /model opens, so every path here that lists models goes through this

@@ -110,7 +110,16 @@ const byId = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
 export function isShortcut(id, event) { return byId.get(id).matches(event, keyOf(event), undefined); }
 
 /** The shortcuts the page answers where it is drawn: the window's own only in the desktop application's window. */
-export function shortcutsHere() { return SHORTCUTS.filter((shortcut) => shortcut.where !== "desktop" || DESKTOP); }
+export let queueOnEnter = false;
+export function setQueueOnEnter(value) { queueOnEnter = value; }
+export function shortcutsHere() {
+	return SHORTCUTS.filter(shortcut => shortcut.where !== "desktop" || DESKTOP).map(shortcut => {
+		if (!queueOnEnter) return shortcut;
+		if (shortcut.id === "send") return { ...shortcut, does: "keys.sendQueued" };
+		if (shortcut.id === "queue") return { ...shortcut, does: "keys.steerInstead" };
+		return shortcut;
+	});
+}
 
 /** What a key heard by the window does, or nothing when it is no key of the page's. */
 function actionOf(event) {
