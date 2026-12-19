@@ -1658,7 +1658,7 @@ describe("the dialogs of pi's interface", () => {
 		assert.ok(sources.length > 20, `${sources.length} source files read`);
 		// Exact pipe operations intercepted by the proven parent/supervisor, not human dialogs.
 		const internalRequests = new Map([
-			[path.join("shared", "ultracode-team.ts"), 'latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal })'],
+			[path.join("shared", "ultracode-team.ts"), 'latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal })'],
 			[path.join("shared", "task-permissions.ts"), 'ctx.ui.input(TASK_PERMISSIONS,JSON.stringify(target))'],
 			[path.join("shared", "task-workspace-runner.ts"), 'ctx.ui.input(TASK_OPERATOR,JSON.stringify({request:requestID,...value}))'],
 		]);

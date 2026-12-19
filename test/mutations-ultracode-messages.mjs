@@ -202,8 +202,8 @@ export const mutations = [
   {
     "name": "Durable delayed result current branch",
     "file": "extensions/shared/ultracode-run.ts",
-    "find": "if (this.messageResults.has(message) && !this.messageAuthorized()) return;",
-    "replace": "if (false) return;",
+    "find": "if (this.messageResults.has(message) && !this.messageAuthorized()) return false;",
+    "replace": "if (false) return false;",
     "expect": "latest journal anchor",
     "tests": [
       "test/ultracode-extension.test.ts"

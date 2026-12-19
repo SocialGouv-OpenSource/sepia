@@ -202,6 +202,13 @@ export class UltracodeRun {
 	private observerFailed = false;
 	private detached = false;
 	get branchDetached(): boolean { return this.detached; }
+	/** Also applies to final observations, once the run no longer admits new work. */
+	get observationsCurrent(): boolean { return !this.detached && !this.observerFailed && !this.shutdownFailed; }
+	/** Without a new publication the selected branch may have changed since the last write. */
+	canRepeatObservation(): boolean {
+		try { return this.observationsCurrent && this.admissionAuthority(); }
+		catch { return false; }
+	}
 	private shutdownFailed = false;
 	private changed: (snapshot: RunSnapshot, publication?: TaskPublication) => Publication;
 	private abort: () => void;
@@ -307,11 +314,11 @@ export class UltracodeRun {
   if (name === "send_message" || name === "team_messages") { this.messageCalls.set(JSON.stringify([actor ?? "lead", id]), name); this.messageResults.add(JSON.stringify([actor ?? "lead", id])); }
 		this.state!.tools++; this.calls.add(JSON.stringify([actor ?? "lead", id])); this.state!.pendingTools = this.calls.size; this.publish(); return this.active;
 	}
-	result(id: string, error: boolean, todos?: unknown, actor?: string): void {
+	result(id: string, error: boolean, todos?: unknown, actor?: string): boolean {
   const message = JSON.stringify([actor ?? "lead", id]);
-  if (this.messageResults.has(message) && !this.messageAuthorized()) return;
+  if (this.messageResults.has(message) && !this.messageAuthorized()) return false;
   this.messageResults.delete(message);
-		if (!this.calls.delete(JSON.stringify([actor ?? "lead", id])) || !this.state) return;
+		if (!this.calls.delete(JSON.stringify([actor ?? "lead", id])) || !this.state) return false;
 		this.taskCalls.delete(JSON.stringify([actor ?? "lead", id]));
   this.contextCalls.delete(JSON.stringify([actor ?? "lead", id]));
   this.messageCalls.delete(JSON.stringify([actor ?? "lead", id]));
@@ -319,7 +326,7 @@ export class UltracodeRun {
 		const member = this.state.team?.find(m => m.id === actor);
 		if (error) { this.state.failedTools++; if (member) member.failedTools++; }
 		if (!error && Array.isArray(todos)) (member ?? this.state).steps = todos.slice(0, member ? 8 : 24).flatMap(t => t && typeof t.content === "string" && ["pending", "in_progress", "completed"].includes(t.status) ? [{ content: clean(t.content), status: t.status }] : []);
-		this.publish();
+		return this.publish() && this.observationsCurrent;
 	}
 	/** Counts attempts before awaiting provider consent; parallel admissions cannot oversubscribe. */
 	reserveAgent(member?: { id: string; parent: string; name: string; task: string } & RecoveryFields): { allowed(): boolean; attach(stop: () => Promise<unknown>): (busy: boolean) => void } | undefined {

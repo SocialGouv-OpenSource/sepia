@@ -71,34 +71,38 @@ export class TeamScope {
 	private available(): boolean { return !this.closed && this.parentAvailable() && this.current() && (!this.managed || this.run.active) && (this.reservation?.allowed() ?? true); }
 	setStop(stop: () => Promise<unknown>): void { this.stop = stop; }
  messagesAvailable(): boolean { return this.available() && this.managed && this.run.messageScopeCurrent(); }
+	private observed(): Reply { return { ok: !this.managed || this.run.observationsCurrent }; }
+	private repeated(): Reply { return { ok: !this.managed || this.run.canRepeatObservation() }; }
 	private shutdown(): Promise<unknown> { return this.stopping ??= Promise.resolve().then(() => this.stop()); }
 	async request(value: Request): Promise<Reply> {
 		if (!valid(value) || !this.current()) return denied();
 		if (value.op === "forward") return this.children.get(value.id)?.request(value.request) ?? denied();
 		if (value.op === "result") {
-			if (!this.calls.delete(value.id)) return { ok: true };
-			if (this.managed) {
-				this.run.result(`${this.id}:${value.id}`, value.error, value.steps, this.id);
-			}
-			return { ok: true };
+			if (!this.calls.delete(value.id)) return denied();
+			return { ok: !this.managed || this.run.result(`${this.id}:${value.id}`, value.error, value.steps, this.id) };
 		}
 		if (value.op === "ended") {
-			if (this.ended) return { ok: true };
+			if (this.ended) return this.repeated();
+			// During branch restoration the old process must still report whether
+			// its subtree stopped. This acknowledges cleanup only, never a new write.
+			const draining = this.run.branchDetached;
 			this.ended = true;
 			const uncertain = !value.sealed && [...this.children.values()].some(child => child.activity !== undefined && !child.ended);
 			for (const child of this.children.values()) child.reconcile(uncertain ? "interrupted" : "stopped");
 			if (uncertain) this.run.shutdownUnconfirmed();
 			if (!this.closed) { this.closed = true; this.activity?.(false); this.run.observeAgent(this.id, { status: value.status }); }
 			if (value.maySettle) this.run.settleAfterExit();
-			return { ok: true };
+			if (draining) return { ok: true };
+			// First exit may publish descendant settlement even after the parent's finish.
+			return this.observed();
 		}
 		if (value.op === "finish") {
-			if (this.closed) return { ok: true };
+			if (this.closed) return this.repeated();
 			this.closed = true; this.activity?.(false);
 			this.run.observeAgent(this.id, { status: value.status });
-			return { ok: true };
+			return this.observed();
 		}
-		if (value.op === "activity" && this.closed && !value.busy) return { ok: true };
+		if (value.op === "activity" && this.closed && !value.busy) return this.repeated();
 		if (!this.available()) return denied();
 		switch (value.op) {
 			case "probe": return { ok: true };
@@ -119,8 +123,8 @@ export class TeamScope {
     if (!this.managed || !this.activity || !this.run.checkpointAgent(this.id, value.checkpoint, value.terminal)) return denied();
     this.activity(false);
     if (value.terminal) this.closed = true;
-    const ok = !["recording", "shutdown"].includes(this.run.snapshot()?.reason ?? "");
-    if (!ok) this.run.observeAgent(this.id, { status: "interrupted" });
+    const ok = this.run.observationsCurrent;
+    if (!ok && !this.run.branchDetached) this.run.observeAgent(this.id, { status: "interrupted" });
     return { ok };
    }
 			case "tasks": {
@@ -247,26 +251,81 @@ export async function reserveTeamAgent(session: object, name: string, task: stri
 	};
 }
 
+/** The stream a relay waits on the end of: the one Pi reads this process's commands from. */
+export interface TeamInput {
+	on(event: "end" | "close", listener: () => void): unknown;
+	readonly readableEnded: boolean;
+	readonly destroyed: boolean;
+}
+
+/** One controller per input stream, kept across reloads: a reloaded client reuses the same end signal. */
+interface RelayLifetime { closed: AbortController; watchShutdown(): void }
+function relayLifetime(input: TeamInput): RelayLifetime {
+	const registry = globalThis as { [key: symbol]: WeakMap<TeamInput, RelayLifetime> | undefined };
+	const key = Symbol.for("sepia.teamInputClosed.v2");
+	const byInput = registry[key] ??= new WeakMap();
+	let lifetime = byInput.get(input);
+	if (!lifetime) {
+		const closed = new AbortController();
+		const ended = () => closed.abort();
+		input.on("end", ended);
+		input.on("close", ended);
+		// Pi installs its handlers after session_start. Join only signals already handled
+		// by the RPC host, when the first request arrives, leaving exit policy to Pi.
+		let watching = false;
+		lifetime = { closed, watchShutdown() {
+			if (watching || input !== process.stdin || closed.signal.aborted) return;
+			watching = true;
+			for (const name of ["SIGTERM", "SIGHUP"] as const) {
+				if (!process.listenerCount(name)) continue;
+				process.once(name, ended);
+				closed.signal.addEventListener("abort", () => process.off(name, ended), { once: true });
+			}
+		} };
+		byInput.set(input, lifetime);
+	}
+	const { closed } = lifetime;
+	if ((input.readableEnded || input.destroyed) && !closed.signal.aborted) closed.abort();
+	return lifetime;
+}
+
+function abortRelay(ctx: ExtensionContext): void {
+	try { ctx.abort(); } catch { /* A stale context cannot undo the refusal. */ }
+}
+
 /** Session-start only installs the port: Pi attaches its RPC input reader afterwards. */
-export function installTeamClient(pi: ExtensionAPI): void {
+export function installTeamClient(pi: ExtensionAPI, input: TeamInput = process.stdin): void {
 	pi.registerCommand(TEAM_COMMAND, { description: "Internal team budget gate", handler: async () => {} });
 	let latest: ExtensionContext | undefined;
 	let failed = false;
+	/**
+	 * Aborted once this process's input has ended: no answer comes after that. Pi gives a run's
+	 * signal only while the run is at work, so this is what ends a relay sent before a run starts
+	 * or once it has settled.
+	 */
+	const { closed, watchShutdown } = relayLifetime(input);
 	const send: Endpoint = async request => {
 		if (!latest || failed) return denied();
+		const caller = latest;
 		try {
-			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { timeout: 3_000, signal: latest.signal });
-			if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
+			// No deadline: the root answers once it has written its observation, and a disk under
+			// load holds that write for longer than any deadline of ours. While a run is at work,
+			// aborting it ends the relay; in every case, the end of this process's input does.
+			watchShutdown();
+			const run = latest.signal;
+			const signal = run === undefined ? closed.signal : AbortSignal.any([run, closed.signal]);
+			const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal });
+			if (signal.aborted || failed || typeof reply !== "string" || Buffer.byteLength(reply) > MAX_BYTES) throw new Error("Unavailable team gate");
 			const result = JSON.parse(reply) as Reply;
 			if (typeof result?.ok !== "boolean" || (result.id !== undefined && (typeof result.id !== "string" || result.id.length > 256)) || (result.tasks !== undefined && !validTaskReply(result.tasks)) || (request.op === "tasks" && result.ok && !validTaskReply(result.tasks)) || (result.contexts !== undefined && !validContextReply(result.contexts)) || (request.op === "contexts" && result.ok && !validContextReply(result.contexts))) throw new Error("Invalid team response");
    if (result.messages !== undefined && !validMessageView(result.messages) || request.op === "messages" && result.ok && !validMessageView(result.messages)
     || result.offered !== undefined && !validMessage(result.offered) || request.op === "offer" && result.ok && !validMessage(result.offered)
     || result.sent !== undefined && !validSendReceipt(result.sent) || request.op === "send" && result.ok && !validSendReceipt(result.sent)) throw new Error("Invalid delivery response");
 			return result;
-		} catch { failed = true; latest.abort(); return denied(); }
+		} catch { failed = true; abortRelay(caller); return denied(); }
 	};
 	pi.on("session_start", (_event, ctx) => { latest = ctx; remotes().set(ctx.sessionManager, send); });
-	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) latest?.abort(); });
+	pi.on("before_agent_start", async (_event, ctx) => { latest = ctx; if (!(await send({ op: "probe" })).ok) abortRelay(ctx); });
 	pi.on("tool_call", async (event, ctx) => { latest = ctx; if (!(await send({ op: "tool", id: event.toolCallId, ...(["team_tasks", "team_context", "team_messages", "send_message"].includes(event.toolName) ? { name: event.toolName } : {}) })).ok) return { block: true, reason: tr("ultra.blocked") }; });
 	pi.on("tool_result", async (event, ctx) => {
 		latest = ctx;

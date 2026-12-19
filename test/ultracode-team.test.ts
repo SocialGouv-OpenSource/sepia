@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TeamScope, reserveTeamAgent, installTeamClient, TEAM_RPC } from "../extensions/shared/ultracode-team.ts";
+import { EventEmitter } from "node:events";
+import { TeamScope, reserveTeamAgent, installTeamClient, TEAM_RPC, type TeamInput } from "../extensions/shared/ultracode-team.ts";
 import { UltracodeRun, DEFAULT_BUDGET, setUltracodeRun, restoredRun, type RunSnapshot } from "../extensions/shared/ultracode-run.ts";
 async function fixture(tools = 3, agents = 3) {
  const saved: RunSnapshot[] = []; let aborted = 0;
@@ -66,6 +67,89 @@ test("Team observation failure refuses grants and attempts cannot reset the work
  let fail = false; const run = new UltracodeRun(() => { if (fail) throw new Error("disk"); }, () => {});
  await run.begin(DEFAULT_BUDGET); const scope = new TeamScope(run); fail = true;
  assert.equal((await scope.request({ op: "reserve", name: "child", task: "task" })).ok, false); await run.stop();
+});
+for (const op of ["result", "finish", "ended", "turn"] as const) {
+ test(`Team acknowledges ${op} only after the last observation on the same branch`, async () => {
+  for (const mode of ["saved", "disk", "detached"] as const) {
+   let observe = false, writes = 0;
+   const run = new UltracodeRun(s => {
+    if (!observe || (op === "turn" && s.activeAgents !== 0) ||
+        ((op === "finish" || op === "ended") && s.team?.[0].status !== "completed")) return;
+    writes++;
+    if (mode === "disk") throw new Error("storage unavailable");
+    if (mode === "detached") return "detached";
+   }, () => {});
+   await run.begin(DEFAULT_BUDGET);
+   try {
+    const root = new TeamScope(run);
+    const { id } = await root.request({ op: "reserve", name: "child", task: "check" });
+    const child = root.child(id!)!;
+    assert.equal((await child.request({ op: "attach" })).ok, true);
+    if (op === "result") assert.equal((await child.request({ op: "tool", id: "call" })).ok, true);
+    observe = true;
+    const event = op === "result" ? { op, id: "call", error: false } as const
+     : op === "turn" ? { op, checkpoint: { turn: 1, outcome: "completed", truncated: false, text: "done" }, terminal: true } as const
+     : { op, status: "completed", sealed: true, maySettle: false } as const;
+    assert.equal((await child.request(event)).ok, mode === "saved", mode);
+    assert.equal(writes, 1);
+    if (mode === "disk") assert.equal(run.snapshot()?.reason, "recording");
+    if (mode === "detached") assert.equal(run.branchDetached, true);
+    assert.equal((await child.request(event)).ok, mode === "saved" && (op === "finish" || op === "ended"));
+    assert.equal((await child.request({ op: "activity", busy: false })).ok, mode === "saved");
+   } finally { await run.stop(); }
+  }
+ });
+}
+test("Team first exit reconciles descendants after parent finish and admission closure", async () => {
+ const { run, saved } = await fixture();
+ try {
+  const root = new TeamScope(run);
+  const attach = async (parent: TeamScope, name: string) => {
+   const { id } = await parent.request({ op: "reserve", name, task: "check" });
+   const child = parent.child(id!)!;
+   assert.equal((await child.request({ op: "attach" })).ok, true);
+   return child;
+  };
+  const parent = await attach(root, "parent"), nested = await attach(parent, "nested");
+  assert.equal((await parent.request({ op: "finish", status: "completed" })).ok, true);
+  run.setAdmissionAuthority(() => false);
+  const exit = { op: "ended", status: "completed", sealed: true, maySettle: false } as const;
+  assert.equal((await parent.request(exit)).ok, true);
+  assert.equal(saved.at(-1)?.team?.find(m => m.id === nested.id)?.status, "stopped");
+  assert.equal((await parent.request(exit)).ok, false);
+ } finally { await run.stop(); }
+});
+test("Team pending result can settle after admission closes", async () => {
+ const { run, saved } = await fixture();
+ const root = new TeamScope(run);
+ const { id } = await root.request({ op: "reserve", name: "child", task: "check" });
+ const child = root.child(id!)!;
+ assert.equal((await child.request({ op: "attach" })).ok, true);
+ assert.equal((await child.request({ op: "tool", id: "last" })).ok, true);
+ run.setAdmissionAuthority(() => false);
+ const stopped = run.stop("interrupted");
+ try {
+  assert.equal((await child.request({ op: "tool", id: "late" })).ok, false);
+  assert.equal((await child.request({ op: "result", id: "last", error: false })).ok, true);
+  assert.equal(saved.at(-1)?.pendingTools, 0);
+ } finally { await stopped; }
+});
+test("Team duplicate terminal receipts recheck the selected branch before restoration", async () => {
+ for (const op of ["finish", "ended"] as const) {
+  const { run } = await fixture();
+  try {
+   const root = new TeamScope(run);
+   const { id } = await root.request({ op: "reserve", name: "child", task: "check" });
+   const child = root.child(id!)!;
+   assert.equal((await child.request({ op: "attach" })).ok, true);
+   const event = { op, status: "completed", sealed: true, maySettle: false } as const;
+   assert.equal((await child.request(event)).ok, true);
+   run.setAdmissionAuthority(() => false);
+   assert.equal((await child.request(event)).ok, false);
+   run.setAdmissionAuthority(() => { throw new Error("context replaced"); });
+   assert.equal((await child.request(event)).ok, false);
+  } finally { await run.stop(); }
+ }
 });
 test("Team client gates tools including codemode and refuses unavailable upstream before work", async () => {
  const handlers = new Map<string, any>(); let calls = 0, aborted = 0;
@@ -145,13 +229,110 @@ test("Team terminal lifecycle is idempotent and preserves completed task evidenc
  await a.finish("completed"); await a.finish("stopped"); await a.exited("stopped");
  assert.equal(f.run.snapshot()?.team?.[0].status, "completed"); await f.run.stop();
 });
-test("Team client uses the current cancellation signal within shutdown grace", async () => {
- const handlers = new Map<string, any>(); const controller = new AbortController(); let seen = false;
- installTeamClient({ registerCommand: () => {}, on: (name: string, handler: any) => handlers.set(name, handler) } as any);
- const ctx: any = { sessionManager: {}, signal: controller.signal, abort: () => {}, ui: { input: async (_title: string, _body: string, options: any) => {
-  seen = true; assert.equal(options.signal, controller.signal); assert.ok(options.timeout < 5000); return JSON.stringify({ ok: true });
+/** Pi's dialog as a relay is given it: answered when it is, ended when its signal is aborted, never by time. */
+function relayDialog() {
+ const options: { signal: AbortSignal; timeout?: number }[] = [];
+ const input = (_title: string, _body: string, given: { signal: AbortSignal; timeout?: number }) => {
+  options.push(given);
+  return new Promise<undefined>((resolve) => { if (given.signal.aborted) resolve(undefined); else given.signal.addEventListener("abort", () => resolve(undefined), { once: true }); });
+ };
+ return { options, input };
+}
+/** The input of a process that is still read: no end has come. */
+const openInput = () => Object.assign(new EventEmitter(), { readableEnded: false, destroyed: false });
+const client = (input: TeamInput) => {
+ const handlers = new Map<string, any>();
+ installTeamClient({ registerCommand: () => {}, on: (name: string, handler: any) => handlers.set(name, handler) } as any, input);
+ return handlers;
+};
+test("Team client rejects answers racing cancellation even on a stale context", async () => {
+ for (const reason of ["abort", "close"] as const) {
+  const input = openInput(), controller = new AbortController();
+  client(input);
+  const handlers = client(input);
+  assert.equal(input.listenerCount("end"), 1);
+  assert.equal(input.listenerCount("close"), 1);
+  let calls = 0;
+  const ctx = { sessionManager: {}, signal: controller.signal, abort() { throw new Error("stale"); }, ui: { input() {
+   calls++;
+   const reply = Promise.resolve(JSON.stringify({ ok: true }));
+   if (reason === "abort") controller.abort(); else input.emit("close");
+   return reply;
+  } } };
+  handlers.get("session_start")({}, ctx);
+  assert.equal((await handlers.get("tool_call")({ toolCallId: "late" }, ctx))?.block, true);
+  await handlers.get("before_agent_start")({}, ctx);
+  assert.equal(calls, 1);
+ }
+});
+test("Team client rejects an answer after a concurrent transport failure", async () => {
+ const handlers = client(openInput());
+ let first = true;
+ const ctx = { sessionManager: {}, abort() {}, ui: { async input() {
+  if (first) { first = false; return undefined; }
+  return JSON.stringify({ ok: true });
  } } };
- await handlers.get("session_start")({}, ctx); assert.equal(await handlers.get("tool_call")({ toolCallId: "tool" }, ctx), undefined); assert.equal(seen, true);
+ handlers.get("session_start")({}, ctx);
+ const call = (toolCallId: string) => handlers.get("tool_call")({ toolCallId }, ctx);
+ const replies = await Promise.all([call("lost"), call("late")]);
+ assert.deepEqual(replies.map(r => r?.block), [true, true]);
+});
+test("Team client relay carries the signal of its run and no deadline", { timeout: 5000 }, async () => {
+ const handlers = client(openInput()), controller = new AbortController(), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, signal: controller.signal, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("tool_call")({ toolCallId: "tool" }, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1);
+ // The root answers once it has written its observation: a slow disk must not read as an absent root.
+ assert.equal(ui.options[0].timeout, undefined, "the relay has a deadline");
+ assert.equal(ui.options[0].signal.aborted, false);
+ controller.abort();
+ assert.equal((await pending).block, true, "a tool ran without an answer"); assert.equal(aborted, 1);
+ assert.equal(ui.options[0].signal.aborted, true);
+});
+test("Team client relay sent with no run at work ends when this process's input ends", { timeout: 5000 }, async () => {
+ const input = openInput(), handlers = client(input), ui = relayDialog();
+ // Before a run starts, and once it has settled, Pi gives no signal of a run.
+ const ctx: any = { sessionManager: {}, signal: undefined, abort: () => {}, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("before_agent_start")({}, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, false); assert.equal(ui.options[0].timeout, undefined);
+ input.emit("end");
+ await pending;
+ assert.equal(ui.options[0].signal.aborted, true);
+ // No answer can come after the input ends: the client is failed for good and relays nothing more.
+ assert.equal((await handlers.get("tool_call")({ toolCallId: "late" }, ctx)).block, true); assert.equal(ui.options.length, 1);
+});
+test("Team client whose input has already ended relays nothing", { timeout: 5000 }, async () => {
+ const handlers = client(Object.assign(openInput(), { readableEnded: true })), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ await handlers.get("before_agent_start")({}, ctx);
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, true);
+ // Once by the client for the relay that ended with no answer, once by the handler for the refused probe.
+ assert.equal(aborted, 2);
+});
+test("Team client relay ends when this process's input closes", { timeout: 5000 }, async () => {
+ const input = openInput(), handlers = client(input), ui = relayDialog();
+ const ctx: any = { sessionManager: {}, signal: undefined, abort: () => {}, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ const pending = handlers.get("before_agent_start")({}, ctx);
+ await new Promise<void>((resolve) => setImmediate(resolve));
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, false);
+ input.emit("close");
+ await pending;
+ assert.equal(ui.options[0].signal.aborted, true);
+});
+test("Team client whose input is already destroyed relays nothing", { timeout: 5000 }, async () => {
+ const handlers = client(Object.assign(openInput(), { destroyed: true })), ui = relayDialog(); let aborted = 0;
+ const ctx: any = { sessionManager: {}, abort: () => { aborted++; }, ui: { input: ui.input } };
+ await handlers.get("session_start")({}, ctx);
+ await handlers.get("before_agent_start")({}, ctx);
+ assert.equal(ui.options.length, 1); assert.equal(ui.options[0].signal.aborted, true);
+ // Once by the client for the relay that ended with no answer, once by the handler for the refused probe.
+ assert.equal(aborted, 2);
 });
 
 test("Team terminal exit completes only a quiescent waiting coordinator", async () => {

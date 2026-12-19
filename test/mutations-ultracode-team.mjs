@@ -78,8 +78,8 @@ export const mutations = [
   {
     "name": "Team terminal status stable",
     "file": "extensions/shared/ultracode-team.ts",
-    "find": "if (this.closed) return { ok: true };",
-    "replace": "if (false) return { ok: true };",
+    "find": "if (this.closed) return this.repeated();",
+    "replace": "if (false) return this.repeated();",
     "expect": "terminal lifecycle is idempotent",
     "tests": [
       "test/ultracode-team.test.ts"
@@ -98,7 +98,7 @@ export const mutations = [
   {
     "name": "Team startup cancellation",
     "file": "extensions/shared/ultracode-team.ts",
-    "find": "if (!(await send({ op: \"probe\" })).ok) latest?.abort();",
+    "find": "if (!(await send({ op: \"probe\" })).ok) abortRelay(ctx);",
     "replace": "if (!(await send({ op: \"probe\" })).ok) {}",
     "expect": "unavailable upstream",
     "tests": [
@@ -118,9 +118,9 @@ export const mutations = [
   {
     "name": "Team transport cancellation signal",
     "file": "extensions/shared/ultracode-team.ts",
-    "find": "signal: latest.signal",
-    "replace": "signal: undefined",
-    "expect": "current cancellation signal",
+    "find": "latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal });",
+    "replace": "latest.ui.input(TEAM_RPC, JSON.stringify(request), {});",
+    "expect": "relay carries the signal of its run and no deadline",
     "tests": [
       "test/ultracode-team.test.ts"
     ]
@@ -203,3 +203,40 @@ mutations.push(
 );
 
 mutations.push({name:"Team deferred exit follow-up",file:"extensions/shared/ultracode-team.ts",find:"if (value.maySettle) this.run.settleAfterExit();",replace:"this.run.settleAfterExit();",expect:"unexpected exit cannot complete",tests:["test/ultracode-team.test.ts"]});
+
+mutations.push(
+ {name:"Team relay verifies current branch on duplicate",file:"extensions/shared/ultracode-run.ts",find:"this.observationsCurrent && this.admissionAuthority()",replace:"this.observationsCurrent",expect:"duplicate terminal receipts recheck",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay accepts old process exit during drain",file:"extensions/shared/ultracode-team.ts",find:"if (draining) return { ok: true };",replace:"if (draining) return denied();",expect:"old-scope settlement during drain",tests:["test/ultracode-extension.test.ts"]}
+);
+
+mutations.push({name:"Team final result during orderly stop",file:"extensions/shared/ultracode-run.ts",find:"return this.publish() && this.observationsCurrent;",replace:"return this.publish() && this.canRepeatObservation();",expect:"pending result can settle after admission closes",tests:["test/ultracode-team.test.ts"]});
+
+mutations.push({name:"Team first exit remains distinct from finish",file:"extensions/shared/ultracode-team.ts",find:"if (draining) return { ok: true };",replace:"if (draining) return { ok: true }; if (this.closed) return this.repeated();",expect:"first exit reconciles descendants",tests:["test/ultracode-team.test.ts"]});
+
+// The root confirms only observed work. A cancelled client cannot use a racing admission.
+mutations.push(
+ {"name":"Team relay result requires publication","file":"extensions/shared/ultracode-run.ts","find":"return this.publish() && this.observationsCurrent;","replace":"this.publish(); return true;","expect":"Team acknowledges result","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay result requires pending tool","file":"extensions/shared/ultracode-team.ts","find":"if (!this.calls.delete(value.id)) return denied();","replace":"if (!this.calls.delete(value.id)) return { ok: true };","expect":"Team acknowledges result","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay terminal receipt requires publication","file":"extensions/shared/ultracode-team.ts","find":"return { ok: !this.managed || this.run.observationsCurrent };","replace":"return { ok: true };","expect":"Team acknowledges finish","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay turn requires current branch","file":"extensions/shared/ultracode-team.ts","find":"const ok = this.run.observationsCurrent;","replace":"const ok = ![\"recording\", \"shutdown\"].includes(this.run.snapshot()?.reason ?? \"\");","expect":"Team acknowledges turn","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay rejects cancellation race","file":"extensions/shared/ultracode-team.ts","find":"if (signal.aborted || failed || typeof reply","replace":"if (failed || typeof reply","expect":"Team client rejects answers racing cancellation","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay shares transport failure","file":"extensions/shared/ultracode-team.ts","find":"if (signal.aborted || failed || typeof reply","replace":"if (signal.aborted || typeof reply","expect":"Team client rejects an answer after a concurrent transport failure","tests":["test/ultracode-team.test.ts"]},
+ {"name":"Team relay observes RPC shutdown","file":"extensions/shared/ultracode-team.ts","find":"process.once(name, ended);","replace":"void name;","expect":"startup cancels on SIGTERM","tests":["test/e2e/ultracode-team-deadline.e2e.ts"]}
+);
+
+// A delegate's relay waits for its root's durable observation and ends only on cancellation: no clock deadline.
+const relayCall = 'const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal });';
+const relayDeadline = 'const reply = await latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal, timeout: 3_000 });';
+const relaySignal = 'const signal = run === undefined ? closed.signal : AbortSignal.any([run, closed.signal]);';
+const relayInput = 'input.on("end", ended);\n\t\tinput.on("close", ended);';
+mutations.push(
+ {name:"Team relay has no clock deadline",file:"extensions/shared/ultracode-team.ts",find:relayCall,replace:relayDeadline,expect:"relay carries the signal of its run and no deadline",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay survives a slow durable root",file:"extensions/shared/ultracode-team.ts",find:relayCall,replace:relayDeadline,expect:'answers its "tool" relay',tests:["test/e2e/ultracode-team-deadline.e2e.ts"]},
+ {name:"Team relay carries the signal of its run",file:"extensions/shared/ultracode-team.ts",find:relaySignal,replace:'const signal = closed.signal; void run;',expect:"relay carries the signal of its run and no deadline",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay aborted with its run",file:"extensions/shared/ultracode-team.ts",find:relaySignal,replace:'const signal = closed.signal; void run;',expect:"The abort of a delegate's run ends its pending relay",tests:["test/e2e/ultracode-team-deadline.e2e.ts"]},
+ {name:"Team relay ends when its input ends",file:"extensions/shared/ultracode-team.ts",find:relayInput,replace:'',expect:"ends when this process's input ends",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay ends when its delegate ends",file:"extensions/shared/ultracode-team.ts",find:relayInput,replace:'',expect:"waiting for its startup answer ends its relay",tests:["test/e2e/ultracode-team-deadline.e2e.ts"]},
+ {name:"Team relay knows an ended input",file:"extensions/shared/ultracode-team.ts",find:'if ((input.readableEnded || input.destroyed) && !closed.signal.aborted) closed.abort();',replace:'if (false) closed.abort();',expect:"whose input has already ended relays nothing",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay ends when its input closes",file:"extensions/shared/ultracode-team.ts",find:'\t\tinput.on("close", ended);\n',replace:'',expect:"ends when this process's input closes",tests:["test/ultracode-team.test.ts"]},
+ {name:"Team relay knows a destroyed input",file:"extensions/shared/ultracode-team.ts",find:'if ((input.readableEnded || input.destroyed) && !closed.signal.aborted) closed.abort();',replace:'if (input.readableEnded && !closed.signal.aborted) closed.abort();',expect:"whose input is already destroyed relays nothing",tests:["test/ultracode-team.test.ts"]}
+);

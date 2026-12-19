@@ -20,10 +20,21 @@ incarnation, so delayed replies/observations cannot attach to a restored branch
 with the same persisted run ID. Ordinary delegation stays outside these scopes.
 
 The root serializes admission and publishes its observation before replying. A
-refused or lost response starts no tool; a reservation whose reply was lost stays
-charged. No automatic retry is used. Managed startup aborts explicitly on refusal
-because Pi logs extension hook exceptions rather than treating them as cancellation.
-Input requests carry the current cancellation signal and a three-second deadline.
+refused or lost response starts no tool. A reservation whose reply was lost stays
+charged. A result requires a pending tool call and is consumed once. The root
+withholds confirmation if the result, checkpoint or final status cannot be
+recorded on the current branch. During branch restoration, the old process
+can report its exit once to reconcile descendants. This confirms cleanup only.
+No automatic retry is used.
+
+A slow session write can hold the root's event loop for several seconds. The
+delegate waits without a separate RPC deadline, within the workflow budget.
+An active run's cancellation, input EOF or closure, and Pi's SIGTERM or SIGHUP
+shutdown end the wait. Before a run supplies a cancellation signal, stopping a
+delegate must close its input or initiate shutdown. A bare RPC abort at that
+point cannot cancel the startup probe. Late replies cannot authorize work.
+Managed startup aborts explicitly on refusal because Pi logs hook exceptions
+and continues processing.
 
 Shutdown calls share one physical stop promise. During EOF cleanup a response-free
 status record reports whether owned descendants exited. The ancestor's actual exit
@@ -76,10 +87,10 @@ let another actor complete the task. Reassignment creates a different reference.
 This coordinates planning; it neither locks workspace files nor proves exactly-once
 effects. Agents must still follow their file scopes and ordinary permissions.
 
-No new listener, shared authority file, retry queue or automatic dispatcher is added.
+No new listening socket, shared authority file, retry queue or automatic dispatcher is added.
 The model explicitly creates/claims work and delegates it through the existing agent
-tool. Replies travel on existing owned pipes, within the same three-second deadline;
-only an already admitted `team_tasks` call may make one task request. A lost reply
+tool. Replies travel on existing owned pipes with the cancellation rules above.
+Only an already admitted `team_tasks` call may make one task request. A lost reply
 has an unknown outcome: inspect the recorded board, never repeat effects blindly.
 Storage failure refuses the acknowledgement and latches the workflow closed.
 UI failure after persistence cannot turn that write into an unrecorded success.
