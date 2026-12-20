@@ -2263,4 +2263,8 @@ export const EN = Object.freeze({
 	"studio.region.workshop": "Workshop",
 	"studio.region.header": "Header and tabs",
 	"studio.resetRegion": "Use global colours",
+	"studio.pickElement": "Pick an element",
+	"studio.targetHint": "Click a block or choose a target from the list.",
+	"studio.targetPrompt": "Use compose_ui to edit Sepia’s {name} area ({region}). Keep the rest of the interface. I’d like…",
+	"studio.pickConflict": "A proposal already changes this widget. Preview or dismiss the proposal before picking this block.",
 });

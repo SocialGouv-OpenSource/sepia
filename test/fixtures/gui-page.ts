@@ -474,7 +474,13 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 		/** A click of a button of the mouse (the main one unless told) on an element, as the window's listeners hear it first: whether the page prevented what it would do. */
 		click(target: unknown, type: "click" | "auxclick" = "click", button = 0): boolean {
 			let prevented = false;
-			heard(type, { type, button, target, preventDefault() { prevented = true; } });
+			const event = { type, button, target, preventDefault() { prevented = true; }, stopImmediatePropagation() { stopped = true; } };
+			let stopped = false;
+			heard(type, event);
+			for (const listener of document.listeners.get(type) ?? []) {
+				if (stopped) break;
+				listener(event);
+			}
 			return prevented;
 		},
 		/** The page's window gets the focus, or loses it. */

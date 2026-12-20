@@ -210,6 +210,72 @@ for (const desktop of [false, true]) {
 	});
 }
 
+for (const desktop of [false, true]) {
+	it("picks blocks by location or keyboard without invoking them or quoting their contents " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const design = compose(blankDesign(), { widgets: [{ id: "brief", slot: "composer", title: "Hidden title",
+			body: { kind: "stack", children: [
+				{ kind: "note", label: "Private", key: "secret" },
+				{ kind: "row", children: [{ kind: "button", action: "insert", text: "Not for the model", label: "Run" }] },
+			] },
+		}] });
+		const { p, commands, read } = await open(design, desktop);
+		const slot = p.element("studio-composer"), message = p.element("message"), bar = p.element("studio-bar");
+		const pick = async () => {
+			enter(message, "Keep");
+			p.element("studio-compose").onclick!();
+			await wait();
+			await click(bar, "Cibler un élément");
+		};
+		const button = find(slot, "Run");
+		enter(byTag(slot, "textarea")[0], "Private contents");
+		await wait();
+		assert.equal(p.click(button), false);
+		await pick();
+		assert.equal(p.click(button), true);
+		await wait();
+		assert.match(message.value, /^Keep\n\n.*compose_ui.*brief.*\[1,0\]/);
+		assert.doesNotMatch(message.value, /Hidden|Private|Run|Not for the model/);
+		assert.equal(p.click(button), false);
+		await pick();
+		const choice = byTag(bar, "select")[0];
+		const note = byTag(choice, "option").find(o => o.textContent.includes("Hidden title · 1 ·"));
+		assert.ok(note);
+		choice.value = note.getAttribute("value")!;
+		await click(bar, "Décrire à l’IA");
+		assert.match(message.value, /brief.*\[0\]/);
+		assert.doesNotMatch(message.value, /Hidden|Private/);
+		await pick();
+		await click(bar, "Décrire à l’IA");
+		assert.match(message.value, /compose_ui.*Zone de rédaction.*\(composer\)/);
+		assert.deepEqual(commands(), []);
+		assert.deepEqual((await read()).design, design);
+		assert.deepEqual((await read()).values, { "brief.secret": "Private contents" });
+	});
+}
+
+it("refuses a block whose proposal changed its path, then targets it in preview", async () => {
+	const design = jsWidget(clicker);
+	const { p, commands, propose } = await open(design);
+	const message = p.element("message"), bar = p.element("studio-bar"), slot = p.element("studio-composer");
+	const pick = async () => {
+		p.element("studio-compose").onclick!();
+		await wait();
+		await click(bar, "Cibler un élément");
+		assert.equal(p.click(byTag(slot, "summary")[0]), true);
+		await wait();
+	};
+	propose(compose(design, { edit: [{ id: "logic", path: [], moveChild: { from: 2, to: 0 } }] }));
+	await pick();
+	assert.equal(message.value, "");
+	assert.match(p.element("error").textContent, /proposition/);
+	await click(bar, "Fermer");
+	await click(bar, "Aperçu");
+	await pick();
+	assert.match(message.value, /compose_ui.*logic.*\[0\]/);
+	assert.doesNotMatch(message.value, /Clicker|state|script|local\.topic/);
+	assert.deepEqual(commands(), []);
+});
+
 it("retires the undo receipt when another window has applied a design", async () => {
 	const { p, read, feed, home, propose } = await open();
 	const bar = p.element("studio-bar");

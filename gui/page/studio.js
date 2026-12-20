@@ -11,6 +11,7 @@ import { defaultDetails } from "/fold.js";
 import { closeSettings, openSettingsTab, reviewHarness } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, studioFacts } from "/studio-data.js";
+import { listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.js";
 import { blankDesign, checkedDesign, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
@@ -91,6 +92,19 @@ function create(slot, mode) {
 	closeSessionMenu();
 	const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
 	ask(slot, undefined, preview?.design ?? comparing?.design ?? pending, undefined, mode);
+}
+function targetChange(target) {
+	const pending = proposal?.revision === current?.revision && proposal ? placedDesign() : undefined;
+	const design = preview?.design ?? comparing?.design ?? pending ?? current.design;
+	if (target.region) {
+		const text = t("studio.targetPrompt", { name: t("studio.region." + target.region), region: target.region });
+		return insert(text, undefined, undefined, prepared(design));
+	}
+	const w = widgetIn(design, target.id);
+	// A block displayed behind another proposal may no longer correspond
+	// to its path. Compare the widget itself before staging a request.
+	if (!w || !same(w, widgetIn(shown(), target.id))) throw new Error(t("studio.pickConflict"));
+	ask(w.slot, w, design, target);
 }
 function edit(id) {
 	targetWidget(id);
@@ -337,6 +351,7 @@ function offerExecution(value) {
 		}));
 }
 function creatorChoices() {
+	if (creator === "target") return targetPicker(shown(), targetChange, closeCreator);
 	// All entry points prepare a draft. In particular the selection shortcut
 	// never reads the selected text and does not ask a provider to transform it.
 	const coded = creator === "component";
@@ -346,7 +361,8 @@ function creatorChoices() {
 		banner(true);
 	});
 	set(mode, "aria-pressed", String(coded));
-	group.append(make("strong", {}, t("studio.createWhere")), mode,
+	group.append(make("strong", {}, t("studio.createWhere")),
+		button(t("studio.pickElement"), () => { creator = "target"; banner(true); }), mode,
 		button(t("studio.createTransform"), () => create("actions", "selection")),
 		button(t("studio.close"), closeCreator));
 	const hint = make("span", { class: "sc-prompt" }, t(coded ? "studio.codeHint" : "studio.blocksHint"));
@@ -410,6 +426,7 @@ function banner(focusCreator = false) {
 	toFocus?.focus();
 }
 export function wireStudio() {
+	listenForBlock(() => creator === "target" && !failedSave, targetChange);
 	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({ select, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({

@@ -1,5 +1,6 @@
 // Small, composable controls. Only leaves listening to a changed value update.
 // In particular an incoming token never recreates a text field or steals focus.
+import { address } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
@@ -296,6 +297,7 @@ function widget(w, saved, actions, listeners) {
 			if (key !== "icon") classes.push("sw-" + key + "-" + value);
 		}
 		const wrap = box(classes.join(" "));
+		if (!actions.sample && !actions.event) address(wrap, w.id, b.kind, path);
 		if (b.colors) studioPalette(wrap, studioColors(colors));
 		const childNode = (child, i) => draw(child, colors, path + "." + i);
 		switch (b.kind) {
@@ -422,6 +424,7 @@ function widget(w, saved, actions, listeners) {
 	}
 	const outer = box(["studio-widget", "sw-" + (w.chrome ?? "card")].join(" "));
 	if (w.colors || actions.sample) studioPalette(outer, studioColors(actions.layout, w.colors));
+	if (!actions.sample) address(outer, w.id, w.body.kind, "");
 	set(outer, "role", "group");
 	set(outer, "aria-label", t("studio.widget", { title: w.title }));
 	const header = box("sw-head");

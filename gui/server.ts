@@ -103,6 +103,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],
 	["/studio-components.js", { file: new URL("./page/studio-components.js", import.meta.url), type: SCRIPT }],
 	["/studio-nav.js", { file: new URL("./page/studio-nav.js", import.meta.url), type: SCRIPT }],
+	["/studio-targets.js", { file: new URL("./page/studio-targets.js", import.meta.url), type: SCRIPT }],
 	["/studio-widgets.js", { file: new URL("./page/studio-widgets.js", import.meta.url), type: SCRIPT }],
 	["/studio-panel.js", { file: new URL("./page/studio-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],

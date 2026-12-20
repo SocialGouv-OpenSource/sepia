@@ -2262,4 +2262,8 @@ export const FR = Object.freeze({
 	"studio.region.workshop": "Atelier",
 	"studio.region.header": "En-tête et onglets",
 	"studio.resetRegion": "Hériter de la palette générale",
+	"studio.pickElement": "Cibler un élément",
+	"studio.targetHint": "Cliquez sur un bloc ou choisissez une cible dans la liste.",
+	"studio.targetPrompt": "Utilise compose_ui pour retoucher la zone « {name} » ({region}) de Sepia. Garde le reste de l’interface. Je souhaite…",
+	"studio.pickConflict": "Une proposition modifie déjà ce widget. Ouvrez son aperçu ou écartez-la avant de cibler ce bloc.",
 });

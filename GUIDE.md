@@ -222,6 +222,12 @@ in the workshop or **Create a view with AI** in the session menu. **+ View**
 appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
 
+To refine an existing item, choose **Create → Pick an element** and click a
+widget block. This click prepares a request for the AI and skips the block’s
+usual action. The list also includes native areas, inactive views and collapsed
+groups. Only the block type and location are added to the draft. Choose
+**Close** to exit the picker.
+
 For custom behaviour choose **Create → JavaScript widget** and a location,
 for example **Above composer**. Describe the result in your own words, such as
 “Estimate reading time at two speeds and let me switch between them on click.”

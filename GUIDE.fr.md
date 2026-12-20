@@ -232,6 +232,12 @@ session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
 raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
 
+Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
+clique sur le bloc. Cette fois le clic prépare une demande à l’IA et laisse
+l’action du bloc de côté. La liste donne aussi accès aux zones natives, aux
+vues fermées et aux groupes repliés. Seuls le type et l’emplacement du bloc
+sont ajoutés au brouillon. **Fermer** quitte le ciblage.
+
 Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
 un emplacement, par exemple **Au-dessus du message**. Décris le résultat en
 français, comme « Estime la durée de lecture du brouillon à deux vitesses et

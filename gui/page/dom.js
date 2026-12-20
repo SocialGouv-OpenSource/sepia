@@ -219,6 +219,9 @@ export const keptLanguage = () => kept(LANGUAGE_COOKIE, LANGUAGE_CHOICES);
 /** Asks the browser to keep a language choice: whether it did. */
 export const keepLanguage = (choice) => keep(LANGUAGE_COOKIE, LANGUAGE_CHOICES, aChoice(choice));
 
+/** Capture before a widget's own action while picking an element for editing. */
+export function onStudioClick(pick) { document.addEventListener("click", pick, true); }
+
 /** Runs `changed` each time the tab of the page comes on screen or leaves it. */
 export function onVisibility(changed) { document.addEventListener("visibilitychange", changed); }
 
