@@ -258,6 +258,14 @@ l’envoyer, y compris le texte présent avant le clic.
    la composition que tu viens d’annuler. Si une autre fenêtre applique des
    changements, vérifie à nouveau la proposition.
 
+Pour comparer des idées, demande « Propose trois versions du composeur,
+une compacte, une pour rédiger et une orientée code ». **Créer → Comparer des
+variantes** prépare cette demande. **Variante** permet de passer d’une version
+à l’autre dans la réponse et dans l’aperçu. Chaque version conserve ses
+emplacements et ses essais dans cette fenêtre. **Ajuster avec l’IA** poursuit
+sur la version sélectionnée. **Appliquer** garde cette seule composition
+et abandonne les valeurs des essais.
+
 Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
 propose quatre espaces complets et des exemples de widgets modifiables. Essaie
 **Rédaction**, **Suivi de projet**, **Lecture** ou **Prise de parole**.

@@ -174,7 +174,10 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		const sandbox = createSandbox({ script: { lead: [
 			{ tool: "compose_ui", args: { action: "inspect" } },
 			{ tool: "compose_ui", args: { action: "component_help" } },
-			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget] } } },
+			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget], variants: [
+				{ name: "Compact", changes: { layout: { density: "compact" } } },
+				{ name: "Lecture", changes: { layout: { font: "serif" } } },
+			] } } },
 			{ text: "Premier aperçu prêt." },
 			{ tool: "compose_ui", args: { action: "inspect" } },
 			{ tool: "compose_ui", args: { action: "propose", changes: {
@@ -215,10 +218,14 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await answer("Premier aperçu prêt.");
 			assert.equal(await browser.evaluate(`document.querySelectorAll(".studio-widget").length`), 0);
 			await browser.evaluate(`(() => {
-				const location = document.querySelector("#studio-offer select");
+				const variant = document.querySelector("#studio-offer .studio-variant select");
+				variant.value = "1";
+				variant.dispatchEvent(new Event("change", { bubbles: true }));
+				const location = document.querySelector("#studio-offer .studio-location select");
 				location.value = "composer";
 				location.dispatchEvent(new Event("change", { bubbles: true }));
 			})()`);
+			assert.equal(await browser.evaluate(`document.querySelector("#studio-bar .studio-variant select").value`), "1");
 			await click("#studio-offer .primary");
 			await browser.until(`!!document.querySelector("#studio-composer input[type=range]")`);
 			const result = `document.querySelector("#studio-composer .sc-output")?.textContent`;
@@ -235,6 +242,8 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await click("#studio-bar .primary");
 			await browser.until(`document.getElementById("studio-composer").textContent.includes("Gras")`);
 			assert.equal(await browser.evaluate(`!!document.querySelector("#studio-composer .sw-emphasis-primary button svg")`), true);
+			assert.equal(await browser.evaluate(`document.getElementById("studio-layout").classList.contains("ui-font-serif")`), true);
+			assert.equal(await browser.evaluate(`document.querySelector("#studio-bar .studio-variant")`), null);
 			assert.equal(await browser.evaluate(`getComputedStyle(document.getElementById("message")).backgroundColor`), "rgb(20, 61, 51)");
 			await click("#studio-bar .primary");
 			await browser.until(`document.getElementById("studio-bar").textContent.includes("Interface enregistrée")`);

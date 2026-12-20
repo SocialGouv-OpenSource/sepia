@@ -21,6 +21,10 @@ Call `inspect` to get the supported layout options, widget grammar and current
 structure. Use `propose` with the smallest set of changes. Build new widgets from
 blocks and live data, use the user’s language for labels and drafts, and make
 incremental edits by widget id and child path. Avoid modifying unrelated widgets.
+When the user wants alternatives, make one proposal with `changes.variants`
+containing two to four objects with `name` and `changes`. They share the same
+base. Use `fromVariant` (1-based) only to continue a specific pending option.
+A design staged by the GUI already contains the option the user picked.
 Use `page` for a dashboard in the session sidebar, `view` for a conversation
 tab, `composer` above a message or `actions` inside the composer. For a live
 calculation use `computed` fields in dependency order and reference each result

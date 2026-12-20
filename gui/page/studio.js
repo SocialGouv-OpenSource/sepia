@@ -18,7 +18,8 @@ import { blankDesign, checkedDesign, layoutChoices, panels, slots } from "../../
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
-const placements = new Map(), waiting = new Map();
+const waiting = new Map(), trials = new Map(), pickers = new Map();
+let selected = 0, placements = new Map();
 let saveTimer, failedSave = false, editNumber = 0;
 let lastLayout, notice, pendingSaves = Promise.resolve(), refreshAfter, lastRevision = 0;
 const shown = () => preview?.design ?? current?.design ?? blankDesign();
@@ -72,7 +73,8 @@ function insert(text, position, suffix, design) {
 function prepared(design) {
 	if (!design || !current) return;
 	const base = proposal?.revision === current.revision ? proposal.design : current.design;
-	if (same(base, design)) return;
+	// Even the default alternative must drop its siblings when refined.
+	if (same(base, design) && !(proposal?.alternatives && proposal.revision === current.revision)) return;
 	return { revision: current.revision, sequence: proposal?.sequence ?? 0, design: checkedDesign(design) };
 }
 function refine() {
@@ -173,7 +175,7 @@ function accept(state) {
 	failedSave = false;
 	current = state;
 	lastRevision = state.revision;
-	if (proposal && proposal.revision !== state.revision) placements.clear();
+	if (proposal && proposal.revision !== state.revision) resetVariants();
 	preview = comparing = undefined;
 	render();
 	studioChanged();
@@ -214,7 +216,10 @@ async function change(actionName, data = {}) {
 			return;
 		}
 		if (thread === originalThread && (actionName === "apply" || actionName === "save")) detachDesign();
-		if (actionName === "apply" && data.thread === thread && proposal?.sequence === data.sequence) proposal = undefined;
+		if (actionName === "apply" && data.thread === thread && proposal?.sequence === data.sequence) {
+			proposal = undefined;
+			resetVariants();
+		}
 		notice = actionName === "save" || actionName === "apply" ? "studio.applied" :
 			actionName === "undo" ? "studio.undone" : actionName === "redo" ? "studio.restored" : undefined;
 		accept(state);
@@ -232,7 +237,13 @@ async function change(actionName, data = {}) {
 	}
 }
 function select(id, next) {
-	if (next) checkedDesign(next.design);
+	if (next) {
+		checkedDesign(next.design);
+		if (next.alternatives) {
+			if (!Array.isArray(next.alternatives) || next.alternatives.length > 3) throw new Error(t("said.studio.invalid"));
+			for (const item of next.alternatives) checkedDesign(item.design);
+		}
+	}
 	const moved = thread !== id;
 	if (moved) {
 		showConversation();
@@ -247,7 +258,7 @@ function select(id, next) {
 		preview = comparing = undefined;
 		if (restore) render();
 	}
-	placements.clear();
+	resetVariants();
 	proposal = next;
 	studioChanged();
 	if (proposal) {
@@ -257,11 +268,11 @@ function select(id, next) {
 	}
 	banner();
 }
-function tryDesign(design, sequence) {
+function tryDesign(design, sequence, values) {
 	checkedDesign(design);
 	if (!current) throw new Error(t("said.studio.unavailable"));
 	const changedView = design.widgets.find(w => (w.slot === "view" || w.slot === "page") && !same(w, widgetIn(current.design, w.id)));
-	preview = { design, sequence, values: comparing?.design === design ? comparing.values : {} };
+	preview = { design, sequence, values: values ?? (comparing?.design === design ? comparing.values : {}) };
 	comparing = undefined;
 	creator = false;
 	notice = undefined;
@@ -279,7 +290,7 @@ async function discard() {
 	if (target?.sequence && (!(preview ?? comparing) || (preview ?? comparing).sequence === target.sequence)) {
 		await request({ action: "discard", thread, sequence: target.sequence });
 		if (originalThread !== thread || proposal && target !== proposal) return;
-		if (target === proposal) proposal = undefined;
+		if (target === proposal) { proposal = undefined; resetVariants(); }
 	}
 	detachDesign();
 	preview = comparing = undefined;
@@ -294,8 +305,51 @@ function describe(design) {
 	for (const w of base.widgets) if (!widgetIn(design, w.id)) names.push("− " + w.title);
 	return names.join("  /  ") || t("studio.same");
 }
+// Each alternative keeps its own changed placements and temporary values.
+// These choices belong to a single proposal in this window. Only one design
+// ever travels back on apply or when the operator refines it via chat.
+function resetVariants() {
+	selected = 0;
+	placements = new Map();
+	trials.clear();
+	pickers.clear();
+}
+function variant() {
+	return selected ? proposal.alternatives[selected - 1] : proposal;
+}
+function variantPicker(area) {
+	const offered = proposal, index = selected;
+	const entries = [offered, ...offered.alternatives];
+	const line = make("label", { class: "studio-variant" }, t("studio.variant"));
+	const pick = make("select", { "aria-label": t("studio.variant") });
+	entries.forEach((v, i) => pick.append(make("option", { value: String(i) }, (i + 1) + " · " + v.name)));
+	pick.value = String(selected);
+	pickers.set(area, pick);
+	pick.onchange = () => {
+		const next = Number(pick.value);
+		if (busy || proposal !== offered || selected !== index || pickers.get(area) !== pick ||
+			!Number.isInteger(next) || !entries[next] || next === selected) {
+			pick.value = String(selected);
+			return;
+		}
+		trials.set(selected, { placements, trial: preview ?? comparing });
+		selected = next;
+		const saved = trials.get(next);
+		placements = saved?.placements ?? new Map();
+		const trial = saved?.trial ?? { design: placedDesign(), values: {}, sequence: offered.sequence };
+		if (preview) tryDesign(trial.design, offered.sequence, trial.values);
+		else {
+			if (comparing) comparing = trial;
+			banner();
+		}
+		pickers.get(area)?.focus({ preventScroll: true });
+	};
+	line.append(pick);
+	return line;
+}
 function placedDesign() {
-	return { ...proposal.design, widgets: proposal.design.widgets.map(w => placements.has(w.id) ? { ...w, slot: placements.get(w.id) } : w) };
+	const design = variant().design;
+	return { ...design, widgets: design.widgets.map(w => placements.has(w.id) ? { ...w, slot: placements.get(w.id) } : w) };
 }
 
 /** A decision card at the end of the answer, and a compact recovery strip
@@ -308,13 +362,16 @@ function offer() {
 	if (!visible) return;
 	const heading = make("h3", {}, t("studio.proposed"));
 	area.append(heading, make("p", { class: "note" }, t("studio.offerHint")));
-	for (const w of proposal.design.widgets) {
+	if (proposal.alternatives) area.append(variantPicker("offer"));
+	const index = selected, offered = proposal;
+	for (const w of variant().design.widgets) {
 		if (same(w, widgetIn(current.design, w.id))) continue;
 		const row = make("label", { class: "studio-location" }, w.title);
 		const pick = make("select", { "aria-label": t("studio.locationOf", { title: w.title }) });
 		for (const slot of slots) pick.append(make("option", { value: slot }, t("studio.slot." + slot)));
 		pick.value = placements.get(w.id) ?? w.slot;
 		pick.onchange = () => {
+			if (busy || !pick.isConnected || selected !== index || proposal !== offered || preview || comparing) return;
 			placements.set(w.id, pick.value);
 			try { checkedDesign(placedDesign()); }
 			catch {
@@ -326,9 +383,8 @@ function offer() {
 		row.append(pick);
 		area.append(row);
 	}
-	const offered = proposal;
 	const prepare = button(t("studio.preview"), () => {
-		if (proposal === offered) tryDesign(placedDesign(), offered.sequence);
+		if (prepare.isConnected && proposal === offered && selected === index) tryDesign(placedDesign(), offered.sequence);
 	});
 	set(prepare, "class", "primary");
 	area.append(prepare, button(t("studio.refine"), refine));
@@ -370,7 +426,10 @@ function creatorChoices() {
 	const hint = make("span", { class: "sc-prompt" }, t(coded ? "studio.codeHint" : "studio.blocksHint"));
 	const places = ["composer", "actions", "workshop", "sidebar", "view", "page", "header", "welcome", "chat", "footer"]
 		.map(slot => button(t("studio.slot." + slot), () => create(slot, coded ? "component" : "blocks")));
-	if (!coded) places.push(button(t("studio.whole"), () => create()), button(t("harness.title"), () => insert(t("harness.prompt"))));
+	if (!coded) places.push(button(t("studio.variants"), () => {
+		const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
+		insert(t("studio.variantsPrompt"), undefined, undefined, prepared(preview?.design ?? comparing?.design ?? pending));
+	}), button(t("studio.whole"), () => create()), button(t("harness.title"), () => insert(t("harness.prompt"))));
 	places.push(button(t("studio.browse"), () => { creator = false; banner(); edit(); }));
 	return { mode, items: [group, hint, ...places] };
 }
@@ -380,6 +439,7 @@ function closeCreator() {
 	$("studio-compose").focus();
 }
 function banner(focusCreator = false) {
+	pickers.clear();
 	offer();
 	const bar = $("studio-bar");
 	let toFocus;
@@ -396,18 +456,20 @@ function banner(focusCreator = false) {
 			button(t("studio.dismiss"), discard));
 	} else if (preview || comparing || proposal) {
 		const next = preview ?? comparing ?? proposal;
+		const index = selected, design = preview || comparing ? next.design : placedDesign();
+		if (proposal?.alternatives && proposal.sequence === next.sequence) items.push(variantPicker("bar"));
 		const summary = make("div", { class: "studio-summary" });
-		summary.append(make("strong", {}, t(preview ? "studio.previewing" : comparing ? "studio.original" : "studio.proposed")), make("span", {}, describe(next.design)));
+		summary.append(make("strong", {}, t(preview ? "studio.previewing" : comparing ? "studio.original" : "studio.proposed")), make("span", {}, describe(design)));
 		items.push(summary);
 		const primary = preview ? button(t("studio.apply"), () => {
 			if (next !== preview) return;
 			return next.sequence ? change("apply", { design: next.design, sequence: next.sequence, thread }) : change("save", { design: next.design });
 		}) : button(t("studio.preview"), () => {
 			if (next === comparing) tryDesign(next.design, next.sequence);
-			else if (next === proposal) tryDesign(placedDesign(), next.sequence);
+			else if (next === proposal && selected === index) tryDesign(placedDesign(), next.sequence);
 		});
 		set(primary, "class", "primary");
-		set(primary, "disabled", !current || same(next.design, current.design));
+		set(primary, "disabled", !current || same(design, current.design));
 		items.push(primary);
 		if (preview) items.push(button(t("studio.compare"), compare));
 		items.push(button(t("studio.refine"), refine));
@@ -432,7 +494,7 @@ export function wireStudio() {
 	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({ select, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({
-		owner: () => JSON.stringify([thread, proposal?.sequence]),
+		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),
 		async gallery(data) {

@@ -2273,4 +2273,7 @@ export const FR = Object.freeze({
 	"studio.speakingTime": "Temps de parole",
 	"studio.speech": "Prise de parole",
 	"studio.speechTools": "Temps de parole, idées de sujets et listes · JavaScript",
+	"studio.variant": "Variante",
+	"studio.variants": "Comparer des variantes",
+	"studio.variantsPrompt": "Utilise compose_ui pour me proposer trois variantes dans un même aperçu avec changes.variants. Donne-leur des noms courts et garde les autres éléments de Sepia. Je souhaite…",
 });

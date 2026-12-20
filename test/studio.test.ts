@@ -327,6 +327,46 @@ describe("composable GUI data", () => {
 		assert.doesNotThrow(() => make(text("<img onerror=never>")));
 	});
 
+	it("builds labelled variants independently on one baseline and publishes them atomically", async () => {
+		const agent = place(), session = new StudioSession();
+		await save(agent, 0, design());
+		await change(agent, "brief.memo", null, "Private input");
+		const ask = (changes: unknown) => session.request(agent, { action: "propose", changes });
+		const variants = [
+			{ name: "Compact", changes: { layout: { density: "compact" }, remove: ["brief"] } },
+			{ name: "Reading", changes: { layout: { font: "serif", placeholder: "Private caption" } } },
+			{ name: "Flow", changes: { layout: { composer: "top" } } },
+		];
+		const reply = ask({ layout: { radius: 17 }, variants });
+		const all = session.proposal!;
+		assert.equal(all.name, "Compact");
+		assert.equal(all.design.widgets.length, 0);
+		assert.deepEqual(all.design.layout, { radius: 17, density: "compact" });
+		assert.deepEqual(all.alternatives![0].design.widgets, design().widgets);
+		assert.deepEqual(all.alternatives![1].design.layout, { radius: 17, composer: "top" });
+		assert.deepEqual(reply.variants, variants.map(({ name }, i) => ({ number: i + 1, name })));
+		assert.deepEqual(session.request(agent, { action: "inspect" }), reply);
+		assert.doesNotMatch(JSON.stringify(reply), /Private|Topic|Notes|Plan/);
+		for (const bad of [null, [], variants.slice(0, 1), [...variants, ...variants],
+			[variants[0], variants[0]], [variants[0], { name: "", changes: {} }],
+			[variants[0], { name: "B", changes: { variants } }], [variants[0], { name: "B", changes: { remove: ["missing"] }, active: true }],
+			[variants[0], { name: "B", changes: { layout: { paper: "url(file)" } } }]]) assert.throws(() => ask({ variants: bad }));
+		for (const fromVariant of [-1, 0, "2", 1.5, 4, null]) assert.throws(() => ask({ fromVariant }));
+		assert.equal(session.proposal, all);
+		const edited = ask({ fromVariant: 2, layout: { fontSize: 20 } });
+		assert.deepEqual(edited.layout, { radius: 17, font: "serif", fontSize: 20 });
+		assert.equal(edited.variants, undefined);
+		assert.equal(session.proposal!.sequence, all.sequence + 1);
+		assert.throws(() => ask({ fromVariant: 2 }));
+		assert.throws(() => session.discard(all.sequence), stale);
+		assert.deepEqual((await read(agent)).design, design());
+		assert.deepEqual((await read(agent)).values, { "brief.memo": "Private input" });
+		ask({ variants });
+		await save(agent, 1, blankDesign());
+		assert.throws(() => ask({ fromVariant: 1 }));
+		assert.equal(session.request(agent, { action: "inspect" }).variants, undefined);
+	});
+
 	it("keeps worker proposals separate and exposes only the structure, never private content", async () => {
 		const agent = place(), one = new StudioSession(), two = new StudioSession();
 		const propose = (changes: unknown) => one.request(agent, { action: "propose", changes });

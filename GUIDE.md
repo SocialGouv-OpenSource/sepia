@@ -246,6 +246,12 @@ copying it. Review the whole draft before sending, including existing text.
    restores the previous version. **Redo** brings back the design you just
    undid. If another window applies a design, review the changes again.
 
+Ask “Show me three composer options, one compact, one for writing and one
+for code.” **Create → Compare variants** prepares this request. Choose a
+**Variant** in the reply or during preview. Each option retains its placements
+and trial inputs in this window. **Refine with AI** continues from your
+selection. **Apply** keeps only the selected design and drops trial inputs.
+
 You can also build a design with **Ctrl+, → Compose the interface**. Start in the
 **Gallery** with **Writing**, **Project tracking**, **Reading** or
 **Public speaking** to preview a

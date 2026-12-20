@@ -1561,6 +1561,12 @@ for editing the same data without a model.
   `StudioSession` retains one in memory for that thread, including across page
   reconnections. Ordinary message text, replayed tool results, widgets and
   status records cannot install a design.
+- A proposal can include two to four named alternatives. The host checks
+  every branch against one common baseline before publishing the group.
+  The first is the default, with the others held under the same sequence.
+  A follow-up can select a branch by number through `fromVariant`.
+  Placement overrides and input trials stay separate in this window and
+  are discarded on replacement. Refinement stages only the chosen design.
 - The authenticated page can review the design, change a location, preview
   the result, compare and apply it. `POST /api/studio` also handles manual
   saves, history, presets and input changes. Design writes check the revision,

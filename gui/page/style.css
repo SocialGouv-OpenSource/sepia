@@ -986,6 +986,8 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-offer:not([hidden]) { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--bg-card); }
 #studio-offer h3 { margin: 0; font-size: 15px; }
 #studio-offer button { margin: 12px 6px 0 0; }
+.studio-variant { display: flex; align-items: center; gap: 8px; max-width: 100%; color: var(--fg); font-weight: 600; }
+.studio-variant select { min-width: 0; max-width: 100%; padding: 5px 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); border-radius: 8px; font: inherit; }
 .studio-location { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 13px; overflow-wrap: anywhere; }
 .studio-location select { max-width: 100%; padding: 6px 8px; border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); }
 

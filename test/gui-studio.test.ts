@@ -997,6 +997,88 @@ for (const stale of [false, true]) {
 	});
 }
 
+const versions = {
+	widgets: [{ id: "pad", title: "Test", slot: "workshop", body: { kind: "field", key: "subject", label: "Private caption" } }],
+	variants: [
+		{ name: "Compacte", changes: { layout: { density: "compact" } } },
+		{ name: "Lecture", changes: { layout: { font: "serif" } } },
+	],
+};
+const variant = (root: ElementDouble) => byTag(root, "select").find(s => s.getAttribute("aria-label") === "Variante")!;
+
+it("tries independent placements and inputs while comparing, then saves only the chosen variant", async () => {
+	const { p, read, owner, home, commands } = await open();
+	const offer = p.element("studio-offer"), bar = p.element("studio-bar");
+	const workshop = p.element("studio-workshop"), composer = p.element("studio-composer");
+	owner.request(home, { action: "propose", changes: versions });
+	p.event({ type: "studio", proposal: owner.proposal });
+	const first = variant(offer);
+	assert.match(first.textContent, /1 · Compacte.*2 · Lecture/);
+	const placement = () => byTag(offer, "select").find(s => s !== variant(offer))!;
+	const previous = placement();
+	enter(previous, "composer");
+	enter(first, "1");
+	assert.equal(variant(bar).value, "1");
+	assert.equal(placement().value, "workshop");
+	enter(variant(bar), "0");
+	assert.equal(placement().value, "composer");
+	enter(previous, "footer");
+	await click(offer, "Aperçu");
+	enter(byTag(composer, "input")[0], "Private one");
+	enter(variant(bar), "1");
+	assert.equal(byTag(composer, "input").length, 0);
+	assert.equal(byTag(workshop, "input")[0].value, "");
+	enter(byTag(workshop, "input")[0], "Private two");
+	await click(bar, "Voir l’original");
+	enter(variant(bar), "0");
+	assert.equal(byTag(composer, "input").length, 0);
+	assert.equal(byTag(workshop, "input").length, 0);
+	await click(bar, "Aperçu");
+	assert.equal(byTag(composer, "input")[0].value, "Private one");
+	enter(variant(bar), "1");
+	assert.equal(byTag(workshop, "input")[0].value, "Private two");
+	assert.equal((await read()).revision, 0);
+	await click(bar, "Appliquer");
+	const final = await read();
+	assert.deepEqual(final.design.layout, { font: "serif" });
+	assert.equal(final.design.widgets[0].slot, "workshop");
+	assert.deepEqual(final.values, {});
+	assert.equal(variant(bar), undefined);
+	assert.equal(byTag(workshop, "input")[0].value, "");
+	enter(first, "0");
+	assert.deepEqual((await read()).design, final.design);
+	assert.deepEqual(commands(), []);
+});
+
+for (const [chosen, expected] of [["0", { density: "compact" }], ["1", { font: "serif" }]] as const)
+it("prepares a request for variants and attaches the chosen design alone on refinement " + chosen, async () => {
+	const { p, owner, home, read, commands } = await open(blankDesign(), true);
+	const bar = p.element("studio-bar"), message = p.element("message");
+	p.element("studio-compose").onclick!();
+	await wait();
+	await click(bar, "Comparer des variantes");
+	assert.match(message.value, /compose_ui.*changes\.variants/);
+	assert.deepEqual(commands(), []);
+	enter(message, "");
+	owner.request(home, { action: "propose", changes: versions });
+	p.event({ type: "studio", proposal: owner.proposal });
+	if (chosen !== "0") enter(variant(bar), chosen);
+	await click(bar, "Aperçu");
+	enter(byTag(p.element("studio-workshop"), "input")[0], "Private value");
+	await click(bar, "Ajuster avec l’IA");
+	assert.match(p.element("studio-context").textContent, /Composition jointe/);
+	assert.doesNotMatch(message.value, /Private|serif|Lecture/);
+	assert.deepEqual(commands(), []);
+	p.element("composer").onsubmit!({ preventDefault() {} });
+	await until(() => commands().some(s => s.fetch?.url === "/api/command"));
+	const staged = owner.proposal!;
+	assert.equal(staged.sequence, 2);
+	assert.deepEqual(staged.design.layout, expected);
+	assert.equal(staged.alternatives, undefined);
+	assert.doesNotMatch(JSON.stringify(staged), /Private value/);
+	assert.equal((await read()).revision, 0);
+});
+
 it("keeps trial values across comparison, exports only design data and redraws an inert sample", async () => {
 	const { p, read } = await open();
 	const panel = p.element("panel-studio"), bar = p.element("studio-bar");

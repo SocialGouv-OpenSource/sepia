@@ -285,7 +285,37 @@ export class HarnessSuggestions {
 	}
 }
 
-export type Proposal = { sequence: number; revision: number; design: Design };
+type Alternative = { name: string; design: Design };
+type ProposedDesign = { design: Design; name?: string; alternatives?: Alternative[] };
+export type Proposal = ProposedDesign & { sequence: number; revision: number };
+
+// A set of alternatives shares one sequence and baseline. Build all options
+// before replacing the pending preview. A bad branch leaves it untouched.
+function propose(base: Design, pending: Proposal | undefined, changes: unknown): ProposedDesign {
+	if (!isRecord(changes)) return invalid();
+	const { variants, fromVariant, ...common } = changes;
+	if (Object.hasOwn(changes, "fromVariant")) {
+		if (!pending?.alternatives || typeof fromVariant !== "number" || !Number.isSafeInteger(fromVariant) ||
+			fromVariant < 1 || fromVariant > pending.alternatives.length + 1)
+			throw new Error("Invalid compose_ui field: fromVariant (choose a pending variant by number)");
+		base = fromVariant === 1 ? pending.design : pending.alternatives[fromVariant - 2].design;
+	}
+	if (Object.keys(common).length) base = compose(base, common);
+	if (!Object.hasOwn(changes, "variants")) {
+		if (!Object.keys(changes).length) return invalid();
+		return { design: base };
+	}
+	if (!Array.isArray(variants) || variants.length < 2 || variants.length > 4)
+		throw new Error("Invalid compose_ui field: variants (2 to 4 alternatives)");
+	const names = new Set<string>();
+	const [first, ...alternatives] = variants.map((item, index) => {
+		if (!isRecord(item) || !label(item.name) || names.has(item.name) || !isRecord(item.changes) || Object.keys(item).length !== 2)
+			throw new Error("Invalid compose_ui field: variants[" + index + "] (distinct name and changes)");
+		names.add(item.name);
+		return { name: item.name, design: compose(base, item.changes) };
+	});
+	return { ...first, alternatives };
+}
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
 	readonly execution = new HarnessSuggestions();
@@ -315,17 +345,20 @@ export class StudioSession {
 		exact(request, "action", ...(proposing ? ["changes"] : []));
 		const saved = read(agent);
 		const pending = this.proposal?.revision === saved.revision ? this.proposal : undefined;
-		let design = pending?.design ?? saved.active.design;
+		const base = pending?.design ?? saved.active.design;
+		let next = pending;
 		if (proposing) {
-			design = compose(design, request.changes);
-			this.proposal = { sequence: ++this.sequence, revision: saved.revision, design };
+			const choices = propose(base, pending, request.changes);
+			this.proposal = next = { sequence: ++this.sequence, revision: saved.revision, ...choices };
 		}
+		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
 			kind: b.kind, key: b.key, inputs: b.inputs, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
+			...(next?.alternatives ? { variants: [next, ...next.alternatives].map((v, i) => ({ number: i + 1, name: v.name })) } : {}),
 			layout, customPlaceholder: !!placeholder,
 			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, body, computed }) =>
 				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),

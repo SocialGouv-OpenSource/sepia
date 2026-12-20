@@ -2274,4 +2274,7 @@ export const EN = Object.freeze({
 	"studio.speakingTime": "Speaking time",
 	"studio.speech": "Public speaking",
 	"studio.speechTools": "Timing, topic ideas and lists · JavaScript",
+	"studio.variant": "Variant",
+	"studio.variants": "Compare variants",
+	"studio.variantsPrompt": "Use compose_ui to propose three alternatives in one preview with changes.variants. Give them short names and keep the rest of Sepia as it is. I’d like…",
 });
