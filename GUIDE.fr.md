@@ -278,6 +278,13 @@ champ rend la couleur héritée. Sepia ajuste le contraste du texte. Tu peux
 aussi demander « Donne à mon bloc-notes un fond lavande le jour et un fond
 bleu nuit en mode sombre, garde les autres couleurs ».
 
+Dans l’éditeur, **Apparence du bloc** règle le fond, les angles, la police,
+la taille du texte, l’espacement, l’alignement et la largeur d’un seul élément
+ou d’un groupe. Tu peux aussi ajouter une icône ou souligner le bouton principal.
+Essaie « Dans mon tableau de bord, centre le titre et agrandis le compteur
+de jetons. Laisse les autres blocs tels quels. » **Rétablir l’apparence héritée**
+efface les choix de cette section et conserve le contenu.
+
 Pour réutiliser un seul widget, ouvre son menu **…** et choisis **Garder dans
 la galerie**. Dans **Galerie → Mes widgets**, **Ajouter une copie** l’insère
 dans la composition en cours avec les vues qu’il ouvre. Tu peux conserver

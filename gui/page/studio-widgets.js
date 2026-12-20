@@ -2,7 +2,7 @@
 // In particular an incoming token never recreates a text field or steals focus.
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { component, disposeComponents } from "/studio-components.js";
-import { studioColors } from "/studio-colors.js";
+import { inheritedColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
@@ -155,11 +155,14 @@ function widget(w, saved, actions, listeners) {
 			return text;
 		}).slice(0, 6000);
 	}
-	const bound = (element, source) => {
+	const bound = (element, source, look) => {
 		let previous;
 		const update = () => {
 			const next = fill(source);
-			if (next !== previous) putText(element, next);
+			if (next !== previous) {
+				putText(element, next);
+				if (look?.icon) widgetTitle(element, look);
+			}
 			previous = next;
 		};
 		if (source.includes("{{")) reactive.push(update); else update();
@@ -278,16 +281,24 @@ function widget(w, saved, actions, listeners) {
 			parent.append(label);
 		}
 	}
-	function draw(b) {
-		const wrap = box(["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")].join(" "));
+	function draw(b, parent = inheritedColors(actions.layout, w.colors)) {
+		const colors = b.colors ? inheritedColors(parent, b.colors) : parent;
+		const classes = ["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")];
+		if (b.kind === "grid") classes.push("sw-cols-" + b.columns);
+		if (b.colors) classes.push("sw-local");
+		for (const [key, value] of Object.entries(b.look ?? {})) {
+			if (key !== "icon") classes.push("sw-" + key + "-" + value);
+		}
+		const wrap = box(classes.join(" "));
+		if (b.colors) studioPalette(wrap, studioColors(colors));
+		const childNode = child => draw(child, colors);
 		switch (b.kind) {
 			case "stack": case "row": case "grid":
-				if (b.kind === "grid") set(wrap, "class", ["sw-grid", "sw-cols-" + b.columns, "sw-tone-" + (b.tone ?? "normal")].join(" "));
-				wrap.append(...b.children.map(draw));
+				wrap.append(...b.children.map(childNode));
 				break;
 			case "fold": {
 				const fold = make("details");
-				fold.append(make("summary", {}, b.label), ...b.children.map(draw));
+				fold.append(make("summary", {}, b.label), ...b.children.map(childNode));
 				wrap.append(fold);
 				break;
 			}
@@ -295,7 +306,7 @@ function widget(w, saved, actions, listeners) {
 				const row = box("sw-row");
 				const pages = b.children.map(child => {
 					const section = make("section");
-					section.append(draw(child));
+					section.append(childNode(child));
 					return section;
 				});
 				const tabs = b.items.map((text, i) => button(text, () => show(i)));
@@ -308,9 +319,9 @@ function widget(w, saved, actions, listeners) {
 				show(0);
 				break;
 			}
-			case "stat": wrap.append(make("span", {}, b.label), bound(make("strong"), b.text)); break;
+			case "stat": wrap.append(widgetTitle(make("span", {}, b.label), b.look ?? {}), bound(make("strong"), b.text)); break;
 			case "heading": case "badge": case "text": case "code":
-				wrap.append(bound(make(b.kind === "heading" ? "h4" : b.kind === "code" ? "pre" : "span"), b.text));
+				wrap.append(bound(make(b.kind === "heading" ? "h4" : b.kind === "code" ? "pre" : "span"), b.text, b.look));
 				break;
 			case "divider": break;
 			case "progress": {
@@ -328,7 +339,7 @@ function widget(w, saved, actions, listeners) {
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
-					draw: (body, event, insert, transform) => widget({ body }, {}, { event, insert, transform }, []),
+					draw: (body, event, insert, transform) => widget({ body }, {}, { event, insert, transform, layout: colors }, []),
 				}));
 				break;
 			}
@@ -373,7 +384,7 @@ function widget(w, saved, actions, listeners) {
 			case "button": {
 				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
-				const run = button(label, () => click(b));
+				const run = widgetTitle(button(label, () => click(b)), b.look ?? {});
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
 					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
 				})));

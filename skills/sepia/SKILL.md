@@ -32,6 +32,9 @@ keep the sibling blocks. Use `wrap` then `insert` to place a new control beside 
 single block, `moveChild` to rearrange siblings and `unwrap` to remove a group
 with one child. A `settings` button opens one of the listed tabs.
 Use a widget’s `colors` for local colours, and `layout` for global colours.
+For one block or group use `edit` with `set.look` and `set.colors`. Both merge
+by key. For example, `{"look":{"size":"display","align":"center"}}`
+centres and enlarges a value. Reset individual keys with `null`.
 Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
 condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
 on the draft without reading its contents.

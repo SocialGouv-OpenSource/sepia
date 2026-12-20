@@ -252,6 +252,12 @@ Clear a field to inherit its colour. Sepia adjusts text contrast. You can ask
 “Give my notepad lavender paper by day and a midnight blue background in dark
 mode. Keep the other colours.”
 
+Choose **Block appearance** in the editor to change the background, corners,
+font, text size, spacing, alignment and width of one item or group. Add an icon
+or mark a button as primary. Try “In my dashboard, centre the title and enlarge
+the token count. Leave the other blocks as they are.” **Reset to inherited
+appearance** clears this section’s choices and keeps the content.
+
 To reuse a widget, open its **…** menu and choose **Save to gallery**.
 Under **Gallery → My widgets**, **Add a copy** inserts it into the current
 design along with its linked views. The gallery holds twelve personal templates.

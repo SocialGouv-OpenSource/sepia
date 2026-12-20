@@ -41,10 +41,15 @@ function palette(paper, accent, dark) {
 	return Object.fromEntries(Object.entries(colors).map(([k, v]) => [k, hex(v)]));
 }
 
-export function studioColors(layout, local = {}) {
+export function inheritedColors(layout = {}, local = {}) {
 	const paper = local.paper ?? layout.paper, accent = local.accent ?? layout.accent;
 	const darkPaper = local.darkPaper ?? local.paper ?? layout.darkPaper ?? paper;
 	const darkAccent = local.darkAccent ?? local.accent ?? layout.darkAccent ?? accent;
+	return { paper, accent, darkPaper, darkAccent };
+}
+
+export function studioColors(layout, local) {
+	const { paper, accent, darkPaper, darkAccent } = inheritedColors(layout, local);
 	const colors = [paper, accent, darkPaper, darkAccent];
 	if (colors.every(c => c === undefined)) return {};
 	if (colors.some(c => c !== undefined && (typeof c !== "string" || !/^#[a-f0-9]{6}$/i.test(c)))) return {};

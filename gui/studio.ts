@@ -310,7 +310,7 @@ export class StudioSession {
 		}
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, inputs: b.inputs, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
+			kind: b.kind, key: b.key, inputs: b.inputs, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",

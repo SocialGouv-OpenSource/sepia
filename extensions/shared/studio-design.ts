@@ -35,6 +35,7 @@ export const kinds = [...containers, "heading", "text", "badge", "code", "divide
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
 export type Layout = Record<string, string | number | string[]>;
 export type Block = {
+	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
@@ -44,6 +45,17 @@ export type Block = {
 };
 export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
 	"script", "report", "bell", "image", "gauge", "clock"] as const;
+export const lookChoices = {
+	surface: ["card", "quiet", "tinted", "outline"], align: ["left", "center", "right", "spread"],
+	size: ["small", "body", "large", "display"], font: layoutChoices.font, spacing: layoutChoices.density,
+	corners: ["square", "soft", "round"], width: ["grow", "full"], icon: widgetIcons, emphasis: ["primary", "quiet"],
+} as const;
+export type BlockLook = Partial<{ [K in keyof typeof lookChoices]: typeof lookChoices[K][number] }>;
+export const acceptsLook = (kind: unknown, key: string) => {
+	if (key === "icon") return ["heading", "text", "badge", "stat", "button"].includes(String(kind));
+	if (key === "emphasis") return kind === "button";
+	return true;
+};
 export type Widget = {
 	icon?: typeof widgetIcons[number]; pinned?: boolean;
 	computed?: Calculation[]; colors?: Palette;
@@ -73,6 +85,10 @@ function strings(x: unknown, max: number, length = 200): x is string[] {
 }
 function color(value: unknown) {
 	return typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
+}
+function palette(x: unknown, path: string) {
+	check(isRecord(x) && Object.keys(x).length, path);
+	for (const [k, value] of Object.entries(x)) check(oneOf(k, paletteKeys) && color(value), path);
 }
 function layoutOf(layout: unknown): Layout {
 	check(isRecord(layout), "layout");
@@ -121,7 +137,15 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		check(!("source" in x) && !("when" in x) && oneOf(x.kind, [...containers, "heading", "text", "badge", "code", "divider",
 			"stat", "progress", "table", "list", "chart", "drawing", "button"]), path + ".kind (display block or button)");
 	}
-	const allowed = ["kind", "tone", "when"];
+	const allowed = ["kind", "tone", "when", "colors", "look"];
+	if ("colors" in x) palette(x.colors, path + ".colors");
+	if ("look" in x) {
+		check(isRecord(x.look) && Object.keys(x.look).length, path + ".look");
+		for (const [key, value] of Object.entries(x.look)) {
+			check(Object.hasOwn(lookChoices, key) && acceptsLook(x.kind, key) && oneOf(value, lookChoices[key as keyof BlockLook]), path + ".look");
+			if (value === "spread") check(x.kind === "row", path + ".look.align (spread needs a row)");
+		}
+	}
 	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
 	if ("when" in x) {
 		const w = x.when;
@@ -335,10 +359,7 @@ export function checkedDesign(data: unknown): Design {
 		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon"], at);
 		check(!("icon" in w) || oneOf(w.icon, widgetIcons), at + ".icon");
 		check(!("pinned" in w) || typeof w.pinned === "boolean", at + ".pinned");
-		if ("colors" in w) {
-			check(isRecord(w.colors) && Object.keys(w.colors).length, at + ".colors");
-			for (const [k, value] of Object.entries(w.colors)) check(oneOf(k, paletteKeys) && color(value), at + ".colors");
-		}
+		if ("colors" in w) palette(w.colors, at + ".colors");
 		check(label(w.title, 80) && oneOf(w.slot, slots), at + ".title / slot");
 		check(!("order" in w) || int(w.order, -1000, 1000), at + ".order");
 		check(!("enabled" in w) || typeof w.enabled === "boolean", at + ".enabled");
@@ -408,7 +429,14 @@ function editAt(body: Block, path: number[], edit: Record<string, unknown>): Blo
 		const result: Record<string, unknown> = { ...body };
 		for (const [k, v] of Object.entries(edit.set)) {
 			check(!(k in Object.prototype), "edit.set field");
-			if (v === null) delete result[k]; else result[k] = v;
+			if ((k === "look" || k === "colors") && isRecord(v)) {
+				const merged: Record<string, unknown> = { ...body[k] };
+				for (const [key, value] of Object.entries(v)) {
+					check(k === "look" ? Object.hasOwn(lookChoices, key) : oneOf(key, paletteKeys), "edit.set." + k);
+					if (value === null) delete merged[key]; else merged[key] = value;
+				}
+				if (Object.keys(merged).length) result[k] = merged; else delete result[k];
+			} else if (v === null) delete result[k]; else result[k] = v;
 		}
 		return result as Block;
 	}

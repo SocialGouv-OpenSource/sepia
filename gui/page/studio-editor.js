@@ -2,8 +2,10 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings } from "../../extensions/shared/studio-design.ts";
+import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
+
+const styled = new WeakSet();
 
 function freshKey(body) {
 	const taken = new Set();
@@ -63,7 +65,28 @@ export function editWidget(widget, widgets, ui) {
 	);
 	if (["page", "view"].includes(widget.slot)) settings.append(onOff(t("studio.pinned"), widget.pinned !== false, v => { widget.pinned = v; }));
 	outer.append(settings, make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
-	function edit(block, path, parent, index) {
+	function appearance(block, parents) {
+		const fields = group("se-fields");
+		for (const [key, choices] of Object.entries(lookChoices)) {
+			if (!acceptsLook(block.kind, key)) continue;
+			const values = choices.filter(value => value !== "spread" || block.kind === "row");
+			fields.append(select(t("studio.look." + key), ["", ...values], block.look?.[key] ?? "", value => {
+				if (value) (block.look ??= {})[key] = value;
+				else if (block.look) {
+					delete block.look[key];
+					if (!Object.keys(block.look).length) delete block.look;
+				}
+			}, value => !value ? t("studio.default") : key === "icon" ? t("studio.icon." + value) : option(value)));
+		}
+		const panel = group("se-appearance");
+		panel.append(fields, ui.blockPalette(block, parents), click(t("studio.clearLook"), () => {
+			delete block.look;
+			delete block.colors;
+			refresh();
+		}));
+		return panel;
+	}
+	function edit(block, path, parent, index, parents = []) {
 		const node = group("se-block");
 		const bar = row(make("strong", {}, t("studio.kind." + block.kind)));
 		const shift = offset => {
@@ -184,7 +207,12 @@ export function editWidget(widget, widgets, ui) {
 				}),
 				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
 		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
+		fields.append(click(t(styled.has(block) ? "studio.hideLook" : "studio.blockLook"), () => {
+			if (styled.has(block)) styled.delete(block); else styled.add(block);
+			refresh();
+		}));
 		node.append(fields);
+		if (styled.has(block)) node.append(appearance(block, parents));
 		if (block.kind === "component") {
 			const editor = group("sc-editor");
 			const entries = new Map([...references("component")].map(([key, text]) => [key.slice(2, -2), text]));
@@ -221,7 +249,7 @@ export function editWidget(widget, widgets, ui) {
 		if (block.columnsText) node.append(input(t("studio.headers"), block.columnsText.join("|"), v => { block.columnsText = v.split("|"); }));
 		if (block.rows) node.append(bound(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
 		if (block.children) {
-			block.children.forEach((child, i) => node.append(edit(child, [...path, i], block, i)));
+			block.children.forEach((child, i) => node.append(edit(child, [...path, i], block, i, [...parents, block])));
 			if (path.length < 5 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
 		}
 		return node;

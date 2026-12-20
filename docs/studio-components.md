@@ -69,11 +69,29 @@ const Choice = ({ n }) => h("button", { event: "pick-" + n }, n);
 if (event?.startsWith("pick-")) state.n = Number(event.slice(5));
 const n = state.n ?? 3;
 return h("stack", null,
-  h("heading", null, "Nombre de pistes"),
+  h("heading", { look: { size: "large", icon: "message" } }, "Nombre de pistes"),
   h("row", null, [2, 3, 5].map(n => h(Choice, { n }))),
-  h("button", { insert: "Propose " + n + " pistes pour " }, "Préparer " + n + " pistes")
+  h("button", { insert: "Propose " + n + " pistes pour ", look: { emphasis: "primary" } },
+    "Préparer " + n + " pistes")
 );
 ```
+
+Les blocs renvoyés par le code acceptent les mêmes styles que l’éditeur.
+La propriété `colors` règle le fond (`paper`) et l’accent (`accent`) avec
+deux variantes facultatives `darkPaper` et `darkAccent`. Les couleurs sont
+au format `#rrggbb`. Les enfants héritent des couleurs de leur groupe.
+
+| Propriété de `look` | Valeurs |
+| --- | --- |
+| `surface` | `card`, `quiet`, `tinted`, `outline` |
+| `size` | `small`, `body`, `large`, `display` |
+| `align` | `left`, `center`, `right`, ou `spread` pour une rangée |
+| `font` | `system`, `serif`, `mono`, `rounded` |
+| `spacing` | `compact`, `normal`, `airy` |
+| `corners` | `square`, `soft`, `round` |
+| `width` | `grow` pour partager la place d’une rangée, `full` pour occuper une rangée ou une ligne de grille |
+| `icon` | Une icône de la liste de l’éditeur, par exemple `clock` ou `write`, sur un titre, texte, badge, indicateur ou bouton |
+| `emphasis` | `primary` ou `quiet` sur un bouton |
 
 Un bouton `event` relance uniquement son composant. Le nom commence par une
 lettre minuscule ASCII, puis accepte des lettres minuscules, chiffres, tirets

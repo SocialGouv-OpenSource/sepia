@@ -726,17 +726,17 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-head { display: flex; align-items: center; gap: 6px; justify-content: space-between; margin-bottom: 10px; }
 .sw-plain .sw-head { float: right; margin: 0 0 2px 6px; }
 .sw-plain .sw-head strong { display: none; }
-.sw-head > strong, .sw-heading h4 { font-size: 14px; margin: 0; }
+.sw-head > strong { font-size: 14px; margin: 0; }
 .sw-head button { font-size: 13px; padding: 0 7px 3px; background: var(--bg-side); }
 .studio-widget button { max-width: 100%; }
 .studio-widget .sw-node, .sw-grid, .sw-row > *, .sw-stack > * { min-width: 0; }
 .sw-node :is(p, pre, ul), .sw-node h4 { margin: 0; }
-.sw-stack, .sw-fold details[open], .sw-chart, .sw-input, .sw-checklist, .sw-tabs { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-.sw-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sw-stack, .sw-fold details[open], .sw-chart, .sw-input, .sw-checklist, .sw-tabs { display: grid; gap: var(--sw-gap, 8px); grid-template-columns: minmax(0, 1fr); }
+.sw-row { display: flex; flex-wrap: wrap; gap: var(--sw-gap, 6px); align-items: center; }
 .sw-drawing { overflow: hidden; border-radius: var(--ui-radius, 8px); }
 .sw-drawing canvas { display: block; width: 100%; height: auto; }
 .sw-row > .sw-drawing { flex: 1 1 180px; }
-.sw-grid { display: grid; gap: 10px; }
+.sw-grid { display: grid; gap: var(--sw-gap, 10px); }
 .sw-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sw-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sw-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -744,9 +744,9 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-text, .sw-code { white-space: pre-wrap; }
 .sw-code pre { white-space: pre-wrap; padding: 6px; background: var(--bg-raise); }
 .sw-stat { display: grid; padding: 9px 10px; gap: 5px; background: var(--bg-side); border-radius: var(--ui-radius, 8px); }
-.sw-stat strong, .sw-amount { font-size: 18px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
+.sw-stat strong, .sw-amount { font-size: var(--sw-text, 18px); font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
 .sw-amount { min-width: 2em; text-align: center; }
-.sw-badge span { display: inline-block; font-size: 12px; background: var(--accent-quiet); color: var(--accent); border-radius: var(--ui-radius, 6px); padding: 3px 7px; }
+.sw-badge span { display: inline-block; font-size: var(--sw-text, 12px); background: var(--accent-quiet); color: var(--accent); border-radius: var(--ui-radius, 6px); padding: 3px 7px; }
 .sw-tone-accent { color: var(--accent); }
 .sw-tone-muted, .sw-stat span, .sw-input { color: var(--fg-dim); }
 .sw-tone-strong { font-weight: 700; }
@@ -765,8 +765,8 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-check button[aria-pressed="true"], button.sw-check[aria-pressed="true"] { text-decoration: line-through; color: var(--fg-dim); background: var(--bg-side); }
 .sw-checklist .sw-row { flex-wrap: nowrap; }
 .sw-checklist .sw-row > :first-child { flex: 1; }
-.sw-input { gap: 3px; font-size: 12px; }
-.sw-input :is(input, select, textarea) { font-size: 14px; color: var(--fg); }
+.sw-input { gap: 3px; font-size: var(--sw-text, 12px); }
+.sw-input :is(input, select, textarea) { font-size: var(--sw-text, 14px); color: var(--fg); }
 .sw-input textarea { min-height: 76px; }
 .sw-slider .sw-row { justify-content: space-between; }
 .sw-slider input[type="range"] { margin: 0; padding: 0; width: 100%; height: 24px; accent-color: var(--accent); cursor: pointer; }
@@ -776,6 +776,55 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sw-node summary { cursor: pointer; color: var(--accent); }
 .sw-node button { padding: 5px 9px; }
 .sw-button.sw-tone-accent button { color: var(--on-accent); background: var(--accent); }
+/* Block styles come from closed choices in the design. Descendants inherit
+   the type, spacing and colours of a group until they choose their own. */
+.sw-local { background: var(--bg); color: var(--fg); border-radius: var(--ui-radius, 8px); padding: var(--sw-pad, 10px); }
+.sw-local.sw-tone-accent { color: var(--accent); }
+.sw-local.sw-tone-muted { color: var(--fg-dim); }
+.sw-node:is(.sw-surface-card, .sw-surface-quiet, .sw-surface-outline, .sw-surface-tinted) {
+	padding: var(--sw-pad, 12px); border-radius: var(--sw-radius, var(--ui-radius, 10px));
+}
+.sw-surface-card { background: var(--bg-card); border: 1px solid var(--line); }
+.sw-surface-quiet { background: var(--bg-side); }
+.sw-surface-tinted { background: var(--accent-quiet); }
+.sw-surface-outline { border: 1px solid var(--accent); }
+.sw-align-left { text-align: left; }
+.sw-align-center { text-align: center; }
+.sw-align-right { text-align: right; }
+.sw-row.sw-align-left { justify-content: flex-start; }
+.sw-row.sw-align-center { justify-content: center; }
+.sw-row.sw-align-right { justify-content: flex-end; }
+.sw-row.sw-align-spread { justify-content: space-between; }
+.sw-font-system { font-family: system-ui, "Segoe UI", sans-serif; }
+.sw-font-serif { font-family: Georgia, "Noto Serif", serif; }
+.sw-font-mono { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; }
+.sw-font-rounded { font-family: ui-rounded, "Nunito", system-ui, sans-serif; }
+.sw-size-small { --sw-text: 12px; font-size: 12px; }
+.sw-size-body { --sw-text: 15px; font-size: 15px; }
+.sw-size-large { --sw-text: 20px; font-size: 20px; }
+.sw-size-display { --sw-text: 30px; font-size: 30px; }
+.sw-heading h4 { font-size: var(--sw-text, 14px); margin: 0; }
+.sw-stat > span { font-size: 13px; }
+.sw-node > button { font-size: var(--sw-text, 13px); }
+.sw-node .ic { vertical-align: middle; margin-right: 5px; }
+.sw-spacing-compact { --sw-gap: 4px; --sw-pad: 6px; }
+.sw-spacing-normal { --sw-gap: 8px; --sw-pad: 12px; }
+.sw-spacing-airy { --sw-gap: 16px; --sw-pad: 18px; }
+.sw-corners-square { --sw-radius: 0px; }
+.sw-corners-soft { --sw-radius: 6px; }
+.sw-corners-round { --sw-radius: 18px; }
+.sw-node:is(.sw-local, .sw-stat, .sw-drawing), .sw-node > button, .sw-badge > span, .sw-input :is(input, select, textarea) {
+	border-radius: var(--sw-radius, var(--ui-radius, 8px));
+}
+.sw-row > :is(.sw-width-grow, section:has(> .sw-width-grow)) { flex: 1 1 110px; }
+.sw-row > :is(.sw-width-full, section:has(> .sw-width-full)) { flex: 1 0 100%; }
+.sw-grid > :is(.sw-width-full, section:has(> .sw-width-full)) { grid-column: 1 / -1; }
+.sw-button:is(.sw-width-grow, .sw-width-full) button { width: 100%; text-align: inherit; }
+.sw-button.sw-emphasis-primary button { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.sw-button.sw-emphasis-quiet button { color: var(--accent); background: var(--bg-side); border-color: var(--line-soft); }
+.sw-button:is(.sw-tone-accent, .sw-emphasis-primary, .sw-emphasis-quiet) button:hover:enabled { color: var(--accent); background: var(--accent-quiet); border-color: var(--accent); }
+.se-appearance { display: grid; gap: 12px; background: var(--bg-side); padding: 12px; border-radius: 10px; }
+.se-appearance > button { justify-self: start; }
 .studio-widget, #panel-studio, .composer, #atelier { container-type: inline-size; }
 @container (max-width: 290px) {
 	.railhead { flex-wrap: wrap; }
@@ -930,7 +979,7 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-page button[aria-pressed="true"], #studio-page button:hover { background: var(--accent-quiet); border-color: var(--accent); }
 .sw-head strong .ic, .studio-widget summary .ic, #studio-page button .ic, #studio-tabs button .ic { vertical-align: middle; margin-right: 5px; }
 #studio-tabs:has(.sn-list) { max-height: 36dvh; }
-#studio-page .sn-more, #studio-tabs .sn-more { background: transparent; border-color: transparent; color: var(--fg-dim); font-weight: 500; text-align: left; }
+#studio-page .sn-more, #studio-tabs .sn-more { background: var(--bg-side); border-color: var(--bg-side); color: var(--fg-dim); font-weight: 500; text-align: left; }
 #studio-page .sn-more:is(:hover,[aria-expanded="true"]), #studio-tabs .sn-more:is(:hover,[aria-expanded="true"]) { background: var(--accent-quiet); color: var(--fg); }
 .sn-list { flex-basis: 100%; display: grid; gap: 5px; max-width: 100%; min-width: 0; padding: 6px; border: 1px solid var(--line); background: var(--bg-side); border-radius: 10px; }
 .sn-list .note { padding: 4px; font-size: 12px; }

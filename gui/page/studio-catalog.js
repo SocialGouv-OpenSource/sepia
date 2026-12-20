@@ -30,7 +30,9 @@ function horizon(sun) {
 export function starters() {
 	const context = { kind: "progress", label: t("studio.context"), value: "{{context}}" };
 	const progress = { kind: "progress", label: t("studio.tasks"), value: "{{progress}}" };
-	const summary = grid(stat(t("studio.tokens"), "{{tokens}}"), stat(t("studio.cost"), "{{cost}}"));
+	const summary = grid(
+		{ ...stat(t("studio.tokens"), "{{tokens}}"), look: { icon: "gauge", size: "large", surface: "card" } },
+		{ ...stat(t("studio.cost"), "{{cost}}"), look: { icon: "report", size: "large", surface: "card" } });
 	const changes = { kind: "chart", items: [t("studio.added"), t("studio.removed")], rows: [["{{added}}"], ["{{removed}}"]] };
 	return [
 		{ id: "brief", icon: "message", slot: "composer", title: t("studio.brief"), chrome: "quiet", body: { kind: "row", children: [
@@ -59,9 +61,17 @@ export function starters() {
 				{ kind: "text", text: "{{words}} / {{local.goal}}", when: { key: "ratio", below: 100 } },
 				{ kind: "badge", text: t("studio.goalMet"), when: { key: "ratio", atLeast: 100 } })) },
 		{ id: "overview", icon: "report", slot: "view", title: t("studio.overview"), body: stack(
-			{ kind: "heading", text: "{{title}}" }, { kind: "badge", text: "{{model}} · {{level}}" },
-			grid(stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)),
-			grid(changes, { kind: "note", key: "notes", label: t("studio.notes") })) },
+			{ kind: "row", look: { align: "spread", surface: "quiet", corners: "round", spacing: "airy" },
+				colors: { paper: "#193d38", accent: "#91e2c8" }, children: [
+					{ kind: "heading", text: "{{title}}", look: { size: "large", font: "serif", icon: "message" } },
+					{ kind: "badge", text: "{{model}} · {{level}}", look: { icon: "plug" } },
+				] },
+			grid({ ...stack(progress, { kind: "list", source: "tasks" }), look: { surface: "card", spacing: "airy" } },
+				{ ...stack(context, summary), look: { surface: "tinted", spacing: "airy" } }),
+			grid({ ...stack({ kind: "heading", text: t("studio.diff"), look: { icon: "folder" } }, changes,
+				{ kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes", look: { icon: "report", emphasis: "quiet" } }),
+				look: { surface: "quiet" } },
+				{ kind: "note", key: "notes", label: t("studio.notes"), look: { surface: "quiet" } })) },
 		{ id: "focus", icon: "clock", slot: "workshop", title: t("studio.focus"), chrome: "accent",
 			body: { kind: "timer", key: "clock", label: t("studio.interval"), minutes: 25 } },
 		{ id: "daily", icon: "tasks", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },

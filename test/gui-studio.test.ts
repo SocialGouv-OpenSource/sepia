@@ -886,6 +886,66 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 	assert.deepEqual((await read()).design, design);
 });
 
+it("edits a nested appearance, previews inherited colours and restores the group defaults", async () => {
+	const design = compose(blankDesign(), { layout: { paper: "#fffdec" }, widgets: [{
+		id: "brief", title: "Test", slot: "composer", colors: { accent: "#456789" },
+		body: { kind: "stack", children: [{ kind: "heading", text: "Mots · {{words}}" }] },
+	}] });
+	const { p, read } = await open(design);
+	const panel = p.element("panel-studio"), area = p.element("studio-composer");
+	const select = (where: ElementDouble, label: string) => {
+		const control = tree(where).find(el => el.getAttribute("aria-label") === label);
+		assert.ok(control, label);
+		return control;
+	};
+	const edit = async () => {
+		byTag(area, "button")[0].onclick!();
+		await wait();
+		await click(panel, "Apparence du bloc");
+		await click(panel, "Apparence du bloc");
+		return tree(panel).filter(e => e.className === "se-appearance");
+	};
+	const [outer, inner] = await edit();
+	assert.ok(!outer.textContent.includes("Icône du bloc"));
+	assert.ok(!inner.textContent.includes("Style du bouton"));
+	assert.equal(select(inner, "Choisir · Couleur d’accent").value, "#456789");
+	assert.equal(select(inner, "Choisir · Couleur de fond").value, "#fffdec");
+	enter(select(outer, "Couleur de fond"), "#114333");
+	assert.equal(select(inner, "Choisir · Couleur de fond").value, "#114333");
+	assert.equal(select(inner, "Choisir · Fond en mode sombre").value, "#114333");
+	enter(select(outer, "Fond en mode sombre"), "#112233");
+	assert.equal(select(inner, "Choisir · Fond en mode sombre").value, "#112233");
+	enter(select(outer, "Fond et cadre"), "card");
+	enter(select(inner, "Taille du texte"), "display");
+	enter(select(inner, "Police du bloc"), "serif");
+	enter(select(inner, "Alignement"), "center");
+	enter(select(inner, "Icône du bloc"), "write");
+	const shown = (root: ElementDouble) => tree(root).some(n => n.className.includes("sw-size-display") &&
+		n.className.includes("sw-align-center") && n.className.includes("sw-font-serif"));
+	assert.ok(shown(panel));
+	assert.ok(!shown(area));
+	await click(panel, "Aperçu");
+	assert.ok(shown(area));
+	await click(p.element("studio-bar"), "Appliquer");
+	const body = (await read()).design.widgets[0].body;
+	assert.deepEqual(body.look, { surface: "card" });
+	assert.deepEqual(body.colors, { paper: "#114333", darkPaper: "#112233" });
+	assert.deepEqual(body.children![0].look, { size: "display", font: "serif", align: "center", icon: "write" });
+	for (const words of ["un", "un deux"]) {
+		enter(p.element("message"), words);
+		await wait();
+		const heading = byTag(area, "h4")[0];
+		assert.match(heading.textContent, new RegExp("Mots · " + words.split(" ").length));
+		assert.equal(byTag(heading, "svg").length, 1);
+	}
+	const sections = await edit();
+	await click(sections[1], "Rétablir l’apparence héritée");
+	await click(panel, "Rétablir l’apparence héritée");
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	assert.deepEqual((await read()).design, design);
+});
+
 it("addresses a nested block by position for an AI edit without attaching its text or sending the draft", async () => {
 	const design = compose(blankDesign(), { widgets: [{
 		id: "brief", title: "Scratchpad", slot: "composer", body: { kind: "stack", children: [

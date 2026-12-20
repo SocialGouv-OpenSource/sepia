@@ -6,7 +6,7 @@ import { copy } from "/controls.js";
 import { putText } from "/text.js";
 import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
-import { studioColors } from "/studio-colors.js";
+import { inheritedColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
 import { codeDetails } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
@@ -16,7 +16,7 @@ let host, draft, target, active, status, sample, controls = [], page = "gallery"
 export function connectStudio(service) { host = service; }
 export function targetWidget(id) { target = id; }
 export function studioControls() { return controls; }
-export function closeStudio() { active = false; sample = undefined; controls = []; draft = undefined; source = undefined; target = undefined; }
+export function closeStudio() { active = false; sample = undefined; controls = []; colorPickers = []; draft = undefined; source = undefined; target = undefined; }
 const group = name => make("div", { class: name });
 const row = (...items) => { const r = group("se-row"); r.append(...items); return r; };
 const panel = () => $("panel-studio");
@@ -101,7 +101,8 @@ function input(label, value, onEdit, lines = false, references) {
 }
 // Retain the text field for exact values, clearing and keyboard use. The
 // native colour control always has a concrete fallback, even when inherited.
-function palette(owner) {
+let colorPickers = [];
+function palette(owner, inherit) {
 	const fields = group("se-fields"), defaults = { paper: "#fbf6e4", accent: "#7b5a13", darkPaper: "#1c1a15", darkAccent: "#e5c271" };
 	const original = owner?.colors ?? (owner ? {} : draft.layout);
 	for (const key of paletteKeys) {
@@ -110,12 +111,13 @@ function palette(owner) {
 		const field = make("input", { "aria-label": label, autocomplete: "off", placeholder: t("studio.default"), maxlength: "7" });
 		const picker = make("input", { type: "color", "aria-label": t("studio.pickColor", { label }) });
 		function sync() {
-			const root = owner ? draft.layout : {};
+			const root = inherit ? inherit() : owner ? draft.layout : {};
 			const day = key === "darkAccent" ? "accent" : key === "darkPaper" ? "paper" : key;
 			const value = original[key] ?? original[day] ?? root[key] ?? root[day];
 			picker.value = /^#[a-f0-9]{6}$/i.test(value) ? value : defaults[key];
 		}
 		field.value = original[key] ?? "";
+		colorPickers.push(sync);
 		sync();
 		const change = () => {
 			const value = field.value.trim();
@@ -124,7 +126,7 @@ function palette(owner) {
 				if (Object.keys(original).length) owner.colors = original;
 				else delete owner.colors;
 			}
-			sync();
+			for (const update of colorPickers) update();
 			sample?.();
 		};
 		field.oninput = change;
@@ -380,6 +382,8 @@ function edit() {
 		make("strong", {}, t("studio.widgetColors")), palette(w),
 		editWidget(w, draft.widgets, {
 			row, group, input, select, click, refresh: draw, option, onOff,
+			blockPalette: (block, parents) => palette(block, () =>
+				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(draft.layout, w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
 			shareCode: (path, block) => askForChanges(w.slot, w, { kind: block.kind, path, script: block.script }),
 			preview: () => {
@@ -473,6 +477,7 @@ function draw() {
 	if (!active) return;
 	const before = controls.indexOf(focused());
 	controls = [];
+	colorPickers = [];
 	sample = undefined;
 	status = make("p", { class: "se-status" });
 	const state = host.state();

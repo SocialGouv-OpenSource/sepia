@@ -178,6 +178,34 @@ describe("isolated component interpreter", () => {
 });
 
 describe("composable GUI data", () => {
+	it("merges individual appearance keys, inherits by removal and keeps the rendered dialect closed", () => {
+		const before = design();
+		const render = (base: Design, set: object, path = [1]) => compose(base, { edit: [{ id: "brief", path, set }] });
+		const button = (d: Design) => d.widgets[0].body.children![1];
+		const base = render(before, { look: { emphasis: "primary", icon: "compose", width: "grow" }, colors: { accent: "#345555" } });
+		const next = render(base, { look: { icon: null, width: "full", align: "center" }, colors: { paper: "#fafafa" } });
+		assert.deepEqual(button(next), { ...button(before), look: { emphasis: "primary", width: "full", align: "center" },
+			colors: { accent: "#345555", paper: "#fafafa" } });
+		assert.equal(button(base).look?.icon, "compose");
+		assert.deepEqual(render(next, { colors: null, look: { emphasis: null, width: null, align: null } }), before);
+		assert.deepEqual(before, design());
+		const view = { ...text("Hello"), look: { surface: "quiet", font: "serif", size: "display", corners: "round" },
+			colors: { paper: "#184336", accent: "#77ddaa" } };
+		const output = (v: object) => checkedComponentResult(JSON.stringify({ state: {}, view: v }));
+		assert.deepEqual(output(view).view, view);
+		assert.doesNotThrow(() => make({ kind: "row", look: { align: "spread" }, children: [view] }));
+		for (const look of [{}, { emphasis: "primary" }, { align: "spread" }, { icon: "html" }, { position: "fixed" },
+			{ width: "100vw" }, { size: 32 }, { font: "url(x)" }, { surface: "none" }, { constructor: "text" }]) {
+			assert.throws(() => make({ ...view, look }));
+			assert.throws(() => output({ ...view, look }));
+		}
+		assert.throws(() => render(before, { look: { rogue: null } }));
+		assert.throws(() => render(before, { colors: { background: null } }));
+		assert.throws(() => render(before, { colors: { accent: "red" } }));
+		assert.throws(() => render(before, { look: { icon: "read" } }, [0]));
+		assert.throws(() => output({ ...view, colors: { accent: "url(x)" } }));
+	});
+
 	it("moves, edits, inserts and deletes a subtree without rewriting siblings or the input design", () => {
 		const before = design();
 		const result = compose(before, {
