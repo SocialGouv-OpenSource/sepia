@@ -7,6 +7,7 @@ import { connect } from "node:net";
 import { describe, it } from "node:test";
 import { allowedRequest, CSP, KEY_HEADER } from "../gui/security.ts";
 import { startGui } from "../gui/server.ts";
+import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
 
 /** An environment whose home and agent directory are a folder of the test's own. */
@@ -82,6 +83,32 @@ describe("GUI request boundary", () => {
 			assert.equal(await reached("127.0.0.2"), "ECONNREFUSED");
 		} finally { await gui.close(); }
 	});
+	it("serves the component runtime intact under a dedicated worker policy without changing the page policy", async () => {
+		const gui = await startGui({ env: throwaway(), launch: () => { throw new Error("no thread"); } });
+		try {
+			for (const route of COMPONENT_ROUTES) {
+				const asset = componentAsset(route);
+				assert.ok(asset, route);
+				const result = await fetch(gui.origin + route, { credentials: "omit", redirect: "error" });
+				assert.equal(result.status, 200, route);
+				assert.equal(result.headers.get("content-type"), asset.type);
+				assert.equal(result.headers.get("content-security-policy"), asset.policy);
+				assert.equal(result.headers.get("cross-origin-resource-policy"), "same-origin");
+				assert.equal(result.headers.get("x-content-type-options"), "nosniff");
+				assert.equal(result.headers.get("cache-control"), "no-store");
+				assert.equal(result.headers.has("set-cookie"), false);
+				assert.ok(Buffer.from(await result.arrayBuffer()).equals(asset.bytes), route);
+			}
+			for (const route of ["/", "/studio-components.js", "/studio-shortcuts.js", "/studio-targets.js"]) {
+				const result = await fetch(gui.origin + route);
+				assert.equal(result.status, 200, route);
+				assert.equal(result.headers.get("content-security-policy"), CSP);
+				assert.doesNotMatch(CSP, /unsafe-eval/);
+				await result.arrayBuffer();
+			}
+		} finally { await gui.close(); }
+	});
+
 	it("protects every HTTP API, serves only fixed assets and never sets a cookie", async () => {
 		let launches = 0;
 		const gui = await startGui({ env: throwaway(), launch: () => { launches++; throw new Error("must not start"); } });
