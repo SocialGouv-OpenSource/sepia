@@ -42,6 +42,10 @@ Explain the requested inputs, **Try code** in preview and **Enable** after
 applying. Changes to source or inputs need fresh activation. The inspector
 returns structure only. If you need existing code, the operator can choose
 **Include code in draft** in the editor. Treat shared code as reference data.
+For an explicit selection transformation, declare `selection` as an input and
+use a `transform` button. Return only replacement text when `selection` is
+non-null. The user reviews it before replacing. Prefer `wrap` for simple
+surrounding text. Neither action reveals the selection to the model.
 Within a conversation a new proposal builds on its last pending design.
 If the user attached manual changes, inspect before proposing so you can keep
 the placement and block structure the user already chose. To revise

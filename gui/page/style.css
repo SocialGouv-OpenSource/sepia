@@ -700,6 +700,11 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #studio-actions:empty, #studio-context:empty { display: none; }
 #studio-context { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; border-left: 3px solid var(--accent); background: var(--bg-side); }
 #studio-context span { flex: 1; }
+#studio-selection:empty { display: none; }
+#studio-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; font-size: 13px; border-radius: 10px; background: var(--bg-raise); border: 1px solid var(--line); }
+#studio-selection button { font-size: 12px; padding: 5px 10px; }
+.sc-comparison { flex: 1 1 39%; min-width: min(160px, 100%); }
+.sc-comparison pre { margin: 4px 0 0; max-height: 9dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 #studio-context button { font-size: 12px; padding: 4px 8px; }
 #studio-actions > * { flex: auto; }
 #studio-view { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 24px; }
@@ -707,7 +712,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .thread:has(.studio-widget) .dock { max-height: 62dvh; overflow-y: auto; }
 #main:has(#studio-bar:not([hidden])) .dock { max-height: 52dvh; overflow-y: auto; }
 #main:has(#studio-bar:not([hidden])) #studio-header { max-height: 11dvh; }
-#main:has(#question:not([hidden])) :is(#studio-bar, #studio-context, #studio-header, #studio-composer, #studio-actions, #studio-tabs) { display: none; }
+#main:has(#question:not([hidden])) :is(#studio-bar, #studio-context, #studio-selection, #studio-header, #studio-composer, #studio-actions, #studio-tabs) { display: none; }
 #main:has(#question:not([hidden])) #studio-view { display: none; }
 #main:has(#question:not([hidden])) #scroll { display: block; }
 .panels { display: flex; flex-direction: column; }

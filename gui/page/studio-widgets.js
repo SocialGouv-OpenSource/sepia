@@ -177,6 +177,7 @@ function widget(w, saved, actions, listeners) {
 	function click(b) {
 		switch (b.action) {
 			case "event": return actions.event(b.target);
+			case "transform": return actions.transform(b.target);
 			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
 			case "focus": return actions.focus();
 			case "panel": return actions.panel(b.target);
@@ -326,7 +327,8 @@ function widget(w, saved, actions, listeners) {
 					sample: actions.sample, preview: actions.preview, value: saved[key],
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
-					draw: (body, event, insert) => widget({ body }, {}, { event, insert }, []),
+					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
+					draw: (body, event, insert, transform) => widget({ body }, {}, { event, insert, transform }, []),
 				}));
 				break;
 			}
@@ -369,7 +371,8 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "button": {
-				const label = actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
+				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
+					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = button(label, () => click(b));
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
 					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),

@@ -4,7 +4,7 @@ import { api } from "/api.js";
 import { action, button, error } from "/controls.js";
 import { $, make, set, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
 import { onLanguageChange, t } from "/i18n.js";
-import { appendStudioDraft, detachDesign, studioEnter } from "/composer.js";
+import { appendStudioDraft, clearStudioSelection, detachDesign, studioEnter, studioSelection } from "/composer.js";
 import { closeSessionMenu } from "/settings.js";
 import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
@@ -84,12 +84,13 @@ function edit(id) {
 	openSettingsTab("studio");
 }
 function render(openView) {
+	clearStudioSelection();
 	const design = shown();
 	layoutOf(design.layout);
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
-		openView, preview: !!origin, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
+		openView, preview: !!origin, selection: studioSelection, clearSelection: clearStudioSelection, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));

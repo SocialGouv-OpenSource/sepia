@@ -1,7 +1,7 @@
 // Starters are ordinary editable widget trees, built from exactly the same
 // primitives that the model and the graphical composer can combine.
 import { t } from "/i18n.js";
-import { readingTime, topicWheel } from "../../extensions/shared/studio-examples.ts";
+import { readingTime, topicWheel, listTransform } from "../../extensions/shared/studio-examples.ts";
 
 const stat = (label, text) => ({ kind: "stat", label, text });
 const grid = (...children) => ({ kind: "grid", columns: 2, children });
@@ -79,6 +79,8 @@ export function starters() {
 		] } },
 		{ id: "pad", icon: "write", slot: "workshop", title: t("studio.notes"), body: { kind: "note", key: "memo", label: t("studio.personal") } },
 		{ id: "changes", icon: "report", slot: "workshop", title: t("studio.diff"), body: stack(changes, { kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes" }) },
+		{ id: "lists", icon: "tasks", slot: "actions", title: t("studio.selectionLists"), chrome: "plain",
+			body: { kind: "component", label: t("studio.selectionLists"), key: "format", inputs: ["selection"], script: listTransform } },
 		{ id: "reading-time", icon: "clock", slot: "composer", title: t("studio.jsReader"), chrome: "quiet", body: newBlock("component", "reading") },
 		{ id: "topic-wheel", icon: "message", slot: "workshop", title: t("studio.jsTopics"), body: stack(
 			{ kind: "field", label: t("studio.jsTopicList"), key: "topics", initial: t("studio.jsTopicsExample") },

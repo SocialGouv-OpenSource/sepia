@@ -188,6 +188,7 @@ export function editWidget(widget, widgets, ui) {
 		if (block.kind === "component") {
 			const editor = group("sc-editor");
 			const entries = new Map([...references("component")].map(([key, text]) => [key.slice(2, -2), text]));
+			entries.set("selection", t("studio.selectionRead"));
 			const selected = block.inputs ?? [];
 			const available = [...entries.keys()].filter(key => !selected.includes(key));
 			const field = key => (entries.get(key) ?? key) + " · " + key;
@@ -202,6 +203,7 @@ export function editWidget(widget, widgets, ui) {
 				editor.append(row(select(t("studio.jsAddInput"), available, next, value => { next = value; }, field),
 					click(t("studio.add"), () => { block.inputs = [...selected, next]; refresh(); })));
 			}
+			if (selected.includes("selection")) editor.append(make("p", { class: "note" }, t("studio.selectionHelp")));
 			editor.append(input(t("studio.jsCode"), block.script, value => { block.script = value; }, true),
 				make("p", { class: "note" }, t("studio.jsHelp")),
 				row(click(t("studio.preview"), ui.preview, true), click(t("studio.jsShare"), () => ui.shareCode(path, block))),

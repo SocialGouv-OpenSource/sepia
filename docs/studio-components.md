@@ -82,6 +82,29 @@ place du texte dans le brouillon visible, au clic de l’utilisateur. Les positi
 `append`, `prepend`, `caret` et `wrap` fonctionnent aussi. Ajoute `suffix` pour
 `wrap`. La sélection reste dans le composeur.
 
+## Transformer une sélection
+
+Pour entourer un mot, une insertion avec la position `wrap` suffit. Pour un
+traitement qui dépend du texte lui-même, ajoute `selection` aux entrées du
+composant. Seul un clic sur un bouton `transform` lui donne le passage
+sélectionné, de 1 à 4 000 caractères. Aux autres appels, `selection` vaut
+`null`. Les autres parties du brouillon et les pièces jointes restent dans
+le composeur.
+
+```js
+if (selection !== null) {
+  return selection.split("\n").sort((a, b) => a.localeCompare(b)).join("\n");
+}
+return h("button", { transform: "sort" }, "Trier les lignes");
+```
+
+Le composant retourne un texte de remplacement de 1 à 8 192 caractères.
+Les modifications de mémoire sont ignorées pour ce clic. Sepia refuse un
+brouillon qui commencerait par une commande. Les deux versions sont présentées
+avant toute modification. L’opérateur peut conserver l’original ou appliquer et
+annuler le remplacement. Une nouvelle saisie, un changement de conversation ou
+la suspension du composant invalide la proposition.
+
 ## Vérification et cycle de vie
 
 - **Code JS** présente la source et les entrées. **Essayer le code** utilise une

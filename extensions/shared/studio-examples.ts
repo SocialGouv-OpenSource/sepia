@@ -37,3 +37,17 @@ return h("stack", null,
     h("button", { insert: prompt }, fr ? "Expliquer" : "Explain")
   )
 );`;
+
+export const listTransform = String.raw`const fr = locale === "fr";
+if (selection !== null) {
+  return selection.split("\n").map(line => {
+    const text = line.trim();
+    if (!text) return line;
+    const item = text.replace(/^(?:[-*+] |\d+[.)] )(?:\[[xX ]\] )?/, "");
+    return (event === "todo" ? "- [ ] " : "• ") + item;
+  }).join("\n");
+}
+return h("row", null,
+  h("button", { transform: "todo" }, fr ? "Cases à cocher" : "Checklist"),
+  h("button", { transform: "bullets" }, fr ? "Puces" : "Bullets")
+);`;

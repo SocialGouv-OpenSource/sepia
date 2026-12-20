@@ -25,7 +25,7 @@ import { $, make, set } from "/dom.js";
 import { activateDraft, newProfileChoice } from "/draft-profile.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
-import { editableText, putText } from "/text.js";
+import { editableText, putCode, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
 import { choose, entryOf, openDraft, openThread, provisionalWriting, select, startThread, waitsOnAQuestion, writing } from "/threads.js";
@@ -173,6 +173,67 @@ export function appendStudioDraft(text, position = "append", suffix = "", design
 	return true;
 }
 
+// A component may receive only an explicit selection on a named user click.
+// Keep the original text, surrounding draft and undo on this side of the
+// worker boundary. A late reply or a stale button cannot edit a newer draft.
+let selectionRequest;
+export function clearStudioSelection(owner) {
+	if (!selectionRequest || owner && selectionRequest.owner !== owner) return;
+	selectionRequest = undefined;
+	$("studio-selection").replaceChildren();
+}
+export function studioSelection(owner) {
+	const field = $("message"), draft = onScreen;
+	const start = field.selectionStart, end = field.selectionEnd;
+	if (!draft || draft.send || field.disabled || start >= end || end - start > 4000) return;
+	const before = field.value, text = before.slice(start, end);
+	const revision = draft.textRevision;
+	clearStudioSelection();
+	const request = { owner };
+	selectionRequest = request;
+	const region = $("studio-selection");
+	const current = () => selectionRequest === request && draft === onScreen && !draft.send && !field.disabled &&
+		draft.textRevision === revision && field.value === before && start === field.selectionStart && end === field.selectionEnd;
+	const cancel = () => { if (selectionRequest === request) clearStudioSelection(); };
+	const stale = () => { cancel(); throw new Error(t("studio.selectionStale")); };
+	const replace = (value, length) => {
+		field.value = value;
+		field.setSelectionRange(start, start + length);
+		typed();
+		field.focus();
+	};
+	return {
+		text, cancel, current,
+		review(after) {
+			if (!current()) return false;
+			const next = before.slice(0, start) + after + before.slice(end);
+			if (next.length > 120000 || /^\s*\//.test(next) || editableText(after) !== after) return false;
+			const confirm = button(t("studio.selectionReplace"), () => {
+				if (!current()) return stale();
+				replace(next, after.length);
+				const applied = draft.textRevision;
+				selectionRequest = request;
+				const undo = button(t("studio.selectionUndo"), () => {
+					if (selectionRequest !== request || draft !== onScreen || draft.send || field.disabled ||
+						applied !== draft.textRevision || field.value !== next) return stale();
+					replace(before, text.length);
+				});
+				region.replaceChildren(make("span", {}, t("studio.selectionDone")), undo, button(t("studio.close"), cancel));
+			});
+			set(confirm, "class", "primary");
+			const side = (title, value) => {
+				const node = make("div", { class: "sc-comparison" });
+				node.append(make("strong", {}, title), putCode(make("pre"), value));
+				return node;
+			};
+			region.replaceChildren(side(t("studio.selectionBefore"), text), side(t("studio.selectionAfter"), after),
+				confirm, button(t("studio.selectionCancel"), cancel));
+			region.scrollIntoView?.({ block: "nearest" });
+			return true;
+		},
+	};
+}
+
 // This attachment is for the host only. It never enters promptOf(), history
 // of sent messages, images, or the worker process. The user can detach it.
 export function detachDesign() {
@@ -300,6 +361,7 @@ export function retellSends() { drawSending(); }
  * « Nouvelle session » opens next: that one is new, empty.
  */
 export function composeFor(id) {
+	clearStudioSelection();
 	const before = onScreen;
 	if (before?.home.kind === "new") before.folder = draftChoice() ?? before.folder;
 	if (id === undefined) onScreen = undefined;
@@ -429,6 +491,7 @@ function write(name, { start, end }) {
 
 /** The composer's text is an edit of the draft on screen: its text revision moves, whatever the text. */
 function keep() {
+	clearStudioSelection();
 	if (onScreen === undefined) return;
 	onScreen.text = $("message").value;
 	if (onScreen.design && !onScreen.text.trim()) detachDesign();
@@ -508,6 +571,7 @@ export function send(behavior) {
 	const sending = { draft, textRevision: draft.textRevision, text: message, images, id: idFor(draft, images), stage: draft.home.kind === "new" ? "making" : "sending", startedAt: Date.now(), late: false, timedOut: false, abort: new AbortController(), timers: [], lateTimer: undefined };
 	if (thread !== undefined && running) sending.behavior = behavior;
 	if (draft.design) sending.design = draft.design;
+	clearStudioSelection();
 	// The send is the draft's from now: a second one from it waits, whatever comes between.
 	draft.send = sending;
 	if (sending.design) showDesign();

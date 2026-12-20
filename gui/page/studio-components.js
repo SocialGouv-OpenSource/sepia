@@ -4,7 +4,7 @@ import { make, rootTheme, set } from "/dom.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { t, language } from "/i18n.js";
-import { checkedComponentResult } from "../../extensions/shared/studio-design.ts";
+import { checkedComponentResult, checkedReplacement } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 let worker, engine, epoch = 0, pending, sequence = Promise.resolve();
@@ -71,7 +71,7 @@ function evaluate(script, input, current) {
 
 export function codeDetails(b) {
 	const details = make("details", { class: "sc-details" });
-	const reads = (b.inputs ?? []).map(key => key.startsWith("local.") ? key : t("studio.binding." + key));
+	const reads = (b.inputs ?? []).map(key => key === "selection" ? t("studio.selectionRead") : key.startsWith("local.") ? key : t("studio.binding." + key));
 	details.append(make("summary", {}, t("studio.jsSource", { label: b.label })),
 		make("p", { class: "note" }, t("studio.jsScope")),
 		make("p", { class: "note" }, t("studio.jsReads", { keys: reads.join(", ") || t("studio.jsNone") })),
@@ -88,6 +88,7 @@ export function component(parent, b, host) {
 	const bar = box("sc-bar"), status = box("sc-status"), output = box("sc-output");
 	const toggle = button("", () => change(!active)), reset = button(t("studio.jsReset"), () => change(active, {}));
 	let { active, state } = host.value ?? { active: false, state: {} };
+	const selectionOwner = {};
 	let disposed = false, busy = false, failed = false, version = 0, last, timer;
 	const refresh = () => {
 		putText(toggle, t(active ? "studio.jsPause" : host.preview ? "studio.jsTry" : "studio.jsEnable"));
@@ -96,6 +97,7 @@ export function component(parent, b, host) {
 	function change(enabled, memory = state) {
 		if (disposed) return;
 		version++;
+		host.clearSelection(selectionOwner);
 		clearTimeout(timer);
 		active = enabled;
 		state = memory;
@@ -110,6 +112,7 @@ export function component(parent, b, host) {
 	function inputs() {
 		const data = {}, local = {};
 		for (const name of b.inputs ?? []) {
+			if (name === "selection") continue;
 			if (name.startsWith("local.")) local[name.slice(6)] = host.read(name) ?? null;
 			else data[name] = host.read(name) ?? null;
 		}
@@ -132,6 +135,32 @@ export function component(parent, b, host) {
 		const retry = button(t("studio.jsRetry"), () => change(true));
 		output.append(retry, button(t("studio.modify"), host.edit));
 	}
+	async function transform(event) {
+		if (disposed || !active || busy || failed || !b.inputs?.includes("selection")) return;
+		const captured = host.selection(selectionOwner);
+		if (!captured) { putText(status, t("studio.selectionMissing")); return; }
+		const mine = version;
+		const current = () => !disposed && active && version === mine && captured.current();
+		busy = true;
+		putText(status, t("studio.jsLoading"));
+		const result = await evaluate(b.script, { ...inputs(), event, state, selection: captured.text }, current);
+		if (disposed || version !== mine) return;
+		busy = false;
+		putText(status, "");
+		let message;
+		try {
+			if (!captured.current()) message = "studio.selectionStale";
+			else if (result?.error) { captured.cancel(); error(result); return; }
+			else {
+				const proposal = checkedReplacement(result?.json);
+				if (proposal === captured.text) message = "studio.selectionSame";
+				else if (!captured.review(proposal)) message = "studio.selectionInvalid";
+				else host.focus();
+			}
+		} catch { message = "studio.selectionInvalid"; }
+		if (message) { captured.cancel(); putText(status, t(message)); }
+		update();
+	}
 	async function render(event) {
 		if (disposed || !active || busy || failed) return;
 		clearTimeout(timer);
@@ -146,9 +175,9 @@ export function component(parent, b, host) {
 		busy = false;
 		if (!result?.json) { error(result); return; }
 		try {
-			const parsed = checkedComponentResult(result.json);
+			const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"));
 			const element = host.draw(parsed.view, name => { if (current()) void render(name); },
-				(...args) => { if (current()) host.insert(...args); });
+				(...args) => { if (current()) host.insert(...args); }, name => { if (current()) void transform(name); });
 			// A render is read-only. Only a deliberate event may change memory.
 			if (event !== null) {
 				state = parsed.state;
@@ -161,7 +190,7 @@ export function component(parent, b, host) {
 			update();
 		} catch { error(); }
 	}
-	mounted.add(() => { disposed = true; clearTimeout(timer); });
+	mounted.add(() => { disposed = true; host.clearSelection(selectionOwner); clearTimeout(timer); });
 	set(status, "role", "status");
 	refresh();
 	bar.append(details, toggle);

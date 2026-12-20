@@ -374,6 +374,13 @@ return h("row", null,
 );
 ```
 
+Pour traiter une sélection, essaie **Galerie → Listes depuis la sélection**.
+Sélectionne quelques lignes dans le brouillon, puis clique sur
+**Sélection · Cases à cocher**. Le composant reçoit seulement le texte
+sélectionné à ce clic. Examine les deux versions et choisis **Remplacer la
+sélection** ou **Garder l’original**. Tu peux annuler le remplacement avant ta
+prochaine modification. La mémoire du composant ne reçoit pas le texte.
+
 [Le guide des composants](docs/studio-components.md) décrit les entrées, les
 événements et les blocs disponibles.
 

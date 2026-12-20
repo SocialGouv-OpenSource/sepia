@@ -167,8 +167,8 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				{ kind: "slider", label: "Objectif", key: "goal", min: 1, max: 10, initial: 4 },
 				{ kind: "badge", text: "Objectif atteint", when: { key: "ratio", atLeast: 100 } },
 				{ kind: "button", action: "insert", position: "wrap", text: "**", suffix: "**", label: "Accentuer" },
-				{ kind: "component", key: "more", label: "Objectif personnalisé", inputs: ["words", "local.goal"],
-					script: "if(event==='add') state.n=(state.n??0)+1; return h('row',null, h('text',null,'Ratio ',data.words??0,'/',local.goal+(state.n??0)), h('button',{event:'add'},'Ajouter un mot'))" },
+				{ kind: "component", key: "more", label: "Objectif personnalisé", inputs: ["words", "local.goal", "selection"],
+					script: "if(selection!==null) return selection.toUpperCase(); if(event==='add') state.n=(state.n??0)+1; return h('row',null, h('text',null,'Ratio ',data.words??0,'/',local.goal+(state.n??0)), h('button',{event:'add'},'Ajouter un mot'),h('button',{transform:'upper'},'Capitales'))" },
 			] },
 		};
 		const sandbox = createSandbox({ script: { lead: [
@@ -249,6 +249,13 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			})()`);
 			await browser.until(visible);
 			await browser.until(result + '?.includes("Ratio 3/3")');
+			await named("#studio-composer", "Sélection · Capitales");
+			await browser.until(`document.getElementById("studio-selection").textContent.includes("PETIT")`);
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "Un petit exemple");
+			await named("#studio-selection", "Remplacer la sélection");
+			await browser.until(`document.getElementById("message").value === "Un PETIT exemple"`);
+			await named("#studio-selection", "Annuler le remplacement");
+			await browser.until(`document.getElementById("message").value === "Un petit exemple"`);
 			await named("#studio-composer", "Gras");
 			await browser.until(`document.getElementById("message").value === "Un **petit** exemple"`);
 			const colour = `getComputedStyle(document.querySelector("#studio-composer .studio-widget")).backgroundColor`;

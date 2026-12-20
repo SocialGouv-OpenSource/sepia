@@ -3,7 +3,7 @@
 // Each render gets a new VM. Only a bounded JSON string comes back out.
 const prelude = String.raw`
 "use strict";
-(({ data, local, event, state, locale, theme }) => {
+(({ data, local, event, state, locale, theme, selection = null }) => {
 	const stringify = JSON.stringify;
 	function h(kind, props, ...children) {
 		const fields = { ...props };
@@ -18,6 +18,11 @@ const prelude = String.raw`
 			fields.action = "event";
 			fields.target = fields.event;
 			delete fields.event;
+		}
+		if (kind === "button" && fields.transform !== undefined) {
+			fields.action = "transform";
+			fields.target = fields.transform;
+			delete fields.transform;
 		}
 		if (kind === "button" && fields.insert !== undefined) {
 			fields.action = "insert";
@@ -46,7 +51,7 @@ export async function evaluate({ QuickJS, Intrinsics }, wasm, script, input) {
 			wasi: () => ({ fd_write: () => 8 }),
 			interruptHandler: () => (interrupted ||= ++ticks > 200 || performance.now() >= deadline),
 		});
-		const source = prelude + script + "\n})();\nreturn stringify({view,state});\n})(JSON.parse(" + JSON.stringify(payload) + "));";
+		const source = prelude + script + "\n})();\nreturn stringify(selection === null ? {view,state} : {view});\n})(JSON.parse(" + JSON.stringify(payload) + "));";
 		// Compiling and instantiating the fixed engine is outside the guest's budget.
 		deadline = performance.now() + 100;
 		handle = vm.evalCode(source, "component.js");

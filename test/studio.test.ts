@@ -7,7 +7,7 @@ import * as quickjs from "quickjs-wasi";
 import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
 import { CSP } from "../gui/security.ts";
-import { appendWidgets, blankDesign, checkedComponentResult, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -75,6 +75,14 @@ describe("opt-in JavaScript components", () => {
 		assert.throws(() => checkedComponentResult(" ".repeat(24577)));
 	});
 
+	it("bounds a selection replacement independently of display blocks", () => {
+		const result = (view: unknown) => checkedReplacement(JSON.stringify({ view }));
+		assert.equal(result("• alpha\n• beta"), "• alpha\n• beta");
+		for (const bad of [false, null, {}, "", "  ", "x".repeat(8193), "foo\u202e", "\u0000"]) assert.throws(() => result(bad));
+		assert.throws(() => checkedReplacement(JSON.stringify({ view: "ok", state: { copy: true } })));
+		assert.throws(() => checkedReplacement(" ".repeat(24577)));
+	});
+
 	it("stores activation and memory privately for exactly the chosen code and inputs", async () => {
 		const agent = place(), session = new StudioSession(), base = make(block);
 		const active = { active: true, state: { total: 145, value: "private" } };
@@ -136,6 +144,10 @@ describe("isolated component interpreter", () => {
 		assert.equal(checkedComponentResult((await run(script)).json).view.children![0].text, "6");
 		const sample = /```js\n([\s\S]+?)\n```/.exec(guide)!;
 		assert.equal(checkedComponentResult((await run(sample[1])).json).view.children![2].text, "Propose 3 pistes pour ");
+		const transforms = [...guide.matchAll(/```js\n([\s\S]+?)\n```/g)];
+		assert.equal(transforms.length, 2);
+		const selection = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, transforms[1][1], { ...input, event: "sort", selection: "z\na" });
+		assert.equal(checkedReplacement(selection.json), "a\nz");
 	});
 	it("runs real JavaScript with local functions and composes only data, without retaining its realm", async () => {
 		const result = await run([

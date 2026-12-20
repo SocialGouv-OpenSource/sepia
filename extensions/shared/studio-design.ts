@@ -90,7 +90,7 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { output: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = { output: boolean; selection?: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
 const binding = /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/;
 function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	check(++ctx.drawings <= 6 && int(x.height, 32, 240), path + ".height / drawing limit");
@@ -206,14 +206,14 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 				check(Array.isArray(x.inputs) && x.inputs.length <= 12 && new Set(x.inputs).size === x.inputs.length, path + ".inputs");
 				for (const item of x.inputs) {
 					if (typeof item === "string" && item.startsWith("local.") && name(item.slice(6))) ctx.references.add(item.slice(6));
-					else check(oneOf(item, bindings), path + ".inputs (binding name or local.key)");
+					else check(item === "selection" || oneOf(item, bindings), path + ".inputs (binding name, selection or local.key)");
 				}
 			}
 			break;
 		case "button":
 			needsLabel();
 			allowed.push("action");
-			if (ctx.output && x.action === "event") {
+			if (ctx.output && (x.action === "event" || ctx.selection && x.action === "transform")) {
 				allowed.push("target");
 				check(name(x.target), path + ".target (event)");
 				break;
@@ -294,14 +294,24 @@ export function componentState(value: unknown): value is Record<string, unknown>
 }
 /** Output has its own budget, and no authority over the outer widget. Event
  * buttons dispatch only to this component. Insert still requires a user click. */
-export function checkedComponentResult(json: unknown) {
+export function checkedComponentResult(json: unknown, selection = false) {
 	check(typeof json === "string" && json.length <= 24576, "result");
 	const value: unknown = JSON.parse(json);
 	check(isRecord(value) && componentState(value.state), "result.state");
 	only(value, ["view", "state"], "result");
 	const context = blockContext(new Set(), true);
+	context.selection = selection;
 	block(value.view, context, "result.view");
 	return { view: value.view as Block, state: value.state };
+}
+
+/** A selection transform returns just text, never a state update or UI tree. */
+export function checkedReplacement(json: unknown) {
+	check(typeof json === "string" && json.length <= 24576, "replacement");
+	const value: unknown = JSON.parse(json);
+	check(isRecord(value) && string(value.view, 8192) && !!value.view.trim(), "replacement.text");
+	only(value, ["view"], "replacement");
+	return value.view;
 }
 
 function blockContext(views: Set<string>, output = false): Context {

@@ -2,7 +2,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { studioExchange } from "./dialogs.ts";
-import { readingTime, topicWheel } from "./studio-examples.ts";
+import { readingTime, topicWheel, listTransform } from "./studio-examples.ts";
 import { guiProject, isSubagent } from "./env.ts";
 import { strictTask, strictWorker } from "./strict-control.ts";
 import { MAX_DESIGN, operations, bindings, layoutChoices, layoutRanges, panels, slots, widgetIcons, widgetSettings } from "./studio-design.ts";
@@ -29,10 +29,12 @@ const GUIDE = [
 const COMPONENTS = [
 	"First inspect the design. To add or edit a component call compose_ui with action=propose and changes as usual.",
 	"Block: {kind:'component',key:'logic',label:'Name',inputs:['words','local.topic'],script:'...'} with a unique control key. At most 6 components, 12000 chars each. No automatic execution. The user can try it during preview, then explicitly enable, pause or reset it after applying. Editing script or inputs requires reactivation.",
-	"script is a synchronous JavaScript function body executed in a fresh QuickJS VM per render. No imports, packages, JSX, DOM, host functions, network, timers or access to the transcript or draft. Do not rely on global variables. Return a display Block or call h(kind, props, ...children). h also accepts a pure function taking a props object. No HTML.",
+	"script is a synchronous JavaScript function body executed in a fresh QuickJS VM per render. No imports, packages, JSX, DOM, host functions, network, timers or direct access to the transcript or draft. Do not rely on global variables. Return a display Block or call h(kind, props, ...children). h also accepts a pure function taking a props object. No HTML.",
 	"Declare only the inputs needed (0..12, no braces). data.words etc are live measurements from the inspector. local.topic etc are named controls of the same widget, never another component or computed item. Put controls like field, checklist and slider next to the component. Absent data is null. locale is 'fr' or 'en', theme is system/light/dark.",
 	"event is null on render or a lowercase event id on button click. Mutate state (initially {}) only for an event. Only clicks persist changes. State is private JSON with simple identifier keys, arrays, numbers, booleans, null and strings up to 2000 chars, 4 KiB total. Neither state nor inputs are returned to the assistant. Inspect returns input names only. Ask the user to include source in the draft to edit code that you do not know.",
-	"Output: up to 64 display blocks, depth 6, 24 KiB including state. Containers, drawing (literal coordinates), heading, text, badge, code, divider, stat, progress, table, list (items), chart. No when, data sources, input controls, other components or binding substitution. Button only for a local event or a literal draft insert on user click, e.g. h('button',{event:'more'},'More') or h('button',{insert:'Draft me a plan'},'Plan'). Never send a message or invoke a command.",
+	"Output: up to 64 display blocks, depth 6, 24 KiB including state. Containers, drawing (literal coordinates), heading, text, badge, code, divider, stat, progress, table, list (items), chart. No when, data sources, input controls, other components or binding substitution. Button only for a local event, a selection transform or a literal draft insert on user click, e.g. h('button',{event:'more'},'More') or h('button',{insert:'Draft me a plan'},'Plan'). Never send a message or invoke a command.",
+	"Only if the user wants a selection transform, declare the special input 'selection'. A button h('button',{transform:'sort'},'Sort') passes just the highlighted text (1..4000 chars) as selection on an explicit click. For that invocation return only replacement text (1..8192 chars). The host shows before and after, requires confirmation, offers undo and drops all state changes. On any other call selection is null. Never request the whole draft.",
+	"Example selected lines: " + JSON.stringify({ kind: "component", key: "lines", label: "Lists", inputs: ["selection"], script: listTransform }),
 	"Example using words: " + JSON.stringify({ kind: "component", key: "eta", label: "Duration", inputs: ["words"], script: readingTime }),
 	"Example with a sibling field: " + JSON.stringify({ kind: "stack", children: [
 		{ kind: "field", key: "topics", label: "Topics" },

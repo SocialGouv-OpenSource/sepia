@@ -8,6 +8,7 @@ import { blankDesign, checkedDesign, compose, kinds, type Design } from "../exte
 import * as quickjs from "quickjs-wasi";
 import { componentAsset } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
+import { listTransform } from "../extensions/shared/studio-examples.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
@@ -309,6 +310,109 @@ it("offers editable examples and a data picker without running the editor's iner
 	await click(slot, "Brouillon · Expliquer");
 	assert.equal(p.element("message").value, "Explique-moi Musique en partant d’un exemple.");
 	assert.deepEqual(commands(), []);
+});
+
+
+const transformer = (script = listTransform, inputs = ["selection"]) => compose(blankDesign(), {
+	widgets: [{ id: "lists", title: "Lists", slot: "actions", body: { kind: "component", key: "format", label: "Format", inputs, script } }],
+});
+
+it("reviews replacements for just the selected text and undoes them without changing images, private memory or the rest of the draft", async () => {
+	const browser = componentBrowser();
+	const { p, commands, read } = await open(transformer(), false, browser);
+	const actions = p.element("studio-actions"), message = p.element("message"), review = p.element("studio-selection");
+	const before = "Prefix\none\ntwo\nSuffix";
+	enter(message, before);
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1);
+	const image = byTag(p.element("images"), "canvas")[0];
+	await click(actions, "Activer");
+	await until(() => byTag(actions, "button").some(b => b.textContent === "Sélection · Cases à cocher"));
+	const transform = () => click(actions, "Sélection · Cases à cocher");
+	message.setSelectionRange(4, 4);
+	await transform();
+	assert.match(actions.textContent, /Sélectionne 1/);
+	assert.equal(browser.calls.length, 1);
+	message.setSelectionRange(7, 14);
+	await transform();
+	await until(() => review.textContent.includes("Remplacer la sélection"));
+	const after = "- [ ] one\n- [ ] two";
+	assert.deepEqual(byTag(review, "pre").map(e => e.textContent), ["one\ntwo", after]);
+	assert.equal(message.value, before);
+	assert.equal(JSON.stringify(browser.calls).includes("Prefix"), false);
+	assert.doesNotMatch(JSON.stringify(browser.calls), /Suffix/);
+	assert.deepEqual(browser.calls[1].input, { data: {}, local: {}, locale: "fr", theme: "system", state: {}, event: "todo", selection: "one\ntwo" });
+	await click(review, "Garder l’original");
+	assert.equal(review.textContent, "");
+	assert.equal(message.value, before);
+	await transform();
+	await until(() => !!review.children.length);
+	await click(review, "Remplacer la sélection");
+	assert.equal(message.value, "Prefix\n" + after + "\nSuffix");
+	assert.deepEqual([message.selectionStart, message.selectionEnd], [7, 7 + after.length]);
+	await click(review, "Annuler le remplacement");
+	assert.equal(message.value, before);
+	assert.deepEqual([message.selectionStart, message.selectionEnd], [7, 14]);
+	assert.equal(byTag(p.element("images"), "canvas")[0], image);
+	assert.deepEqual((await read()).values, { "lists.format": { active: true, state: {} } });
+	assert.deepEqual(commands(), []);
+});
+
+it("drops a stale transform and all its memory writes on a newer edit, suspension or a changed selection", async () => {
+	const browser = componentBrowser();
+	const script = "if(selection!==null) {state.copy=selection;return selection.toUpperCase()} return h('button',{transform:'upper'},'Titre')";
+	const { p, read } = await open(transformer(script), false, browser);
+	const actions = p.element("studio-actions"), message = p.element("message"), review = p.element("studio-selection");
+	await click(actions, "Activer");
+	await until(() => byTag(actions, "button").some(b => b.textContent === "Sélection · Titre"));
+	enter(message, "a b c");
+	message.setSelectionRange(0, 3);
+	browser.hold();
+	await click(actions, "Sélection · Titre");
+	await until(browser.held);
+	enter(message, "new draft");
+	browser.release();
+	await until(() => actions.textContent.includes("a changé"));
+	assert.equal(message.value, "new draft");
+	assert.equal(review.textContent, "");
+	message.setSelectionRange(0, 3);
+	await click(actions, "Sélection · Titre");
+	await until(() => !!review.children.length);
+	const old = find(review, "Remplacer la sélection");
+	message.setSelectionRange(4, 9);
+	old.onclick!(); await wait();
+	assert.equal(message.value, "new draft");
+	assert.equal(review.textContent, "");
+	await click(actions, "Sélection · Titre");
+	await until(() => !!review.children.length);
+	await click(actions, "Suspendre");
+	assert.equal(review.textContent, "");
+	assert.deepEqual((await read()).values, { "lists.format": { active: false, state: {} } });
+	assert.equal(message.value, "new draft");
+});
+
+it("rejects undeclared selection requests, invalid replacement text and command drafts", async () => {
+	const script = "if(selection!==null) return '/help'; return h('button',{transform:'cmd'},'Essai')";
+	for (const allowed of [false, true]) {
+		const browser = componentBrowser();
+		const { p, commands } = await open(transformer(script, allowed ? ["selection"] : []), false, browser);
+		const actions = p.element("studio-actions"), message = p.element("message");
+		enter(message, "text");
+		message.setSelectionRange(0, 4);
+		await click(actions, "Activer");
+		if (!allowed) {
+			await until(() => actions.textContent.includes("blocs d’affichage valides"));
+			assert.equal(browser.calls.length, 1);
+			assert.doesNotMatch(JSON.stringify(browser.calls[0].input), /text/);
+		} else {
+			await until(() => actions.textContent.includes("Sélection · Essai"));
+			await click(actions, "Sélection · Essai");
+			await until(() => actions.textContent.includes("texte interdit"));
+			assert.equal(p.element("studio-selection").textContent, "");
+		}
+		assert.equal(message.value, "text");
+		assert.deepEqual(commands(), []);
+	}
 });
 
 it("validates every graphical block template and all starter trees", async () => {

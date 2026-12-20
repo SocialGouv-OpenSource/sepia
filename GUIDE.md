@@ -347,6 +347,12 @@ return h("row", null,
 );
 ```
 
+Try **Gallery → Lists from selection**. Select a few lines in the draft and
+click **Selection · Checklist**. Only this click provides the selected text
+to the component. Compare both versions and choose **Replace selection** or
+**Keep original**. You can undo the replacement before the next edit. The
+component cannot save the selection in its memory.
+
 See the [component authoring guide](docs/studio-components.md) for inputs,
 events and supported blocks.
 
