@@ -17,6 +17,7 @@
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
 // message as typed when it writes none (the name typed whole, or nothing offered).
 import { studioDraft } from "/studio-data.js";
+import { closeShortcuts, offerShortcuts, shortcutKey } from "/studio-shortcuts.js";
 import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
 import { action, button, connectionSays, copyButton, error } from "/controls.js";
@@ -168,7 +169,7 @@ export function appendStudioDraft(text, position = "append", suffix = "", design
 		onScreen.design = design;
 		showDesign();
 	}
-	typed();
+	typed(false);
 	field.focus();
 	return true;
 }
@@ -199,7 +200,7 @@ export function studioSelection(owner) {
 	const replace = (value, length) => {
 		field.value = value;
 		field.setSelectionRange(start, start + length);
-		typed();
+		typed(false);
 		field.focus();
 	};
 	return {
@@ -376,6 +377,7 @@ export function composeFor(id) {
 		onScreen = byThread.get(id);
 	}
 	activateDraft(onScreen);
+	closeShortcuts();
 	running = false;
 	forgetPaths();
 	$("message").value = onScreen?.text ?? "";
@@ -418,6 +420,7 @@ export function leftBehind(id, entry) {
 	if (!retained(draft)) { composeFor(undefined); return false; }
 	loose.add(draft);
 	touch(draft);
+	closeShortcuts();
 	running = false;
 	forgetPaths();
 	showImages();
@@ -463,9 +466,23 @@ function mentionHere() {
  * alone (`opening`); any other change of the text follows the list it finds open, or closes it.
  */
 function follow(opening) {
+	closeShortcuts();
 	const mention = mentionHere();
 	if (mention !== undefined && (opening || pathsShown())) offerPaths(mention, write);
 	else closePaths();
+}
+
+function writeSnippet(start, end, { text, suffix }) {
+	const field = $("message");
+	if (!onScreen || onScreen.send || field.disabled) return;
+	const before = editableText(text), after = editableText(suffix);
+	const next = field.value.slice(0, start) + before + after + field.value.slice(end);
+	if (!before.trim() || /^\s*\//.test(before) || /^\s*\//.test(next) || next.length > 120000)
+		throw new Error(t("studio.cannotInsert"));
+	field.value = next;
+	field.setSelectionRange(start + before.length, start + before.length);
+	keepDraft();
+	field.focus();
 }
 
 /**
@@ -500,10 +517,11 @@ function keep() {
 }
 
 /** The draft of the selected thread, kept as it is typed, a choice of the user's (threads.js); an `@` being typed offers the paths seen. */
-export function typed() {
+export function typed(fromInput = true) {
 	writing();
 	keep();
 	follow(true);
+	if (fromInput && !pathsShown() && onScreen && !onScreen.send) offerShortcuts(writeSnippet);
 }
 
 /** The draft of the selected thread, kept after a change the user did not type. */
@@ -551,6 +569,7 @@ function idFor(draft, images) {
  * text too when it was not edited since; a send that did not end well takes nothing out of it.
  */
 export function send(behavior) {
+	closeShortcuts();
 	const draft = onScreen;
 	if (draft === undefined) return;
 	const message = $("message").value;
@@ -803,6 +822,7 @@ function choosing(event) {
 export function onKey(event) {
 	// A key that ends the composition of a character (an input method) is not the user's Enter.
 	if (event.isComposing || event.keyCode === 229) return;
+	if (shortcutKey(event)) return;
 	if (event.shiftKey || event.ctrlKey || event.metaKey) return;
 	if (choosing(event)) return;
 	if (newline && isShortcut("send", event)) return;

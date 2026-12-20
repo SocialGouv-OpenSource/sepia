@@ -685,6 +685,9 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #studio-new-page { font-size: 12px; white-space: nowrap; padding: 5px 7px; }
 #studio-add { margin-left: auto; font-size: 12px; }
 #studio-add + #rail-fold { margin-left: 0; }
+#studio-shortcuts:not([hidden]) { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raise); max-height: min(24dvh, 15em); overflow: auto; }
+#studio-shortcuts button { overflow-wrap: anywhere; text-align: left; }
+#studio-shortcuts button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
 #studio-compose { color: var(--accent); background: var(--bg-card); border-color: var(--line); }
 #studio-compose:hover { background: var(--accent-quiet); }
 #studio-bar, #studio-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; overflow: auto; flex: none; }

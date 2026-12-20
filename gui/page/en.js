@@ -2277,4 +2277,10 @@ export const EN = Object.freeze({
 	"studio.variant": "Variant",
 	"studio.variants": "Compare variants",
 	"studio.variantsPrompt": "Use compose_ui to propose three alternatives in one preview with changes.variants. Give them short names and keep the rest of Sepia as it is. I’d like…",
+	"studio.shortcutKeys": "Snippet {at} of {total} · ↑ ↓ choose · Tab or Enter insert · Esc close",
+	"studio.shortcutName": "Shortcut after // (optional)",
+	"studio.shortcutHelp": "Type // followed by the name in your message to insert the text at the cursor. Start with a letter and use up to 24 characters from a–z, 0–9, _ and -.",
+	"studio.reviewAlias": "review",
+	"studio.testsAlias": "tests",
+	"studio.summaryAlias": "summary",
 });

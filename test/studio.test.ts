@@ -55,6 +55,15 @@ describe("opt-in JavaScript components", () => {
 		assert.throws(() => make(view)); // the event dispatch is scoped to the guest
 	});
 
+	it("reserves local shortcuts for declared insert buttons only", () => {
+		const snippet = { kind: "button", label: "Draft", action: "insert", text: "Ready?", shortcut: "go_123-a" };
+		assert.doesNotThrow(() => make(snippet));
+		assert.throws(() => output(snippet));
+		assert.throws(() => make({ kind: "button", label: "View", action: "focus", shortcut: "focus" }));
+		for (const shortcut of [5, "", "1", "//one", "Upper", "a b", "a".repeat(25), "tést", "a/b", "one\ntwo"])
+			assert.throws(() => make({ ...snippet, shortcut }));
+	});
+
 	it("bounds and validates all output, with literal strings and no ambient actions", () => {
 		const state = { scores: [1, 2, null], card: { title: "Test", done: true } };
 		assert.deepEqual(output(view, state), { view, state });

@@ -42,6 +42,7 @@
 		"/studio-js/extensions.js",
 		"/studio-js/quickjs.wasm",
 		"/studio-data.js",
+		"/studio-shortcuts.js",
 		"/studio-colors.js",
 		"/studio-catalog.js",
 		"/studio-editor.js",

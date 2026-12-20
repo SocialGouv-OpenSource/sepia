@@ -1642,6 +1642,12 @@ A control action lists targets of the correct type in the same widget.
 
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
 Wrapping requires a `suffix`. Only the host editor writes the draft.
+An optional `shortcut` on a declarative insert button registers a local
+`//name` completion. The menu shows matching names, labels and widget titles.
+Disabled widgets and blocks under a false condition contribute nothing.
+A pick rechecks the draft, cursor and conditions, then inserts at that token.
+The search string stays in the composer. The original button keeps its
+normal position when clicked. A component cannot register completions.
 
 For custom logic, `component_help` describes the [component API](../docs/studio-components.md).
 The user can inspect code and declared inputs before enabling each component.

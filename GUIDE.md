@@ -326,6 +326,14 @@ at the beginning or end. In **Writing horizon**, the sun’s position follows th
 word count. Ask the agent to change the scene, or edit the shapes and coordinates
 in **Illustration**. The drawing receives only counts from the draft.
 
+To write with the keyboard, add **Writing shortcuts** from the gallery.
+Type `//` in the message followed by a few letters, such as `//rev` for
+**Review**. Use the arrows to choose, Tab or Enter to replace the token at
+the cursor, and Escape to close the list. Review the draft before sending it.
+Ask “Add a //plan shortcut to prepare a three-part outline” or fill in
+**Shortcut after //** on a **Prepare draft** button. Single-slash commands
+stay unchanged.
+
 Combine grids, tabs, tables, charts and input controls. In text, `{{model}}` shows
 the current model and `{{local.topic}}` shows this widget’s `topic` field.
 To add a reference without typing it, select the text to replace, open

@@ -363,6 +363,14 @@ aussi insérer du texte au curseur ou ajouter un paragraphe au début ou à la f
 Demande à l’IA de changer la scène ou édite les formes et leurs coordonnées dans
 le bloc **Illustration**. Le dessin ne reçoit que les compteurs du brouillon.
 
+Pour rédiger au clavier, ajoute **Raccourcis de rédaction** depuis la galerie.
+Tape `//` dans le message puis quelques lettres, par exemple `//rel` pour
+**Relire**. Les flèches changent le choix. Tab ou Entrée remplace le raccourci
+au curseur, Échap ferme la liste. Relis le brouillon avant de l’envoyer.
+Pour créer le tien, demande « Ajoute un raccourci //plan qui prépare un plan
+en trois parties » ou remplis **Raccourci après //** sur un bouton **Préparer
+un brouillon**. Les commandes à une seule barre oblique restent inchangées.
+
 Une carte peut combiner des grilles, onglets, tableaux, graphiques et contrôles.
 Dans un texte, `{{model}}` représente le modèle courant et `{{local.sujet}}` la
 saisie du champ `sujet` de ce widget. Pour ajouter une référence sans la taper,

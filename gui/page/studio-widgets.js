@@ -2,6 +2,7 @@
 // In particular an incoming token never recreates a text field or steals focus.
 import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
+import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
@@ -288,7 +289,8 @@ function widget(w, saved, actions, listeners) {
 			parent.append(label);
 		}
 	}
-	function draw(b, parent = inheritedColors(actions.layout, w.colors), path = "") {
+	function draw(b, parent = inheritedColors(actions.layout, w.colors), path = "", conditions = []) {
+		if (b.when) conditions = [...conditions, b.when];
 		const colors = b.colors ? inheritedColors(parent, b.colors) : parent;
 		const classes = ["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")];
 		if (b.kind === "grid") classes.push("sw-cols-" + b.columns);
@@ -299,7 +301,7 @@ function widget(w, saved, actions, listeners) {
 		const wrap = box(classes.join(" "));
 		if (!actions.sample && !actions.event) address(wrap, w.id, b.kind, path);
 		if (b.colors) studioPalette(wrap, studioColors(colors));
-		const childNode = (child, i) => draw(child, colors, path + "." + i);
+		const childNode = (child, i) => draw(child, colors, path + "." + i, conditions);
 		switch (b.kind) {
 			case "stack": case "row": case "grid":
 				wrap.append(...b.children.map(childNode));
@@ -404,8 +406,13 @@ function widget(w, saved, actions, listeners) {
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = widgetTitle(button(label, () => click(b)), b.look ?? {});
 				if (b.action === "event") actions.track(b, run);
+				if (b.shortcut && !actions.event && !actions.sample) shortcut({
+					title: w.title, name: b.shortcut, label: b.label,
+					enabled: () => conditions.every(condition => visibleWhen(condition, values)),
+					read: () => ({ text: fill(b.text), suffix: b.suffix ? fill(b.suffix) : "" }),
+				});
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
-					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
+					where: (b.shortcut ? "//" + b.shortcut + " · " : "") + t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
 				})));
 				wrap.append(run);
 				break;
@@ -456,6 +463,7 @@ export function showConversation() { if (activeView) showChat?.(); }
 export function updateWidgets() { for (const fn of updates) fn(); }
 export function renderWidgets(design, saved, callbacks) {
 	disposeComponents();
+	resetShortcuts();
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));

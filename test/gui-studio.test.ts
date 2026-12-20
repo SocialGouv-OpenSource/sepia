@@ -924,6 +924,100 @@ it("opens a global page, calculates dependent fields and returns to a populated 
 	assert.deepEqual(commands(), []);
 });
 
+function localSnippets() {
+	const snippet = (shortcut: string, label: string, text: string) => ({ kind: "button", action: "insert", shortcut, label, text });
+	return compose(blankDesign(), { widgets: [
+		{ id: "brief", title: "Shortcuts", slot: "actions", body: { kind: "stack", children: [
+			{ kind: "field", key: "topic", label: "Topic" },
+			{ kind: "check", label: "Allow", key: "allow" },
+			snippet("brief", "Brief", "Plan {{local.topic}}"),
+			{ ...snippet("bold", "Strong", "**"), position: "wrap", suffix: "**" },
+			{ kind: "row", when: { key: "allow", equals: true }, children: [snippet("extra", "Extra", "{{local.topic}}")] },
+		] } },
+		{ id: "other", title: "Alternative", slot: "view", body: snippet("brief", "Second", "Other") },
+		{ id: "off", title: "Disabled", slot: "header", enabled: false, body: snippet("extra", "Off", "Disabled") },
+	] });
+}
+
+function snippetKeys(field: ElementDouble) {
+	return (key: string, extra = {}) => {
+		let used = false;
+		field.onkeydown!({ key, preventDefault() { used = true; }, ...extra });
+		return used;
+	};
+}
+
+it("completes local snippets from the keyboard, preserves the rest, suffix and images and absorbs held Enter", async () => {
+	const { p, commands } = await open(localSnippets(), true);
+	const message = p.element("message"), list = p.element("studio-shortcuts");
+	const key = snippetKeys(message);
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1);
+	const canvas = byTag(p.element("images"), "canvas")[0];
+	const field = byTag(p.element("studio-actions"), "input")[0];
+	enter(field, "architecture");
+	enter(message, "Intro //b fin");
+	assert.equal(byTag(list, "button").length, 0);
+	message.setSelectionRange(9, 9);
+	message.oninput!();
+	assert.equal(byTag(list, "button").length, 3);
+	assert.equal(key("ArrowDown"), true);
+	assert.equal(key("Tab"), true);
+	assert.equal(message.value, "Intro **** fin");
+	assert.equal(message.selectionStart, 8);
+	assert.equal(message.selectionEnd, 8);
+	assert.equal(list.hasAttribute("hidden"), true);
+	enter(message, "Sujet\n//BR");
+	assert.equal(byTag(list, "button").length, 2);
+	assert.equal(key("Enter", { isComposing: true }), false);
+	assert.equal(key("Enter"), true);
+	assert.equal(message.value, "Sujet\nPlan architecture");
+	assert.equal(key("Enter", { repeat: true }), true);
+	assert.equal(byTag(p.element("images"), "canvas")[0], canvas);
+	await wait();
+	assert.deepEqual(commands(), []);
+});
+
+it("disambiguates snippet clicks, leaves native commands, URLs and mentions alone and rejects stale choices", async () => {
+	const { p, commands } = await open(localSnippets());
+	const field = p.element("message"), list = p.element("studio-shortcuts"), key = snippetKeys(field);
+	for (const text of ["/", "/memory", "/ultracode", "/permissions", "https://b", "abc//b", "///b", "//none", "@//b", "//extra"]) {
+		enter(field, text);
+		assert.equal(byTag(list, "button").length, 0, text);
+	}
+	enter(field, "//");
+	assert.equal(key("Escape"), true);
+	assert.equal(field.value, "//");
+	assert.equal(list.hasAttribute("hidden"), true);
+	enter(field, "//br");
+	assert.equal(key("Tab", { shiftKey: true }), false);
+	assert.equal(list.hasAttribute("hidden"), true);
+	enter(field, "//br");
+	const old = byTag(list, "button")[1];
+	field.setSelectionRange(0, 0);
+	old.onclick!();
+	await wait();
+	assert.equal(field.value, "//br");
+	enter(field, "//br");
+	old.onclick!();
+	await wait();
+	assert.equal(field.value, "//br");
+	await click(list, "//brief · Second · Alternative");
+	assert.equal(field.value, "Other");
+	const actions = p.element("studio-actions");
+	await click(actions, "Allow");
+	enter(byTag(actions, "input")[0], "/memory");
+	enter(field, "//extra");
+	assert.equal(byTag(list, "button").length, 1);
+	assert.equal(key("Enter"), true);
+	assert.equal(field.value, "//extra");
+	enter(field, "//extra");
+	await click(actions, "Allow");
+	assert.equal(key("Tab"), true);
+	assert.equal(field.value, "//extra");
+	assert.deepEqual(commands(), []);
+});
+
 it("inserts around a selection or at the caret and keeps images and the rest of the draft", async () => {
 	const insert = (label: string, text: string, position: string, suffix?: string) =>
 		({ kind: "button", action: "insert", text, position, label, ...(suffix ? { suffix } : {}) });
@@ -1553,6 +1647,8 @@ it("inserts live and local references at the selection and limits formula and ac
 	const target = picker("Identifiant du champ");
 	assert.ok(target.textContent.includes("Show"));
 	assert.doesNotMatch(target.textContent, /Private|Subject|Brouillon|local\./);
+	const shortcut = byTag(panel, "input").find(f => f.getAttribute("aria-label") === "Raccourci après // (facultatif)")!;
+	enter(shortcut, "planet");
 	const text = byTag(panel, "textarea").find(f => f.value === "On ???.")!;
 	text.setSelectionRange(3, 6);
 	const choices = picker("Texte");
@@ -1572,6 +1668,10 @@ it("inserts live and local references at the selection and limits formula and ac
 	enter(byTag(slot, "input")[0], "Mars");
 	await click(slot, "Write");
 	assert.equal(p.element("message").value, "On Mars.");
+	const field = p.element("message");
+	enter(field, "Try //planet");
+	assert.equal(snippetKeys(field)("Tab"), true);
+	assert.equal(field.value, "Try On Mars.");
 	assert.deepEqual(commands(), []);
 	assert.equal((await read()).values["helper.topic"], "Private");
 });

@@ -155,6 +155,7 @@ export function editWidget(widget, widgets, ui) {
 			fields.append(select(t("studio.action"), choices, block.action, v => {
 				Object.assign(block, { action: v });
 				delete block.position;
+				delete block.shortcut;
 				delete block.suffix;
 				delete block.text;
 				delete block.target;
@@ -168,6 +169,11 @@ export function editWidget(widget, widgets, ui) {
 				refresh();
 			}, v => t("studio.action." + v)));
 			if (block.action === "insert") {
+				fields.append(input(t("studio.shortcutName"), block.shortcut ?? "", v => {
+					if (v) block.shortcut = v;
+					else delete block.shortcut;
+				}));
+				node.append(make("p", { class: "note" }, t("studio.shortcutHelp")));
 				fields.append(select(t("studio.insertion"), insertions, block.position ?? "append", v => {
 					block.position = v;
 					if (v === "wrap") block.suffix ??= "**"; else delete block.suffix;

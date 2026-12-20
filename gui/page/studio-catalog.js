@@ -76,7 +76,11 @@ export function starters() {
 			body: { kind: "timer", key: "clock", label: t("studio.interval"), minutes: 25 } },
 		{ id: "daily", icon: "tasks", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },
 		{ id: "shortcuts", icon: "plug", slot: "actions", title: t("studio.shortcuts"), chrome: "plain",
-			body: { kind: "row", children: [insert(t("studio.review"), t("studio.reviewText")), insert(t("studio.tests"), t("studio.testsText")), insert(t("studio.summary"), t("studio.summaryText"))] } },
+			body: { kind: "row", children: [
+				{ ...insert(t("studio.review"), t("studio.reviewText")), shortcut: t("studio.reviewAlias") },
+				{ ...insert(t("studio.tests"), t("studio.testsText")), shortcut: t("studio.testsAlias") },
+				{ ...insert(t("studio.summary"), t("studio.summaryText")), shortcut: t("studio.summaryAlias") },
+			] } },
 		{ id: "format", icon: "write", slot: "actions", title: t("studio.format"), chrome: "plain",
 			body: { kind: "row", children: [
 				{ ...insert(t("studio.bold"), "**"), position: "wrap", suffix: "**" },

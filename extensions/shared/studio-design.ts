@@ -42,7 +42,7 @@ export type Block = {
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
 	height?: number; marks?: Mark[]; script?: string; inputs?: string[];
-	position?: typeof insertions[number]; suffix?: string;
+	position?: typeof insertions[number]; suffix?: string; shortcut?: string;
 	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
 export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
@@ -280,6 +280,10 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			if (x.action === "insert") {
 				needsText(4000);
 				allowed.push("position");
+				if (!ctx.output && "shortcut" in x) {
+					allowed.push("shortcut");
+					check(typeof x.shortcut === "string" && /^[a-z][a-z0-9_-]{0,23}$/.test(x.shortcut), path + ".shortcut (1..24 lowercase letters, digits, _ or -, letter first)");
+				}
 				check(!("position" in x) || oneOf(x.position, insertions), path + ".position");
 				if (x.position === "wrap") {
 					allowed.push("suffix");

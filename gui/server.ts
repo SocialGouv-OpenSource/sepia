@@ -98,6 +98,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/harness-panel.js", { file: new URL("./page/harness-panel.js", import.meta.url), type: SCRIPT }],
 	["/studio.js", { file: new URL("./page/studio.js", import.meta.url), type: SCRIPT }],
 	["/studio-data.js", { file: new URL("./page/studio-data.js", import.meta.url), type: SCRIPT }],
+	["/studio-shortcuts.js", { file: new URL("./page/studio-shortcuts.js", import.meta.url), type: SCRIPT }],
 	["/studio-colors.js", { file: new URL("./page/studio-colors.js", import.meta.url), type: SCRIPT }],
 	["/studio-catalog.js", { file: new URL("./page/studio-catalog.js", import.meta.url), type: SCRIPT }],
 	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],

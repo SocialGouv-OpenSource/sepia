@@ -182,7 +182,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			{ tool: "compose_ui", args: { action: "inspect" } },
 			{ tool: "compose_ui", args: { action: "propose", changes: {
 				layout: { regions: { composer: { paper: "#143d33", accent: "#aff0cb" } } },
-				edit: [{ id: widget.id, path: [2], set: { label: "Gras", look: { emphasis: "primary", icon: "write" } } }],
+				edit: [{ id: widget.id, path: [2], set: { label: "Gras", shortcut: "gras", look: { emphasis: "primary", icon: "write" } } }],
 			} } },
 			{ tool: "compose_ui", args: { action: "inspect_settings" } },
 			{ tool: "compose_ui", args: { action: "propose_settings", changes: { shellTimeout: 30000 } } },
@@ -254,6 +254,10 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await click("#panel-harness .harness-save");
 			await browser.until(`document.querySelector(".harness-notice").textContent.includes("Enregistré")`);
 			await closeTheSettings(browser);
+			await draft("Avant //gr");
+			await browser.until(`!!document.querySelector("#studio-shortcuts button")`);
+			await browser.evaluate(`document.getElementById("message").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true, bubbles: true }))`);
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "Avant ****");
 			await draft("Un petit exemple");
 			assert.equal(await browser.evaluate(result), "");
 			await named("#studio-composer", "Activer");

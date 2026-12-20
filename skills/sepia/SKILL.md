@@ -45,6 +45,9 @@ centres and enlarges a value. Reset individual keys with `null`.
 Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
 condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
 on the draft without reading its contents.
+For keyboard snippets set `"shortcut":"plan"` on an insert button. In the
+composer `//plan` and Tab insert the text at the cursor. Only the operator
+can send it. Leave single-slash commands to Sepia.
 For custom JavaScript logic call `compose_ui` with `component_help` and propose
 a `component` in the same widget tree. Declare only the necessary input names.
 For controls returned by the component (`check`, `choice`, `slider`, `counter`),
