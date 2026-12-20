@@ -269,6 +269,8 @@ function routeUses(source: string): { compared: string[]; other: string[] } {
 		if (/^route = request\.url \?\? "";/.test(after) && /const $/.test(before)) continue;
 		if (/^route\.startsWith\("\/api\/"\);/.test(after)) continue;
 		if (/ROUTES\.has\($/.test(before) || /PAGE\.get\($/.test(before)) continue;
+		// studio.test.ts checks the two exact component paths and rejects lookalikes.
+		if (before.endsWith("const component = componentAsset(") && after.startsWith("route);")) continue;
 		other.push(`${before.slice(-25)}⟦route⟧${after.slice(5, 40)}`);
 	}
 	return { compared, other };
@@ -292,6 +294,7 @@ describe("the routes of the GUI server", () => {
 		const { compared, other } = routeUses(source);
 		// Every test of `route` is one of the forms read here: a route written another way is no route the census sees.
 		assert.deepEqual(other, []);
+		assert.deepEqual(source.match(/\bcomponentAsset\([^\n]*/g), ["componentAsset(route);"]);
 		assert.deepEqual([...new Set(compared)].filter((route) => !ROUTES.has(route)), []);
 		assert.deepEqual([...ROUTES].filter((route) => !compared.includes(route)), []);
 		// What the server asks of the folders lists no folder: a method added is looked at here first.
@@ -302,7 +305,7 @@ describe("the routes of the GUI server", () => {
 	it("are held by a census that sees a route written the other way round, tested in a list, or a method of the folders added", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		const branch = 'if (route === "/api/folders/check") {';
-		for (const planted of ['if ("/api/folders/complete" === route) { json(response, 200, {}); return; }\n', 'if (["/api/folders/ls"].includes(route)) { json(response, 200, {}); return; }\n']) {
+		for (const planted of ['const component = componentAsset(route.slice(1));\n', 'if ("/api/folders/complete" === route) { json(response, 200, {}); return; }\n', 'if (["/api/folders/ls"].includes(route)) { json(response, 200, {}); return; }\n']) {
 			assert.notDeepEqual(routeUses(source.replace(branch, `${planted}${branch}`)).other, [], planted);
 		}
 		assert.notDeepEqual(foldersCalled(source.replace(branch, `json(response, 200, folders.complete(data.prefix));\n${branch}`)), SERVER_FOLDERS_CALLS);

@@ -100,7 +100,9 @@ describe("opt-in JavaScript components", () => {
 			{ data: [[[[[0]]]]] }, { text: "a".repeat(2001) }, { a: "漢".repeat(1500) }, { n: "\u202e" }])
 			assert.throws(() => output(view, bad));
 		assert.throws(() => checkedComponentResult(JSON.stringify({ state, view, active: true })));
-		assert.throws(() => checkedComponentResult(" ".repeat(24577)));
+		const valid = JSON.stringify({ state, view }).padEnd(24576);
+		assert.deepEqual(checkedComponentResult(valid), { state, view });
+		assert.throws(() => checkedComponentResult(valid + " "));
 	});
 
 	it("checks controls local to a single component and excludes free-form and ambient inputs", () => {
@@ -120,7 +122,9 @@ describe("opt-in JavaScript components", () => {
 		assert.equal(result("• alpha\n• beta"), "• alpha\n• beta");
 		for (const bad of [false, null, {}, "", "  ", "x".repeat(8193), "foo\u202e", "\u0000"]) assert.throws(() => result(bad));
 		assert.throws(() => checkedReplacement(JSON.stringify({ view: "ok", state: { copy: true } })));
-		assert.throws(() => checkedReplacement(" ".repeat(24577)));
+		const valid = JSON.stringify({ view: "ok" }).padEnd(24576);
+		assert.equal(checkedReplacement(valid), "ok");
+		assert.throws(() => checkedReplacement(valid + " "));
 	});
 
 	it("renews consent when a granted local key changes meaning, but not after restyling it", async () => {

@@ -395,10 +395,17 @@ describe("a start in a project that holds what cannot be read", () => {
 		// authenticated bootstrap fd3; the binding store opens only its directory for fsync.
 		// The semantic artifact cache also opens only its pinned directory for fsync;
 		// actual artifact bytes go through readRegularBytes, never a pi config reader.
-		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "supervisor/provider-accounting.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts", "supervisor/task-workspace-store.ts"]);
+		assert.deepEqual(readers, ["extensions/lsp/semantic-cache.ts", "extensions/shared/regular-file.ts", "gui/studio-assets.ts", "supervisor/provider-accounting.ts", "supervisor/public-start.ts", "supervisor/session-model-store.ts", "supervisor/task-workspace-store.ts"]);
 		assert.match(readFileSync(path.join(root, "extensions/lsp/semantic-cache.ts"), "utf8"), /openSync\(path,constants\.O_RDONLY\|constants\.O_DIRECTORY\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/public-start.ts"), "utf8"), /createReadStream\("",\{fd:3,autoClose:true\}\)/);
 		assert.match(readFileSync(path.join(root, "supervisor/session-model-store.ts"), "utf8"), /openSync\(dirname\(this\.#file\),constants\.O_RDONLY\|constants\.O_DIRECTORY\|constants\.O_NOFOLLOW\)/);
+		// The component worker resolves QuickJS relative to Pi. Asset reads stay bounded.
+		const assets = readFileSync(path.join(root, "gui/studio-assets.ts"), "utf8");
+		assert.deepEqual(assets.split("\n").filter((line) => reads.test(line)).map((line) => line.trim()), [
+			'import { createRequire } from "node:module";',
+			'new URL(file, pathToFileURL(createRequire(import.meta.resolve("@earendil-works/pi-coding-agent")).resolve("quickjs-wasi/package.json")));',
+		]);
+		assert.ok(assets.includes("readRegularBytes(fileURLToPath(url), limit, { follow: false })"));
 		// The strict accounting store holds directories and creates only its
 		// private, empty SQLite file. Node never reads a configuration file here.
 		const accounting = readFileSync(path.join(root, "supervisor/provider-accounting.ts"), "utf8");
@@ -456,6 +463,7 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/question-presentation.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/shared/session-profile-extension.ts": 1,
+			"extensions/shared/studio-design.ts": 2, // bounded component result and selection replacement
 			"extensions/shared/studio-tool.ts": 1, // bounded host response to a GUI design proposal, never file input
 			"extensions/shared/strict-control.ts": 1, // bounded broker frames, never file input
 			"extensions/shared/task-permissions.ts": 1, // bounded owned permission reply, never file input
