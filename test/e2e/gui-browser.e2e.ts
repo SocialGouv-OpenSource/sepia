@@ -1324,9 +1324,21 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 							const { TAGS } = await import("/dom.js");
 							const box = document.getElementById("settings-box");
 							const outside = [];
+							// Only the Studio previews carry a palette. Keep arbitrary style attributes out of TAGS.
+							const colors = ["bg", "bg-side", "bg-card", "bg-raise", "fg", "fg-dim", "line", "line-soft", "edge", "danger", "accent", "accent-quiet", "on-accent"];
+							const previewPalette = element => {
+								if (!element.matches("#panel-studio .se-designs > button.se-design")) return false;
+								const style = element.style;
+								return style.length === colors.length && colors.every(key =>
+									!style.getPropertyPriority("--" + key) &&
+									/^light-dark[(]#[0-9a-f]{6}, #[0-9a-f]{6}[)]$/i.test(style.getPropertyValue("--" + key)));
+							};
 							for (const id of ["shortcut-list", "about", "provider-manager", "provider-import", "provider-profiles", "provider-grants", "panel-harness", "panel-studio"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 								if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
-								for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
+								for (const { name } of element.attributes) {
+									if (name === "style" && previewPalette(element)) continue;
+									if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
+								}
 							}
 							const frame = box.getBoundingClientRect();
 							const wide = [...box.querySelectorAll("*")].filter((element) => getComputedStyle(element).display !== "inline" && !element.closest("svg") && element.getClientRects().length > 0 && element.getBoundingClientRect().right > frame.right + 1).map((element) => element.localName + "#" + element.id + "." + element.getAttribute("class"));

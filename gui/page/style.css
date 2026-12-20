@@ -860,6 +860,7 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 	#studio-compose { margin-left: auto; }
 }
 @container (max-width: 410px) {
+	.toolsrow { column-gap: 4px; }
 	#studio-compose-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 	#studio-compose svg.ic { margin-right: 0; }
 }
