@@ -482,7 +482,7 @@ func (v *Vault) reviewSlot(ctx context.Context, q TaskReviewRequest, focused *pr
 	if focused != nil {
 		for _, row := range out.Changes {
 			if row.ID == focus && row.State == "preview" && !validIntent(receipts[row.ID]) {
-				*focused = previewSource{change: row, revision: s.revision}
+				*focused = previewSource{change: row, revision: s.revision, device: bound.Device, inode: bound.Inode}
 				return TaskReview{}, nil
 			}
 		}

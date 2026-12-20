@@ -1,6 +1,416 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 disjoint line order",
+    "find": "appendEdit(y[j].lineEdit, b.b, \"peer\")",
+    "replace": "appendEdit(y[j].lineEdit, b.b, \"primary\")",
+    "expect": "TestTaskMergeDisjointAndOverlapping",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 adjacent replacements commute",
+    "find": "return x.start < y.end && y.start < x.end",
+    "replace": "return x.start <= y.end && y.start <= x.end",
+    "expect": "TestTaskMergeDisjointAndOverlapping",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 single insertion point",
+    "find": "return x.start <= y.end && y.start <= x.end",
+    "replace": "return x.start < y.end && y.start < x.end",
+    "expect": "TestTaskMergeConservativeConflicts",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 require same base bytes",
+    "find": " || !bytes.Equal(left.before, right.before)",
+    "replace": "",
+    "expect": "TestTaskMergeDifferentSeedAndRefusals",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 deduplicate byte identical outputs",
+    "find": "if left.Kind == right.Kind && bytes.Equal(left.after, right.after) {",
+    "replace": "if false {",
+    "expect": "TestTaskMergeKindsAndEmptyFiles",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 distinguish concurrent creations",
+    "find": "return mergeConflict(\"add-add\")",
+    "replace": "return mergeConflict(\"overlap\")",
+    "expect": "TestTaskMergeKindsAndEmptyFiles",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 preserve delete modify conflicts",
+    "find": "return mergeConflict(\"delete-modify\")",
+    "replace": "return mergeConflict(\"overlap\")",
+    "expect": "TestTaskMergeKindsAndEmptyFiles",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 refuse uncertain alignment",
+    "find": "if !stableEdits(a) || !stableEdits(b) {",
+    "replace": "if false {",
+    "expect": "TestTaskMergeConservativeConflicts",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 do not resolve coarsened replacements",
+    "find": "if a.d.coarse || b.d.coarse {",
+    "replace": "if false {",
+    "expect": "TestTaskMergeConservativeConflicts",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 exact shared replacement identity",
+    "find": " && slices.Equal(a.b[u.next:u.limit], b.b[v.next:v.limit])",
+    "replace": "",
+    "expect": "TestTaskMergeDisjointAndOverlapping",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 retain shared block once",
+    "find": "appendEdit(u.lineEdit, a.b, \"both\")",
+    "replace": "appendEdit(u.lineEdit, a.b, \"primary\")",
+    "expect": "TestTaskMergeSharedEditsAndInsertions",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 overlap count",
+    "find": "report.ConflictCount++",
+    "replace": "report.ConflictCount = 1",
+    "expect": "TestTaskMergeConflictEnvelope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 cap conflict detail",
+    "find": "len(report.Conflicts) < maxPageBlocks",
+    "replace": "len(report.Conflicts) <= maxPageBlocks",
+    "expect": "TestTaskMergeConflictEnvelope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 merged byte limit",
+    "find": "if size > maxTaskFile {",
+    "replace": "if size > maxTaskFile*2 {",
+    "expect": "TestTaskMergeConservativeConflicts",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 merged line limit",
+    "find": "if len(doc.b) > maxTaskLines {",
+    "replace": "if len(doc.b) > maxTaskLines*2 {",
+    "expect": "TestTaskMergeConservativeConflicts",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 refuse unselected occupied additions",
+    "find": "case \"occupied\":\n\t\treturn \"conflict\"",
+    "replace": "case \"occupied\":\n\t\treturn \"unchanged\"",
+    "expect": "TestTaskMergeKindsAndEmptyFiles",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 protect nontext live version",
+    "find": " || !taskTextOK(data)",
+    "replace": "",
+    "expect": "TestTaskProjectComparisonStaysPrivate",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 distinguish local drift",
+    "find": "return \"compatible\"",
+    "replace": "return \"unchanged\"",
+    "expect": "TestTaskProjectComparisonStaysPrivate",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 honour conflicting human edits",
+    "find": "if weave(proposal, human).report.Status == \"clean\"",
+    "replace": "if weave(proposal, human).report.Status != \"\"",
+    "expect": "TestTaskMergeProjectionAndProject",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 read two different tasks",
+    "find": " || self == other || ",
+    "replace": " || self == other && false || ",
+    "expect": "TestTaskMergeDifferentSeedAndRefusals",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 match exact peer path",
+    "find": "c.Path != second.change.Path || ",
+    "replace": "",
+    "expect": "TestTaskMergeDifferentSeedAndRefusals",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 bind peer snapshot",
+    "find": "key, ref, second.revision",
+    "replace": "key, ref, \"\"",
+    "expect": "TestTaskMergeCursorBindsBothSnapshotsAndProject",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 bind peer authorization",
+    "find": "key, ref, second.revision",
+    "replace": "key, ref.ID, second.revision",
+    "expect": "TestTaskMergeCursorBindsBothSnapshotsAndProject",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 preserve attached project comparison",
+    "find": "p.ProjectState = live.compare(&c, doc, plan.aligned)",
+    "replace": "p.ProjectState = live.compare(&c, doc, false)",
+    "expect": "TestTaskMergePreservesProvenCoordinates",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 return exact merge source",
+    "find": "plan.sources[b.Index]",
+    "replace": "plan.sources[b.Index*0]",
+    "expect": "TestTaskMergeProjectionAndProject",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "name": "GIT2-E2 no conflicting page cursor",
+    "find": "if r.Cursor != \"\" {",
+    "replace": "if false {",
+    "expect": "TestTaskMergeDifferentSeedAndRefusals",
+    "runner": "go"
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 published peer only",
+    "find": "if(!sibling||!published)return refused();",
+    "replace": "if(!sibling)return refused();",
+    "expect": "task merge refuses unavailable peers, different paths and registry changes",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 authorize counterpart before native call",
+    "find": "||!other.Access.Allowed.includes(counterpart.id)",
+    "replace": "",
+    "expect": "task merge derives both authorized file IDs from confirmed siblings of one launch",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 restrict peer to same file",
+    "find": "row.path===candidate.path",
+    "replace": "String(row.path).startsWith(String(candidate.path))",
+    "expect": "task merge refuses unavailable peers, different paths and registry changes",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 reject changed peer registry",
+    "find": "||!fresh.some(r=>same(r,sibling))",
+    "replace": "",
+    "expect": "task merge refuses unavailable peers, different paths and registry changes",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 require exact project status",
+    "find": "||!projectStates.has(p.projectState)",
+    "replace": "",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 only task block origins",
+    "find": "![\"primary\",\"peer\",\"both\"].some",
+    "replace": "![\"primary\",\"peer\",\"both\",\"human\"].some",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 conflict span bound",
+    "find": "&&c.baseStart+c.baseLines<=65536",
+    "replace": "",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/public-start.ts",
+    "name": "GIT2-E2 project and peer previews are distinct",
+    "find": "(file|merge|project)",
+    "replace": "(file|merge)",
+    "expect": "task merge views cannot select a sibling, path or patch from either interface",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 reject equally good retained positions",
+    "find": " && !previous[m].alternative",
+    "replace": "",
+    "expect": "TestTaskMergeAlignmentOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 preserve distinct shared ranges",
+    "find": "e.next == e.limit || e.end-e.start == e.limit-e.next",
+    "replace": "e.next == e.limit",
+    "expect": "TestTaskMergeSharedEditsAndInsertions",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 split shared deletion spans",
+    "find": "e.next == e.limit || e.end-e.start == e.limit-e.next",
+    "replace": "e.end-e.start == e.limit-e.next",
+    "expect": "TestTaskMergeSharedEditsAndInsertions",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "name": "GIT2-E2 occupied addition link",
+    "find": "c.Kind == \"add\" && (errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.EXDEV))",
+    "replace": "c.Kind == \"add\" && errors.Is(err, syscall.EXDEV)",
+    "expect": "TestTaskMergeKindsAndEmptyFiles",
+    "runner": "go"
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 close the page result schema",
+    "find": "if(!onlyFields(report,[",
+    "replace": "if(false&&!onlyFields(report,[",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 close the preview schema",
+    "find": "if(!onlyFields(p,[",
+    "replace": "if(false&&!onlyFields(p,[",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 close the block schema",
+    "find": "if(!onlyFields(block,[",
+    "replace": "if(false&&!onlyFields(block,[",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 close the merge schema",
+    "find": "||!onlyFields(merge,[",
+    "replace": "||false&&!onlyFields(merge,[",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E2 close the conflict schema",
+    "find": "&&onlyFields(c,[\"primary\",\"peer\",\"baseStart\",\"baseLines\"])",
+    "replace": "",
+    "expect": "task merge validates provenance, conflict coordinates and project state",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E2 do not infer missing project coordinates",
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "find": "!aligned && !stableEdits(proposal)",
+    "replace": "false && !aligned && !stableEdits(proposal)",
+    "expect": "TestTaskMergePreservesProvenCoordinates",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E2 restore adjacent local component boundaries",
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "find": "human = recognizeComponents(proposal, human)",
+    "replace": "// no component recognition",
+    "expect": "TestTaskMergeLocalCombinedResize",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E2 compare all emitted bytes of a local resize",
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "find": " && slices.Equal(proposal.b[components[j].next:components[k].limit], human.b[h.next:h.limit])",
+    "replace": "",
+    "expect": "TestTaskMergeLocalCombinedResize",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E2 merged file at byte limit",
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "find": "size += len(s)\n\t\tif size > maxTaskFile {",
+    "replace": "size += len(s)\n\t\tif size >= maxTaskFile {",
+    "expect": "TestTaskMergeAtBothLimits",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E2 merged file at line limit",
+    "file": "carrier/sessiond/task_merge_linux_amd64.go",
+    "find": "if len(doc.b) > maxTaskLines {\n\t\treturn mergeConflict(\"capacity\")",
+    "replace": "if len(doc.b) >= maxTaskLines {\n\t\treturn mergeConflict(\"capacity\")",
+    "expect": "TestTaskMergeAtBothLimits",
+    "runner": "go"
+  },
+  {
     "name": "GIT2-E1 reserve room for later undo",
     "file": "carrier/sessiond/task_review_linux_amd64.go",
     "find": "len(text) > left+len(row.Diff)",

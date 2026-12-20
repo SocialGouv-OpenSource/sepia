@@ -39,14 +39,14 @@ export function taskStorageOutcome(record:TaskAttempt,report:Record<string,unkno
 const pageCursor=/^p1\.(?:0|[1-9]\d{0,4})\.(?:0|[1-9]\d{0,7})\.[a-f0-9]{96}$/;
 export type TaskReviewAction =
  | { action:"review"; id:string }
- | { action:"review"; id:string; view:"file"; file:string; cursor?:string }
+ | { action:"review"; id:string; view:"file"|"merge"|"project"; file:string; cursor?:string }
  | { action:"apply"|"undo"; id:string; revision:string; files:string[]; confirm:true };
 export function reviewAction(input:unknown):TaskReviewAction {
  if(!object(input)||typeof input.id!=="string"||!/^task-[a-f0-9]{59}$/.test(input.id))return refused();
  const {action,id,revision,files,confirm,view,file,cursor}=input;
  const keys=Object.keys(input).sort().join(",");
  if(action==="review"&&keys==="action,id")return {action,id};
- if(action==="review"&&view==="file"&&typeof file==="string"&&/^[a-f0-9]{64}$/.test(file)){
+ if(action==="review"&&(view==="file"||view==="merge"||view==="project")&&typeof file==="string"&&/^[a-f0-9]{64}$/.test(file)){
   if(keys==="action,file,id,view")return {action,id,view,file};
   if(keys==="action,cursor,file,id,view"&&typeof cursor==="string"&&pageCursor.test(cursor))
    return {action,id,view,file,cursor};
@@ -100,6 +100,7 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
   // A terminal unconfirmed attempt has no actionable proposal. Never
   // manufacture a result for it, or block the independently confirmed peer.
   if(sibling&&["reserved","running","releasing","deleting"].includes(sibling.phase))return refused();
+  const published=sibling?.publication==="confirmed"&&sibling.outcome==="completed"&&["settled","archived"].includes(sibling.phase);
   const {packet,changes}=await prepare(record);
   if(op.action==="review"&&"view" in op){
    if(!packet.Access.Allowed.includes(op.file))return refused();
@@ -107,12 +108,27 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
    if(!object(candidate)||typeof candidate.path!=="string"||!candidate.path||typeof candidate.kind!=="string"
       ||!["modify","add","delete"].includes(candidate.kind))return refused();
    const expected={...op,path:candidate.path,kind:candidate.kind};
-   const Preview={File:op.file,Cursor:op.cursor??""};
+   const Preview={File:op.file,Cursor:op.cursor??"",...op.view==="project"?{CompareProject:true}:{}};
+   if(op.view==="merge"){
+    if(!sibling||!published)return refused();
+    // Only the confirmed partner of this launch may contribute text. Match
+    // the exact visible path, never a prefix or an operator-supplied peer.
+    const {packet:other,changes:peerRows}=await prepare(sibling);
+    const matches=peerRows.filter(row=>object(row)&&row.path===candidate.path);
+    const counterpart=matches[0];
+    if(matches.length!==1||!object(counterpart)||typeof counterpart.id!=="string"
+       ||!other.Access.Allowed.includes(counterpart.id))return refused();
+    const Peer={ID:other.ID,Access:other.Access,File:counterpart.id};
+    const report=await sendReview(program,{...packet,Action:"review",Preview:{...Preview,Peer}},packet.ID,signal,expected);
+    const fresh=store.list(owner).filter(r=>r.run===record.run);
+    if(fresh.length!==2||!fresh.some(r=>same(r,record))||!fresh.some(r=>same(r,sibling)))return refused();
+    return {...report,project:Project,peer:{task:sibling.task,id:sibling.native,file:counterpart.id}};
+   }
    const report=await sendReview(program,{...packet,Action:"review",Preview},packet.ID,signal,expected);
    return {...report,project:Project};
   }
   let revision=op.action==="review"?"":op.revision;
-  if(sibling?.publication==="confirmed"&&sibling.outcome==="completed"&&["settled","archived"].includes(sibling.phase)){
+  if(sibling&&published){
    const {packet:other}=await prepare(sibling);
    const rival=await preview(other);
    const current=await preview(packet);
@@ -135,11 +151,32 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
 type RequestedPage=Extract<TaskReviewAction,{view:string}>&{path:string;kind:string};
 const bounded=(n:unknown,limit=65536):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=limit;
 
+const onlyFields=(value:Record<string,unknown>,fields:string[])=>Object.keys(value).every(key=>fields.includes(key));
+const projectStates=new Set(["unchanged","already-present","compatible","conflict","unavailable"]);
+function validConflicts(merge:Record<string,unknown>){
+ if(!bounded(merge.conflictCount,131072)||!merge.conflictCount||!Array.isArray(merge.conflicts))return false;
+ if(merge.reason!=="overlap"){
+  return merge.conflictCount===1&&!merge.conflicts.length&&typeof merge.reason==="string"
+   &&["different-base","add-add","delete-modify","coarse","ambiguous","capacity"].includes(merge.reason);
+ }
+ return merge.conflicts.length===Math.min(128,merge.conflictCount)&&merge.conflicts.every(c=>
+  object(c)&&onlyFields(c,["primary","peer","baseStart","baseLines"])&&bounded(c.primary,65535)&&bounded(c.peer,65535)&&bounded(c.baseStart)&&bounded(c.baseLines)&&c.baseStart+c.baseLines<=65536);
+}
+
 // A partial page must join the preceding one on both the block index and
 // the UTF-8 byte offset. Never forward a differently scoped or stalled page.
 function validPage(page:RequestedPage,p:unknown) {
  if(!object(p)||p.file!==page.file||p.mode!==page.view||p.path!==page.path||p.kind!==page.kind
    ||!bounded(p.total)||typeof p.coarse!=="boolean"||!Array.isArray(p.blocks)||p.blocks.length>128)return false;
+ if(!onlyFields(p,["mode","file","path","kind","header","total","coarse","blocks","next","merge","projectState"]))return false;
+ if(page.view==="merge"){
+  const merge=p.merge;
+  if(!object(merge)||!onlyFields(merge,["status","reason","conflictCount","conflicts"]))return false;
+  if(merge.status==="conflict")return !page.cursor&&p.next===undefined&&p.total===0&&p.header===""&&!p.blocks.length
+    &&p.projectState==="not-checked"&&validConflicts(merge);
+  if(merge.status!=="clean"||merge.reason!==undefined||merge.conflictCount!==0||!Array.isArray(merge.conflicts)||merge.conflicts.length)return false;
+ }else if(p.merge!==undefined)return false;
+ if(page.view==="file"?p.projectState!==undefined:typeof p.projectState!=="string"||!projectStates.has(p.projectState))return false;
  const before=page.kind==="add"?"/dev/null":"a/"+page.path,after=page.kind==="delete"?"/dev/null":"b/"+page.path;
  if(p.header!=="--- "+before+"\n+++ "+after+"\n"||(!p.blocks.length&&(p.total!==0||page.cursor)))return false;
  const start=page.cursor?.split(".");
@@ -150,6 +187,8 @@ function validPage(page:RequestedPage,p:unknown) {
    ||!bounded(block.resultStart)||!bounded(block.resultLines)||block.resultStart+block.resultLines>65536
    ||block.baseLines+block.resultLines===0||typeof block.text!=="string"||!block.text
    ||Buffer.from(block.text).toString("utf8")!==block.text)return false;
+  if(!onlyFields(block,["index","baseStart","baseLines","resultStart","resultLines","bytes","offset","text","source"]))return false;
+  if(page.view==="merge"?!["primary","peer","both"].some(s=>s===block.source):block.source!==undefined)return false;
   const length=Buffer.byteLength(block.text);
   size+=length;
   offset+=length;
@@ -177,6 +216,7 @@ async function sendReview(program:string,packet:object,id:string,signal?:AbortSi
   if(!object(report)||report.version!==1||report.task!==id||typeof report.revision!=="string"
    ||!Array.isArray(report.changes)||report.changes.length>128||!Array.isArray(report.completed))return refused();
   if(page){
+   if(!onlyFields(report,["version","task","status","revision","completed","changes","preview"]))return refused();
    const p=report.preview;
    if(report.status!=="preview"||report.completed.length||report.changes.length||!/^preview-v1-[a-f0-9]{96}$/.test(report.revision)
      ||!validPage(page,p))return refused();

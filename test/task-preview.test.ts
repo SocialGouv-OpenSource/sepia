@@ -95,3 +95,98 @@ it("task pages bind the native response and recheck changed permissions",async()
  await assert.rejects(request(),/SEPIA_TASK_REFUSED/);
  assert.equal(x.packets().at(-1).Action,"paths");
 });
+
+const merge={...page,view:"merge"} as const;
+const compare={...page,view:"project"} as const;
+const first={...block,offset:0,bytes:2};
+const mergedPage={...fragment,mode:"merge",projectState:"compatible",blocks:[{...first,source:"both"}],
+ merge:{status:"clean",conflictCount:0,conflicts:[]}};
+const conflictPage={...mergedPage,projectState:"not-checked",total:0,header:"",blocks:[],
+ merge:{status:"conflict",reason:"overlap",conflictCount:1,conflicts:[{baseStart:1,baseLines:2,primary:0,peer:0}]}};
+
+it("task merge views cannot select a sibling, path or patch from either interface",()=>{
+ for(const request of [merge,compare]){
+  const option="--"+request.view+"="+file;
+  assert.deepEqual(invocation([...prefix,"review",id,option]),{mode:"task-review",session,request});
+  assert.deepEqual(invocation([...prefix,"review",id,option,"--cursor="+cursor]),
+   {mode:"task-review",session,request:{...request,cursor}});
+  for(const arg of ["--file="+file,"--confirm="+file,"--peer="+id,"--project="+file]){
+   assert.throws(()=>invocation([...prefix,"review",id,option,arg]));
+  }
+  for(const extra of [{peer:id},{Peer:id},{project:"/tmp"},{selection:[]},{path:"code.txt"},{patch:"edit"},{confirm:true},{content:"x"}]){
+   assert.throws(()=>reviewAction({...request,...extra}),/SEPIA_TASK_REFUSED/);
+  }
+ }
+ assert.throws(()=>invocation([...prefix,"merge",id,"--file="+file]));
+});
+
+function pair(){
+ const x=setup();
+ const sibling={...x.record,native:"task-"+"d".repeat(59),task:"t2",revision:2} as TaskAttempt;
+ x.records.push(sibling);
+ x.controller({preview:mergedPage});
+ const request=()=>reviewTaskFiles(x.program,x.source,x.store,"owner",merge);
+ return {...x,sibling,request};
+}
+
+it("task merge derives both authorized file IDs from confirmed siblings of one launch",async()=>{
+ const x=pair();
+ const archive=x.sibling.native+"."+"e".repeat(64);
+ Object.assign(x.sibling,{phase:"archived",archive});
+ const r=await x.request();
+ assert.deepEqual("peer" in r?r.peer:undefined,{task:"t2",id:x.sibling.native,file:"e".repeat(64)});
+ const sent=x.packets();
+ assert.deepEqual(sent.map(r=>[r.Action,r.ID]),[["paths",id],["paths",archive],["review",id]]);
+ assert.deepEqual(sent[2].Preview,{File:file,Cursor:"",Peer:{ID:archive,File:"e".repeat(64),Access:{Allowed:["e".repeat(64)],Digests:Array(5).fill("absent")}}});
+ assert.equal(sent[2].Confirm,undefined);
+ x.controller({preview:conflictPage});
+ assert.equal((await x.request()).status,"preview");
+ // The peer's rules are independent, including its archived result layer.
+ const folder=join(x.source.Vault,"archives",archive,"control/workspace/current/.pi/sepia");
+ mkdirSync(folder,{recursive:true});
+ writeFileSync(join(folder,"permissions.json"),JSON.stringify({deny:["read(code.txt)"]}));
+ await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ assert.equal(x.packets().at(-1).Action,"paths");
+});
+
+it("task merge refuses unavailable peers, different paths and registry changes",async()=>{
+ for(const part of [{publication:"unconfirmed"},{outcome:"stopped"},{phase:"deleted"},{phase:"releasing"},{run:"other"}]){
+  const x=pair();
+  Object.assign(x.sibling,part);
+  await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ }
+ const x=pair();
+ x.records.pop();
+ await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ x.records.push(x.sibling);
+ x.controller({preview:mergedPage},"code.txt/nested");
+ await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ const y=pair();
+ let calls=0;
+ y.store.list=()=>++calls<3?y.records:[y.record,{...y.sibling,revision:y.sibling.revision+1}];
+ await assert.rejects(y.request(),/SEPIA_TASK_REFUSED/);
+ assert.equal(y.packets().at(-1).Action,"review");
+});
+
+it("task merge validates provenance, conflict coordinates and project state",async()=>{
+ const x=pair();
+ x.controller({preview:mergedPage,unexpected:"local"});
+ await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ for(const bad of [{...mergedPage,unexpected:"local"},{...mergedPage,merge:{...mergedPage.merge,unexpected:"local"}},
+  {...mergedPage,blocks:[{...first,source:"both",unexpected:"local"}]},
+  {...conflictPage,merge:{...conflictPage.merge,conflicts:[{...conflictPage.merge.conflicts[0],unexpected:"local"}]}},
+  {...mergedPage,projectState:"unchecked"},{...mergedPage,merge:undefined},{...mergedPage,blocks:[first]},
+  {...mergedPage,blocks:[{...first,source:"human"}]},{...conflictPage,blocks:mergedPage.blocks},
+  {...conflictPage,projectState:"unchanged"},{...conflictPage,merge:{...conflictPage.merge,conflictCount:0}},
+  {...conflictPage,merge:{...conflictPage.merge,conflicts:[{baseStart:65536,baseLines:1,primary:0,peer:0}]}}]){
+  x.controller({preview:bad});
+  await assert.rejects(x.request(),/SEPIA_TASK_REFUSED/);
+ }
+ const y=setup();
+ const request=()=>reviewTaskFiles(y.program,y.source,y.store,"owner",compare);
+ y.controller({preview:{...fragment,blocks:[first],mode:"project",projectState:"conflict"}});
+ assert.equal((await request()).status,"preview");
+ assert.deepEqual(y.packets().at(-1).Preview,{File:file,Cursor:"",CompareProject:true});
+ y.controller({preview:{...fragment,blocks:[first],mode:"project"}});
+ await assert.rejects(request(),/SEPIA_TASK_REFUSED/);
+});

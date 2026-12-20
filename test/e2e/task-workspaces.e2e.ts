@@ -17,7 +17,8 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip("requires immutable strict runtime and owned cgroup");return;}
  const root=mkdtempSync(join(tmpdir(),"sepia-task-product-")),data=join(root,"data/sepia"),project=join(root,"project");
  for(const path of [project,join(data,"agent")])mkdirSync(path,{recursive:true,mode:0o700});
- writeFileSync(join(project,"seed.txt"),"selected task seed");writeFileSync(join(project,"unselected.txt"),"outside selected projection");
+ const baseline="selected task seed\nsecond\nthird\nfourth\nlast\n";
+ writeFileSync(join(project,"seed.txt"),baseline);writeFileSync(join(project,"unselected.txt"),"outside selected projection");
  const agent=join(data,"agent"),reservation=32_000+256,maxTokens=24*reservation;
  mkdirSync(join(agent,"sepia"),{mode:0o700});
  writeFileSync(join(agent,"sepia/provider-budget.json"),JSON.stringify({version:1,maxTokens}),{mode:0o600});
@@ -68,6 +69,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
   try{await Promise.race([pairs[index]!.promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>no(new Error("Missing concurrent task "+peer)),20_000);})]);}
   finally{clearTimeout(timer!);}
  };
+ let toolSequence=0;
  const provider=createServer((req,res)=>{let raw="";req.on("data",b=>{raw+=b;if(raw.length>4<<20)req.destroy();});req.on("end",async()=>{try{
   assert.equal(req.headers.authorization,"Bearer SYNTHETIC_TASK_KEY");const body=JSON.parse(raw);
   const user=[...body.messages].reverse().find((m:any)=>m.role==="user"),text=typeof user?.content==="string"?user.content:JSON.stringify(user?.content);
@@ -81,6 +83,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
     taskFive++;await meet("t5","t1",0);answer="task five verified";
    }else if(text.includes("Write the competing proof")){
     if(++taskFour===1){await meet("t4","t2",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:competingText}};}
+    else if(taskFour===2)tool={name:"write",arguments:{path:"/project/seed.txt",content:baseline.replace("last","peer change"+"\x7f".repeat(11000))}};
     else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task four verified";}
    }else if(text.includes("Finish after sibling stop")){
     siblingStarted=true;
@@ -91,6 +94,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    }else{
     assert.match(text,/Write the isolated proof/);
     if(++taskTwo===1){await meet("t2","t4",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:"isolated task result"}};}
+    else if(taskTwo===2)tool={name:"write",arguments:{path:"/project/seed.txt",content:baseline.replace("selected task seed","primary change")}};
     else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task two verified";}
    }
   }else{
@@ -102,7 +106,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    else if(rootCalls===6)tool={name:"team_tasks",arguments:{action:"create",title:"Finish after sibling stop",detail:"Report success independently.",dependsOn:["t2"]}};
    else answer="workflow prepared";
   }
-  const delta=tool?{role:"assistant",tool_calls:[{index:0,id:"task_call_"+(rootCalls+taskOne+taskTwo),type:"function",function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:"assistant",content:answer};
+  const delta=tool?{role:"assistant",tool_calls:[{index:0,id:"task_call_"+(++toolSequence),type:"function",function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:"assistant",content:answer};
   res.writeHead(200,{"content-type":"text/event-stream"});for(const [d,finish] of [[delta,null],[{},tool?"tool_calls":"stop"]])res.write("data: "+JSON.stringify({id:"local",object:"chat.completion.chunk",created:1,model:"main",choices:[{index:0,delta:d,finish_reason:finish}]})+"\n\n");res.end("data: [DONE]\n\n");
  }catch(error){errors.push(String(error));res.writeHead(500);res.end("synthetic task fixture failed");}});});
  provider.listen(0,"127.0.0.1");await once(provider,"listening");t.after(async()=>{provider.closeAllConnections();await new Promise<void>(yes=>provider.close(()=>yes()));});
@@ -170,7 +174,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  // A large write reaches the lead as a sequence of worker dialogs. The
  // lead can disambiguate the relayed continuation with its position.
  // Account only the final, separately offered approvals as permissions.
- let nextPage=1,pageCount=0,turns=0;
+ let nextPage=1,pageCount=0,turns=0,pagedWrites=0;
  const watch=(async()=>{
   let buffer="";
   for(;;){
@@ -187,7 +191,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
      if(question.title.includes("cancelled.txt")){
       assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;
      }
-     assert.match(question.title,/proof\.txt/);
+     assert.match(question.title,/(?:proof|seed)\.txt/);
      const position=/ — page (\d+)\/(\d+)\n/.exec(question.title);
      let value="Allow once";
      if(position){
@@ -204,7 +208,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
         " (options "+question.options.map((s:string)=>/^Continue \(page \d+\/\d+\)(?: \(\d+\))*$/.test(s)?s:"other").join(",")+")");
        value=choices[0];
        nextPage++;turns++;
-      }else nextPage=1;
+      }else{nextPage=1;pagedWrites++;}
      }
      assert.ok(question.options.includes(value),"expected permission option "+value);
      if(value==="Allow once")questions++;
@@ -216,9 +220,9 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t2,t4"})).status,202);
  let second:any,fourth:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});second=view.body.attempts?.find((r:any)=>r.task==="t2");fourth=view.body.attempts?.find((r:any)=>r.task==="t4");if(second?.phase==="settled"&&fourth?.phase==="settled")break;if(errors.length)break;await sleep(50);}
- assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,2);assert.equal(taskTwo,2);
- assert.ok(turns>0);assert.equal(nextPage,1);
- assert.equal(taskFour,2);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
+ assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,4);assert.equal(taskTwo,3);
+ assert.ok(turns>0);assert.equal(nextPage,1);assert.equal(pagedWrites,2);
+ assert.equal(taskFour,3);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
  assert.notEqual(fourth.native,second.native);assert.notEqual(fourth.claim,second.claim);
  verifyAttribution([...cliCalls,["t2",second.native,taskTwo],["t4",fourth.native,taskFour]]);
  assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),competingText);
@@ -229,13 +233,55 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const proof=join(project,"proof.txt"), operator=()=>post("tasks/action",{thread,action:"review",id:second.native});
  const calls=rootCalls;
  const draft=await operator();assert.equal(draft.status,200,JSON.stringify(draft.body));
- assert.equal(draft.body.project,project);assert.equal(draft.body.changes.length,1);
+ assert.equal(draft.body.project,project);assert.equal(draft.body.changes.length,2);
  const change=draft.body.changes[0];
  assert.equal(change.competingTask,"t4");assert.match(draft.body.revision,/^[a-f0-9]{96}$/);
  const rival=await post("tasks/action",{thread,action:"review",id:fourth.native});
  assert.equal(rival.status,200);assert.equal(rival.body.changes[0].competingTask,"t2");
  assert.match(rival.body.changes[0].diff,/\+competing task result/);
  assert.equal(change.path,"proof.txt");assert.equal(change.state,"apply");assert.match(change.diff,/\+isolated task result/);
+ const mergedFile=draft.body.changes[1];
+ assert.equal(mergedFile.path,"seed.txt");assert.equal(mergedFile.competingTask,"t4");
+ const mergePage=(file:string)=>post("tasks/action",{thread,action:"review",id:second.native,view:"merge",file});
+ const differentAdds=await mergePage(change.id);
+ assert.equal(differentAdds.status,200);assert.equal(differentAdds.body.preview.merge.reason,"add-add");
+ assert.deepEqual(differentAdds.body.preview.blocks,[]);assert.equal(differentAdds.body.preview.projectState,"not-checked");
+ const combined=await mergePage(mergedFile.id);assert.equal(combined.status,200);
+ assert.equal(combined.body.preview.merge.status,"clean");assert.equal(combined.body.preview.projectState,"unchanged");
+ assert.equal(combined.body.peer.task,"t4");assert.equal(combined.body.peer.file,rival.body.changes[1].id);
+ assert.deepEqual(combined.body.preview.blocks.map((b:any)=>b.source),["primary","peer"]);
+ assert.match(combined.body.preview.blocks[0].text,/\+primary change/);
+ assert.match(combined.body.preview.blocks[1].text,/\+peer change/);
+ const readMerge=()=>cli(["review",second.native,"--merge="+mergedFile.id]);
+ const mergedCLI=await readMerge();assert.equal(mergedCLI.code,0,mergedCLI.err);
+ assert.deepEqual(JSON.parse(mergedCLI.out).preview,combined.body.preview);
+ const mergeCursor=combined.body.preview.next;
+ assert.match(mergeCursor,/^p1\.1\./);
+ const mergeTail=()=>cli(["review",second.native,"--merge="+mergedFile.id,"--cursor="+mergeCursor]);
+ const remainder=await mergeTail();assert.equal(remainder.code,0,remainder.err);
+ const end=JSON.parse(remainder.out);
+ assert.equal(end.revision,combined.body.revision);assert.equal(end.preview.next,undefined);
+ assert.equal(end.preview.blocks[0].source,"peer");
+ assert.equal(end.preview.blocks[0].offset,Buffer.byteLength(combined.body.preview.blocks[1].text));
+ assert.equal((combined.body.preview.blocks[1].text+end.preview.blocks[0].text).split("\\u{7f}").length-1,11000);
+ assert.notEqual((await post("tasks/action",{thread,action:"apply",id:second.native,revision:combined.body.revision,files:[mergedFile.id],confirm:true})).status,200);
+ const original=join(project,"seed.txt");
+ assert.equal(readFileSync(original,"utf8"),baseline);
+ const local=baseline.replace("third","private local edit");
+ writeFileSync(original,local);
+ assert.notEqual((await mergeTail()).code,0);
+ const compatible=await readMerge();assert.equal(compatible.code,0,compatible.err);
+ assert.equal(JSON.parse(compatible.out).preview.projectState,"compatible");
+ assert.ok(!compatible.out.includes("private local edit"));
+ const againstProject=await cli(["review",second.native,"--project="+mergedFile.id]);
+ assert.equal(againstProject.code,0,againstProject.err);
+ assert.equal(JSON.parse(againstProject.out).preview.projectState,"compatible");
+ assert.ok(!againstProject.out.includes("private local edit"));assert.equal(readFileSync(original,"utf8"),local);
+ writeFileSync(original,baseline.replace("last","private overlapping edit"));
+ const conflict=await mergePage(mergedFile.id);
+ assert.equal(conflict.status,200);assert.equal(conflict.body.preview.projectState,"conflict");
+ assert.ok(!JSON.stringify(conflict.body).includes("private overlapping edit"));
+ writeFileSync(original,baseline);
  const rivalFile=rival.body.changes[0].id;
  const firstPage=await post("tasks/action",{thread,action:"review",id:fourth.native,view:"file",file:rivalFile});
  assert.equal(firstPage.status,200);const firstPart=firstPage.body.preview;
@@ -252,7 +298,12 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal(page.header+page.blocks[0].text,change.diff);assert.equal(page.next,undefined);
  const cliPage=await cli(["review",second.native,"--file="+change.id]);assert.equal(cliPage.code,0,cliPage.err);
  assert.deepEqual(JSON.parse(cliPage.out).preview,page);
- const action={thread,action:"apply",id:second.native,revision:draft.body.revision,files:[change.id]};
+ // Restoring the bytes did not restore the seed's change time. Refresh the
+ // whole-file revision before checking confirmation and policy revocation.
+ const renewed=await operator();assert.equal(renewed.status,200);
+ assert.equal(renewed.body.changes[0].id,change.id);
+ assert.notEqual(renewed.body.revision,draft.body.revision);
+ const action={thread,action:"apply",id:second.native,revision:renewed.body.revision,files:[change.id]};
  assert.notEqual((await post("tasks/action",{...action,revision:filePage.body.revision,confirm:true})).status,200);
  assert.notEqual((await post("tasks/action",action)).status,200);
  assert.equal(existsSync(proof),false);
@@ -263,6 +314,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const policy=join(rules,"permissions.json");
  writeFileSync(policy,JSON.stringify({deny:["read(proof.txt)"]}));
  assert.notEqual((await readPage()).status,200);
+ assert.notEqual((await mergePage(change.id)).status,200);
  const deniedTail=await continuePage();assert.notEqual(deniedTail.code,0);
  assert.ok(!deniedTail.out.includes("preview")&&!deniedTail.out.includes("competing task result"));
  const blocked=await operator();assert.equal(blocked.status,200);
@@ -287,11 +339,13 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const undo=await cli([...args,"--confirm="+change.id]);assert.equal(undo.code,0,undo.err);assert.equal(JSON.parse(undo.out).status,"complete");
  assert.equal(existsSync(proof),false);
  const result=(await operator()).body;assert.equal(result.changes[0].lastAction,"undo");
- assert.equal(taskTwo,2);assert.equal(rootCalls,calls);
+ assert.equal(taskTwo,3);assert.equal(rootCalls,calls);
  const seen=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
  const revision=seen.native.reservations[0].revision;
  assert.notEqual((await post("tasks/action",{thread,action:"release",id:second.native,revision:"0".repeat(64),confirm:true})).status,200);
  const archived=await post("tasks/action",{thread,action:"release",id:second.native,revision,confirm:true});assert.equal(archived.status,200,JSON.stringify(archived.body));assert.equal(archived.body.record.phase,"archived");assert.equal(archived.body.record.publication,"confirmed");
+ const afterArchive=await readMerge();assert.equal(afterArchive.code,0,afterArchive.err);
+ assert.equal(JSON.parse(afterArchive.out).preview.merge.status,"clean");
  const archive=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
  assert.equal((await post("tasks/action",{thread,action:"delete-archive",id:second.native,revision:archive.native.reservations[0].revision,confirm:true})).status,200);
  assert.equal((await post("tasks",{thread})).body.attempts.find((r:any)=>r.native===second.native).phase,"deleted");

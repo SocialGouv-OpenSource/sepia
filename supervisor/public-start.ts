@@ -62,7 +62,7 @@ export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"
    try{
     if(action==="review"){
      if(args.length===6)return {mode:"task-review",session,request:reviewAction({action,id})};
-     const file=args[6]?.match(/^--(file)=([a-f0-9]{64})$/);
+     const file=args[6]?.match(/^--(file|merge|project)=([a-f0-9]{64})$/);
      if(!file||args.length!==7&&(args.length!==8||!args[7].startsWith("--cursor=")))return refused();
      const page={action,id,view:file[1],file:file[2]};
      return {mode:"task-review",session,request:reviewAction(args.length===7?page:{...page,cursor:args[7].slice("--cursor=".length)})};

@@ -57,7 +57,7 @@ func bytesToLines(b []byte) []string {
 	return rows
 }
 
-func diffLines(before, after []string) lineDiff {
+func lineIDs(before, after []string) ([]int, []int) {
 	// Intern exact lines once. An adversarial run of long, nearly equal
 	// strings cannot turn a frontier step into a fresh unbounded byte scan.
 	ids := make(map[string]int, len(before))
@@ -73,7 +73,11 @@ func diffLines(before, after []string) lineDiff {
 		}
 		return out
 	}
-	a, b := intern(before), intern(after)
+	return intern(before), intern(after)
+}
+
+func diffLines(before, after []string) lineDiff {
+	a, b := lineIDs(before, after)
 	work := maxEditWork
 	var d lineDiff
 	// Small edit distances get a shortest script. Larger changes use ordered

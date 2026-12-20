@@ -342,3 +342,68 @@ run without a provider call or a worker. Neither accepts a file path or a patch.
   checks. The versioned cursor binds the task snapshot, file, project,
   permissions and position. It confers no authority. A change to the live
   project alone does not rewrite a task's two captured versions.
+
+## GIT2-E2 · Comparing versions before integration
+
+Use the file ID from a fresh task review. The strict launcher supports two
+additional read-only views. Both accept the same optional `--cursor=<next>`.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --project=<file-id>
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --merge=<file-id>
+```
+
+With `--project`, Sepia compares the seed, the task result and the selected
+original on disk. The page shows the task's forward changes. With `--merge`,
+Sepia first combines two task proposals against their common seed and then
+checks the combined result against the original on disk. The GUI action
+accepts the corresponding `view` value, `project` or `merge`, and the same
+`file` and optional `cursor` fields as an individual page.
+
+The supervisor derives the other attempt from the same owner and launch.
+Both attempts must have confirmed successful publications, be settled or
+archived and have an authorized change at exactly the same path. The path
+overlap warning in a whole-file review can also refer to an ancestor. That
+warning alone does not establish a common file. The controller checks both
+bindings, selections, receipt tables and permission sets under the vault lock.
+
+### Reading a paired result
+
+- A clean `preview.merge.status` is `clean`. Each rendered block has a
+  `source` of `primary`, `peer` or `both`. Read the ranges against the
+  common seed. Identical changes appear once. Equal-length replacements
+  and deletions can share a subrange without duplicating it. Adjacent
+  replacements can both survive. Unchanged text is copied verbatim, including line endings.
+- A `conflict` produces no merged text. Check `merge.reason` and inspect
+  both individual pages with `--file`. The top-level `peer` supplies the
+  other task, slot ID and file ID. For `overlap`, `conflictCount` counts
+  conflicting block pairs. `conflicts` lists the first 128 pairs by their
+  zero-based `primary` and `peer` indices, with the union of their seed
+  ranges of the conflicting portions. An insertion touches both neighbours. Different insertions at
+  the same boundary require a choice.
+- Whole-file reasons include `different-base`, `add-add`, `delete-modify`,
+  `ambiguous`, `coarse` and `capacity`. Sepia declines to guess when retained
+  lines have multiple optimal alignments, a bounded uniqueness check cannot
+  establish one alignment, an unresolved replacement would
+  have to be combined, or the merged text would exceed either file limit.
+  Identical outputs from the same seed need no alignment decision.
+
+### The original project
+
+`preview.projectState` is independent of task-to-task compatibility.
+`unchanged` means the file still matches the seed, `already-present` means
+the proposal is already reflected at a selected path, and `compatible`
+means a local edit can coexist with the proposed changes. `conflict`
+requires manual resolution. An occupied new path is always a conflict.
+`unavailable` means the controller could not verify the live input.
+`not-checked` follows a conflict between the two tasks.
+
+Only authorized task text enters a page. The controller keeps local edits
+private. A continuation revalidates the captured proposals, their rules
+and the observed project state. The compatibility check is advisory.
+Another writer can change the project afterwards. Neither view produces
+an application or undo revision, modifies the original, stages a Git
+change, writes an intent or starts an agent. The existing whole-file
+commands keep their separate confirmation and exact-version requirements.
+Selecting blocks for application and undoing a combined result remain
+future work. R1 and automatic replay stay disabled.
