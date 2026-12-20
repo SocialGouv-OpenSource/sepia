@@ -42,6 +42,30 @@ func TestControllerTaskPreviewIsReadOnly(t *testing.T) {
 	}
 }
 
+func TestControllerTaskBlocksUseDedicatedEnvelope(t *testing.T) {
+	for _, item := range []struct {
+		op, action string
+		expected   bool
+	}{
+		{"task-review", "review", true}, {"task-review", "apply", true}, {"task-review", "undo", true},
+		{"task-review", "paths", false}, {"run", "apply", false}, {"tasks", "review", false}, {"checkpoint", "review", false},
+	} {
+		body, _ := json.Marshal(map[string]any{"Version": 1, "Operation": item.op, "Action": item.action, "Blocks": map[string]any{"File": "ref", "Indices": []int{1, 5}, "Peer": map[string]string{"File": "other"}}})
+		r, err := DecodeControl(bytes.NewReader(body))
+		if (err == nil) != item.expected || item.expected && (r.Blocks == nil || r.Blocks.File != "ref" || len(r.Blocks.Indices) != 2 || r.Blocks.Indices[1] != 5 || r.Blocks.Peer == nil || r.Blocks.Peer.File != "other") {
+			t.Fatal(item, err)
+		}
+	}
+	for _, raw := range []string{
+		`"Blocks":{"Path":"code.txt"}`, `"Blocks":{"Patch":"x"}`, `"Blocks":{"Indices":[0.5]}`, `"Blocks":{"Peer":{"Path":"code.txt"}}`,
+		`"Blocks":{"File":"ref"},"Preview":{"File":"ref"}`,
+	} {
+		if _, err := DecodeControl(strings.NewReader(`{"Version":1,"Operation":"task-review","Action":"review",` + raw + `}`)); err == nil {
+			t.Fatal("mixed or open action", raw)
+		}
+	}
+}
+
 func TestControllerPacketIsBoundedAndClosed(t *testing.T) {
 	good := `{"Version":1,"Operation":"provision"}`
 	if _, err := DecodeControl(strings.NewReader(good)); err != nil {

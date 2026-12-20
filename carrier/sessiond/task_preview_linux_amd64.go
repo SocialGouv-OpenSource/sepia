@@ -57,6 +57,7 @@ type previewSource struct {
 	change        TaskChange
 	revision      string
 	device, inode uint64
+	held          bool
 }
 
 func previewStamp(fields ...any) string {
@@ -93,7 +94,11 @@ func pageStart(cursor, revision string, total int) (int, int, error) {
 func (p *TaskPreview) page(ctx context.Context, doc taskDocument, cursor, revision string) error {
 	p.Header = diffHeader(p.Path, p.Kind)
 	p.Coarse = doc.d.coarse
-	p.Total = len(doc.d.edits)
+	return p.renderPage(ctx, doc.d.edits, cursor, revision, doc.hunk)
+}
+
+func (p *TaskPreview) renderPage(ctx context.Context, edits []lineEdit, cursor, revision string, render func(*diffWindow, int)) error {
+	p.Total = len(edits)
 	p.Blocks = []TaskBlock{}
 	index, offset, err := pageStart(cursor, revision, p.Total)
 	if err != nil {
@@ -109,7 +114,7 @@ func (p *TaskPreview) page(ctx context.Context, doc taskDocument, cursor, revisi
 		}
 		var rendered strings.Builder
 		window := diffWindow{dst: &rendered, start: offset, stop: offset + remaining}
-		doc.hunk(&window, index)
+		render(&window, index)
 		if offset >= window.size || window.invalid {
 			return ErrStale
 		}
@@ -117,7 +122,7 @@ func (p *TaskPreview) page(ctx context.Context, doc taskDocument, cursor, revisi
 		if end == offset {
 			break
 		} // the next rune needs more space than is left
-		e := doc.d.edits[index]
+		e := edits[index]
 		p.Blocks = append(p.Blocks, TaskBlock{Index: index, BaseStart: e.start, BaseLines: e.end - e.start, ResultStart: e.next, ResultLines: e.limit - e.next,
 			Offset: offset, Bytes: window.size, Text: rendered.String()})
 		remaining -= end - offset

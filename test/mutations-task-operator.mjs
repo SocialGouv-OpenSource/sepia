@@ -1,6 +1,1424 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "file": "carrier/product/control_linux_amd64.go",
+    "name": "GIT2-E3 dedicated operation",
+    "find": "request.Blocks != nil && (request.Operation != \"task-review\" ||",
+    "replace": "request.Blocks != nil && (",
+    "expect": "TestControllerTaskBlocksUseDedicatedEnvelope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/product/control_linux_amd64.go",
+    "name": "GIT2-E3 separate pages from decisions",
+    "find": " || request.Preview != nil || request.Action",
+    "replace": " || request.Action",
+    "expect": "TestControllerTaskBlocksUseDedicatedEnvelope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/product/control_linux_amd64.go",
+    "name": "GIT2-E3 block control verbs",
+    "find": "request.Action != \"review\" && request.Action != \"apply\" && request.Action != \"undo\"",
+    "replace": "request.Action == \"delete\"",
+    "expect": "TestControllerTaskBlocksUseDedicatedEnvelope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native preview exclusion",
+    "find": "q.Preview != nil || q.Files != nil",
+    "replace": "q.Files != nil",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native file list exclusion",
+    "find": "q.Files != nil || ",
+    "replace": "",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native operation context",
+    "find": " || !digest384(r.Context)",
+    "replace": "",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native file spelling",
+    "find": " || strings.ToLower(r.File) != r.File",
+    "replace": "",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native selection minimum",
+    "find": "len(r.Indices) == 0 || ",
+    "replace": "",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native selection maximum",
+    "find": "len(r.Indices) > maxPageBlocks",
+    "replace": "len(r.Indices) > maxPageBlocks+1",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native sorted unique set",
+    "find": "index <= prior",
+    "replace": "index < prior",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native index limit",
+    "find": "index >= maxTaskLines",
+    "replace": "index > maxTaskLines",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 different archived slot",
+    "find": "other == self",
+    "replace": "other == self && false",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 native partner file",
+    "find": "!reviewHash(r.Peer.File) || ",
+    "replace": "",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 read only plan",
+    "find": "return !q.Confirm && q.Revision == \"\"",
+    "replace": "return q.Revision == \"\"",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 fresh planning request",
+    "find": "return !q.Confirm && q.Revision == \"\"",
+    "replace": "return !q.Confirm",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 match direction",
+    "find": "q.Action == \"apply\" && !r.Undo",
+    "replace": "q.Action == \"apply\"",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 explicit block confirmation",
+    "find": " && q.Confirm && r.Cursor",
+    "replace": " && r.Cursor",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 confirmation has no cursor",
+    "find": " && r.Cursor == \"\" && ok",
+    "replace": " && ok",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 confirmation namespace",
+    "find": "&& ok && digest384(digest)",
+    "replace": "&& (ok || digest384(digest))",
+    "expect": "TestTaskBlocksNativeGrammar",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 operator context binding",
+    "find": "src.revision, r.Context, r.mode()",
+    "replace": "src.revision, r.mode()",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 primary policy binding",
+    "find": "q.ID, q.Project, q.Access, src.revision",
+    "replace": "q.ID, q.Project, src.revision",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 live identity binding",
+    "find": "r.Indices, live.version, sha512.Sum384(live.data)",
+    "replace": "r.Indices, sha512.Sum384(live.data)",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 require exact plan",
+    "find": "if out.Revision != q.Revision {",
+    "replace": "if false {",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 block writer lease",
+    "find": "held, err := reserveOriginal(project, &c)",
+    "replace": "held, err := (*os.File)(nil),error(nil)",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 bind approved sibling",
+    "find": "peer = TaskReviewRequest{ID: ref.ID",
+    "replace": "peer = TaskReviewRequest{ID: q.ID",
+    "expect": "TestTaskBlocksPairedAndArchive",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 block contributor",
+    "find": "page.Blocks[i].Source = d.fragments[block.Index].source",
+    "replace": "page.Blocks[i].Source = \"primary\"",
+    "expect": "TestTaskBlocksPairedAndArchive",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 active mode",
+    "find": "active && old.merged != (r.Peer != nil)",
+    "replace": "active && old.merged == (r.Peer != nil)",
+    "expect": "TestTaskBlocksPairedAndArchive",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 nonconflicting merge",
+    "find": "plan.report.Status != \"clean\"",
+    "replace": "plan.report.Status == \"clean\"",
+    "expect": "TestTaskBlocksPairedAndArchive",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 confirm inverse effect",
+    "find": "c.before, c.after = c.after, c.before",
+    "replace": "c.before = c.after",
+    "expect": "TestTaskBlocksPairedAndArchive",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 stable proposal labels",
+    "find": "page.Blocks[i].Index = r.Indices[block.Index]",
+    "replace": "page.Blocks[i].Index = block.Index",
+    "expect": "TestTaskBlocksPagesAndLargeInputs",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 withhold intermediate receipt",
+    "find": "if out.Preview.Next != \"\" {",
+    "replace": "if false {",
+    "expect": "TestTaskBlocksPagesAndLargeInputs",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 independent page revision",
+    "find": "previewStamp(\"task-block-page-v1\", key)",
+    "replace": "previewStamp(\"task-block-confirm-v1\", key)",
+    "expect": "TestTaskBlocksPagesAndLargeInputs",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 inverse creation header",
+    "find": "kind = \"delete\"",
+    "replace": "kind = \"add\"",
+    "expect": "TestTaskBlocksCreateAndDelete",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 observe existing addition",
+    "find": "observeProject(project, &c, active)",
+    "replace": "observeProject(project, &c, false)",
+    "expect": "TestTaskBlocksCreateAndDelete",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 preserve active whole file receipt",
+    "find": "r.Undo || holdsOriginal(previous)",
+    "replace": "r.Undo || !holdsOriginal(previous)",
+    "expect": "TestTaskBlocksCreateAndDelete",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 retain earlier seal",
+    "find": "intent.Prior = old.prior()",
+    "replace": "intent.Prior = \"\"",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 retain earlier positions",
+    "find": "intent.Positions = old.positions",
+    "replace": "intent.Positions = change.next.positions",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 mark paired intent",
+    "find": "intent.Peer, _, _ = strings.Cut(r.Peer.ID, \".\")",
+    "replace": "intent.Peer = \"\"",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 write durable intent",
+    "find": "receipts[c.ID] = intent.encode()",
+    "replace": "receipts[c.ID] = finalReceipt(c.host)",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 advertise uncertain effect",
+    "find": "if started {",
+    "replace": "if started && false {",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 check final journal",
+    "find": "if err = save(); err != nil {",
+    "replace": "if err = save(); false {",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_blocks_linux_amd64.go",
+    "name": "GIT2-E3 require regular input",
+    "find": "input.state != \"present\"",
+    "replace": "input.state == \"never\"",
+    "expect": "TestTaskBlocksDenyMetadataAndPeers",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 private preimage gap",
+    "find": "gap := pos[1] - len(restored)",
+    "replace": "gap := pos[1]",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 existing range shift",
+    "find": "if r.Undo || !selected {",
+    "replace": "if r.Undo {",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 residual active indices",
+    "find": "if !selected || !r.Undo {",
+    "replace": "if !selected {",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 copy intervening lines",
+    "find": "lines[at:start]...)\n\t\tnext :=",
+    "replace": "lines[start:start]...)\n\t\tnext :=",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 retain file tail",
+    "find": "output = append(output, lines[at:]...)",
+    "replace": "output = append(output, lines[len(lines):]...)",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 reverse splices",
+    "find": "fragment.inserted, fragment.removed = fragment.removed, fragment.inserted",
+    "replace": "fragment.inserted = fragment.removed",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 line offsets account for local resizing",
+    "find": "shift += h.limit - h.next - (h.end - h.start)",
+    "replace": "shift += h.limit - h.next",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 selected hunk coordinates",
+    "find": "next := len(output)",
+    "replace": "next := start",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 reverse only installed blocks",
+    "find": "if chosen != len(r.Indices) {",
+    "replace": "if chosen == 0 {",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 hunk reports no context",
+    "find": "emitLines(w, \"-\", f.removed)",
+    "replace": "emitLines(w, \" \", f.removed)",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 local insertion boundary",
+    "find": "if intersects(e, h) {",
+    "replace": "if e.start < h.end && h.start < e.end {",
+    "expect": "TestTaskBlocksConflictsAreSelective",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 exact installed seal",
+    "find": " || b.digest != p.seal(b, live.version, live.data, original)",
+    "replace": "",
+    "expect": "TestTaskBlocksLedgerIntegrity",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 seal action binding",
+    "find": "b.target, b.merged, b.undo, b.positions",
+    "replace": "b.target, b.merged, b.positions",
+    "expect": "TestTaskBlocksLedgerIntegrity",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 seal live identity",
+    "find": "b.positions, version, sha512.Sum384(installed)",
+    "replace": "b.positions, sha512.Sum384(installed)",
+    "expect": "TestTaskBlocksConfirmationScope",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 human ambiguity",
+    "find": " || !stableEdits(human)",
+    "replace": "",
+    "expect": "TestTaskBlocksRejectAmbiguityAndOversize",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 single proposal ambiguity",
+    "find": " || !p.aligned && !stableEdits(doc)",
+    "replace": "",
+    "expect": "TestTaskBlocksRejectAmbiguityAndOversize",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 partial line budget",
+    "find": "len(output) > maxTaskLines",
+    "replace": "len(output) > 2*maxTaskLines",
+    "expect": "TestTaskBlocksRejectAmbiguityAndOversize",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 partial byte budget",
+    "find": "size > maxTaskFile",
+    "replace": "size > 2*maxTaskFile",
+    "expect": "TestTaskBlocksRejectAmbiguityAndOversize",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 cumulative receipt cap",
+    "find": "len(union)+len(r.Indices) > maxPageBlocks",
+    "replace": "len(union)+len(r.Indices) >= maxPageBlocks",
+    "expect": "TestTaskBlocksAtBothLimits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt canonical encoding",
+    "find": "if b.encode() != value {",
+    "replace": "if false {",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt positions strictly increase",
+    "find": "p[0] <= previous",
+    "replace": "p[0] < previous",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt positions ordered on disk",
+    "find": "p[1] < offset",
+    "replace": "p[1] < offset && false",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt position limit",
+    "find": "p[1] > maxTaskLines",
+    "replace": "p[1] > maxTaskLines+1",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt index limit",
+    "find": "p[0] >= maxTaskLines",
+    "replace": "p[0] > maxTaskLines",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt entry count",
+    "find": "len(positions) > maxPageBlocks",
+    "replace": "len(positions) > maxPageBlocks+1",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 receipt file quota",
+    "find": "len(next) > maxReceipts",
+    "replace": "len(next) >= maxReceipts",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 reserve space for later undo",
+    "find": "next[k] = b.largestIntent().encode()",
+    "replace": "next[k] = b.encode()",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 enforce receipt byte ceiling",
+    "find": "len(body)+extra <= maxReceiptBytes",
+    "replace": "len(body)+extra <= maxReceiptBytes*2",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 pending partner spelling",
+    "find": "i.Peer != \"\" && !validTaskID(i.Peer) || ",
+    "replace": "",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 pending operation kind",
+    "find": "i.Action != \"apply\" && i.Action != \"undo\" || ",
+    "replace": "",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 pending position membership",
+    "find": "if n != len(i.Selected) {",
+    "replace": "if n > len(i.Selected) {",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 pending prior seal syntax",
+    "find": "!digest384(i.Prior[2:]) || ",
+    "replace": "",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 pending tag spelling",
+    "find": "hex.DecodeString(i.Tag); err != nil",
+    "replace": "hex.DecodeString(i.Tag); err != nil && false",
+    "expect": "TestTaskBlocksReceiptCapacityAndSyntax",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 previous blocks after interruption",
+    "find": "i.Action == \"undo\" || !slices.Contains(i.Selected, p[0])",
+    "replace": "!slices.Contains(i.Selected, p[0])",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 retain pending indices",
+    "find": "c.PendingBlocks = i.Selected",
+    "replace": "c.PendingBlocks = nil",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 duplicate journal keys",
+    "find": "if !bytes.Equal(data, canonical) {",
+    "replace": "if !bytes.Equal(data, canonical) && false {",
+    "expect": "TestTaskBlocksLedgerIntegrity",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 internal occupancy metadata",
+    "find": "row.Held = holdsOriginal(receipts[row.ID])",
+    "replace": "row.Held = false",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 summarize active blocks",
+    "find": "b.describe(row)",
+    "replace": "row.State=\"undo\"; _=b",
+    "expect": "TestTaskBlocksPreserveLocalEdits",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 whole file target interlock",
+    "find": "if err := v.checkTaskOwners(ctx, q.ID, targets, \"\"); err != nil {",
+    "replace": "if err := v.checkTaskOwners(ctx, q.ID, targets, \"\"); err != nil && false {",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 preserve installed deletion address",
+    "find": "receipts[key] = deletionReceipt(row.Path, installed)",
+    "replace": "receipts[key] = stamp(installed)",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 honor exact absent target",
+    "find": "&& !sameDeletion {",
+    "replace": "&& sameDeletion {",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/maintenance_linux_amd64.go",
+    "name": "GIT2-E3 retain peer on unresolved publication",
+    "find": "action == \"inspect\" || action == \"delete-archive\"",
+    "replace": "action == \"inspect\"",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/maintenance_linux_amd64.go",
+    "name": "GIT2-E3 show retained partner on inspection",
+    "find": "action == \"inspect\" || action == \"delete-archive\"",
+    "replace": "action == \"delete-archive\"",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect active blocks across runs",
+    "find": "if targets[b.target] {",
+    "replace": "if targets[b.target] && false {",
+    "expect": "TestTaskBlocksExclusiveAcrossLaunches",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect archive owners",
+    "find": "{\"archives\", archives}",
+    "replace": "{\"archives\", archives[:0]}",
+    "expect": "TestTaskBlocksExclusiveAcrossLaunches",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect exact whole file installation",
+    "find": "if c.host.Exists {",
+    "replace": "if !c.host.Exists {",
+    "expect": "TestTaskBlocksExclusiveAcrossLaunches",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect targeted deletion",
+    "find": "if targets[value] {",
+    "replace": "if targets[value] && false {",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect old aliases",
+    "find": "if path.Base(name) != path.Base(c.Path) {",
+    "replace": "if name != c.Path {",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 bind the final component",
+    "find": "path.Base(c.Path))",
+    "replace": "\"any\")",
+    "expect": "TestTaskBlocksNestedDeletionAliases",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 preserve unresolved partner",
+    "find": "retiring != \"\" && retiring == i.Peer || ",
+    "replace": "",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 block second writer during recovery",
+    "find": " || targets[i.Target]",
+    "replace": "",
+    "expect": "TestTaskBlocksPreserveInterruptedTransition",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect targeted file intent",
+    "find": "if targets[parts[2]] {",
+    "replace": "if targets[parts[2]] && false {",
+    "expect": "TestTaskBlocksWholeFileIntentInterlock",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_ownership_linux_amd64.go",
+    "name": "GIT2-E3 protect historical intention",
+    "find": "} else if !checkedLegacy {",
+    "replace": "} else if !checkedLegacy && false {",
+    "expect": "TestTaskBlocksWholeFileIntentInterlock",
+    "runner": "go"
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 block array nonempty",
+    "find": "||!input.blocks.length||",
+    "replace": "||",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 block array cap",
+    "find": "input.blocks.length>128",
+    "replace": "input.blocks.length>129",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 reject negative zero",
+    "find": "||Object.is(n,-0)",
+    "replace": "",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 require integer indices",
+    "find": "!Number.isSafeInteger(n)||",
+    "replace": "",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 sorted unique choices",
+    "find": "n<=(blocks.at(-1)??-1)",
+    "replace": "n<(blocks.at(-1)??-1)",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 selection index ceiling",
+    "find": "n>=65536",
+    "replace": "n>65536",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 plan input closed",
+    "find": "if(keys===\"action,blocks,file,id,view\")",
+    "replace": "if(!cursor)",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 write input closed",
+    "find": "||keys!==\"action,blocks,confirm,file,id,revision,view\"",
+    "replace": "",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 operator confirmation required",
+    "find": "||confirm!==true||typeof revision!==\"string\"||!blockConfirmation",
+    "replace": "||typeof revision!==\"string\"||!blockConfirmation",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 suppress other revision scopes",
+    "find": "||!blockConfirmation.test(revision)",
+    "replace": "",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 write operation mode",
+    "find": "||(view!==\"blocks\"&&view!==\"merged-blocks\")",
+    "replace": "",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/public-start.ts",
+    "name": "GIT2-E3 canonical CLI indices",
+    "find": "!/^(?:0|[1-9]\\d{0,4})$/.test(n)",
+    "replace": "!/^\\d+$/.test(n)",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/public-start.ts",
+    "name": "GIT2-E3 review has no confirmation",
+    "find": "if(confirmation||args.length!==7",
+    "replace": "if(args.length!==7",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/public-start.ts",
+    "name": "GIT2-E3 writable flag gate",
+    "find": "if(!confirmation||args.length!==8)",
+    "replace": "if(args.length!==8)",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/public-start.ts",
+    "name": "GIT2-E3 confirmation argument count",
+    "find": "if(!confirmation||args.length!==8)",
+    "replace": "if(!confirmation)",
+    "expect": "block plans and confirmations share a closed canonical CLI and GUI grammar",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 bind page to selected ordinals",
+    "find": "selected?selected[index]:index",
+    "replace": "index",
+    "expect": "block plans verify selection, native scope, page boundaries and permissions",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 selected count on page",
+    "find": "if(selected&&p.total!==selected.length)return false;",
+    "replace": "",
+    "expect": "block plans verify selection, native scope, page boundaries and permissions",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 planned status",
+    "find": "report.status!==\"plan\"||",
+    "replace": "",
+    "expect": "block plans verify selection, native scope, page boundaries and permissions",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 read pages hide write revision",
+    "find": "p.next?/^block-page-v1-[a-f0-9]{96}$/:blockConfirmation",
+    "replace": "blockConfirmation",
+    "expect": "block plans verify selection, native scope, page boundaries and permissions",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 paginate in the selected order",
+    "find": "Cursor:op.cursor??\"\"}},{...op,...page}",
+    "replace": "Cursor:\"\"}},{...op,...page}",
+    "expect": "block plans verify selection, native scope, page boundaries and permissions",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 confirmation receipt revision",
+    "find": "||report.revision!==page.revision",
+    "replace": "",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 confirmation receipt file",
+    "find": "!same(report.completed,[page.file])",
+    "replace": "report.completed.length!==1",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 disallow uncertainty on success",
+    "find": "||report.uncertain!==undefined)return refused();",
+    "replace": " )return refused();",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 uncertain identity",
+    "find": "||report.uncertain!==undefined&&report.uncertain!==page.file",
+    "replace": "",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 no completion on partial write",
+    "find": "report.status!==\"partial\"||report.completed.length||",
+    "replace": "report.status!==\"partial\"||",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 private confirmation payload",
+    "find": "Revision:op.revision,Blocks,Confirm:op.confirm",
+    "replace": "Revision:op.revision,Blocks,Confirm:false",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 closed confirmation reply",
+    "find": "!onlyFields(report,fields)||",
+    "replace": "",
+    "expect": "block writes require an exact native receipt inside the review transaction",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 combined inverse direction",
+    "find": "||op.view===\"undo-merged-blocks\";\n    const Blocks",
+    "replace": ";\n    const Blocks",
+    "expect": "block operations bind the confirmed sibling, including after archival",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 confirmed partner in inverse",
+    "find": "op.view===\"merged-blocks\"||op.view===\"undo-merged-blocks\"",
+    "replace": "op.view===\"merged-blocks\"",
+    "expect": "block operations bind the confirmed sibling, including after archival",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 pair source labels",
+    "find": "page.view===\"merged-blocks\"||page.view===\"undo-merged-blocks\"",
+    "replace": "page.view===\"undo-merged-blocks\"",
+    "expect": "block operations bind the confirmed sibling, including after archival",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 single owner interlock",
+    "find": "row.path===page.path&&row.held===true",
+    "replace": "row.path===page.path&&row.held===false",
+    "expect": "single block plans refuse a sibling owner and bind the registry snapshot",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 interlock on whole file",
+    "find": "peer.path===row.path&&peer.held===true",
+    "replace": "peer.path===row.path&&peer.held===false",
+    "expect": "single block plans refuse a sibling owner and bind the registry snapshot",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 bind peer generation",
+    "find": "owner,record,sibling,rival?.revision",
+    "replace": "owner,record,null,rival?.revision",
+    "expect": "single block plans refuse a sibling owner and bind the registry snapshot",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 recheck single attempt",
+    "find": "!fresh.some(row=>same(row,record))||",
+    "replace": "",
+    "expect": "single block plans refuse a sibling owner and bind the registry snapshot",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 recheck single sibling",
+    "find": "||!same(fresh.filter(row=>row.native!==record.native),siblings)",
+    "replace": "",
+    "expect": "single block plans refuse a sibling owner and bind the registry snapshot",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 retain diagnostic while deleting",
+    "find": "const maintenance=sibling?.phase===\"deleting\"||",
+    "replace": "const maintenance=",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 only uncertain diagnostics",
+    "find": "row.state!==\"uncertain\"||",
+    "replace": "",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 authorized recovery only",
+    "find": "||!packet.Access.Allowed.includes(row.id)",
+    "replace": "",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 read only recovery revision",
+    "find": "revision:\"\",changes:recovery",
+    "replace": "revision:report.revision,changes:recovery",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 no other diagnostic text",
+    "find": "changes:recovery,completed:[]",
+    "replace": "changes:report.changes,completed:[]",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E3 active receipt status",
+    "find": "if(row.state===\"blocks\"){",
+    "replace": "if(false){",
+    "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E3 merged receipt status",
+    "find": "row.blockMode===\"merge\"",
+    "replace": "row.blockMode===\"file\"",
+    "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E3 pending selection details",
+    "find": "row.state===\"uncertain\"&&row.pendingBlocks",
+    "replace": "row.state===\"complete\"&&row.pendingBlocks",
+    "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E3 large diff guidance",
+    "find": "row.state===\"preview\"",
+    "replace": "row.state===\"large\"",
+    "expect": "task review shows literal diffs and confirms only checked files for the captured thread",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/fr.js",
+    "name": "GIT2-E3 archive undo warning",
+    "find": "supprimer une seule des deux archives",
+    "replace": "supprimer les deux archives",
+    "expect": "task workspace picker requires launch and archive confirmation and uses the inspected revision",
+    "tests": [
+      "test/gui-task-workspaces.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 both confirmed task inputs",
+    "find": "Indices:op.blocks,Undo,Context,...pair?{Peer:pair.Peer}:{}",
+    "replace": "Indices:op.blocks,Undo,Context",
+    "expect": "block operations bind the confirmed sibling, including after archival",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 inspect durable intent during torn final receipt",
+    "find": "return v.pendingBlocks(ctx, q, slot, w, s, names)",
+    "replace": "return TaskReview{}, ErrRecovery",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 block review excluded from torn recovery",
+    "find": "&& q.Preview == nil && q.Blocks == nil {",
+    "replace": "&& q.Preview == nil {",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "name": "GIT2-E3 no later write with unfinished journal",
+    "find": "(q.Action == \"paths\" || q.Action == \"review\") && focused",
+    "replace": "true && focused",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 no recovery text",
+    "find": "changesFor(ctx, slot, s, names, nil, \"\")",
+    "replace": "changesFor(ctx, slot, s, names, map[string]bool{append(q.Access.Allowed, \"\")[0]: true}, \"\")",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 torn receipt names pass",
+    "find": "intent.describe(&row)\n\t\t}",
+    "replace": "}\n\t\tintent.describe(&row)",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 torn receipt still checks grants",
+    "find": "if !slices.Contains(q.Access.Allowed, row.ID) {",
+    "replace": "if false {",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 torn receipt still checks policy",
+    "find": "if err := v.checkReviewPolicy(q); err != nil {",
+    "replace": "if err := v.checkReviewPolicy(q); false && err != nil {",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 only durable intents count",
+    "find": "if len(out.Changes) == 0 {",
+    "replace": "if false {",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_receipts_linux_amd64.go",
+    "name": "GIT2-E3 diagnostic carries no revision",
+    "find": "Status: \"recovery\", Completed:",
+    "replace": "Status: \"recovery\", Revision: s.revision, Completed:",
+    "expect": "TestTaskBlocksInterruptedFinalReceipt",
+    "runner": "go"
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 retain diagnostic while releasing",
+    "find": "||sibling?.phase===\"releasing\";",
+    "replace": ";",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 recovery path from authorized names",
+    "find": "&&c.path===row.path&&c.kind===row.kind",
+    "replace": "&&c.kind===row.kind",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 recovery kind from authorized names",
+    "find": "&&c.path===row.path&&c.kind===row.kind",
+    "replace": "&&c.path===row.path",
+    "expect": "a second client claiming the archive cannot hide a paired recovery or authorize a write",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 torn receipt limited to primary",
+    "find": "diagnostic?attempt.native!==op.id||",
+    "replace": "diagnostic?",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 torn receipt no view",
+    "find": "op.action!==\"review\"||\"view\" in op:paths.status",
+    "replace": "op.action!==\"review\":paths.status",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 torn receipt no write",
+    "find": "attempt.native!==op.id||op.action!==\"review\"||",
+    "replace": "attempt.native!==op.id||",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 torn receipt status parity",
+    "find": "report.status!==(diagnostic?\"recovery\":\"review\")||",
+    "replace": "",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 no credit on recovery",
+    "find": "(diagnostic?\"recovery\":\"review\")||report.completed.length",
+    "replace": "(diagnostic?\"recovery\":\"review\")",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 no credit on interrupted paths",
+    "find": "if(paths.completed.length||(diagnostic?",
+    "replace": "if((diagnostic?",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 reject native revision in recovery",
+    "find": "report.status===\"recovery\"?report.revision!==\"\"",
+    "replace": "report.status===\"recovery\"?false",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "supervisor/task-service.ts",
+    "name": "GIT2-E3 refresh recovery authority",
+    "find": "||!store.list(owner).some(row=>same(row,record))",
+    "replace": "",
+    "expect": "a torn final receipt permits only a names-checked recovery summary",
+    "tests": [
+      "test/task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 sparse contributor identity",
+    "find": "fragment.source = p.sources[index]",
+    "replace": "fragment.source = p.sources[chosen-1]",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
+    "file": "carrier/sessiond/task_block_plan_linux_amd64.go",
+    "name": "GIT2-E3 permit coincident inverse positions",
+    "find": "if start < at || end > len(lines)",
+    "replace": "if start < at || start == at && chosen > 1 && len(fragment.removed)==0 || end > len(lines)",
+    "expect": "TestTaskBlocksTransitionOracle",
+    "runner": "go"
+  },
+  {
     "file": "carrier/sessiond/task_merge_linux_amd64.go",
     "name": "GIT2-E2 disjoint line order",
     "find": "appendEdit(y[j].lineEdit, b.b, \"peer\")",
@@ -967,8 +2385,8 @@ export const mutations = [
   {
     "name": "GIT2-D use full paired revision",
     "file": "supervisor/task-service.ts",
-    "find": "createHash(\"sha384\")",
-    "replace": "createHash(\"sha256\")",
+    "find": "const revision=createHash(\"sha384\")",
+    "replace": "const revision=createHash(\"sha256\")",
     "expect": "paired previews mark common paths and ancestors without undoing redaction",
     "tests": [
       "test/paired-tasks.test.ts"
@@ -1221,8 +2639,8 @@ export const mutations = [
     {
       "name": "GIT2-C explicit operator approval",
       "file": "supervisor/task-service.ts",
-      "find": "confirm!==true",
-      "replace": "false",
+      "find": "||confirm!==true\n    ||typeof revision",
+      "replace": "||false\n    ||typeof revision",
       "expect": "task review takes a slot and explicit distinct file IDs only after confirmation",
       "tests": [
         "test/task-review.test.ts"

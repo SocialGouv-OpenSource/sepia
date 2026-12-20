@@ -84,7 +84,7 @@ func run() error {
 		defer cancel()
 		report, err := vault.ReviewTask(deadline, sessiond.TaskReviewRequest{
 			ID: request.ID, Action: request.Action, Project: request.Project, Selection: request.Selection,
-			Access: request.Access, Files: request.Files, Revision: request.Revision, Confirm: request.Confirm, Preview: request.Preview,
+			Access: request.Access, Files: request.Files, Revision: request.Revision, Confirm: request.Confirm, Preview: request.Preview, Blocks: request.Blocks,
 		})
 		if err != nil {
 			return err

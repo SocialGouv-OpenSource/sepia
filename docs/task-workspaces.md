@@ -303,7 +303,7 @@ This comparison is scoped to the same launch and operates on whole files.
 ## GIT2-E1 · Reading individual changes
 
 Start with `review <task-slot>` as above. Pick a visible file `id` from
-`changes`. A row in state `preview` is read-only. Use the same command for
+`changes`. A row in state `preview` requires a separate block plan to write. Use the same command for
 a small file when you need exact block positions.
 
 ```sh
@@ -405,5 +405,138 @@ Another writer can change the project afterwards. Neither view produces
 an application or undo revision, modifies the original, stages a Git
 change, writes an intent or starts an agent. The existing whole-file
 commands keep their separate confirmation and exact-version requirements.
-Selecting blocks for application and undoing a combined result remain
-future work. R1 and automatic replay stay disabled.
+The [block workflow](#git2-e3--applying-and-undoing-selected-blocks) adds
+its own planning and confirmation steps. R1 and automatic replay stay disabled.
+
+## GIT2-E3 · Applying and undoing selected blocks
+
+Use the strict launcher from the configured project directory. Keep the
+original session filename, task slot and file ID from a fresh review. The
+operator changes the **original project**. The private worker and lead
+workspaces and the Git index stay untouched. Each confirmation covers a
+single file. No model or worker can submit a path, patch or confirmation.
+
+### Choose, inspect and confirm
+
+Read the individual `--file` view or the combined `--merge` view first.
+Block indices start at zero and belong to that view. In particular, a
+shared replacement can be split into several blocks in the merged view.
+Use the same primary task for every combined operation on the file.
+
+In this example, `$session` includes the `.jsonl` extension. Set `$slot`
+to the original task ID and `$file` to the opaque file ID. Begin by
+inspecting a plan that selects only blocks 0 and 4.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --blocks="$file:0,4"
+```
+
+Check the returned project, file, direction and every change. The plan
+has status `plan`. Read `preview.header` once and append the block fragments
+in order. Only changed lines appear. The line numbers describe the actual
+file before and after the operation. Unrelated local text stays private.
+
+Whenever `preview.next` is present, repeat the same review with that
+value as `$cursor`. The intermediate `block-page-v1-` revision cannot
+confirm a write. Discard all pages and start over on any refusal.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --blocks="$file:0,4" --cursor="$cursor"
+```
+
+After reviewing the **last page**, set `$revision` to its top-level
+`blocks-v1-` revision. Confirm the exact selection. Omitting the
+confirmation, changing its direction or changing the selected blocks fails.
+
+```sh
+sepia-strict self tasks --session "$session" apply "$slot" "$revision" --confirm-blocks="$file:0,4"
+```
+
+To remove only block 4, obtain a new inverse plan. Finish its pages and
+use **its** revision as `$undo_revision`. Block 0 remains installed.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --undo-blocks="$file:4"
+sepia-strict self tasks --session "$session" undo "$slot" "$undo_revision" --confirm-blocks="$file:4"
+```
+
+### Combine two tasks
+
+The same steps work with a clean merged proposal. Replace the flags using
+the table. The authenticated GUI endpoint `/api/tasks/action` accepts the
+corresponding `view` with `thread`, `id`, `file` and a numeric `blocks`
+array. A `review` can include `cursor`. An `apply` or `undo` requires
+`revision` and `confirm: true`. The supervisor resolves the partner from
+the same confirmed launch. No request names the partner.
+
+| Operation | Plan flag and review view | Confirmation flag | Write view |
+| --- | --- | --- | --- |
+| Apply one task | `--blocks` / `blocks` | `--confirm-blocks` | `blocks` |
+| Undo one task | `--undo-blocks` / `undo-blocks` | `--confirm-blocks` | `blocks` |
+| Apply a merge | `--merged-blocks` / `merged-blocks` | `--confirm-merged-blocks` | `merged-blocks` |
+| Undo a merge | `--undo-merged-blocks` / `undo-merged-blocks` | `--confirm-merged-blocks` | `merged-blocks` |
+
+The fragment `index` always identifies the original proposal block.
+`preview.total` counts the selected blocks. The opaque cursor follows
+the order of that selection. Merged fragments retain their `primary`,
+`peer` or `both` source. The GUI picker reports the installed indices and
+pending selections. Its checkboxes still act on whole files.
+
+### Local edits and limits
+
+- Select 1–128 distinct indices in increasing order, with no spaces or
+  leading zeros in the CLI. At most 128 blocks can be active per file.
+  A nonempty creation or deletion has one indivisible block. Use whole-file
+  review for an empty creation or deletion.
+- Only a uniquely aligned local change can coexist with a selection. Sepia
+  preserves disjoint local edits byte for byte. It refuses overlaps with
+  the chosen blocks, including text already present, and insertions at a
+  touched boundary. An unselected local conflict can stay in place.
+  Ambiguous or coarse alignments cannot be combined with local drift.
+- Input and output must each fit 1 MiB and 65,536 lines. If an individual
+  expansion would exceed a limit, include the compensating deletion in the
+  same selection. Each response fits 64 KiB of escaped block text.
+- The controller recomputes the plan under the vault lock. Confirmation
+  binds the session attempt, task(s), permissions, exact original version,
+  selected blocks and proposed bytes. It acquires the same read leases and
+  uses the same durable publication steps as a whole-file operation.
+  Replacing a file with identical bytes invalidates confirmation.
+- The same vault prevents competing task installations across launches and
+  archives. A task with an active block receipt owns that directory entry.
+  Undo all of its blocks before switching views, changing the primary task
+  or applying a whole-file change. A later edit to an installed file, even
+  on a different line, invalidates undo and further block writes. Preserve
+  that file and reconcile it manually.
+
+### Receipts and recovery
+
+Refresh the original task review after every write. `state: "blocks"`
+lists `appliedBlocks`, `blockMode` (`file` or `merge`) and `lastAction`.
+A receipt stores coordinates and fingerprints. The original task seed
+supplies the inverse, so the journal never contains a backup of private
+project text. All receipts share the existing 3,584-byte, 24-file budget.
+The controller reserves space for the pending operation and future undo
+before writing. A large selection can reduce the remaining file count.
+
+A `partial` result or a lost response needs a new inspection. A pending
+record has state `uncertain`. Its `appliedBlocks` describe the prior set
+and `pendingBlocks` the unconfirmed selection. Preserve the journal and
+any surviving `old` or `new` file in the indicated recovery directory.
+Neither the pending indices nor the presence of a staged file proves
+publication. There is no automatic replay. If an archive operation is in
+progress on the partner or the final journal write left a temporary file,
+a plain review can still show the authorized recovery details with an empty
+revision. Preserve both journal files. Sepia trusts only the committed
+intent and never promotes a temporary receipt during review.
+
+An interrupted merge prevents
+deletion of its partner archive. Older whole-file intentions lack a target
+identifier, so the controller conservatively protects possible matching
+filenames on that filesystem while the incident remains unresolved.
+
+**Keep both task histories for combined undo.** Archiving preserves
+them. A fresh plan is required after archiving. Deleting either archive
+permanently forfeits combined undo without changing the original files.
+If the partner alone is deleted, the applying task still holds the file
+until its own archive is explicitly deleted. Undo the merge first if you
+want to retain that option.

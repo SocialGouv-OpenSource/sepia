@@ -60,6 +60,22 @@ export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"
    // Keep the public bootstrap's eight-word ceiling, including confirmation.
    const id=args[5];
    try{
+    const flag=action==="review"?args[6]:args[7];
+    if(flag&&flag.length<=1024){
+     const choice=/^--(confirm-)?((?:undo-)?(?:merged-)?blocks)=([a-f0-9]{64}):([0-9,]+)$/.exec(flag);
+     if(choice){
+      const [,confirmation,view,file,list]=choice;
+      const words=list!.split(",");
+      if(words.some(n=>!/^(?:0|[1-9]\d{0,4})$/.test(n)))return refused();
+      const selection={action,id,view,file,blocks:words.map(Number)};
+      if(action==="review"){
+       if(confirmation||args.length!==7&&(args.length!==8||args[7].slice(0,9)!=="--cursor="))return refused();
+       return {mode:"task-review",session,request:reviewAction(args.length===7?selection:{...selection,cursor:args[7].slice(9)})};
+      }
+      if(!confirmation||args.length!==8)return refused();
+      return {mode:"task-review",session,request:reviewAction({...selection,revision:args[6],confirm:true})};
+     }
+    }
     if(action==="review"){
      if(args.length===6)return {mode:"task-review",session,request:reviewAction({action,id})};
      const file=args[6]?.match(/^--(file|merge|project)=([a-f0-9]{64})$/);

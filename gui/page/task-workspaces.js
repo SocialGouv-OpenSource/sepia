@@ -110,7 +110,14 @@ async function review(thread, record) {
    label.append(input,caption,make("span",{class:"note"},t(row.state==="undo"?"task.canUndo":row.lastAction==="undo"?"task.undone":"task.pendingChange")));
    item.append(label);
   }else{
-   item.append(caption,make("p",{class:"note"},t(row.state==="conflict"?"task.conflict":row.state==="uncertain"?"task.uncertainChange":"task.blockedChange")));
+   item.append(caption);
+   const note=text=>item.append(make("p",{class:"note"},text));
+   if(row.state==="blocks"){
+    const blocks=row.appliedBlocks.join(", ");
+    note(row.blockMode==="merge"?t("task.mergedReceipt",{blocks}):t("task.blockReceipt",{blocks}));
+   }else if(row.state==="preview")note(t("task.blockPreview"));
+   else note(t(row.state==="conflict"?"task.conflict":row.state==="uncertain"?"task.uncertainChange":"task.blockedChange"));
+   if(row.state==="uncertain"&&row.pendingBlocks)note(t("task.pendingBlocks",{blocks:row.pendingBlocks.join(", ")}));
    if(row.recovery)item.append(make("code",{},row.recovery+"/old · "+row.recovery+"/new"));
   }
   if(row.competingTask)item.append(make("p",{class:"note"},t("task.competing",{task:row.competingTask})));
