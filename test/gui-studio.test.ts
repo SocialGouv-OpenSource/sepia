@@ -8,7 +8,7 @@ import { blankDesign, checkedDesign, compose, kinds, type Design } from "../exte
 import * as quickjs from "quickjs-wasi";
 import { componentAsset } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
-import { listTransform } from "../extensions/shared/studio-examples.ts";
+import { listTransform, readingTime } from "../extensions/shared/studio-examples.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
@@ -53,7 +53,7 @@ function componentBrowser() {
 	}
 	return {
 		Worker, calls, stopped: () => stopped, engine: componentAsset("/studio-js/quickjs.wasm")!.bytes,
-		hold() { hold = true; }, release() { hold = false; release?.(); }, held: () => !!release,
+		hold() { hold = true; release = undefined; }, release() { hold = false; release?.(); }, held: () => !!release,
 	};
 }
 
@@ -295,6 +295,141 @@ for (const desktop of [false, true]) {
 		assert.deepEqual(commands(), []);
 	});
 }
+
+const dynamicControls = [
+	"if (event) state[event] = value;",
+	"const n = state.n ?? 1, k = state.k ?? 3;",
+	"return h('stack',null,",
+	" h('text',null,'Result=',n*k,'/',state.unit ?? 'mm','/',String(state.extra === true),'/',data.words),",
+	" h('check',{label:'Options',key:'extra',initial:!!state.extra}),",
+	" h('counter',{key:'n',label:'Scale',initial:n}),",
+	" state.extra && h('slider',{key:'k',label:'Length',min:1,max:10,initial:k}),",
+	" state.extra && h('choice',{key:'unit',label:'Unit',items:['mm','cm'],initial:state.unit ?? 'mm'}));",
+].join("\n");
+
+it("adjusts the gallery reading time and recovers the chosen speed after a mode switch", async () => {
+	const browser = componentBrowser();
+	const { p, read } = await open(jsWidget(readingTime), false, browser);
+	const area = p.element("studio-composer");
+	const range = () => byTag(area, "input").find(field => field.getAttribute("type") === "range");
+	enter(p.element("message"), "word ".repeat(160));
+	await click(area, "Activer");
+	await until(() => area.textContent.includes("1 min 0 s"));
+	assert.equal(range()?.value, "160");
+	enter(range()!, "80");
+	await until(() => area.textContent.includes("2 min 0 s"));
+	await click(area, "Lecture silencieuse");
+	await until(() => area.textContent.includes("0 min 39 s"));
+	assert.equal(range(), undefined);
+	await click(area, "Lecture silencieuse");
+	await until(() => range()?.value === "80");
+	assert.deepEqual((await read()).values["logic.card"], { active: true, state: { silent: false, rate: 80 } });
+});
+
+it("dispatches discrete control values privately, keeps focus and skips intermediate slider positions", async () => {
+	const browser = componentBrowser();
+	const { p, read, commands } = await open(jsWidget(dynamicControls), false, browser);
+	const slot = p.element("studio-composer");
+	const result = (value: string) => until(() => slot.textContent.includes("Result=" + value));
+	await click(slot, "Activer");
+	await result("3/mm/false/0");
+	assert.equal(byTag(slot, "select").length, 0);
+	find(slot, "Options").focus();
+	await click(slot, "Options");
+	await result("3/mm/true/0");
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	assert.equal(focused(), find(slot, "Options"));
+	const input = () => byTag(slot, "input").find(field => field.getAttribute("aria-label") === "Length")!;
+	const slider = input();
+	slider.focus();
+	for (const n of ["4", "5", "6"]) { slider.value = n; slider.oninput!(); }
+	await wait();
+	assert.equal(browser.calls.length, 2);
+	slider.onchange!();
+	await result("6/mm/true/0");
+	assert.equal(focused(), input());
+	const select = byTag(slot, "select")[0];
+	select.focus();
+	enter(select, "cm");
+	await result("6/cm/true/0");
+	assert.equal(focused(), byTag(slot, "select")[0]);
+	assert.deepEqual(browser.calls.slice(1).map(call => {
+		const { event, value } = call.input as { event: string; value: unknown };
+		return [event, value];
+	}), [["extra", true], ["k", 6], ["unit", "cm"]]);
+	const draft = p.element("message");
+	draft.focus();
+	enter(draft, "Keep private");
+	await result("6/cm/true/2");
+	assert.equal(focused(), draft);
+	await click(slot, "+");
+	await result("12/cm/true/2");
+	assert.deepEqual((await read()).values, { "logic.card": { active: true, state: { extra: true, k: 6, unit: "cm", n: 2 } } });
+	assert.doesNotMatch(JSON.stringify(browser.calls), /Keep private/);
+	assert.deepEqual(commands(), []);
+});
+
+it("keeps the active tab and open fold of a component while it re-renders", async () => {
+	const browser = componentBrowser();
+	const script = [
+		"if(event === 'up') state.n = (state.n ?? 0) + 1;",
+		"return h('tabs',{items:['One','Two']},'Intro',",
+		" h('fold',{label:'Options'},h('button',{event:'up'},'Up'),",
+		" h('text',null,'Amount=',state.n ?? 0)));",
+	].join("\n");
+	const { p } = await open(jsWidget(script), false, browser);
+	const area = p.element("studio-composer");
+	await click(area, "Activer");
+	await until(() => area.textContent.includes("Amount=0"));
+	await click(area, "Two");
+	const details = () => byTag(area, "details").find(el => byTag(el, "summary")[0].textContent === "Options")!;
+	details().setAttribute("open", "");
+	find(area, "Up").focus();
+	await click(area, "Up");
+	await until(() => area.textContent.includes("Amount=1"));
+	assert.equal(find(area, "Two").getAttribute("aria-pressed"), "true");
+	assert.equal(details().hasAttribute("open"), true);
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	assert.equal(focused(), find(area, "Up"));
+	await click(area, "Suspendre");
+	await click(area, "Activer");
+	await until(() => area.textContent.includes("Amount=1"));
+	assert.equal(find(area, "One").getAttribute("aria-pressed"), "true");
+	assert.equal(details().hasAttribute("open"), false);
+});
+
+it("coalesces rapid absolute input, rejects stale controls and drops gestures if their control disappears", async () => {
+	const browser = componentBrowser();
+	const { p, read } = await open(jsWidget(dynamicControls), true, browser);
+	const slot = p.element("studio-composer");
+	const result = (value: string) => until(() => slot.textContent.includes("Result=" + value));
+	await click(slot, "Activer");
+	await result("3/mm/false");
+	browser.hold();
+	const up = find(slot, "+");
+	up.onclick!();
+	await until(browser.held);
+	up.onclick!();
+	up.onclick!();
+	browser.release();
+	await result("12/mm/false");
+	assert.equal(browser.calls.length, 3);
+	up.onclick!();
+	await wait();
+	assert.equal(browser.calls.length, 3);
+	await click(slot, "Options");
+	await result("12/mm/true");
+	const choice = byTag(slot, "select")[0];
+	browser.hold();
+	await click(slot, "Options");
+	await until(browser.held);
+	enter(choice, "cm");
+	browser.release();
+	await result("12/mm/false");
+	assert.equal(byTag(slot, "select").length, 0);
+	assert.equal(browser.calls.length, 5);
+	assert.deepEqual((await read()).values, { "logic.card": { active: true, state: { extra: false, n: 4 } } });
+});
 
 it("drops a pending worker reply when a preview is compared and never writes it to the active design", async () => {
 	const browser = componentBrowser();

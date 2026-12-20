@@ -3,7 +3,7 @@
 // Each render gets a new VM. Only a bounded JSON string comes back out.
 const prelude = String.raw`
 "use strict";
-(({ data, local, event, state, locale, theme, selection = null }) => {
+(({ data, local, event, value = null, state, locale, theme, selection = null }) => {
 	const stringify = JSON.stringify;
 	function h(kind, props, ...children) {
 		const fields = { ...props };

@@ -1,6 +1,6 @@
 // An opt-in component sends plain data to a dedicated worker. It never runs
 // in the page, gets the API key, or borrows a callback from the GUI.
-import { make, rootTheme, set } from "/dom.js";
+import { focused, make, rootTheme, set } from "/dom.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { t, language } from "/i18n.js";
@@ -79,6 +79,12 @@ export function codeDetails(b) {
 	return details;
 }
 
+// Controls may change between renders. Preserve keyboard focus and queued
+// gestures only for the same control, including its label and allowed choices.
+function identity(control) {
+	return JSON.stringify([control.kind, control.key ?? control.target, control.label, control.min, control.max, control.items]);
+}
+
 export function component(parent, b, host) {
 	const details = codeDetails(b);
 	if (host.sample) {
@@ -88,7 +94,8 @@ export function component(parent, b, host) {
 	const bar = box("sc-bar"), status = box("sc-status"), output = box("sc-output");
 	const toggle = button("", () => change(!active)), reset = button(t("studio.jsReset"), () => change(active, {}));
 	let { active, state } = host.value ?? { active: false, state: {} };
-	const selectionOwner = {};
+	const selectionOwner = {}, gestures = [];
+	let controls = new Map(), sections = new Map(), transforming = false, dragging = false;
 	let disposed = false, busy = false, failed = false, version = 0, last, timer;
 	const refresh = () => {
 		putText(toggle, t(active ? "studio.jsPause" : host.preview ? "studio.jsTry" : "studio.jsEnable"));
@@ -101,7 +108,10 @@ export function component(parent, b, host) {
 		clearTimeout(timer);
 		active = enabled;
 		state = memory;
-		failed = busy = false;
+		controls = new Map();
+		sections = new Map();
+		gestures.length = 0;
+		transforming = dragging = failed = busy = false;
 		last = undefined;
 		output.replaceChildren();
 		putText(status, "");
@@ -119,7 +129,7 @@ export function component(parent, b, host) {
 		return { data, local, locale: language(), theme: rootTheme() };
 	}
 	function update() {
-		if (disposed || busy || failed || !active) return;
+		if (disposed || busy || dragging || failed || !active) return;
 		const next = JSON.stringify(inputs());
 		if (next === last) return;
 		clearTimeout(timer);
@@ -127,6 +137,9 @@ export function component(parent, b, host) {
 		else timer = setTimeout(() => void render(null), 90);
 	}
 	function error(result) {
+		controls = new Map();
+		sections = new Map();
+		gestures.length = 0;
 		failed = true;
 		output.replaceChildren();
 		const errors = { failed: "studio.jsError.failed", limit: "studio.jsError.limit", syntax: "studio.jsError.syntax", unavailable: "studio.jsError.unavailable" };
@@ -141,11 +154,11 @@ export function component(parent, b, host) {
 		if (!captured) { putText(status, t("studio.selectionMissing")); return; }
 		const mine = version;
 		const current = () => !disposed && active && version === mine && captured.current();
-		busy = true;
+		busy = transforming = true;
 		putText(status, t("studio.jsLoading"));
 		const result = await evaluate(b.script, { ...inputs(), event, state, selection: captured.text }, current);
 		if (disposed || version !== mine) return;
-		busy = false;
+		busy = transforming = false;
 		putText(status, "");
 		let message;
 		try {
@@ -161,23 +174,54 @@ export function component(parent, b, host) {
 		if (message) { captured.cancel(); putText(status, t(message)); }
 		update();
 	}
-	async function render(event) {
+	function gesture(owner, control, value, adjusting) {
+		if (owner !== controls || disposed || !active || transforming || failed) return;
+		clearTimeout(timer);
+		dragging = !!adjusting;
+		// Dragging a range updates its label locally. Only a committed change
+		// invokes the component, even if the drag is cancelled.
+		if (dragging) {
+			timer = setTimeout(() => { dragging = false; update(); }, 600);
+			return;
+		}
+		const name = control.key ?? control.target;
+		if (!busy) { void render(name, value); return; }
+		const key = identity(control);
+		// Repeated absolute values from a slider or counter supersede one
+		// another. Button clicks are distinct and remain in order.
+		if (value !== undefined && gestures.at(-1)?.key === key) gestures.pop();
+		if (gestures.length < 16) gestures.push({ key, name, value });
+	}
+	async function render(event, value) {
 		if (disposed || !active || busy || failed) return;
 		clearTimeout(timer);
+		dragging = false;
 		const facts = inputs(), snapshot = JSON.stringify(facts);
 		if (event === null && snapshot === last) return;
 		const mine = ++version;
 		const current = () => !disposed && active && version === mine;
 		busy = true;
 		if (last === undefined) putText(status, t("studio.jsLoading"));
-		const result = await evaluate(b.script, { ...facts, event, state }, current);
+		const input = { ...facts, event, state };
+		if (value !== undefined) input.value = value;
+		const result = await evaluate(b.script, input, current);
 		if (!current()) return;
 		busy = false;
 		if (!result?.json) { error(result); return; }
 		try {
 			const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"));
-			const element = host.draw(parsed.view, name => { if (current()) void render(name); },
-				(...args) => { if (current()) host.insert(...args); }, name => { if (current()) void transform(name); });
+			const next = new Map(), visible = new Map();
+			const element = host.draw(parsed.view, {
+				// Keep only the current tree. A removed group loses its open state.
+				section: (id, read) => {
+					visible.set(id, read);
+					return sections.get(id)?.();
+				},
+				track: (control, node, suffix = "") => next.set(identity(control) + suffix, node),
+				event: (control, value, adjusting) => gesture(next, control, value, adjusting),
+				insert: (...args) => { if (current() && !busy) host.insert(...args); },
+				transform: name => { if (current()) void transform(name); },
+			});
 			// A render is read-only. Only a deliberate event may change memory.
 			if (event !== null) {
 				state = parsed.state;
@@ -185,8 +229,17 @@ export function component(parent, b, host) {
 				refresh();
 			}
 			last = snapshot;
+			const focus = focused();
+			const restore = [...controls].find(([, node]) => node === focus);
+			controls = next;
+			sections = visible;
 			output.replaceChildren(element);
+			if (restore) next.get(restore[0])?.focus({ preventScroll: true });
 			putText(status, "");
+			while (gestures.length) {
+				const item = gestures.shift();
+				if (next.has(item.key)) { void render(item.name, item.value); return; }
+			}
 			update();
 		} catch { error(); }
 	}

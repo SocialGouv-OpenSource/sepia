@@ -135,7 +135,8 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
 	if (ctx.output) {
 		check(!("source" in x) && !("when" in x) && oneOf(x.kind, [...containers, "heading", "text", "badge", "code", "divider",
-			"stat", "progress", "table", "list", "chart", "drawing", "button"]), path + ".kind (display block or button)");
+			"stat", "progress", "table", "list", "chart", "drawing", "button", "check", "choice", "slider", "counter"]),
+			path + ".kind (display block or component control)");
 	}
 	const allowed = ["kind", "tone", "when", "colors", "look"];
 	if ("colors" in x) palette(x.colors, path + ".colors");
@@ -317,7 +318,8 @@ export function componentState(value: unknown): value is Record<string, unknown>
 	return isRecord(value) && visit(value, 0) && new TextEncoder().encode(JSON.stringify(value)).length <= 4096;
 }
 /** Output has its own budget, and no authority over the outer widget. Event
- * buttons dispatch only to this component. Insert still requires a user click. */
+ * buttons and discrete controls dispatch only to this component. Free text
+ * requires an explicitly granted sibling field. Insert requires a user click. */
 export function checkedComponentResult(json: unknown, selection = false) {
 	check(typeof json === "string" && json.length <= 24576, "result");
 	const value: unknown = JSON.parse(json);

@@ -134,7 +134,8 @@ function widget(w, saved, actions, listeners) {
 	init(w.body);
 	function put(key, value, defer = false) {
 		values.set(key, value);
-		actions.store(w.id + "." + key, value, defer);
+		if (actions.event) actions.event(nodes.get(key), value, defer);
+		else actions.store(w.id + "." + key, value, defer);
 		refresh();
 	}
 	const reactive = [];
@@ -179,7 +180,7 @@ function widget(w, saved, actions, listeners) {
 	}
 	function click(b) {
 		switch (b.action) {
-			case "event": return actions.event(b.target);
+			case "event": return actions.event(b);
 			case "transform": return actions.transform(b.target);
 			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
 			case "focus": return actions.focus();
@@ -232,6 +233,7 @@ function widget(w, saved, actions, listeners) {
 		if (b.kind === "check") {
 			const toggle = button(b.label, () => save(!get()));
 			set(toggle, "class", "sw-check");
+			actions.track?.(b, toggle);
 			reactive.push(() => set(toggle, "aria-pressed", String(get())));
 			parent.append(toggle);
 		} else if (b.kind === "checklist") checklist(parent, b);
@@ -240,6 +242,7 @@ function widget(w, saved, actions, listeners) {
 			const row = box("sw-row"), number = make("strong");
 			const slider = make("input", { type: "range", "aria-label": b.label, min: String(b.min), max: String(b.max) });
 			row.append(make("span", {}, b.label), number);
+			actions.track?.(b, slider);
 			slider.oninput = () => put(b.key, Number(slider.value), true);
 			slider.onchange = () => save(Number(slider.value));
 			reactive.push(() => {
@@ -265,6 +268,8 @@ function widget(w, saved, actions, listeners) {
 				const down = button("−", () => step(-1)), up = button("+", () => step(1));
 				set(down, "aria-label", t("studio.decrease", { label: b.label }));
 				set(up, "aria-label", t("studio.increase", { label: b.label }));
+				actions.track?.(b, up);
+				actions.track?.(b, down, "-");
 				row.append(down, amount, up);
 			}
 			parent.append(make("strong", {}, b.label), row);
@@ -273,15 +278,16 @@ function widget(w, saved, actions, listeners) {
 			const input = b.kind === "choice" ? make("select", { "aria-label": b.label }) :
 				b.kind === "note" ? make("textarea", { "aria-label": b.label, maxlength: "4000" }) :
 				make("input", { "aria-label": b.label, maxlength: "1000", autocomplete: "off" });
+			actions.track?.(b, input);
 			if (b.kind === "choice") for (const item of b.items) input.append(make("option", { value: item }, item));
 			reactive.push(() => { if (focused() !== input && input.value !== get()) input.value = get(); });
-			input.oninput = () => put(b.key, input.value, true);
+			if (!actions.event) input.oninput = () => put(b.key, input.value, true);
 			input.onchange = () => save(input.value);
 			label.append(input);
 			parent.append(label);
 		}
 	}
-	function draw(b, parent = inheritedColors(actions.layout, w.colors)) {
+	function draw(b, parent = inheritedColors(actions.layout, w.colors), path = "") {
 		const colors = b.colors ? inheritedColors(parent, b.colors) : parent;
 		const classes = ["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")];
 		if (b.kind === "grid") classes.push("sw-cols-" + b.columns);
@@ -291,32 +297,41 @@ function widget(w, saved, actions, listeners) {
 		}
 		const wrap = box(classes.join(" "));
 		if (b.colors) studioPalette(wrap, studioColors(colors));
-		const childNode = child => draw(child, colors);
+		const childNode = (child, i) => draw(child, colors, path + "." + i);
 		switch (b.kind) {
 			case "stack": case "row": case "grid":
 				wrap.append(...b.children.map(childNode));
 				break;
 			case "fold": {
-				const fold = make("details");
-				fold.append(make("summary", {}, b.label), ...b.children.map(childNode));
+				const fold = make("details"), caption = make("summary", {}, b.label);
+				const open = actions.section?.(JSON.stringify([path, "fold", b.label]), () => fold.hasAttribute("open"));
+				if (open) set(fold, "open", true);
+				actions.track?.(b, caption, path);
+				fold.append(caption, ...b.children.map(childNode));
 				wrap.append(fold);
 				break;
 			}
 			case "tabs": {
 				const row = box("sw-row");
-				const pages = b.children.map(child => {
+				const pages = b.children.map((child, i) => {
 					const section = make("section");
-					section.append(childNode(child));
+					section.append(childNode(child, i));
 					return section;
 				});
-				const tabs = b.items.map((text, i) => button(text, () => show(i)));
+				const tabs = b.items.map((text, i) => {
+					const tab = button(text, () => show(i));
+					actions.track?.(b, tab, path + "." + i);
+					return tab;
+				});
 				const show = index => pages.forEach((section, i) => {
 					set(section, "hidden", i !== index);
 					set(tabs[i], "aria-pressed", String(i === index));
 				});
 				row.append(...tabs);
 				wrap.append(row, ...pages);
-				show(0);
+				const selected = actions.section?.(JSON.stringify([path, "tabs", b.items]),
+					() => tabs.findIndex(tab => tab.getAttribute("aria-pressed") === "true"));
+				show(selected >= 0 ? selected : 0);
 				break;
 			}
 			case "stat": wrap.append(widgetTitle(make("span", {}, b.label), b.look ?? {}), bound(make("strong"), b.text)); break;
@@ -339,7 +354,7 @@ function widget(w, saved, actions, listeners) {
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
-					draw: (body, event, insert, transform) => widget({ body }, {}, { event, insert, transform, layout: colors }, []),
+					draw: (body, handlers) => widget({ body }, {}, { ...handlers, layout: colors }, []),
 				}));
 				break;
 			}
@@ -385,6 +400,7 @@ function widget(w, saved, actions, listeners) {
 				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = widgetTitle(button(label, () => click(b)), b.look ?? {});
+				if (b.action === "event") actions.track(b, run);
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
 					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
 				})));

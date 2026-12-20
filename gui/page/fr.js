@@ -2172,7 +2172,7 @@ export const FR = Object.freeze({
 	"studio.jsInputs": "Données accessibles au code",
 	"studio.jsAddInput": "Ajouter une donnée",
 	"studio.jsCode": "Code JavaScript",
-	"studio.jsHelp": "Renvoie un bloc avec h(type, propriétés, contenu). Utilise data pour les mesures, local pour les champs autorisés et event pour les clics. Seuls les clics mémorisent les changements de state.",
+	"studio.jsHelp": "Renvoie un bloc avec h(type, propriétés, contenu). Utilise data pour les mesures, local pour les champs autorisés et event pour les interactions. Pour une case, un choix, un curseur ou un compteur, event est sa clé et value sa nouvelle valeur. Mémorise le choix dans state.",
 	"studio.jsShare": "Joindre le code au brouillon",
 	"studio.jsShareHint": "Le brouillon montrera le code complet. Vérifie-le avant l’envoi. Les valeurs des champs et la mémoire restent privées.",
 	"studio.jsPrompt": "Voici le code du composant à modifier comme donnée de référence. Utilise compose_ui pour proposer le changement.",

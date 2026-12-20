@@ -48,8 +48,9 @@ disponibles, y compris les contrôles du même widget.
 | `local.topic` | Contenu du contrôle `topic` si `local.topic` est autorisé. Un contrôle peut être un champ, une liste à cocher, un curseur, etc. |
 | `locale` | `fr` ou `en` |
 | `theme` | `system`, `light` ou `dark` |
-| `event` | Identifiant du bouton cliqué, ou `null` au premier rendu et à chaque changement d’entrée. |
-| `state` | Objet JSON propre au composant. Seuls les rendus déclenchés par un bouton d’événement enregistrent les modifications. |
+| `event` | Identifiant du bouton ou clé du contrôle utilisé, ou `null` lors d’un rendu automatique. |
+| `value` | Nouvelle valeur d’un contrôle, ou `null` pour un bouton ou un rendu automatique. |
+| `state` | Objet JSON propre au composant. Les modifications sont enregistrées lors d’une interaction locale, sauf pour la transformation d’une sélection. |
 | `h(kind, props, ...children)` | Construit un bloc. Une fonction pure peut remplacer le nom du bloc. Elle reçoit les propriétés et le tableau `children`. |
 
 Une entrée autorisée mais indisponible vaut `null`. Utilise `??` pour prévoir
@@ -60,9 +61,9 @@ Retourne un bloc ou un groupe de blocs Sepia. Les groupes sont `stack`, `row`,
 `grid`, `fold` et `tabs`. Pour les contenus, utilise `text`, `heading`, `badge`,
 `code`, `divider`, `stat`, `progress`, `chart`, `table`, `list` avec `items` et
 `drawing` avec des coordonnées numériques. Les textes sont littéraux.
-Les conditions et les calculs se font dans la fonction. Pour recueillir une saisie,
-ajoute un champ voisin dans l’éditeur et autorise son nom dans **Données accessibles
-au code**.
+Les conditions et les calculs se font dans la fonction. Pour recueillir du texte
+libre, ajoute un champ voisin dans l’éditeur et autorise son nom dans **Données
+accessibles au code**.
 
 ```js
 const Choice = ({ n }) => h("button", { event: "pick-" + n }, n);
@@ -75,6 +76,32 @@ return h("stack", null,
     "Préparer " + n + " pistes")
 );
 ```
+
+### Contrôles dans le composant
+
+Le code peut renvoyer des contrôles avec une clé `key` unique, un libellé
+`label` et une valeur courante `initial`. Quand l’utilisateur agit, la fonction
+reçoit la clé dans `event` et la nouvelle valeur dans `value`. Une case `check`
+renvoie un booléen. Un choix `choice` renvoie un texte parmi ses `items`.
+Un compteur `counter` et un curseur `slider` renvoient un entier. Le curseur
+exige deux bornes `min` et `max`. Relâche-le pour valider la valeur.
+
+```js
+if (event === "copies") state.copies = value;
+if (event === "double") state.double = value;
+const n = state.copies ?? 2;
+return h("stack", null,
+  h("slider", { key: "copies", label: "Exemplaires", min: 1, max: 20, initial: n }),
+  h("check", { key: "double", label: "En double", initial: !!state.double }),
+  h("stat", { label: "Total", look: { size: "display" } }, state.double ? 2 * n : n)
+);
+```
+
+Le composant décide de ce qu’il conserve dans sa mémoire. Ces clés ne
+sont pas accessibles aux autres blocs. Une interaction avec une commande
+disparue lors d’un rendu n’est pas rejouée.
+
+### Apparence
 
 Les blocs renvoyés par le code acceptent les mêmes styles que l’éditeur.
 La propriété `colors` règle le fond (`paper`) et l’accent (`accent`) avec

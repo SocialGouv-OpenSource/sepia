@@ -75,6 +75,18 @@ describe("opt-in JavaScript components", () => {
 		assert.throws(() => checkedComponentResult(" ".repeat(24577)));
 	});
 
+	it("checks controls local to a single component and excludes free-form and ambient inputs", () => {
+		const choice = { kind: "choice", key: "size", label: "Size", items: ["S", "L"], initial: "S" };
+		const slider = { kind: "slider", key: "scale", label: "Scale", min: 1, max: 10, initial: 4 };
+		const form = { kind: "grid", columns: 2, children: [choice, slider, { kind: "counter", key: "total", label: "Total" },
+			{ kind: "check", key: "ok", label: "Use", initial: true }] };
+		assert.deepEqual(output(form).view, form);
+		for (const bad of [{ ...choice, initial: "M" }, { ...slider, initial: 11 }, { ...slider, key: "constructor" },
+			{ ...choice, action: "insert" }, { ...slider, inputs: ["words"] }, { ...form, children: [slider, slider] },
+			{ kind: "note", key: "text", label: "Note" }, { kind: "checklist", key: "items", label: "List" },
+			{ kind: "timer", key: "time", label: "Clock", minutes: 1 }]) assert.throws(() => output(bad));
+	});
+
 	it("bounds a selection replacement independently of display blocks", () => {
 		const result = (view: unknown) => checkedReplacement(JSON.stringify({ view }));
 		assert.equal(result("• alpha\n• beta"), "• alpha\n• beta");
@@ -145,8 +157,10 @@ describe("isolated component interpreter", () => {
 		const sample = /```js\n([\s\S]+?)\n```/.exec(guide)!;
 		assert.equal(checkedComponentResult((await run(sample[1])).json).view.children![2].text, "Propose 3 pistes pour ");
 		const transforms = [...guide.matchAll(/```js\n([\s\S]+?)\n```/g)];
-		assert.equal(transforms.length, 2);
-		const selection = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, transforms[1][1], { ...input, event: "sort", selection: "z\na" });
+		assert.equal(transforms.length, 3);
+		const controls = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, transforms[1][1], { ...input, event: "copies", value: 7 });
+		assert.equal(checkedComponentResult(controls.json).view.children![2].text, "7");
+		const selection = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, transforms[2][1], { ...input, event: "sort", selection: "z\na" });
 		assert.equal(checkedReplacement(selection.json), "a\nz");
 	});
 	it("runs real JavaScript with local functions and composes only data, without retaining its realm", async () => {

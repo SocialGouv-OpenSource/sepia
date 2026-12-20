@@ -40,7 +40,10 @@ condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
 on the draft without reading its contents.
 For custom JavaScript logic call `compose_ui` with `component_help` and propose
 a `component` in the same widget tree. Declare only the necessary input names.
-Keep side effects to local state updates on clicks and visible draft buttons.
+For controls returned by the component (`check`, `choice`, `slider`, `counter`),
+use the control key as `event` and store its `value` in `state` on change.
+Keep free text in a separate widget field with explicit access. Use visible
+draft buttons for user-controlled insertion.
 Explain the requested inputs, **Try code** in preview and **Enable** after
 applying. Changes to source or inputs need fresh activation. The inspector
 returns structure only. If you need existing code, the operator can choose

@@ -373,9 +373,11 @@ rythme de 160 mots par minute. Ajoute deux boutons pour changer de vitesse de
 Les programmes sont des fonctions JavaScript synchrones dans QuickJS isolé. Ils
 peuvent dessiner des blocs Sepia et proposer un texte à insérer au clic. Ils
 n’ont accès ni à la page, ni au réseau, ni aux fichiers, ni aux messages. Leur
-mémoire privée se limite à 4 Kio et change uniquement lors d’un clic dans le
-composant. Le code est inclus dans une copie ou un export, l’activation et la
-mémoire restent sur place.
+mémoire privée se limite à 4 Kio. Seule une interaction avec un bouton, un
+curseur, une case, un compteur ou une liste de choix peut la modifier. Dans
+**Durée de lecture**, déplace le curseur pour changer le débit ou coche
+**Lecture silencieuse**. Le code est inclus dans les copies et les exports.
+L’activation et la mémoire restent sur place.
 
 Pour essayer un exemple dans **Widgets**, ajoute un **Composant JavaScript**.
 Avec `words` comme seule donnée autorisée, remplace le code par ceci.

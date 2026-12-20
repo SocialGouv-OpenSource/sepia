@@ -345,8 +345,9 @@ remember my choice.” You can also start with **Gallery → Reading time** or
 Components run synchronous JavaScript in isolated QuickJS. They can draw
 Sepia blocks and offer text for you to insert on a click. They have no
 access to the page, network, files or messages. Private memory is limited
-to 4 KiB and changes only on a component event. Copies and exports include
-the source. Activation and memory stay behind.
+to 4 KiB. Only a button, slider, checkbox, counter or choice event can update
+it. In **Reading time**, try the speed slider or turn on **Silent reading**.
+Copies and exports include the source. Activation and memory stay behind.
 
 In **Widgets**, add a **JavaScript component** to try this example. With
 `words` as its only input, replace its source with the following code.

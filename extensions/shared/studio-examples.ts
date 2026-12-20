@@ -2,18 +2,18 @@
  * component_help reference. No library or runtime access is required. */
 export const readingTime = String.raw`const fr = locale === "fr";
 const words = data.words ?? 0;
-const rate = state.rate ?? 160;
-if (event === "slower") state.rate = Math.max(80, rate - 20);
-if (event === "faster") state.rate = Math.min(320, rate + 20);
-const speed = state.rate ?? rate;
+if (event === "rate") state.rate = value;
+if (event === "silent") state.silent = value;
+const speed = state.silent ? 250 : state.rate ?? 160;
 const seconds = Math.ceil(60 * words / speed);
 const time = Math.floor(seconds / 60) + " min " + seconds % 60 + " s";
 
 return h("row", null,
-  h("stat", { label: fr ? "À voix haute" : "Reading aloud" }, time),
-  h("button", { event: "slower" }, fr ? "Plus lent" : "Slower"),
-  h("badge", null, speed, fr ? " mots/min" : " words/min"),
-  h("button", { event: "faster" }, fr ? "Plus vite" : "Faster")
+  h("stat", { label: fr ? "Durée" : "Duration", look: { icon: "clock", surface: "tinted" } }, time),
+  !state.silent && h("slider", { key: "rate", label: fr ? "Mots/min" : "Words/min",
+    min: 80, max: 320, initial: speed }),
+  state.silent && h("badge", null, speed, fr ? " mots/min" : " words/min"),
+  h("check", { key: "silent", label: fr ? "Lecture silencieuse" : "Silent reading", initial: !!state.silent })
 );`;
 
 export const topicWheel = String.raw`const fr = locale === "fr";
@@ -30,11 +30,11 @@ const prompt = (fr ? "Explique-moi " : "Explain ") + topics[i] +
 
 return h("stack", null,
   h("progress", { label: fr ? "Sujet" : "Topic", value: i + 1, max: topics.length }),
-  h("heading", null, topics[i]),
+  h("heading", { look: { size: "large", font: "serif", icon: "message" } }, topics[i]),
   h("row", null,
     h("button", { event: "back" }, fr ? "Précédent" : "Previous"),
     h("button", { event: "next" }, fr ? "Suivant" : "Next"),
-    h("button", { insert: prompt }, fr ? "Expliquer" : "Explain")
+    h("button", { insert: prompt, look: { emphasis: "primary" } }, fr ? "Expliquer" : "Explain")
   )
 );`;
 

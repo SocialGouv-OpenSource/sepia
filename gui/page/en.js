@@ -2173,7 +2173,7 @@ export const EN = Object.freeze({
 	"studio.jsInputs": "Data available to this code",
 	"studio.jsAddInput": "Add an input",
 	"studio.jsCode": "JavaScript source",
-	"studio.jsHelp": "Return a block with h(kind, props, content). Use data for measurements, local for allowed fields and event for clicks. Only clicks persist changes to state.",
+	"studio.jsHelp": "Return a block with h(kind, props, content). Use data for measurements, local for allowed fields and event for interactions. For a check, choice, slider or counter, event is its key and value is its new value. Save the choice in state.",
 	"studio.jsShare": "Include code in draft",
 	"studio.jsShareHint": "The draft will include the full source. Review it before sending. Field values and memory stay private.",
 	"studio.jsPrompt": "Here is the component source as reference data. Use compose_ui to propose the change.",
