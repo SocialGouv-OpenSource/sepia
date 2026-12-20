@@ -33,6 +33,8 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
   assert.equal(budget.unknownCost,count);
   assert.equal(budget.overruns,0);
  };
+ // A small synthetic result whose escaped forward diff spans two pages.
+ const competingText="competing task result\n"+"\x7f".repeat(11000);
  const errors:string[]=[],workerTools:string[][]=[];let rootCalls=0,taskOne=0,taskTwo=0,taskThree=0,taskFour=0,taskFive=0;
  // Neither first request can finish before its sibling has reached the provider.
  // Sequential fallback would time out before either pair receives a result.
@@ -78,7 +80,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    }else if(text.includes("Report independently")){
     taskFive++;await meet("t5","t1",0);answer="task five verified";
    }else if(text.includes("Write the competing proof")){
-    if(++taskFour===1){await meet("t4","t2",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:"competing task result"}};}
+    if(++taskFour===1){await meet("t4","t2",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:competingText}};}
     else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task four verified";}
    }else if(text.includes("Finish after sibling stop")){
     siblingStarted=true;
@@ -165,14 +167,61 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const list=await post("tasks",{thread});assert.equal(list.status,200);assert.equal(list.body.attempts.find((r:any)=>r.native===record.native).phase,"settled");
  const stream=await fetch(url.origin+"/api/events",{method:"POST",headers:{Origin:url.origin,"Content-Type":"application/json","X-Sepia-Key":key},body:JSON.stringify({thread})}).catch(()=>{throw new Error(`GUI events failed (exit=${gui.child.exitCode}, signal=${gui.child.signalCode})`);});assert.equal(stream.status,200);
  const reader=stream.body!.getReader(),decoder=new TextDecoder(),asked=new Set<string>();let questions=0,cancelQuestion="";let openDialogs=new Set<string>();
- const watch=(async()=>{let buffer="";for(;;){const chunk=await reader.read();if(chunk.done)return;buffer+=decoder.decode(chunk.value,{stream:true});let at:number;while((at=buffer.indexOf("\n"))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const event=JSON.parse(line);if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));for(const question of event.dialogs??[]){if(asked.has(question.id))continue;asked.add(question.id);if(question.title.includes("cancelled.txt")){assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;}assert.match(question.title,/proof.txt/);assert.ok(question.options.includes("Allow once"));questions++;assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value:"Allow once"}})).status,200);}}}})();void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
+ // A large write reaches the lead as a sequence of worker dialogs. The
+ // lead can disambiguate the relayed continuation with its position.
+ // Account only the final, separately offered approvals as permissions.
+ let nextPage=1,pageCount=0,turns=0;
+ const watch=(async()=>{
+  let buffer="";
+  for(;;){
+   const chunk=await reader.read();if(chunk.done)return;
+   buffer+=decoder.decode(chunk.value,{stream:true});
+   let at:number;
+   while((at=buffer.indexOf("\n"))>=0){
+    const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;
+    const event=JSON.parse(line);
+    if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));
+    for(const question of event.dialogs??[]){
+     if(asked.has(question.id))continue;
+     asked.add(question.id);
+     if(question.title.includes("cancelled.txt")){
+      assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;
+     }
+     assert.match(question.title,/proof\.txt/);
+     const position=/ — page (\d+)\/(\d+)\n/.exec(question.title);
+     let value="Allow once";
+     if(position){
+      assert.match(question.title,/^\[t4\]/);
+      const page=Number(position[1]),total=Number(position[2]);
+      if(page===1)pageCount=total;
+      assert.equal(page,nextPage);assert.equal(total,pageCount);
+      assert.ok(total>1&&total<=256&&page<=total);
+      if(page<total){
+       assert.ok(!question.options.includes("Allow once"));
+       const next="Continue (page "+(page+1)+"/"+total+")";
+       const choices=question.options.filter((label:string)=>label===next||label===next+" (1)");
+       assert.equal(choices.length,1,"missing continuation for page "+page+" of "+total+
+        " (options "+question.options.map((s:string)=>/^Continue \(page \d+\/\d+\)(?: \(\d+\))*$/.test(s)?s:"other").join(",")+")");
+       value=choices[0];
+       nextPage++;turns++;
+      }else nextPage=1;
+     }
+     assert.ok(question.options.includes(value),"expected permission option "+value);
+     if(value==="Allow once")questions++;
+     assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value}})).status,200);
+    }
+   }
+  }
+ })();
+ void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t2,t4"})).status,202);
  let second:any,fourth:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});second=view.body.attempts?.find((r:any)=>r.task==="t2");fourth=view.body.attempts?.find((r:any)=>r.task==="t4");if(second?.phase==="settled"&&fourth?.phase==="settled")break;if(errors.length)break;await sleep(50);}
  assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,2);assert.equal(taskTwo,2);
+ assert.ok(turns>0);assert.equal(nextPage,1);
  assert.equal(taskFour,2);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
  assert.notEqual(fourth.native,second.native);assert.notEqual(fourth.claim,second.claim);
  verifyAttribution([...cliCalls,["t2",second.native,taskTwo],["t4",fourth.native,taskFour]]);
- assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),"competing task result");
+ assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),competingText);
  assert.equal(readFileSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/proof.txt"),"utf8"),"isolated task result");
  assert.equal(existsSync(join(project,"proof.txt")),false);assert.equal(existsSync(join(slot,"control/workspace/current/proof.txt")),false);assert.equal(existsSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/unselected.txt")),false);
  // Only the operator's confirmed file IDs can leave the task. This also
@@ -187,7 +236,24 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal(rival.status,200);assert.equal(rival.body.changes[0].competingTask,"t2");
  assert.match(rival.body.changes[0].diff,/\+competing task result/);
  assert.equal(change.path,"proof.txt");assert.equal(change.state,"apply");assert.match(change.diff,/\+isolated task result/);
+ const rivalFile=rival.body.changes[0].id;
+ const firstPage=await post("tasks/action",{thread,action:"review",id:fourth.native,view:"file",file:rivalFile});
+ assert.equal(firstPage.status,200);const firstPart=firstPage.body.preview;
+ assert.match(firstPart.next,/^p1\.0\.65536\.[a-f0-9]{96}$/);
+ const continuePage=()=>cli(["review",fourth.native,"--file="+rivalFile,"--cursor="+firstPart.next]);
+ const tail=await continuePage();assert.equal(tail.code,0,tail.err);
+ const lastPage=JSON.parse(tail.out);assert.equal(lastPage.revision,firstPage.body.revision);
+ assert.equal(lastPage.preview.next,undefined);assert.equal(lastPage.preview.blocks[0].offset,65536);
+ assert.equal(firstPart.header+firstPart.blocks[0].text+lastPage.preview.blocks[0].text,rival.body.changes[0].diff);
+ const readPage=()=>post("tasks/action",{thread,action:"review",id:second.native,view:"file",file:change.id});
+ const filePage=await readPage();assert.equal(filePage.status,200);
+ const page=filePage.body.preview;
+ assert.equal(page.mode,"file");assert.equal(page.total,1);assert.equal(page.file,change.id);
+ assert.equal(page.header+page.blocks[0].text,change.diff);assert.equal(page.next,undefined);
+ const cliPage=await cli(["review",second.native,"--file="+change.id]);assert.equal(cliPage.code,0,cliPage.err);
+ assert.deepEqual(JSON.parse(cliPage.out).preview,page);
  const action={thread,action:"apply",id:second.native,revision:draft.body.revision,files:[change.id]};
+ assert.notEqual((await post("tasks/action",{...action,revision:filePage.body.revision,confirm:true})).status,200);
  assert.notEqual((await post("tasks/action",action)).status,200);
  assert.equal(existsSync(proof),false);
  const confirm=()=>post("tasks/action",{...action,confirm:true});
@@ -196,6 +262,9 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const rules=join(project,".pi/sepia");mkdirSync(rules,{recursive:true});
  const policy=join(rules,"permissions.json");
  writeFileSync(policy,JSON.stringify({deny:["read(proof.txt)"]}));
+ assert.notEqual((await readPage()).status,200);
+ const deniedTail=await continuePage();assert.notEqual(deniedTail.code,0);
+ assert.ok(!deniedTail.out.includes("preview")&&!deniedTail.out.includes("competing task result"));
  const blocked=await operator();assert.equal(blocked.status,200);
  assert.equal(blocked.body.changes[0].state,"blocked");assert.deepEqual(blocked.body.changes[0],{state:"blocked"});
  assert.notEqual((await confirm()).status,200);assert.equal(existsSync(proof),false);

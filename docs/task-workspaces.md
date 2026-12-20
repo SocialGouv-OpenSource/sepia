@@ -240,7 +240,7 @@ model. No worker tool, agent RPC or prompt can confirm these actions.
   as the same host user to leave its private staging directory alone. Descriptor and path checks
   cannot prevent a non-cooperating host process from moving an entire directory
   between system calls. A detected race stops the operation.
-- **Limits.** Up to 128 changes, 64 KiB of UTF-8 text per side, 256 KiB of
+- **Whole-file limits.** Up to 128 changes, 64 KiB of UTF-8 text per side, 256 KiB of
   rendered diffs in total (8,192 rendered lines per file) and 24 distinct file receipts per task, including
   undone files. Controls and backslashes are escaped. Hidden, sensitive,
   binary, linked and metadata-changing files, unsupported ownership, extended
@@ -299,3 +299,46 @@ at application time. A later change exclusive to the other proposal is outside
 this final check. After applying one version, refresh both previews. The other proposal cannot
 overwrite a changed base. Undo still requires a separate confirmation.
 This comparison is scoped to the same launch and operates on whole files.
+
+## GIT2-E1 · Reading individual changes
+
+Start with `review <task-slot>` as above. Pick a visible file `id` from
+`changes`. A row in state `preview` is read-only. Use the same command for
+a small file when you need exact block positions.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --file=<file-id>
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --file=<file-id> --cursor=<next>
+```
+
+The GUI's existing task action route accepts `action: "review"`, `thread`,
+`id`, `view: "file"`, `file` and an optional `cursor`. The picker still
+shows the inline review. Its checkboxes select whole files. These controls
+run without a provider call or a worker. Neither accepts a file path or a patch.
+
+- Each page has status `preview`, a `preview-v1-` revision and empty
+  `changes` and `completed` lists. Start with `preview.header` once. Append
+  the `text` of each item in `preview.blocks` in order. Continue with
+  `preview.next` until absent. Keep the revision fixed. Discard the partial
+  result and start over after a refusal or a revision change.
+- `total` counts change blocks, including those on other pages. `index`,
+  `baseStart` and `resultStart` are zero-based. `baseLines` and `resultLines`
+  count changed lines only. A zero count marks an insertion or deletion.
+  The rendered hunk includes up to three lines of nearby context. `offset`
+  and `bytes` are respectively the start and total size in **UTF-8 bytes**
+  of that rendered hunk, including its context. One hunk can span pages.
+  An empty file creation or deletion has a header and zero blocks.
+- Each side admits up to 1 MiB and 65,536 lines of UTF-8 without NUL.
+  One response carries up to 128 fragments and 64 KiB of hunk text.
+  The bounded shortest-edit search falls back to unique ordered line
+  anchors and then complete replacements for unresolved spans. `coarse`
+  signals the latter case. All text is retained. The listing escapes
+  controls and backslashes and marks a missing final newline.
+- The inline review reserves its existing whole-file budget first. When
+  extra headers would displace a complete diff, `singleHunk` identifies
+  the original single-hunk display. Individual blocks remain available
+  through `--file`. No page revision can authorize `apply` or `undo`.
+- Every continuation repeats the original permission, binding and receipt
+  checks. The versioned cursor binds the task snapshot, file, project,
+  permissions and position. It confers no authority. A change to the live
+  project alone does not rewrite a task's two captured versions.

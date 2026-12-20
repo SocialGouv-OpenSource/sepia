@@ -36,14 +36,22 @@ export function taskStorageOutcome(record:TaskAttempt,report:Record<string,unkno
 }
 /** A review is an operator action. No worker route takes a project path, a patch,
  * an identity or file contents. The native controller re-derives every change. */
+const pageCursor=/^p1\.(?:0|[1-9]\d{0,4})\.(?:0|[1-9]\d{0,7})\.[a-f0-9]{96}$/;
 export type TaskReviewAction =
  | { action:"review"; id:string }
+ | { action:"review"; id:string; view:"file"; file:string; cursor?:string }
  | { action:"apply"|"undo"; id:string; revision:string; files:string[]; confirm:true };
 export function reviewAction(input:unknown):TaskReviewAction {
  if(!object(input)||typeof input.id!=="string"||!/^task-[a-f0-9]{59}$/.test(input.id))return refused();
- const {action,id,revision,files,confirm}=input;
+ const {action,id,revision,files,confirm,view,file,cursor}=input;
  const keys=Object.keys(input).sort().join(",");
  if(action==="review"&&keys==="action,id")return {action,id};
+ if(action==="review"&&view==="file"&&typeof file==="string"&&/^[a-f0-9]{64}$/.test(file)){
+  if(keys==="action,file,id,view")return {action,id,view,file};
+  if(keys==="action,cursor,file,id,view"&&typeof cursor==="string"&&pageCursor.test(cursor))
+   return {action,id,view,file,cursor};
+  return refused();
+ }
  if((action!=="apply"&&action!=="undo")||keys!=="action,confirm,files,id,revision"||confirm!==true
     ||typeof revision!=="string"||!/^[a-f0-9]{64}(?:[a-f0-9]{32})?$/.test(revision)||!Array.isArray(files)
     ||files.length<1||files.length>24||new Set(files).size!==files.length
@@ -76,9 +84,9 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
   const base={Version:1,Operation:"task-review",Vault,Policy,Project,Selection,ID};
   const paths=await sendReview(program,{...base,Action:"paths"},ID,signal);
   if(paths.status!=="paths"||paths.completed.length)return refused();
-  return {...base,Access:reviewAccess(Vault,Project,ID,paths.changes)};
+  return {packet:{...base,Access:reviewAccess(Vault,Project,ID,paths.changes)},changes:paths.changes};
  };
- const preview=async(packet:Awaited<ReturnType<typeof prepare>>)=>{
+ const preview=async(packet:Awaited<ReturnType<typeof prepare>>["packet"])=>{
   const report=await sendReview(program,{...packet,Action:"review"},packet.ID,signal);
   if(report.status!=="review"||report.completed.length)return refused();
   return report;
@@ -92,10 +100,20 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
   // A terminal unconfirmed attempt has no actionable proposal. Never
   // manufacture a result for it, or block the independently confirmed peer.
   if(sibling&&["reserved","running","releasing","deleting"].includes(sibling.phase))return refused();
-  const packet=await prepare(record);
+  const {packet,changes}=await prepare(record);
+  if(op.action==="review"&&"view" in op){
+   if(!packet.Access.Allowed.includes(op.file))return refused();
+   const candidate=changes.find(row=>object(row)&&row.id===op.file);
+   if(!object(candidate)||typeof candidate.path!=="string"||!candidate.path||typeof candidate.kind!=="string"
+      ||!["modify","add","delete"].includes(candidate.kind))return refused();
+   const expected={...op,path:candidate.path,kind:candidate.kind};
+   const Preview={File:op.file,Cursor:op.cursor??""};
+   const report=await sendReview(program,{...packet,Action:"review",Preview},packet.ID,signal,expected);
+   return {...report,project:Project};
+  }
   let revision=op.action==="review"?"":op.revision;
   if(sibling?.publication==="confirmed"&&sibling.outcome==="completed"&&["settled","archived"].includes(sibling.phase)){
-   const other=await prepare(sibling);
+   const {packet:other}=await prepare(sibling);
    const rival=await preview(other);
    const current=await preview(packet);
    const combined=pairedPreview(current,{task:sibling.task,slot:other.ID,revision:rival.revision,changes:rival.changes});
@@ -114,7 +132,35 @@ export async function reviewTaskFiles(program:string,source:ReviewSource,store:T
  };
  return op.action==="review"?dispatch():store.withReview(record,dispatch);
 }
-async function sendReview(program:string,packet:object,id:string,signal?:AbortSignal) {
+type RequestedPage=Extract<TaskReviewAction,{view:string}>&{path:string;kind:string};
+const bounded=(n:unknown,limit=65536):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=limit;
+
+// A partial page must join the preceding one on both the block index and
+// the UTF-8 byte offset. Never forward a differently scoped or stalled page.
+function validPage(page:RequestedPage,p:unknown) {
+ if(!object(p)||p.file!==page.file||p.mode!==page.view||p.path!==page.path||p.kind!==page.kind
+   ||!bounded(p.total)||typeof p.coarse!=="boolean"||!Array.isArray(p.blocks)||p.blocks.length>128)return false;
+ const before=page.kind==="add"?"/dev/null":"a/"+page.path,after=page.kind==="delete"?"/dev/null":"b/"+page.path;
+ if(p.header!=="--- "+before+"\n+++ "+after+"\n"||(!p.blocks.length&&(p.total!==0||page.cursor)))return false;
+ const start=page.cursor?.split(".");
+ let index=Number(start?.[1]??0),offset=Number(start?.[2]??0),size=0;
+ for(const block of p.blocks){
+  if(!object(block)||block.index!==index||block.offset!==offset||index>=p.total||!bounded(block.bytes,16<<20)
+   ||!bounded(block.baseStart)||!bounded(block.baseLines)||block.baseStart+block.baseLines>65536
+   ||!bounded(block.resultStart)||!bounded(block.resultLines)||block.resultStart+block.resultLines>65536
+   ||block.baseLines+block.resultLines===0||typeof block.text!=="string"||!block.text
+   ||Buffer.from(block.text).toString("utf8")!==block.text)return false;
+  const length=Buffer.byteLength(block.text);
+  size+=length;
+  offset+=length;
+  if(size>65536||offset>block.bytes)return false;
+  if(offset===block.bytes){index++;offset=0;}
+  else if(block!==p.blocks.at(-1))return false;
+ }
+ if(index===p.total)return p.next===undefined;
+ return typeof p.next==="string"&&pageCursor.test(p.next)&&p.next.startsWith("p1."+index+"."+offset+".");
+}
+async function sendReview(program:string,packet:object,id:string,signal?:AbortSignal,page?:RequestedPage) {
  if(signal?.aborted)return refused();
  const child=spawnNativeSession(program,Buffer.from(JSON.stringify(packet)));
  const stop=()=>{child.kill("SIGTERM");};
@@ -129,7 +175,12 @@ async function sendReview(program:string,packet:object,id:string,signal?:AbortSi
   if(size>2<<20)return refused();
   const report:unknown=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
   if(!object(report)||report.version!==1||report.task!==id||typeof report.revision!=="string"
-   ||!/^[a-f0-9]{64}$/.test(report.revision)||!Array.isArray(report.changes)||report.changes.length>128||!Array.isArray(report.completed))return refused();
+   ||!Array.isArray(report.changes)||report.changes.length>128||!Array.isArray(report.completed))return refused();
+  if(page){
+   const p=report.preview;
+   if(report.status!=="preview"||report.completed.length||report.changes.length||!/^preview-v1-[a-f0-9]{96}$/.test(report.revision)
+     ||!validPage(page,p))return refused();
+  }else if(!/^[a-f0-9]{64}$/.test(report.revision)||"preview" in report)return refused();
   return {...report,status:report.status,revision:report.revision,completed:report.completed,changes:report.changes};
  }finally{clearTimeout(timer);signal?.removeEventListener("abort",stop);}
 }

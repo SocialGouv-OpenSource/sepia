@@ -24,6 +24,24 @@ import (
 	"time"
 )
 
+func TestControllerTaskPreviewIsReadOnly(t *testing.T) {
+	for _, item := range []struct {
+		op, action string
+		allowed    bool
+	}{
+		{"task-review", "review", true}, {"task-review", "apply", false}, {"task-review", "undo", false}, {"task-review", "paths", false}, {"run", "review", false}, {"checkpoint", "review", false},
+	} {
+		body, _ := json.Marshal(map[string]any{"Version": 1, "Operation": item.op, "Action": item.action, "Preview": map[string]string{"File": "ref", "Cursor": "cursor"}})
+		r, err := DecodeControl(bytes.NewReader(body))
+		if (err == nil) != item.allowed || item.allowed && (r.Preview == nil || r.Preview.File != "ref" || r.Preview.Cursor != "cursor") {
+			t.Fatal(item, err)
+		}
+	}
+	if _, err := DecodeControl(strings.NewReader(`{"Version":1,"Operation":"task-review","Action":"review","Preview":{"Path":"file"}}`)); err == nil {
+		t.Fatal("accepted a path")
+	}
+}
+
 func TestControllerPacketIsBoundedAndClosed(t *testing.T) {
 	good := `{"Version":1,"Operation":"provision"}`
 	if _, err := DecodeControl(strings.NewReader(good)); err != nil {

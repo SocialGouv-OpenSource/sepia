@@ -29,6 +29,7 @@ import (
 // Public settings are passed through a private pipe, never argv/environment.
 type ControlRequest struct {
 	Access                                      sessiond.ReviewPolicy
+	Preview                                     *sessiond.TaskPreviewRequest
 	Sources                                     []languageowner.Source
 	LanguageModule                              string
 	TypeScriptPaths                             map[string][]string
@@ -76,6 +77,9 @@ func DecodeControl(reader io.Reader) (ControlRequest, error) {
 		return request, sessiond.ErrUnsafe
 	}
 	if request.Version != 1 || request.Operation != "checkpoint" && (request.Operation != "provision" && request.Operation != "run" && request.Operation != "manage" && request.Operation != "provider" && request.Operation != "language" && request.Operation != "tasks" && request.Operation != "task-review") || len(request.Selection) > 4096 || len(request.Args) > 128 || len(request.Settings) > 1<<20 || len(request.Models) > 256<<10 || len(request.Profiles) > 512<<10 {
+		return request, sessiond.ErrUnsafe
+	}
+	if request.Preview != nil && (request.Operation != "task-review" || request.Action != "review") {
 		return request, sessiond.ErrUnsafe
 	}
 	return request, nil

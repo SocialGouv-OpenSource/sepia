@@ -1,6 +1,300 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "name": "GIT2-E1 reserve room for later undo",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": "len(text) > left+len(row.Diff)",
+    "replace": "len(text) > maxDiff",
+    "expect": "TestTaskPagesReserveLaterUndo",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 candidate path",
+    "file": "supervisor/task-service.ts",
+    "find": "||p.path!==page.path",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 continuation makes progress",
+    "file": "supervisor/task-service.ts",
+    "find": "&&p.next.startsWith(\"p1.\"+index+\".\"+offset+\".\")",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 fragment starts at the requested byte",
+    "file": "supervisor/task-service.ts",
+    "find": "||block.offset!==offset",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 UTF-8 page size",
+    "file": "supervisor/task-service.ts",
+    "find": "size>65536||",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 preserve legacy undo receipts",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": "row.SingleHunk = true",
+    "replace": "row.State = \"preview\"",
+    "expect": "TestTaskPagesLegacyUndo",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 exact empty files",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "if kind == \"add\" {",
+    "replace": "if false {",
+    "expect": "TestTaskDiffEmptyFilesAndRanges",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 keep separate changes",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "edits[n-1].start = x",
+    "replace": "edits[n-1].start = x+1",
+    "expect": "TestTaskDiffRoundTripsRepeatedLines",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 hunk positions",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "pos(e.next-head, right)",
+    "replace": "pos(e.next-head+1, right)",
+    "expect": "TestTaskDiffSparseHunks",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 no duplicate shared context",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "tail = min(tail, (doc.d.edits[index+1].start-e.end)/2)",
+    "replace": "tail = min(tail, doc.d.edits[index+1].start-e.end)",
+    "expect": "TestTaskDiffSparseHunks",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 keep ordered unique anchors",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "if len(anchors) > 0 {",
+    "replace": "if false {",
+    "expect": "TestTaskDiffBoundedFallback",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 report conservative fallback",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "d.coarse = true",
+    "replace": "d.coarse = false",
+    "expect": "TestTaskDiffBoundedFallback",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 line budget",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "return lines <= maxTaskLines",
+    "replace": "return lines <= maxTaskLines+1",
+    "expect": "TestTaskPagesSmallOverflowAndCaps",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 reject large binary",
+    "file": "carrier/sessiond/task_diff_linux_amd64.go",
+    "find": "bytes.IndexByte(b, 0) >= 0",
+    "replace": "bytes.IndexByte(b, 0) < -1",
+    "expect": "TestTaskPagesSmallOverflowAndCaps",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 keep the application threshold",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": "len(after) > maxReviewFile",
+    "replace": "len(after) > maxTaskFile",
+    "expect": "TestTaskPagesSmallOverflowAndCaps",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 inline line cap",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": "len(text) > left || strings.Count(text, \"\\n\") > 8192",
+    "replace": "len(text) > left || strings.Count(text, \"\\n\") > 10000",
+    "expect": "TestTaskPagesSmallOverflowAndCaps",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 never page a pending intent",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": " && !validIntent(receipts[row.ID])",
+    "replace": "",
+    "expect": "TestTaskPagesFreshAuthorizationAndCursor",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 never apply a page summary",
+    "file": "carrier/sessiond/task_review_linux_amd64.go",
+    "find": "row.State = \"preview\"",
+    "replace": "row.State = \"apply\"",
+    "expect": "TestTaskPagesLongLineAndNoWrite",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 bind the exact policy",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "source.revision, c.ID, q.Access",
+    "replace": "source.revision, c.ID, nil",
+    "expect": "TestTaskPagesFreshAuthorizationAndCursor",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 bind snapshot changes",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "q.Project, source.revision, c.ID",
+    "replace": "q.Project, \"\", c.ID",
+    "expect": "TestTaskPagesFreshAuthorizationAndCursor",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 verify cursor scope",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": " || cursor != pageCursor(revision, index, offset)",
+    "replace": "",
+    "expect": "TestTaskPagesFreshAuthorizationAndCursor",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 resume on rune boundary",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": " || window.invalid",
+    "replace": "",
+    "expect": "TestTaskPagesFreshAuthorizationAndCursor",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 page byte budget",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "remaining := maxPageText",
+    "replace": "remaining := maxPageText+16",
+    "expect": "TestTaskPagesLongLineAndNoWrite",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 block budget",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "len(p.Blocks) >= maxPageBlocks",
+    "replace": "len(p.Blocks) > maxPageBlocks",
+    "expect": "TestTaskPagesManyHunksAndArchive",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 continue long lines",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "offset = end",
+    "replace": "offset = end+1",
+    "expect": "TestTaskPagesLongLineAndNoWrite",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 exact result span",
+    "file": "carrier/sessiond/task_preview_linux_amd64.go",
+    "find": "ResultStart: e.next,",
+    "replace": "ResultStart: e.next+1,",
+    "expect": "TestTaskPagesManyHunksAndArchive",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 only review accepts preview packet",
+    "file": "carrier/product/control_linux_amd64.go",
+    "find": "request.Operation != \"task-review\" || request.Action != \"review\"",
+    "replace": "request.Operation != \"task-review\"",
+    "expect": "TestControllerTaskPreviewIsReadOnly",
+    "runner": "go"
+  },
+  {
+    "name": "GIT2-E1 preview allowlist refreshed",
+    "file": "supervisor/task-service.ts",
+    "find": "if(!packet.Access.Allowed.includes(op.file))return refused();",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 restrict page actions",
+    "file": "supervisor/task-service.ts",
+    "find": "if(keys===\"action,file,id,view\")",
+    "replace": "if(cursor===undefined)",
+    "expect": "task pages take only one file ID and an optional bounded cursor",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 cursor grammar",
+    "file": "supervisor/task-service.ts",
+    "find": "[1-9]\\d{0,7}",
+    "replace": "[1-9]\\d{0,8}",
+    "expect": "task pages take only one file ID and an optional bounded cursor",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 require native page identity",
+    "file": "supervisor/task-service.ts",
+    "find": "||p.file!==page.file",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 separate page revisions",
+    "file": "supervisor/task-service.ts",
+    "find": "||!/^preview-v1-[a-f0-9]{96}$/.test(report.revision)",
+    "replace": "",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 no side effects on page",
+    "file": "supervisor/task-service.ts",
+    "find": "if(report.status!==\"preview\"||report.completed.length||",
+    "replace": "if(report.status!==\"preview\"||",
+    "expect": "task pages bind the native response and recheck changed permissions",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
+    "name": "GIT2-E1 cursor option is explicit",
+    "file": "supervisor/public-start.ts",
+    "find": "||!args[7].startsWith(\"--cursor=\")",
+    "replace": "",
+    "expect": "task pages take only one file ID and an optional bounded cursor",
+    "tests": [
+      "test/task-preview.test.ts"
+    ]
+  },
+  {
     "name": "GIT2-D isolate the pending preview",
     "file": "supervisor/task-service.ts",
     "find": "if(this.#wakePreview||this.#busy&&",
