@@ -666,6 +666,7 @@ it("inserts live and local references at the selection and limits formula and ac
 	await wait();
 	const picker = (name: string) => {
 		const select = byTag(panel, "select").find(s => s.getAttribute("aria-label") === "Donnée à insérer dans « " + name + " »")!;
+		assert.ok(select.children.length > 1, "options are ready before the native picker opens");
 		select.focus();
 		return select;
 	};

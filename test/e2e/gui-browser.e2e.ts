@@ -158,6 +158,131 @@ function holding(folder: string, text: string): string[] {
 }
 
 describe("the GUI in a real browser", { timeout: 180_000 }, () => {
+	it("Studio GUI previews a chat-built composer, retains placement on refinement and reviews execution separately", async () => {
+		const widget = {
+			id: "writing", title: "Rédaction", slot: "workshop", chrome: "plain",
+			colors: { paper: "#e8f7ed", accent: "#246058", darkPaper: "#123430", darkAccent: "#8ae2cc" },
+			computed: [{ key: "ratio", op: "percent", args: ["{{words}}", "{{local.goal}}"] }],
+			body: { kind: "stack", children: [
+				{ kind: "slider", label: "Objectif", key: "goal", min: 1, max: 10, initial: 4 },
+				{ kind: "badge", text: "Objectif atteint", when: { key: "ratio", atLeast: 100 } },
+				{ kind: "button", action: "insert", position: "wrap", text: "**", suffix: "**", label: "Accentuer" },
+			] },
+		};
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "inspect" } },
+			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget] } } },
+			{ text: "Premier aperçu prêt." },
+			{ tool: "compose_ui", args: { action: "inspect" } },
+			{ tool: "compose_ui", args: { action: "propose", changes: { edit: [{ id: widget.id, path: [2], set: { label: "Gras" } }] } } },
+			{ tool: "compose_ui", args: { action: "inspect_settings" } },
+			{ tool: "compose_ui", args: { action: "propose_settings", changes: { shellTimeout: 30000 } } },
+			{ text: "Seconde proposition prête." },
+		] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => {
+			const pi = piStart([...args, "--model", "fake/main"]);
+			return { program: pi.program, args: pi.args };
+		} });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		const draft = async (text: string) => browser.evaluate(`(() => {
+			const field = document.getElementById("message");
+			field.value = ${JSON.stringify(text)};
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			return true;
+		})()`);
+		const click = async (selector: string) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+		const named = async (root: string, label: string) => browser.evaluate(`[...document.querySelectorAll(${JSON.stringify(root + " button")})].find(b => b.textContent === ${JSON.stringify(label)}).click(); true`);
+		const answer = async (text: string) => browser.until(`document.getElementById("send-label").textContent === "Envoyer" && document.getElementById("messages").textContent.includes(${JSON.stringify(text)})`, 45_000);
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await draft("Ajoute un objectif de rédaction et un bouton de mise en forme.");
+			await click("#send");
+			await answer("Premier aperçu prêt.");
+			assert.equal(await browser.evaluate(`document.querySelectorAll(".studio-widget").length`), 0);
+			await browser.evaluate(`(() => {
+				const location = document.querySelector("#studio-offer select");
+				location.value = "composer";
+				location.dispatchEvent(new Event("change", { bubbles: true }));
+			})()`);
+			await click("#studio-offer .primary");
+			await browser.until(`!!document.querySelector("#studio-composer input[type=range]")`);
+			await named("#studio-bar", "Ajuster avec l’IA");
+			await browser.until(`document.getElementById("studio-context").textContent.includes("Composition jointe")`);
+			await browser.evaluate(`document.getElementById("message").value += " Change le libellé et limite les commandes à 30 secondes."; document.getElementById("composer").requestSubmit(); true`);
+			await answer("Seconde proposition prête.");
+			assert.equal(await browser.evaluate(`document.querySelectorAll("#studio-composer .studio-widget").length`), 0);
+			await click("#studio-bar .primary");
+			await browser.until(`document.getElementById("studio-composer").textContent.includes("Gras")`);
+			await click("#studio-bar .primary");
+			await browser.until(`document.getElementById("studio-bar").textContent.includes("Interface enregistrée")`);
+			await click("#execution-offer .primary");
+			const proposed = '#panel-harness .harness-suggested input';
+			await browser.until(`document.querySelector("${proposed}")?.value === "30000"`);
+			await browser.evaluate(`(() => { const field = document.querySelector("${proposed}"); field.value = "25000"; field.dispatchEvent(new Event("input")); })()`);
+			await click("#panel-harness .harness-save");
+			await browser.until(`document.querySelector(".harness-notice").textContent.includes("Enregistré")`);
+			await closeTheSettings(browser);
+			await draft("Un petit exemple");
+			const visible = `document.querySelector("#studio-composer .sw-badge").getClientRects().length > 0`;
+			assert.equal(await browser.evaluate(visible), false);
+			await browser.evaluate(`(() => {
+				const input = document.querySelector("#studio-composer input[type=range]");
+				input.value = "3";
+				input.dispatchEvent(new Event("input"));
+				input.dispatchEvent(new Event("change"));
+				document.getElementById("message").setSelectionRange(3, 8);
+			})()`);
+			await browser.until(visible);
+			await named("#studio-composer", "Gras");
+			await browser.until(`document.getElementById("message").value === "Un **petit** exemple"`);
+			const colour = `getComputedStyle(document.querySelector("#studio-composer .studio-widget")).backgroundColor`;
+			await browser.systemScheme("light");
+			await browser.until(`matchMedia("(prefers-color-scheme: light)").matches`);
+			const day = await browser.evaluate(colour);
+			await browser.systemScheme("dark");
+			await browser.until(`${colour} !== ${JSON.stringify(day)}`);
+			await browser.viewport(390, 720);
+			assert.equal(await browser.evaluate(`document.getElementById("studio-composer").scrollWidth <= document.getElementById("studio-composer").clientWidth + 1`), true);
+			await named("#studio-bar", "Annuler");
+			await browser.until(`!document.querySelector("#studio-composer .studio-widget")`);
+			await named("#studio-bar", "Rétablir");
+			await browser.until(`document.querySelector("#studio-composer input[type=range]")?.value === "3"`);
+			await named("#studio-bar", "Annuler");
+			await browser.until(`!document.querySelector("#studio-composer .studio-widget")`);
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "Un **petit** exemple");
+			assert.equal(await browser.evaluate(`document.getElementById("error").textContent`), "");
+			await browser.evaluate(`document.getElementById("gear").click(); true`);
+			await browser.until(`document.querySelector('#panel-harness input[aria-label="Durée maximale (ms)"]')?.value === "25000"`);
+			await click("#tab-studio");
+			await named("#panel-studio", "Source");
+			const overview = { id: "overview", slot: "page", title: "Accueil", body: { kind: "button", action: "focus", label: "Retour" } };
+			await browser.evaluate(`(() => {
+				const field = document.querySelector("#panel-studio input[type=file]");
+				const files = new DataTransfer();
+				files.items.add(new File([${JSON.stringify(JSON.stringify({ layout: {}, widgets: [widget, overview] }))}], "writing.json", { type: "application/json" }));
+				field.files = files.files;
+				field.dispatchEvent(new Event("change"));
+			})()`);
+			await browser.until(`document.getElementById("panel-studio").textContent.includes("Composition chargée")`);
+			assert.equal(await browser.evaluate(`document.querySelectorAll(".studio-widget").length`), 0);
+			assert.equal(await browser.evaluate(`document.getElementById("panel-studio").scrollWidth <= document.getElementById("panel-studio").clientWidth + 1`), true);
+			await named("#panel-studio", "Ajouter seulement les widgets");
+			await browser.until(`!!document.querySelector("#panel-studio .se-reference select")`);
+			await browser.evaluate(`document.querySelector("#panel-studio .se-reference select").focus(); true`);
+			assert.equal(await browser.evaluate(`document.querySelector("#panel-studio .se-reference select").textContent.includes("Mots du brouillon")`), true);
+			await named("#panel-studio", "Aperçu");
+			await browser.until(`!!document.querySelector("#studio-workshop input[type=range]")`);
+			await browser.until(`document.querySelector("#studio-view .studio-widget") && !document.querySelector(".dock").getClientRects().length`);
+			await named("#studio-view", "Retour");
+			await browser.until(`document.activeElement.id === "message"`);
+			await named("#studio-bar", "Écarter");
+			await browser.until(`!document.querySelector("#studio-workshop .studio-widget")`);
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "Un **petit** exemple");
+		} finally { await browser.close(); await gui.close(); }
+	});
 	it("displays a real pi text stream before replacing it with one final answer", async () => {
 		const answer = "Preview begins. " + "More text follows. ".repeat(9) + "Final marker.";
 		const sandbox = createSandbox({ script: { lead: [{ text: answer }] } });

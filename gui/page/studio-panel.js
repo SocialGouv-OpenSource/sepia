@@ -40,12 +40,13 @@ function click(label, run, primary = false) {
 	controls.push(element);
 	return element;
 }
-// Pick references by their names, never by a live field's contents. Load
-// the list on demand so renaming a control updates all neighbouring pickers.
+// Pick references by their names, never by a live field's contents. The
+// native picker needs its options even before the page receives focus.
+// Refresh them after a neighbouring control changes its name or key.
 function dataPicker(label, field, { options, mode }) {
 	const pick = make("select", { "aria-label": t("studio.dataFor", { label }) });
 	const empty = () => make("option", { value: "" }, t("studio.chooseData"));
-	pick.append(empty());
+	let previous;
 	controls.push(pick);
 	const insert = click(t("studio.insertData"), () => {
 		const token = pick.value;
@@ -69,6 +70,9 @@ function dataPicker(label, field, { options, mode }) {
 	const update = () => set(insert, "disabled", !pick.value);
 	const populate = () => {
 		const entries = options(), old = pick.value;
+		const signature = JSON.stringify([...entries]);
+		if (previous === signature) return;
+		previous = signature;
 		pick.replaceChildren(empty(), ...Array.from(entries, ([key, caption]) =>
 			make("option", { value: key }, caption + " · " + key)));
 		pick.value = entries.has(old) ? old : "";
@@ -76,7 +80,7 @@ function dataPicker(label, field, { options, mode }) {
 	};
 	pick.onpointerdown = pick.onfocus = populate;
 	pick.onchange = update;
-	update();
+	populate();
 	const line = group("se-reference");
 	line.append(pick, insert);
 	return line;
