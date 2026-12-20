@@ -1593,6 +1593,13 @@ for editing the same data without a model.
   part of the local workspace history and are omitted from named designs and
   exported JSON. The file is local plain text. Do not enter credentials.
 
+A widget with `scope: "thread"` keeps its control values and code approval in
+the current window only. Its inputs follow the composer draft on first send.
+The page associates them with an opaque object per draft and discards access
+when a control is removed, changes meaning or changes its declared grants.
+The host refuses persistent value writes for those controls. Changing modes
+does not transfer values. Previous shared inputs may remain in undo history.
+
 Execution preferences have a separate review. `inspect_settings` describes
 numeric fields and whether a profile was selected. `propose_settings` accepts
 a partial patch of bounded integers, `null` to reset a field, or `profile:

@@ -741,6 +741,7 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 .studio-widget.sw-accent { background: var(--accent-quiet); border-color: var(--accent); }
 .studio-widget.sw-quiet { background: var(--bg-side); border-color: var(--line-soft); }
 .studio-widget.sw-plain { border: 0; background: var(--bg); padding: 3px; }
+.sw-local-inputs { display: block; color: var(--fg-dim); font-size: 12px; margin-bottom: 4px; }
 .sw-head { display: flex; align-items: center; gap: 6px; justify-content: space-between; margin-bottom: 10px; }
 .sw-plain .sw-head { float: right; margin: 0 0 2px 6px; }
 .sw-plain .sw-head strong { display: none; }

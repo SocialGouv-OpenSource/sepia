@@ -55,6 +55,25 @@ describe("opt-in JavaScript components", () => {
 		assert.throws(() => make(view)); // the event dispatch is scoped to the guest
 	});
 
+	it("never persists per-conversation inputs and keeps shared notes in their own history", async () => {
+		const agent = place();
+		const previous = design();
+		await save(agent, 0, previous);
+		await change(agent, "brief.memo", null, "Old note");
+		const scoped = compose(previous, { widgets: [{ id: "brief", scope: "thread" }] });
+		assert.deepEqual(compose(scoped, { widgets: [{ id: "brief", scope: null }] }), previous);
+		assert.throws(() => compose(previous, { widgets: [{ id: "brief", scope: "workspace" }] }));
+		const state = await save(agent, 1, scoped);
+		assert.deepEqual(state.values, {});
+		await assert.rejects(() => change(agent, "brief.memo", null, "Do not store", 2), invalid);
+		const session = new StudioSession();
+		const outline = session.request(agent, { action: "inspect" });
+		assert.equal(outline.widgets[0].scope, "thread");
+		assert.ok(!JSON.stringify(outline).includes("Old note"));
+		await studioRequest(agent, { action: "undo", revision: 2 });
+		assert.equal((await read(agent)).values["brief.memo"], "Old note");
+	});
+
 	it("reserves local shortcuts for declared insert buttons only", () => {
 		const snippet = { kind: "button", label: "Draft", action: "insert", text: "Ready?", shortcut: "go_123-a" };
 		assert.doesNotThrow(() => make(snippet));

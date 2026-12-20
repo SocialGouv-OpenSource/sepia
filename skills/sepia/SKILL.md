@@ -45,6 +45,9 @@ centres and enlarges a value. Reset individual keys with `null`.
 Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
 condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
 on the draft without reading its contents.
+Use `"scope":"thread"` on a widget when the user requests independent controls
+for each conversation. These values and code approvals last only in this window
+and disappear on reload. By default, the host keeps shared inputs across conversations.
 For keyboard snippets set `"shortcut":"plan"` on an insert button. In the
 composer `//plan` and Tab insert the text at the cursor. Only the operator
 can send it. Leave single-slash commands to Sepia.

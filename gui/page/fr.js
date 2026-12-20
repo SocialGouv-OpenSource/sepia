@@ -2282,4 +2282,10 @@ export const FR = Object.freeze({
 	"studio.reviewAlias": "relire",
 	"studio.testsAlias": "tester",
 	"studio.summaryAlias": "resume",
+	"studio.inputScope": "Conservation des saisies",
+	"studio.perThread": "Par fil, dans cette fenêtre",
+	"studio.sharedInputs": "Enregistrées et communes aux fils",
+	"studio.scopeHelp": "Les saisies par fil disparaissent au rechargement. Changer de mode ne transfère pas les valeurs.",
+	"studio.temporary": "Ce fil · temporaire",
+	"studio.threadpad": "Carnet du fil",
 });

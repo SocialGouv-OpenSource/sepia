@@ -74,6 +74,9 @@ export function starters() {
 				{ kind: "note", key: "notes", label: t("studio.notes"), look: { surface: "quiet" } })) },
 		{ id: "focus", icon: "clock", slot: "workshop", title: t("studio.focus"), chrome: "accent",
 			body: { kind: "timer", key: "clock", label: t("studio.interval"), minutes: 25 } },
+		{ id: "threadpad", icon: "message", title: t("studio.threadpad"), slot: "workshop", scope: "thread",
+			body: stack({ kind: "note", key: "notes", label: t("studio.notes") },
+				{ kind: "checklist", key: "list", label: t("studio.tasks") }) },
 		{ id: "daily", icon: "tasks", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },
 		{ id: "shortcuts", icon: "plug", slot: "actions", title: t("studio.shortcuts"), chrome: "plain",
 			body: { kind: "row", children: [

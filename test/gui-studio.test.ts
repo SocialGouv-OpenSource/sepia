@@ -311,6 +311,128 @@ const clicker = [
 	" h('button',{insert:'Add '+local.topic},'Append'));",
 ].join("\n");
 
+it("keeps inputs and component approval per conversation and out of requests, including on draft promotion", async () => {
+	const browser = componentBrowser();
+	const scoped = compose(jsWidget(clicker), { widgets: [{ id: "logic", scope: "thread" }] });
+	const { p, commands, read } = await open(scoped, true, browser);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const slot = p.element("studio-composer");
+	const topic = () => byTag(slot, "input")[0];
+	assert.match(slot.textContent, /Ce fil · temporaire/);
+	enter(topic(), "private-alpha");
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Total0"));
+	await click(slot, "Up");
+	await until(() => slot.textContent.includes("Total2"));
+	const former = topic();
+	composeFor("sibling");
+	assert.equal(topic().value, "");
+	assert.ok(find(slot, "Activer"));
+	assert.doesNotMatch(slot.textContent, /private-alpha|Total2/);
+	enter(topic(), "private-beta");
+	enter(former, "stale");
+	composeFor("draft");
+	assert.equal(topic().value, "private-alpha");
+	await until(() => slot.textContent.includes("Total2"));
+	assert.ok(find(slot, "Suspendre"));
+	composeFor("sibling");
+	assert.equal(topic().value, "private-beta");
+	assert.ok(find(slot, "Activer"));
+	composeFor("draft");
+	assert.deepEqual(commands(), []);
+	enter(p.element("message"), "hello");
+	p.element("composer").onsubmit!({ preventDefault() {} });
+	await until(() => commands().some(e => e.fetch?.url === "/api/command"));
+	await wait();
+	composeFor(contract.answers.made.id);
+	assert.equal(topic().value, "private-alpha");
+	composeFor("draft");
+	assert.equal(topic().value, "");
+	assert.ok(find(slot, "Activer"));
+	assert.deepEqual((await read()).values, {});
+	assert.ok(!p.seen.some(event => /private-alpha|private-beta|stale/.test(JSON.stringify(event.fetch?.body ?? {}))));
+});
+
+it("uses the current draft on the first component render and ignores queued clicks from a detached widget", async () => {
+	const browser = componentBrowser();
+	const scoped = compose(jsWidget(clicker), { widgets: [{ id: "logic", scope: "thread" },
+		{ id: "history", title: "Stats", slot: "actions", body: { kind: "button", label: "Report", action: "insert", text: "Last {{title}} {{cost}}" } }] });
+	const { p, commands } = await open(scoped, false, browser);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const { studioFacts, studioThread } = await p.module("studio-data.js") as { studioFacts(f: object): void; studioThread(id: string): void };
+	const switchTo = (id: string) => { studioThread(id); composeFor(id); };
+	const slot = p.element("studio-composer"), field = p.element("message");
+	enter(field, "two words");
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Count=2"));
+	switchTo("other");
+	enter(field, "one two three four");
+	studioFacts({ title: "Old session", cost: "Old total" });
+	await wait();
+	const old = find(p.element("studio-actions"), "Report");
+	old.onclick!();
+	switchTo("draft");
+	await until(() => slot.textContent.includes("Count=2"));
+	assert.equal(field.value, "two words");
+	assert.equal((browser.calls[1].input as { data: { words: number } }).data.words, 2);
+	await click(p.element("studio-actions"), "Report");
+	assert.doesNotMatch(field.value, /Old session|Old total/);
+	assert.match(field.value, /Last — —/);
+	assert.deepEqual(commands(), []);
+});
+
+it("retains temporary notes on appearance changes, resets altered permissions and separates trials", async () => {
+	const browser = componentBrowser();
+	const scoped = compose(jsWidget(clicker), { widgets: [{ id: "logic", scope: "thread" }] });
+	const { p, propose, commands, read } = await open(scoped, false, browser);
+	const slot = p.element("studio-composer"), bar = p.element("studio-bar");
+	const inputs = () => byTag(slot, "input");
+	enter(inputs()[0], "topic-old");
+	enter(inputs()[1], "held");
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Total0"));
+	const layout = compose(scoped, { layout: { radius: 8 } });
+	propose(layout);
+	await click(bar, "Aperçu");
+	assert.equal(inputs()[0].value, "");
+	enter(inputs()[1], "trial");
+	await click(bar, "Appliquer");
+	await until(() => slot.textContent.includes("Total0"));
+	assert.equal(inputs()[0].value, "topic-old");
+	assert.equal(inputs()[1].value, "held");
+	const renamed = compose(layout, { edit: [{ id: "logic", path: [0], set: { label: "Other" } }] });
+	p.event({ type: "studio", proposal: { design: renamed, revision: (await read()).revision, sequence: 2 } });
+	await click(bar, "Aperçu");
+	await click(bar, "Appliquer");
+	await until(() => !!inputs()[1]?.value);
+	assert.equal(inputs()[0].value, "");
+	assert.equal(inputs()[1].value, "held");
+	assert.ok(find(slot, "Activer"));
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual(commands(), []);
+});
+
+it("offers the conversation notebook in the gallery and allows choosing storage in the editor", async () => {
+	const { p, commands, read } = await open();
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	p.element("studio-home").onclick!();
+	await wait();
+	const item = byTag(panel, "button").find(b => b.className === "se-starter" && b.textContent.includes("Carnet du fil"));
+	assert.ok(item);
+	item.onclick!();
+	await wait();
+	const mode = byTag(panel, "select").find(s => s.getAttribute("aria-label") === "Conservation des saisies");
+	assert.ok(mode);
+	assert.equal(mode.value, "thread");
+	enter(mode, "shared");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	const final = await read();
+	assert.equal(final.design.widgets[0].scope, undefined);
+	assert.equal(final.design.widgets[0].slot, "workshop");
+	assert.deepEqual(commands(), []);
+});
+
 for (const desktop of [false, true]) {
 	it("executes a component only on opt-in with private event state and no implicit send " + (desktop ? "on desktop" : "in the browser"), async () => {
 		const browser = componentBrowser();

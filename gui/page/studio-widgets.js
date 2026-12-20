@@ -404,7 +404,7 @@ function widget(w, saved, actions, listeners) {
 			case "button": {
 				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
-				const run = widgetTitle(button(label, () => click(b)), b.look ?? {});
+				const run = widgetTitle(button(label, () => { if (run.isConnected) return click(b); }), b.look ?? {});
 				if (b.action === "event") actions.track(b, run);
 				if (b.shortcut && !actions.event && !actions.sample) shortcut({
 					title: w.title, name: b.shortcut, label: b.label,
@@ -441,6 +441,10 @@ function widget(w, saved, actions, listeners) {
 	set(edit, "title", t("studio.edit", { title: w.title }));
 	header.append(widgetTitle(make("strong", {}, w.title), w), edit);
 	const content = draw(w.body);
+	if (w.scope === "thread") {
+		const hint = make("span", { class: "sw-local-inputs" }, t("studio.temporary"));
+		outer.append(hint);
+	}
 	if (w.collapsed) {
 		const details = make("details");
 		details.append(widgetTitle(make("summary", {}, w.title), w), content);

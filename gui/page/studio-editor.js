@@ -62,9 +62,12 @@ export function editWidget(widget, widgets, ui) {
 		input(t("studio.order"), widget.order ?? 0, v => { widget.order = Number(v); }),
 		onOff(t("studio.enabled"), widget.enabled !== false, v => { widget.enabled = v; }),
 		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
+		select(t("studio.inputScope"), ["shared", "thread"], widget.scope ?? "shared", v => {
+			if (v === "thread") widget.scope = v; else delete widget.scope;
+		}, v => t(v === "thread" ? "studio.perThread" : "studio.sharedInputs")),
 	);
 	if (["page", "view"].includes(widget.slot)) settings.append(onOff(t("studio.pinned"), widget.pinned !== false, v => { widget.pinned = v; }));
-	outer.append(settings, make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
+	outer.append(settings, make("p", { class: "note" }, t("studio.scopeHelp")), make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
 	function appearance(block, parents) {
 		const fields = group("se-fields");
 		for (const [key, choices] of Object.entries(lookChoices)) {

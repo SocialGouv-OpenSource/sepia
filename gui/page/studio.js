@@ -10,7 +10,7 @@ import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
 import { closeSettings, openSettingsTab, reviewHarness } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
-import { observeStudio, studioFacts } from "/studio-data.js";
+import { observeStudio, forgetStudioFacts, localFields, localInputs } from "/studio-data.js";
 import { listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.js";
@@ -118,7 +118,8 @@ function render(openView) {
 	clearStudioSelection();
 	const design = shown();
 	layoutOf(design.layout);
-	const values = preview ? preview.values : current?.values ?? {};
+	const local = preview ? undefined : localInputs(current?.values ?? {});
+	const values = preview ? preview.values : local.values;
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
 		openView, targetChange, preview: !!origin, selection: studioSelection, clearSelection: clearStudioSelection, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
@@ -129,7 +130,7 @@ function render(openView) {
 		store(key, value, defer) {
 			if (origin !== preview || current !== owner) return;
 			if (origin) origin.values[key] = value;
-			else saveValue(key, value, defer);
+			else if (!local.keep(key, value)) saveValue(key, value, defer);
 		},
 	});
 	banner();
@@ -174,6 +175,7 @@ function accept(state) {
 	checkedDesign(state.design);
 	failedSave = false;
 	current = state;
+	localFields(state.design);
 	lastRevision = state.revision;
 	if (proposal && proposal.revision !== state.revision) resetVariants();
 	preview = comparing = undefined;
@@ -250,7 +252,7 @@ function select(id, next) {
 		thread = id;
 		offerExecution();
 		creator = false;
-		studioFacts({ title: undefined, folder: undefined });
+		forgetStudioFacts();
 	}
 	if (!moved && proposal?.sequence === next?.sequence) return;
 	if (moved || next || (proposal && proposal.sequence === (preview ?? comparing)?.sequence)) {
@@ -492,7 +494,7 @@ function banner(focusCreator = false) {
 export function wireStudio() {
 	listenForBlock(() => creator === "target" && !failedSave, targetChange);
 	onVisibility(() => { if (!onScreen()) flushValues(); });
-	observeStudio({ select, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
+	observeStudio({ select, switchDraft: () => { if (!preview && current) render(); }, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({
 		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),

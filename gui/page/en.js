@@ -2283,4 +2283,10 @@ export const EN = Object.freeze({
 	"studio.reviewAlias": "review",
 	"studio.testsAlias": "tests",
 	"studio.summaryAlias": "summary",
+	"studio.inputScope": "Remember inputs",
+	"studio.perThread": "Per conversation in this window",
+	"studio.sharedInputs": "Saved across conversations",
+	"studio.scopeHelp": "Per-conversation inputs disappear on reload. Switching modes does not transfer values.",
+	"studio.temporary": "This conversation · temporary",
+	"studio.threadpad": "Conversation notebook",
 });

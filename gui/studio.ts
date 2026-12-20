@@ -37,6 +37,8 @@ function label(x: unknown): x is string {
 function fields(design: Design) {
 	const entries = new Map<string, Block>();
 	for (const widget of design.widgets) {
+		// Thread-only data lives in the page. It has no valid persistent key.
+		if (widget.scope === "thread") continue;
 		const visit = (block: Block) => {
 			if (block.key) entries.set(widget.id + "." + block.key, block);
 			block.children?.forEach(visit);
@@ -360,8 +362,8 @@ export class StudioSession {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
 			...(next?.alternatives ? { variants: [next, ...next.alternatives].map((v, i) => ({ number: i + 1, name: v.name })) } : {}),
 			layout, customPlaceholder: !!placeholder,
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, body, computed }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, body, computed }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

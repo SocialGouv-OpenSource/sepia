@@ -341,10 +341,18 @@ To add a reference without typing it, select the text to replace, open
 or a calculation. In a calculation, place the caret in the argument to replace.
 Writing buttons prepare a draft for you to send. A button can also open the
 settings for appearance, language, agent execution, interface design or keyboard
-shortcuts. Widgets cannot approve permissions, run commands or load external code. Host-side `sepia/studio.json` holds personal
+shortcuts. Widgets cannot approve permissions, run commands or load external code.
+By default, the host’s `sepia/studio.json` holds personal
 input separately from named designs and data returned by `compose_ui`. Sending a
 draft shares its visible text with your model, including values inserted by
 buttons. Keep secrets out of widgets.
+
+For separate notes and a checklist in each conversation, try **Conversation
+notebook**. You can also ask “Keep the inputs in this widget separate for each
+conversation” or choose **Remember inputs → Per conversation in this window**.
+**This conversation · temporary** marks inputs and code activations held in
+memory. They follow a new draft on first send and disappear on reload.
+Switching modes does not transfer values. Other widgets keep their settings.
 
 ### Managing shortcuts
 

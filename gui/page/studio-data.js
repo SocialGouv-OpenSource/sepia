@@ -10,6 +10,12 @@ export function studioFacts(patch) {
 	scheduled = true;
 	queueMicrotask(() => { scheduled = false; listener.update(); });
 }
+export function forgetStudioFacts() {
+	// Never render a newly selected thread with the previous one's metrics
+	// while waiting for the new session's snapshot.
+	for (const key of Object.keys(facts)) delete facts[key];
+	studioFacts({});
+}
 export function studioDraft(text, attachments) {
 	if (!listener) return;
 	studioFacts({ words: text.match(/\S+/gu)?.length ?? 0, characters: [...text].length, attachments });
@@ -17,3 +23,54 @@ export function studioDraft(text, attachments) {
 export function studioThread(id, proposal) { listener?.select(id, proposal); }
 export function studioExecution(value) { listener?.execution(value); }
 export function studioRevision(revision) { listener?.refresh(revision); }
+
+// Widget inputs with scope "thread" follow the draft object that becomes
+// the conversation on first send. Keep only an opaque identity, never the
+// draft, and let discarded drafts take their private values with them.
+let draft, temporary = new Map();
+export function studioScope(owner) {
+	if (draft === owner) return;
+	draft = owner;
+	if (temporary.size) listener?.switchDraft();
+}
+export function localFields(design) {
+	const next = new Map();
+	for (const w of design.widgets) {
+		if (w.scope !== "thread") continue;
+		const controls = new Map();
+		function visit(block) {
+			if (block.key) controls.set(block.key, block);
+			block.children?.forEach(visit);
+		}
+		visit(w.body);
+		for (const [name, block] of controls) {
+			const key = w.id + "." + name;
+			const grant = block.inputs?.map(input => {
+				const access = input.startsWith("local.") && controls.get(input.slice(6));
+				return access ? [input, access.kind, access.label] : input;
+			});
+			// A move or palette change keeps the notes. Changing an input's
+			// meaning, program or grants starts it fresh in every conversation.
+			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.items, block.script, grant]);
+			const previous = temporary.get(key);
+			next.set(key, previous?.id === id ? previous : { id, values: new WeakMap() });
+		}
+	}
+	temporary = next;
+}
+export function localInputs(saved) {
+	const owner = draft, controls = temporary;
+	const values = { ...saved };
+	for (const [key, field] of controls) {
+		if (owner && field.values.has(owner)) values[key] = field.values.get(owner);
+	}
+	return {
+		values,
+		keep(key, value) {
+			const field = controls.get(key);
+			if (!field) return false;
+			if (owner && owner === draft && controls === temporary) field.values.set(owner, value);
+			return true;
+		},
+	};
+}

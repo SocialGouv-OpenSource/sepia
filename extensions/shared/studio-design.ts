@@ -59,7 +59,7 @@ export const acceptsLook = (kind: unknown, key: string) => {
 	return true;
 };
 export type Widget = {
-	icon?: typeof widgetIcons[number]; pinned?: boolean;
+	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
 	computed?: Calculation[]; colors?: Palette;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
@@ -394,7 +394,8 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope"], at);
+		check(!("scope" in w) || oneOf(w.scope, ["shared", "thread"]), at + ".scope (shared or thread)");
 		check(!("icon" in w) || oneOf(w.icon, widgetIcons), at + ".icon");
 		check(!("pinned" in w) || typeof w.pinned === "boolean", at + ".pinned");
 		if ("colors" in w) palette(w.colors, at + ".colors");
@@ -541,6 +542,7 @@ export function compose(base: Design, changes: unknown): Design {
 			const merged: Record<string, unknown> = { ...before, ...item };
 			if (item.icon === null) delete merged.icon;
 			if (item.pinned === null) delete merged.pinned;
+			if (item.scope === null) delete merged.scope;
 			if ("colors" in item) {
 				const next = patchPalette(before?.colors, item.colors, "widgets.colors");
 				if (next) merged.colors = next; else delete merged.colors;

@@ -293,6 +293,14 @@ widgets masqués ou ceux qui contiennent du JavaScript. **Monter** et **Descendr
 changent l’ordre dans un même emplacement. Choisis une icône dans **Modifier**.
 Pour une page ou une vue, **Épinglé par défaut** règle sa présence au démarrage.
 
+Pour avoir des notes et une liste distinctes dans chaque conversation, essaie
+**Carnet du fil**. Tu peux aussi demander « Garde les saisies de mon widget
+uniquement dans le fil courant » ou choisir **Conservation des saisies → Par fil,
+dans cette fenêtre**. La mention **Ce fil · temporaire** rappelle que ces
+valeurs, y compris l’activation du code, restent en mémoire. Elles suivent
+le premier message du brouillon et disparaissent au rechargement. Changer de
+mode ne transfère pas les valeurs. Les autres widgets gardent leurs réglages.
+
 Dans la barre des sessions, **Toutes les pages** donne aussi accès aux pages
 détachées. **Vues et pages** fait de même près de la conversation. L’épingle
 change les raccourcis uniquement pour cette fenêtre et cette composition.
@@ -381,7 +389,7 @@ Un bouton de rédaction complète le brouillon.
 C’est toi qui envoies le message. Un bouton peut aussi ouvrir les réglages
 d’apparence, de langue, d’exécution, de composition ou de raccourcis clavier.
 Aucun widget ne peut accepter une permission, lancer une commande ou charger
-du code externe. Les données saisies sont conservées dans
+du code externe. Par défaut, les données saisies sont conservées dans
 `sepia/studio.json` côté hôte et séparées des variantes et des textes transmis par
 `compose_ui`. Un brouillon envoyé à ton modèle contient ce que tu y vois, y compris
 les valeurs qu’un bouton y a insérées. Ne saisis pas de secrets dans les widgets.

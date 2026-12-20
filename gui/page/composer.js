@@ -16,7 +16,7 @@
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
 // message as typed when it writes none (the name typed whole, or nothing offered).
-import { studioDraft } from "/studio-data.js";
+import { studioDraft, studioScope } from "/studio-data.js";
 import { closeShortcuts, offerShortcuts, shortcutKey } from "/studio-shortcuts.js";
 import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
@@ -85,7 +85,7 @@ export const SEND_TIMES = { late: 10_000, making: 90_000, command: 75_000, again
  * drafts kept apart says; `dismissed` a thread's draft the user took off that strip.
  */
 function newDraft(home) {
-	return { home, text: "", images: [], preparing: 0, textRevision: 0, send: undefined, outcome: undefined, retry: undefined, folder: undefined, order: 0, dismissed: false };
+	return { home, studioKey: {}, text: "", images: [], preparing: 0, textRevision: 0, send: undefined, outcome: undefined, retry: undefined, folder: undefined, order: 0, dismissed: false };
 }
 /** The draft of each live thread. */
 const byThread = new Map();
@@ -382,6 +382,8 @@ export function composeFor(id) {
 	forgetPaths();
 	$("message").value = onScreen?.text ?? "";
 	showImages();
+	// Render thread-local controls only once this draft's counts are ready.
+	studioScope(onScreen?.studioKey);
 	showKeys();
 	drawSending();
 }
