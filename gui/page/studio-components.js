@@ -1,0 +1,171 @@
+// An opt-in component sends plain data to a dedicated worker. It never runs
+// in the page, gets the API key, or borrows a callback from the GUI.
+import { make, rootTheme, set } from "/dom.js";
+import { button } from "/controls.js";
+import { putText } from "/text.js";
+import { t, language } from "/i18n.js";
+import { checkedComponentResult } from "../../extensions/shared/studio-design.ts";
+
+const box = name => make("div", { class: name });
+let worker, engine, epoch = 0, pending, sequence = Promise.resolve();
+const mounted = new Set();
+
+function stop() {
+	worker?.terminate();
+	worker = undefined;
+	pending?.();
+}
+export function disposeComponents() {
+	epoch++;
+	for (const dispose of mounted) dispose();
+	mounted.clear();
+	stop();
+	sequence = Promise.resolve();
+}
+
+async function start() {
+	if (engine) return engine;
+	const response = await fetch("/studio-js/quickjs.wasm", {
+		credentials: "omit", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
+	});
+	if (!response.ok || response.headers.get("content-type") !== "application/wasm") throw new Error();
+	const bytes = await response.arrayBuffer();
+	if (!bytes.byteLength || bytes.byteLength > 1048576) throw new Error();
+	engine = bytes;
+	return bytes;
+}
+// One job per mounted component at most. A slow render or a failed worker
+// cannot block the page. A late reply cannot reach a new widget or preview.
+function evaluate(script, input, current) {
+	const session = epoch;
+	async function run() {
+		if (!current() || session !== epoch) return;
+		try {
+			const bytes = worker ? undefined : await start();
+			if (!current() || session !== epoch) return;
+			worker ??= new Worker("/studio-js/worker.js", { type: "module", credentials: "omit" });
+			return await new Promise(resolve => {
+				const target = worker;
+				const finish = (result, discard) => {
+					if (pending !== cancel) return;
+					pending = undefined;
+					clearTimeout(timeout);
+					target.onmessage = target.onerror = target.onmessageerror = null;
+					if (discard) stop();
+					resolve(result);
+				};
+				const cancel = () => finish();
+				const timeout = setTimeout(() => finish({ error: "limit" }, true), bytes ? 8000 : 1500);
+				pending = cancel;
+				target.onmessage = e => finish(e.data, e.data?.error === "unavailable");
+				target.onerror = target.onmessageerror = e => { e.preventDefault(); finish({ error: "unavailable" }, true); };
+				try { target.postMessage({ script, input, engine: bytes }); }
+				catch { finish({ error: "unavailable" }, true); }
+			});
+		} catch { return { error: "unavailable" }; }
+	}
+	const task = sequence.then(run, run);
+	sequence = task.then(() => {}, () => {});
+	return task;
+}
+
+export function codeDetails(b) {
+	const details = make("details", { class: "sc-details" });
+	const reads = (b.inputs ?? []).map(key => key.startsWith("local.") ? key : t("studio.binding." + key));
+	details.append(make("summary", {}, t("studio.jsSource", { label: b.label })),
+		make("p", { class: "note" }, t("studio.jsScope")),
+		make("p", { class: "note" }, t("studio.jsReads", { keys: reads.join(", ") || t("studio.jsNone") })),
+		make("pre", { class: "sc-script" }, b.script));
+	return details;
+}
+
+export function component(parent, b, host) {
+	const details = codeDetails(b);
+	if (host.sample) {
+		parent.append(details, make("span", { class: "note" }, t("studio.jsSample")));
+		return () => {};
+	}
+	const bar = box("sc-bar"), status = box("sc-status"), output = box("sc-output");
+	const toggle = button("", () => change(!active)), reset = button(t("studio.jsReset"), () => change(active, {}));
+	let { active, state } = host.value ?? { active: false, state: {} };
+	let disposed = false, busy = false, failed = false, version = 0, last, timer;
+	const refresh = () => {
+		putText(toggle, t(active ? "studio.jsPause" : host.preview ? "studio.jsTry" : "studio.jsEnable"));
+		set(reset, "hidden", !Object.keys(state).length);
+	};
+	function change(enabled, memory = state) {
+		if (disposed) return;
+		version++;
+		clearTimeout(timer);
+		active = enabled;
+		state = memory;
+		failed = busy = false;
+		last = undefined;
+		output.replaceChildren();
+		putText(status, "");
+		host.save({ active, state });
+		refresh();
+		if (active) void render(null);
+	}
+	function inputs() {
+		const data = {}, local = {};
+		for (const name of b.inputs ?? []) {
+			if (name.startsWith("local.")) local[name.slice(6)] = host.read(name) ?? null;
+			else data[name] = host.read(name) ?? null;
+		}
+		return { data, local, locale: language(), theme: rootTheme() };
+	}
+	function update() {
+		if (disposed || busy || failed || !active) return;
+		const next = JSON.stringify(inputs());
+		if (next === last) return;
+		clearTimeout(timer);
+		if (last === undefined) void render(null);
+		else timer = setTimeout(() => void render(null), 90);
+	}
+	function error(result) {
+		failed = true;
+		output.replaceChildren();
+		const errors = { failed: "studio.jsError.failed", limit: "studio.jsError.limit", syntax: "studio.jsError.syntax", unavailable: "studio.jsError.unavailable" };
+		const line = Number.isSafeInteger(result?.line) ? t("studio.jsLine", { line: result.line }) : "";
+		putText(status, t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line);
+		const retry = button(t("studio.jsRetry"), () => change(true));
+		output.append(retry, button(t("studio.modify"), host.edit));
+	}
+	async function render(event) {
+		if (disposed || !active || busy || failed) return;
+		clearTimeout(timer);
+		const facts = inputs(), snapshot = JSON.stringify(facts);
+		if (event === null && snapshot === last) return;
+		const mine = ++version;
+		const current = () => !disposed && active && version === mine;
+		busy = true;
+		if (last === undefined) putText(status, t("studio.jsLoading"));
+		const result = await evaluate(b.script, { ...facts, event, state }, current);
+		if (!current()) return;
+		busy = false;
+		if (!result?.json) { error(result); return; }
+		try {
+			const parsed = checkedComponentResult(result.json);
+			const element = host.draw(parsed.view, name => { if (current()) void render(name); },
+				(...args) => { if (current()) host.insert(...args); });
+			// A render is read-only. Only a deliberate event may change memory.
+			if (event !== null) {
+				state = parsed.state;
+				host.save({ active, state });
+				refresh();
+			}
+			last = snapshot;
+			output.replaceChildren(element);
+			putText(status, "");
+			update();
+		} catch { error(); }
+	}
+	mounted.add(() => { disposed = true; clearTimeout(timer); });
+	set(status, "role", "status");
+	refresh();
+	bar.append(details, toggle);
+	details.append(reset);
+	parent.append(bar, status, output);
+	return update;
+}

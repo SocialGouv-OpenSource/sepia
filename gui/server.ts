@@ -7,6 +7,7 @@ import { checkpointAction } from "../supervisor/checkpoints.ts";
 import { SessionController } from "../supervisor/session-controller.ts";
 import { sandboxAdmission } from "./sandbox.ts";
 import { StudioSession, studioRequest } from "./studio.ts";
+import { componentAsset } from "./studio-assets.ts";
 import { harnessView, saveHarness } from "../extensions/shared/harness.ts";
 import { Profiles } from "./profiles.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -100,6 +101,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/studio-colors.js", { file: new URL("./page/studio-colors.js", import.meta.url), type: SCRIPT }],
 	["/studio-catalog.js", { file: new URL("./page/studio-catalog.js", import.meta.url), type: SCRIPT }],
 	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],
+	["/studio-components.js", { file: new URL("./page/studio-components.js", import.meta.url), type: SCRIPT }],
 	["/studio-widgets.js", { file: new URL("./page/studio-widgets.js", import.meta.url), type: SCRIPT }],
 	["/studio-panel.js", { file: new URL("./page/studio-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
@@ -114,6 +116,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
 	// package spell out the same characters.
+	["/extensions/shared/studio-examples.ts", { file: new URL("../extensions/shared/studio-examples.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/studio-design.ts", { file: new URL("../extensions/shared/studio-design.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/classifier-defaults.ts", { file: new URL("../extensions/shared/classifier-defaults.ts", import.meta.url), type: SCRIPT, strip: true }],
 	["/extensions/shared/visible.ts", { file: new URL("../extensions/shared/visible.ts", import.meta.url), type: SCRIPT, strip: true }],
@@ -711,7 +714,14 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (ending) throw new GuiError(503, STOPPING);
 			if (!api) {
 				const asset = PAGE.get(route);
-				if (request.method !== "GET" || !asset) throw new GuiError(404, "page.notFound");
+				if (request.method !== "GET") throw new GuiError(404, "page.notFound");
+				if (!asset) {
+					const component = componentAsset(route);
+					if (!component) throw new GuiError(404, "page.notFound");
+					response.writeHead(200, { "Content-Type": component.type, "Content-Security-Policy": component.policy });
+					response.end(component.bytes);
+					return;
+				}
 				const read = readRegularFile(fileURLToPath(asset.file), 512_000);
 				if (!("text" in read)) throw new GuiError(500, "page.unavailable");
 				response.writeHead(200, { "Content-Type": asset.type }); response.end(asset.strip ? stripTypeScriptTypes(read.text) : read.text); return;

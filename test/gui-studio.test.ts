@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { blankDesign, checkedDesign, compose, kinds, type Design } from "../extensions/shared/studio-design.ts";
+import * as quickjs from "quickjs-wasi";
+import { componentAsset } from "../gui/studio-assets.ts";
+import { evaluate } from "../gui/components/engine.js";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
@@ -26,7 +29,34 @@ async function until(test: () => boolean) {
 }
 async function click(root: ElementDouble, label: string) { find(root, label).onclick!(); await wait(); }
 function enter(input: ElementDouble, text: string) { input.value = text; input.oninput?.(); input.onchange?.(); }
-async function open(design = blankDesign(), desktop = false) {
+function componentBrowser() {
+	const calls: { script: string; input: unknown; error?: string }[] = [];
+	let stopped = 0, release: (() => void) | undefined, hold = false;
+	class Worker {
+		onmessage?: (message: { data: unknown }) => void;
+		wasm?: Uint8Array;
+		constructor(path: string, options: unknown) {
+			assert.equal(path, "/studio-js/worker.js");
+			assert.deepEqual(options, { type: "module", credentials: "omit" });
+		}
+		terminate() { stopped++; }
+		async postMessage({ script, engine, input }: { script: string; engine?: ArrayBuffer; input: unknown }) {
+			const call: typeof calls[number] = { script, input };
+			calls.push(call);
+			if (engine) this.wasm = new Uint8Array(engine);
+			if (hold) await new Promise<void>(resolve => { release = resolve; });
+			const data = await evaluate(quickjs, this.wasm!, script, input);
+			if (data.error) call.error = data.error;
+			this.onmessage?.({ data });
+		}
+	}
+	return {
+		Worker, calls, stopped: () => stopped, engine: componentAsset("/studio-js/quickjs.wasm")!.bytes,
+		hold() { hold = true; }, release() { hold = false; release?.(); }, held: () => !!release,
+	};
+}
+
+async function open(design = blankDesign(), desktop = false, components?: ReturnType<typeof componentBrowser>) {
 	const home = mkdtempSync(join(tmpdir(), "sepia-widget-"));
 	const initial = await studioRequest(home, { action: "save", revision: 0, design });
 	const app = desktopWindow(), owner = new StudioSession();
@@ -58,7 +88,7 @@ async function open(design = blankDesign(), desktop = false) {
 		}
 		return { status: 200, body: {} };
 	}, undefined, { permission: "default" }, cookieJar(), desktop ?
-		{ protocol: "wails:", go: app.go, runtime: app.runtime, languages: ["fr-FR"] } : { languages: ["fr-FR"] });
+		{ components, protocol: "wails:", go: app.go, runtime: app.runtime, languages: ["fr-FR"] } : { components, languages: ["fr-FR"] });
 	await until(() => !p.element("new").disabled && p.seen.some(e => e.fetch?.url === "/api/studio"));
 	await wait();
 	const commands = () => p.seen.filter(entry => ["/api/command", "/api/new", "/api/answer"].includes(entry.fetch?.url ?? ""));
@@ -148,6 +178,137 @@ it("retires the undo receipt when another window has applied a design", async ()
 	await wait();
 	assert.equal((await read()).revision, 2);
 	assert.deepEqual((await read()).design, other);
+});
+
+
+const jsWidget = (script: string) => compose(blankDesign(), { widgets: [{
+	id: "logic", slot: "composer", title: "Test", body: { kind: "stack", children: [
+		{ kind: "field", label: "Topic", key: "topic" }, { kind: "field", label: "Private", key: "private" },
+		{ kind: "component", key: "card", label: "Clicker", inputs: ["words", "local.topic"], script },
+	] },
+}] });
+const clicker = [
+	"if(event === 'up') state.score = (state.score ?? 0) + 2;",
+	"return h('stack',null,",
+	" h('stat',{label:'Total'},state.score ?? 0),",
+	" h('text',null,'Count=',data.words ?? 0,' Topic=',local.topic,' {{local.private}}'),",
+	" h('button',{event:'up'},'Up'),",
+	" h('button',{insert:'Add '+local.topic},'Append'));",
+].join("\n");
+
+for (const desktop of [false, true]) {
+	it("executes a component only on opt-in with private event state and no implicit send " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const browser = componentBrowser();
+		const { p, commands, propose, read } = await open(blankDesign(), desktop, browser);
+		const bar = p.element("studio-bar"), slot = p.element("studio-composer"), message = p.element("message");
+		const expectText = (part: string) => until(() => {
+			assert.equal(browser.calls.at(-1)?.error, undefined, "render " + browser.calls.length + " while waiting for " + part);
+			return slot.textContent.includes(part);
+		});
+		enter(message, "never reveal this");
+		propose(jsWidget(clicker));
+		await click(bar, "Aperçu");
+		assert.match(slot.textContent, /Code JS/);
+		assert.equal(browser.calls.length, 0);
+		enter(byTag(slot, "input")[0], "Mars");
+		enter(byTag(slot, "input")[1], "not shared");
+		await click(slot, "Essayer le code");
+		await expectText("Total0");
+		assert.match(slot.textContent, /Count=3 Topic=Mars \{\{local.private\}\}/);
+		assert.deepEqual(browser.calls[0].input, {
+			data: { words: 3 }, local: { topic: "Mars" }, event: null, locale: "fr", theme: "system", state: {},
+		});
+		await click(slot, "Up");
+		await expectText("Total2");
+		assert.deepEqual((await read()).values, {});
+		await click(bar, "Appliquer");
+		assert.equal(slot.textContent.includes("Total2"), false);
+		assert.equal(browser.stopped(), 1);
+		await click(slot, "Activer");
+		await expectText("Total0");
+		enter(byTag(slot, "input")[0], "Jupiter");
+		await expectText("Topic=Jupiter");
+		await click(slot, "Up");
+		await expectText("Total2");
+		await click(slot, "Brouillon · Append");
+		assert.equal(message.value, "never reveal this\n\nAdd Jupiter");
+		await expectText("Count=5");
+		assert.deepEqual((await read()).values["logic.card"], { active: true, state: { score: 2 } });
+		await click(slot, "Suspendre");
+		await until(() => !slot.textContent.includes("Total2"));
+		assert.deepEqual((await read()).values["logic.card"], { active: false, state: { score: 2 } });
+		await click(slot, "Activer");
+		await expectText("Total2");
+		await click(slot, "Effacer la mémoire du composant");
+		await expectText("Total0");
+		assert.deepEqual((await read()).values["logic.card"], { active: true, state: {} });
+		assert.doesNotMatch(JSON.stringify(browser.calls), /never reveal|not shared/);
+		assert.deepEqual(commands(), []);
+	});
+}
+
+it("drops a pending worker reply when a preview is compared and never writes it to the active design", async () => {
+	const browser = componentBrowser();
+	browser.hold();
+	const { p, propose, commands, read } = await open(blankDesign(), false, browser);
+	const bar = p.element("studio-bar"), slot = p.element("studio-composer");
+	propose(jsWidget(clicker));
+	await click(bar, "Aperçu");
+	await click(slot, "Essayer le code");
+	await until(browser.held);
+	await click(bar, "Voir l’original");
+	browser.release();
+	await wait();
+	assert.equal(slot.textContent, "");
+	assert.equal(browser.stopped(), 1);
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual(commands(), []);
+});
+
+it("shows a code line without private error text and shares only source by explicit draft action", async () => {
+	const browser = componentBrowser();
+	const script = "const prefix = 3;\nthrow Error(local.topic);";
+	const { p, commands, read } = await open(jsWidget(script), false, browser);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+	enter(byTag(slot, "input")[0], "do not leak");
+	enter(p.element("message"), "Keep this");
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Ligne 2."));
+	assert.doesNotMatch(slot.textContent, /do not leak/);
+	await click(slot, "Modifier");
+	const textarea = byTag(panel, "textarea").find(node => node.getAttribute("aria-label") === "Code JavaScript")!;
+	assert.equal(textarea.value, script);
+	enter(textarea, clicker);
+	await click(panel, "Joindre le code au brouillon");
+	const draft = p.element("message").value;
+	assert.match(draft, /^Keep this\n\n.*compose_ui.*logic.*\[2\]/);
+	assert.ok(draft.includes(JSON.stringify(clicker)));
+	assert.doesNotMatch(draft, /do not leak|throw Error/);
+	assert.equal((await read()).design.widgets[0].body.children![2].script, script);
+	assert.deepEqual(commands(), []);
+});
+
+it("offers editable examples and a data picker without running the editor's inert samples", async () => {
+	const browser = componentBrowser(), { p, commands } = await open(blankDesign(), false, browser);
+	p.element("studio-home").onclick!();
+	await wait();
+	const panel = p.element("panel-studio");
+	const card = byTag(panel, "button").find(b => b.textContent.includes("Roue des sujets"))!;
+	card.onclick!(); await wait();
+	const source = byTag(panel, "textarea").find(e => e.getAttribute("aria-label") === "Code JavaScript")!;
+	assert.ok(source.value.includes("local.topics"));
+	const pick = byTag(panel, "select").find(e => e.getAttribute("aria-label") === "Ajouter une donnée")!;
+	assert.ok(!byTag(pick, "option").some(e => e.getAttribute("value") === "local.wheel"));
+	assert.equal(browser.calls.length, 0);
+	await click(panel, "Aperçu");
+	const slot = p.element("studio-workshop");
+	await click(slot, "Essayer le code");
+	await until(() => byTag(slot, "button").some(b => b.textContent === "Suivant"));
+	await click(slot, "Suivant");
+	await until(() => byTag(slot, "h4").some(node => node.textContent === "Musique"));
+	await click(slot, "Brouillon · Expliquer");
+	assert.equal(p.element("message").value, "Explique-moi Musique en partant d’un exemple.");
+	assert.deepEqual(commands(), []);
 });
 
 it("validates every graphical block template and all starter trees", async () => {

@@ -1,6 +1,7 @@
 // Starters are ordinary editable widget trees, built from exactly the same
 // primitives that the model and the graphical composer can combine.
 import { t } from "/i18n.js";
+import { readingTime, topicWheel } from "../../extensions/shared/studio-examples.ts";
 
 const stat = (label, text) => ({ kind: "stat", label, text });
 const grid = (...children) => ({ kind: "grid", columns: 2, children });
@@ -78,6 +79,10 @@ export function starters() {
 		] } },
 		{ id: "pad", slot: "workshop", title: t("studio.notes"), body: { kind: "note", key: "memo", label: t("studio.personal") } },
 		{ id: "changes", slot: "workshop", title: t("studio.diff"), body: stack(changes, { kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes" }) },
+		{ id: "reading-time", slot: "composer", title: t("studio.jsReader"), chrome: "quiet", body: newBlock("component", "reading") },
+		{ id: "topic-wheel", slot: "workshop", title: t("studio.jsTopics"), body: stack(
+			{ kind: "field", label: t("studio.jsTopicList"), key: "topics", initial: t("studio.jsTopicsExample") },
+			{ kind: "component", label: t("studio.jsTopics"), key: "wheel", inputs: ["local.topics"], script: topicWheel }) },
 		{ id: "session", slot: "chat", title: t("studio.session"), body: { kind: "tabs", items: [t("studio.tasks"), t("studio.context")],
 			children: [stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)] } },
 	];
@@ -135,6 +140,7 @@ export function newBlock(kind, key) {
 		case "choice": return { kind, label, key, items: [t("studio.plan"), t("studio.explain")] };
 		case "slider": return { kind, label, key, min: 0, max: 100, initial: 50 };
 		case "timer": return { kind, label, key, minutes: 25 };
+		case "component": return { kind, label: t("studio.jsReader"), key, inputs: ["words"], script: readingTime };
 		default: return { kind, label, key };
 	}
 }

@@ -828,6 +828,16 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-label { display: grid; gap: 4px; color: var(--fg-dim); min-width: 0; font-size: 12px; align-content: end; }
 .se-label input, .se-label select, .se-label textarea { color: var(--fg); font-size: 13px; }
 .se-label textarea { min-height: 5em; }
+.sc-bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.sc-bar button { padding: 4px 8px; font-size: 12px; }
+.sc-details { flex: 1 1 10em; min-width: 0; max-width: 100%; }
+.sc-details[open] { flex-basis: 100%; }
+.sc-details summary { font-size: 12px; color: var(--fg-dim); padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
+.sc-script { font: 12px/1.5 ui-monospace, monospace; max-height: 17em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sc-status:not(:empty) { font-size: 13px; padding: 6px 0; color: var(--fg); }
+.sc-output:not(:empty) { min-width: 0; display: grid; gap: 6px; margin-top: 6px; }
+.sc-editor { display: grid; gap: 8px; min-width: 0; }
+.sc-editor textarea { min-height: 16em; font: 13px/1.55 ui-monospace, monospace; tab-size: 2; }
 .se-bound { display: grid; min-width: 0; gap: 5px; align-content: end; }
 .se-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .se-reference select { flex: 1 1 110px; min-width: 0; max-width: 100%; font-size: 12px; }

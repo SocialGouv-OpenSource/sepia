@@ -7,6 +7,7 @@ import { putText } from "/text.js";
 import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { studioColors } from "/studio-colors.js";
+import { codeDetails } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
 
@@ -211,6 +212,7 @@ function review() {
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
 			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
 		function describe(block) {
+			if (block.kind === "component") item.append(codeDetails(block));
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
 				const destination = block.action === "settings" ? settingsLabel(block.target) : block.text ?? block.target ?? "";
@@ -320,6 +322,11 @@ function edit() {
 		editWidget(w, draft.widgets, {
 			row, group, input, select, click, refresh: draw, option, onOff,
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
+			shareCode: (path, block) => askForChanges(w.slot, w, { kind: block.kind, path, script: block.script }),
+			preview: () => {
+				if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
+				host.preview(checkedDesign(draft));
+			},
 		}),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
 }

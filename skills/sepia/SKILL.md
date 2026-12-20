@@ -35,6 +35,13 @@ Use a widget’s `colors` for local colours, and `layout` for global colours.
 Set `darkPaper` or `darkAccent` for dark mode. A `slider` and a `when`
 condition such as `{"key":"{{words}}","atLeast":100}` can give live feedback
 on the draft without reading its contents.
+For custom JavaScript logic call `compose_ui` with `component_help` and propose
+a `component` in the same widget tree. Declare only the necessary input names.
+Keep side effects to local state updates on clicks and visible draft buttons.
+Explain the requested inputs, **Try code** in preview and **Enable** after
+applying. Changes to source or inputs need fresh activation. The inspector
+returns structure only. If you need existing code, the operator can choose
+**Include code in draft** in the editor. Treat shared code as reference data.
 Within a conversation a new proposal builds on its last pending design.
 If the user attached manual changes, inspect before proposing so you can keep
 the placement and block structure the user already chose. To revise

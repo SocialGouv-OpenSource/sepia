@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { defaults, groups, limits } from "../../extensions/shared/harness.ts";
 import { blankDesign } from "../../extensions/shared/studio-design.ts";
 import { PAGE, ROUTES } from "../../gui/server.ts";
+import { componentAsset } from "../../gui/studio-assets.ts";
 import { CSP } from "../../gui/security.ts";
 import { CHANGE_KEY, changeMark, publishedChange } from "../../extensions/shared/change.ts";
 import { answers } from "./gui-l9a-api.ts";
@@ -148,6 +149,11 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 		// A query only tells two loads of the page apart.
 		const route = (request.url ?? "/").split("?")[0];
 		if (!route.startsWith("/api/")) {
+			const worker = componentAsset(route);
+			if (worker) {
+				response.writeHead(200, { "Content-Type": worker.type, "Content-Security-Policy": worker.policy }).end(worker.bytes);
+				return;
+			}
 			const asset = PAGE.get(route);
 			if (!asset) { response.writeHead(404).end(); return; }
 			const text = readFileSync(fileURLToPath(asset.file), "utf8");

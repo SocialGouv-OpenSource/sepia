@@ -1,6 +1,7 @@
 /**
  * The data language shared by the GUI, the model tool and the operator's store.
- * No document selectors, executable strings, URLs or generic actions. Changes are
+ * No document selectors, URLs or generic actions. Component source is data
+ * for a separate, opt-in interpreter, never page code. Changes are
  * validated as a complete design, including references between controls.
  */
 export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
@@ -31,13 +32,13 @@ export const operations = ["sum", "subtract", "multiply", "divide", "percent", "
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
 export const kinds = [...containers, "heading", "text", "badge", "code", "divider", "stat",
-	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist"] as const;
+	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
 export type Layout = Record<string, string | number | string[]>;
 export type Block = {
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
-	height?: number; marks?: Mark[];
+	height?: number; marks?: Mark[]; script?: string; inputs?: string[];
 	position?: typeof insertions[number]; suffix?: string;
 	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
@@ -86,7 +87,7 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = { output: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
 const binding = /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/;
 function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	check(++ctx.drawings <= 6 && int(x.height, 32, 240), path + ".height / drawing limit");
@@ -104,6 +105,7 @@ function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 			points.length % 2 === 0 && points.length >= (stroke ? 4 : 6) && points.length <= 64), at + ".points");
 		for (const coordinate of points) {
 			const ref = typeof coordinate === "string" && binding.exec(coordinate);
+			if (ctx.output) check(!ref, at + ".points (literal coordinates)");
 			if (ref && ref[1]) ctx.references.add(ref[2]);
 			else check(ref ? oneOf(ref[2], bindings) : typeof coordinate === "number" && Number.isFinite(coordinate) && Math.abs(coordinate) <= 800, at + ".points (coordinate or binding)");
 		}
@@ -112,6 +114,10 @@ function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 
 function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
+	if (ctx.output) {
+		check(!("source" in x) && !("when" in x) && oneOf(x.kind, [...containers, "heading", "text", "badge", "code", "divider",
+			"stat", "progress", "table", "list", "chart", "drawing", "button"]), path + ".kind (display block or button)");
+	}
 	const allowed = ["kind", "tone", "when"];
 	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
 	if ("when" in x) {
@@ -188,9 +194,28 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			check(strings(x.items, 20, 50), path + ".items");
 			check(Array.isArray(x.rows) && x.rows.length === x.items.length && x.rows.every(row => Array.isArray(row) && row.length === 1 && string(row[0], 80)), path + ".rows (one numeric text per row)");
 			break;
+		case "component":
+			control();
+			allowed.push("script", "inputs");
+			check(++ctx.components <= 6, path + " (max 6 components)");
+			check(string(x.script, 12000) && !!x.script.trim() && !/[\p{Cf}\u2028\u2029]/u.test(x.script), path + ".script");
+			if ("inputs" in x) {
+				check(Array.isArray(x.inputs) && x.inputs.length <= 12 && new Set(x.inputs).size === x.inputs.length, path + ".inputs");
+				for (const item of x.inputs) {
+					if (typeof item === "string" && item.startsWith("local.") && name(item.slice(6))) ctx.references.add(item.slice(6));
+					else check(oneOf(item, bindings), path + ".inputs (binding name or local.key)");
+				}
+			}
+			break;
 		case "button":
 			needsLabel();
 			allowed.push("action");
+			if (ctx.output && x.action === "event") {
+				allowed.push("target");
+				check(name(x.target), path + ".target (event)");
+				break;
+			}
+			if (ctx.output) check(x.action === "insert", path + ".action (event or insert)");
 			check(oneOf(x.action, ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"]), path + ".action");
 			if (x.action === "insert") {
 				needsText(4000);
@@ -242,11 +267,43 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 	}
 	only(x, allowed, path);
+	if (ctx.output) return; // Strings from a component are literal, never bindings.
 	// A local reference is explicit. Unknown braces (sample code, a literal template)
 	// stay text, never an expression or a lookup on an arbitrary object.
 	for (const field of [x.text, x.value, x.suffix, ...(Array.isArray(x.items) ? x.items : []), ...(Array.isArray(x.rows) ? x.rows.flat() : [])]) {
 		if (typeof field === "string") for (const match of field.matchAll(/\{\{local\.([a-z][a-z0-9_-]{0,39})\}\}/g)) ctx.references.add(match[1]);
 	}
+}
+
+export type ComponentValue = { active: boolean; state: Record<string, unknown> };
+/** A small, ordinary JSON object. Neither approvals nor component state belong
+ * to a portable design, a proposal, the agent's outline or a sibling control. */
+export function componentState(value: unknown): value is Record<string, unknown> {
+	let left = 256;
+	function visit(x: unknown, depth: number): boolean {
+		if (--left < 0 || depth > 5) return false;
+		if (x === null || typeof x === "boolean" || typeof x === "number" && Number.isFinite(x) || string(x, 2000)) return true;
+		if (Array.isArray(x)) return x.length <= left && x.every(item => visit(item, depth + 1));
+		return isRecord(x) && Object.keys(x).every(key => /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) &&
+			!(key in Object.prototype) && visit(x[key], depth + 1));
+	}
+	return isRecord(value) && visit(value, 0) && new TextEncoder().encode(JSON.stringify(value)).length <= 4096;
+}
+/** Output has its own budget, and no authority over the outer widget. Event
+ * buttons dispatch only to this component. Insert still requires a user click. */
+export function checkedComponentResult(json: unknown) {
+	check(typeof json === "string" && json.length <= 24576, "result");
+	const value: unknown = JSON.parse(json);
+	check(isRecord(value) && componentState(value.state), "result.state");
+	only(value, ["view", "state"], "result");
+	const context = blockContext(new Set(), true);
+	block(value.view, context, "result.view");
+	return { view: value.view as Block, state: value.state };
+}
+
+function blockContext(views: Set<string>, output = false): Context {
+	return { drawings: 0, components: 0, output, clears: new Set(), steps: new Set(), toggles: new Set(),
+		left: output ? 64 : 192, views, keys: new Map(), references: new Set() };
 }
 
 export function checkedDesign(data: unknown): Design {
@@ -259,7 +316,7 @@ export function checkedDesign(data: unknown): Design {
 		ids.add(w.id);
 		if (w.slot === "view" || w.slot === "page") views.add(w.id);
 	}
-	const ctx: Context = { drawings: 0, clears: new Set(), steps: new Set(), toggles: new Set(), left: 192, views, keys: new Map(), references: new Set() };
+	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
 		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors"], at);
@@ -274,12 +331,17 @@ export function checkedDesign(data: unknown): Design {
 		check(!("chrome" in w) || oneOf(w.chrome, ["card", "quiet", "plain", "accent"]), at + ".chrome");
 		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear(); ctx.steps.clear(); ctx.clears.clear();
 		block(w.body, ctx, at + ".body");
-		const local = new Set(ctx.keys.keys());
+		const local = new Set([...ctx.keys.keys()].filter(k => ctx.keys.get(k)?.kind !== "component"));
+		for (const b of ctx.keys.values()) if (b.kind === "component") {
+			for (const input of b.inputs ?? []) if (input.startsWith("local.")) {
+				check(local.has(input.slice(6)), at + " (component needs a local control)");
+			}
+		}
 		if ("computed" in w) {
 			check(Array.isArray(w.computed) && w.computed.length <= 12, at + ".computed");
 			for (const [j, item] of w.computed.entries()) {
 				const where = at + ".computed[" + j + "]";
-				check(isRecord(item) && name(item.key) && !local.has(item.key) && oneOf(item.op, operations), where + ".key / op");
+				check(isRecord(item) && name(item.key) && !ctx.keys.has(item.key) && !local.has(item.key) && oneOf(item.op, operations), where + ".key / op");
 				only(item, ["key", "op", "args"], where);
 				const arity = oneOf(item.op, ["round", "length", "checked", "total"]) ? 1 :
 					oneOf(item.op, ["subtract", "divide", "percent"]) ? 2 : undefined;
@@ -293,7 +355,7 @@ export function checkedDesign(data: unknown): Design {
 				local.add(item.key);
 			}
 		}
-		for (const key of ctx.clears) check(ctx.keys.has(key), at + " (clear requires an input)");
+		for (const key of ctx.clears) check(ctx.keys.has(key) && ctx.keys.get(key)?.kind !== "component", at + " (clear requires an input)");
 		for (const key of ctx.steps) check(oneOf(ctx.keys.get(key)?.kind, ["counter", "slider"]), at + " (step requires a counter or slider)");
 		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
 		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");

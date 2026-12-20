@@ -82,12 +82,12 @@ registerHooks({
 		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
 		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
 		// On the module's first line, before its own text: the lines keep their numbers.
-		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap, Notification, window } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap, Notification, Worker, window } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
 		return { ...loaded, source: globals + source, shortCircuit: true };
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string; reload(): void }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string; signal?: AbortSignal }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string; reload(): void }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string; signal?: AbortSignal }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; Worker?: unknown; window: Record<string, unknown> };
 
 /**
  * Where the page is drawn: the scheme of its address (`http:` unless told), what its window holds
@@ -98,7 +98,7 @@ type Environment = { document: DocumentDouble; location: { hash: string; pathnam
  * all when told `"absent"`), and the language choice and the system's language the application
  * writes on the root in its window (`data-language`, `data-language-system`; none unless told).
  */
-export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string; languages?: readonly string[] | "absent"; language?: string; languageSystem?: string };
+export type Where = { components?: { Worker: unknown; engine: Uint8Array }; protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string; languages?: readonly string[] | "absent"; language?: string; languageSystem?: string };
 /** A call the page made of a binding of the application or of Wails' runtime: its name and its arguments. */
 export type BindingCall = { name: string; args: unknown[] };
 /** The bindings of the desktop application, by name. */
@@ -405,10 +405,15 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	/** The browser's notifications the page made, in order: a test clicks one by its `onclick`. */
 	const notificationsMade: { onclick: (() => void) | null }[] = [];
 	environments.set(instance, {
+		Worker: where.components?.Worker,
 		document,
 		location,
 		history: { replaceState(...args: unknown[]) { seen.push({ replaceState: args }); } },
 		async fetch(url, init) {
+			if (url === "/studio-js/quickjs.wasm" && where.components) {
+				if (init.body || init.headers) throw new Error("Runtime files must never carry API credentials.");
+				return new Response(new Uint8Array(where.components.engine), { headers: { "content-type": "application/wasm" } });
+			}
 			if (!answer) throw new Error("No request is needed to render a snapshot");
 			const sent = JSON.parse(init.body);
 			seen.push({ fetch: { url, headers: init.headers, body: sent } });

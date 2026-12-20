@@ -1,0 +1,116 @@
+# Composants JavaScript pour le composeur Sepia
+
+Dans un fil de la GUI, demande par exemple « Crée une roue des sujets dans
+l’atelier. Je veux saisir une liste, avancer ou reculer d’un sujet et préparer
+une question sur le sujet retenu ». L’agent peut demander le contrat et deux
+exemples à `compose_ui` avec `action: "component_help"`, puis proposer le widget.
+Dans **Composer l’interface → Galerie**, tu peux aussi ouvrir **Roue des sujets**,
+lire son code et changer ses entrées. Le même éditeur est disponible sur chaque
+bloc **Composant JavaScript**.
+
+## Exemple prêt à importer
+
+Colle ce JSON dans **Source** et choisis **Ajouter seulement les widgets**.
+Ouvre **Aperçu**, puis **Essayer le code** au-dessus du message. Clique sur
+**Démarrer** à mi-parcours pour compter uniquement les nouveaux mots.
+Après **Appliquer**, le composant attend ton clic sur **Activer**.
+
+```json
+{
+  "layout": {},
+  "widgets": [
+    {
+      "id": "sprint",
+      "title": "Session de rédaction",
+      "slot": "composer",
+      "body": {
+        "kind": "component",
+        "key": "session",
+        "label": "Mots ajoutés",
+        "inputs": ["words"],
+        "script": "const words = data.words ?? 0;\nif (event === 'start') state.base = words;\nconst n = Math.max(0, words - (state.base ?? 0));\nreturn h('row', null, h('stat', {label:'Nouveaux mots'}, n), h('button', {event:'start'}, 'Démarrer'));"
+      }
+    }
+  ]
+}
+```
+
+## Écrire une fonction
+
+`script` contient le corps d’une fonction JavaScript synchrone. Chaque rendu
+démarre dans une nouvelle machine virtuelle QuickJS. Déclare dans `inputs`
+uniquement ce dont la fonction a besoin. L’éditeur présente les entrées
+disponibles, y compris les contrôles du même widget.
+
+| Variable | Contenu |
+| --- | --- |
+| `data.words` | Nombre de mots si `words` est autorisé. Le texte du brouillon reste privé. |
+| `local.topic` | Contenu du contrôle `topic` si `local.topic` est autorisé. Un contrôle peut être un champ, une liste à cocher, un curseur, etc. |
+| `locale` | `fr` ou `en` |
+| `theme` | `system`, `light` ou `dark` |
+| `event` | Identifiant du bouton cliqué, ou `null` au premier rendu et à chaque changement d’entrée. |
+| `state` | Objet JSON propre au composant. Seuls les rendus déclenchés par un bouton d’événement enregistrent les modifications. |
+| `h(kind, props, ...children)` | Construit un bloc. Une fonction pure peut remplacer le nom du bloc. Elle reçoit les propriétés et le tableau `children`. |
+
+Une entrée autorisée mais indisponible vaut `null`. Utilise `??` pour prévoir
+une valeur de secours. Les entrées `local.*` désignent des contrôles du même
+widget. Les calculs et la mémoire d’autres composants sont exclus.
+
+Retourne un bloc ou un groupe de blocs Sepia. Les groupes sont `stack`, `row`,
+`grid`, `fold` et `tabs`. Pour les contenus, utilise `text`, `heading`, `badge`,
+`code`, `divider`, `stat`, `progress`, `chart`, `table`, `list` avec `items` et
+`drawing` avec des coordonnées numériques. Les textes sont littéraux.
+Les conditions et les calculs se font dans la fonction. Pour recueillir une saisie,
+ajoute un champ voisin dans l’éditeur et autorise son nom dans **Données accessibles
+au code**.
+
+```js
+const Choice = ({ n }) => h("button", { event: "pick-" + n }, n);
+if (event?.startsWith("pick-")) state.n = Number(event.slice(5));
+const n = state.n ?? 3;
+return h("stack", null,
+  h("heading", null, "Nombre de pistes"),
+  h("row", null, [2, 3, 5].map(n => h(Choice, { n }))),
+  h("button", { insert: "Propose " + n + " pistes pour " }, "Préparer " + n + " pistes")
+);
+```
+
+Un bouton `event` relance uniquement son composant. Le nom commence par une
+lettre minuscule ASCII, puis accepte des lettres minuscules, chiffres, tirets
+et traits de soulignement, pour 40 caractères maximum. Un bouton `insert`
+place du texte dans le brouillon visible, au clic de l’utilisateur. Les positions
+`append`, `prepend`, `caret` et `wrap` fonctionnent aussi. Ajoute `suffix` pour
+`wrap`. La sélection reste dans le composeur.
+
+## Vérification et cycle de vie
+
+- **Code JS** présente la source et les entrées. **Essayer le code** utilise une
+  mémoire temporaire. Changer d’interface interrompt les rendus en cours.
+- **Activer**, **Suspendre** et **Effacer la mémoire du composant** restent
+  disponibles sur le widget installé. Modifier la source ou la liste des
+  entrées demande une nouvelle activation. Les copies et les exports
+  contiennent le code et les valeurs initiales. L’activation et les données
+  personnelles sont conservées sur l’hôte séparément.
+- L’agent reçoit une structure lors de `inspect`. Pour lui faire modifier le
+  code existant, utilise **Joindre le code au brouillon**. Relis le code avant
+  d’envoyer. Garde les secrets hors des widgets et des exports.
+- Les erreurs de syntaxe ou d’exécution indiquent une ligne quand elle est
+  disponible. Les exceptions peuvent contenir des saisies privées, leur texte
+  reste dans la machine virtuelle.
+
+## Limites techniques
+
+Le moteur s’exécute dans un worker de la GUI. Chaque appel reçoit des données
+sérialisées et renvoie une chaîne JSON validée par la page. La politique de la
+page reste inchangée. Seule la réponse du worker autorise la compilation
+WebAssembly. La page fournit les octets du moteur livré avec Pi. Le composant
+n’a ni fonctions hôtes, ni accès au DOM, aux fichiers, au réseau ou à l’API Sepia.
+Les modules npm, JSX, les nœuds React DOM et les plugins natifs DeepSeek ne sont
+pas des formats importables.
+
+Une composition accepte six composants au maximum. Chaque programme accepte
+12 entrées et 12 000 caractères de source. L’état reste sous 4 Kio, 256 valeurs et
+cinq niveaux. Le résultat doit tenir en 24 576 caractères de JSON et 64 blocs sur
+six niveaux. Un plafond de mémoire de 4 Mio s’applique au moteur invité. Un
+compteur d’instructions et une échéance limitent les calculs. La page arrête
+le worker s’il ne répond plus. Les autres widgets restent disponibles.

@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import * as quickjs from "quickjs-wasi";
+import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
+import { evaluate } from "../gui/components/engine.js";
+import { CSP } from "../gui/security.ts";
+import { appendWidgets, blankDesign, checkedComponentResult, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -23,6 +27,143 @@ const design = () => make({ kind: "stack", children: [
 	{ kind: "button", label: "Plan", action: "insert", text: "Plan {{local.subject}}" },
 	{ kind: "grid", columns: 2, children: [{ kind: "check", label: "On", key: "enabled" }, { kind: "note", label: "Notes", key: "memo" }] },
 ] });
+
+
+describe("opt-in JavaScript components", () => {
+	const code = "return h('stat',{ label:'Total' }, data.words ?? 0);";
+	const block = { kind: "component", label: "Goals", key: "logic", script: code, inputs: ["words"] };
+	const view = { kind: "stack", children: [
+		{ kind: "text", text: "{{local.private}}" },
+		{ kind: "button", label: "Count", action: "event", target: "up" },
+		{ kind: "button", label: "Draft", action: "insert", text: "Ready?" },
+	] };
+	const output = (body: unknown, state: unknown = {}) => checkedComponentResult(JSON.stringify({ state, view: body }));
+
+	it("requires an explicit list of known inputs and keeps the component out of all bindings", () => {
+		const withControl = (items: unknown[]) => make({ kind: "row", children: [block, ...items] });
+		const field = { kind: "field", key: "topic", label: "Topic" };
+		assert.doesNotThrow(() => make({ kind: "stack", children: [{ ...block, inputs: ["local.topic", "time"] }, field] }));
+		for (const change of [
+			{ inputs: ["draft"] }, { inputs: ["words", "words"] }, { inputs: ["local.secret"] }, { inputs: ["local.logic"] },
+			{ inputs: Array(13).fill("a") }, { inputs: "words" }, { active: true }, { state: {} },
+			{ script: "" }, { script: "  " }, { script: "foo\u200b" }, { script: "x".repeat(12001) },
+		]) assert.throws(() => make({ ...block, ...change }));
+		assert.throws(() => make({ kind: "grid", columns: 2, children: Array.from({ length: 7 }, (_, i) => ({ ...block, key: "k" + i })) }));
+		for (const other of [text("{{local.logic}}"), { ...field, key: "logic" }, { kind: "button", label: "Clear", action: "clear", target: "logic" }])
+			assert.throws(() => withControl([other]));
+		assert.throws(() => compose(make(block), { widgets: [{ id: "brief", computed: [{ key: "logic", args: [1], op: "sum" }] }] }));
+		assert.throws(() => make(view)); // the event dispatch is scoped to the guest
+	});
+
+	it("bounds and validates all output, with literal strings and no ambient actions", () => {
+		const state = { scores: [1, 2, null], card: { title: "Test", done: true } };
+		assert.deepEqual(output(view, state), { view, state });
+		assert.doesNotThrow(() => output({ kind: "drawing", label: "Shapes", height: 100, marks: [{ shape: "circle", points: [1, 2, 3], ink: "#234abc" }] }));
+		for (const item of [
+			block, { kind: "field", key: "foo", label: "First" }, { kind: "list", source: "tasks" },
+			{ ...text("View"), when: { key: "{{words}}", atLeast: 1 } }, { ...text("Test"), html: "" },
+			{ kind: "button", action: "settings", target: "harness", label: "Settings" },
+			{ kind: "button", action: "event", target: "bad name", label: "Run" },
+			{ kind: "button", action: "insert", text: "/run", label: "Command" },
+			{ kind: "drawing", label: "x", height: 90, marks: [{ shape: "circle", points: [1, 2, "{{words}}"], ink: "#123456" }] },
+			{ kind: "stack", children: Array(21).fill(view) },
+		]) assert.throws(() => output(item));
+		for (const bad of [false, null, [], { constructor: true }, { x: Array(400).fill(1) },
+			{ data: [[[[[0]]]]] }, { text: "a".repeat(2001) }, { a: "漢".repeat(1500) }, { n: "\u202e" }])
+			assert.throws(() => output(view, bad));
+		assert.throws(() => checkedComponentResult(JSON.stringify({ state, view, active: true })));
+		assert.throws(() => checkedComponentResult(" ".repeat(24577)));
+	});
+
+	it("stores activation and memory privately for exactly the chosen code and inputs", async () => {
+		const agent = place(), session = new StudioSession(), base = make(block);
+		const active = { active: true, state: { total: 145, value: "private" } };
+		await save(agent, 0, base);
+		assert.deepEqual((await read(agent)).values, {});
+		for (const item of [{ ...active, script: code }, { active: 1, state: {} }, { active: true }, { active: false, state: [] }])
+			await assert.rejects(() => change(agent, "brief.logic", null, item), invalid);
+		await change(agent, "brief.logic", null, active);
+		await assert.rejects(() => change(agent, "brief.logic", null, active), stale);
+		const outline = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(outline, /"inputs":\["words"\]/);
+		assert.doesNotMatch(outline, /private|145|data\.words|"script"|Goals/);
+		assert.doesNotMatch(JSON.stringify(widgetBundle(base, "brief")), /private|145|"active"/);
+		const moved = compose(base, { widgets: [{ id: "brief", slot: "view" }] });
+		assert.deepEqual((await save(agent, 1, moved)).values["brief.logic"], active);
+		const changed = compose(base, { edit: [{ id: "brief", path: [], set: { script: "return {}" } }] });
+		assert.deepEqual((await save(agent, 2, changed)).values, {});
+		assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 3 })).values["brief.logic"], active);
+		const more = compose(base, { edit: [{ id: "brief", path: [], set: { inputs: ["words", "title"] } }] });
+		assert.deepEqual((await save(agent, 4, more)).values, {});
+	});
+});
+
+describe("isolated component interpreter", () => {
+	const input = { state: {}, data: { words: 6 }, local: { subject: "hello" }, event: "grow", locale: "fr", theme: "dark" };
+	const run = (source: string) => evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, source, input);
+	it("serves a closed set of worker assets, with Wasm compilation only on the entry response", () => {
+		const seen = new Set<string>();
+		function check(route: string) {
+			if (seen.has(route)) return;
+			seen.add(route);
+			const result = componentAsset(route);
+			assert.ok(result?.bytes.length, route);
+			if (route.endsWith("worker.js")) {
+				assert.match(result.policy, /'wasm-unsafe-eval'/);
+				assert.doesNotMatch(result.policy, /'unsafe-eval'|'unsafe-inline'/);
+				assert.match(result.policy, /connect-src 'none'/);
+				assert.match(result.policy, /worker-src 'none'/);
+			} else assert.equal(result.policy, CSP);
+			if (route.endsWith("wasm")) {
+				assert.equal(result.type, "application/wasm");
+				return;
+			}
+			assert.match(result.type, /javascript/);
+			for (const match of result.bytes.toString().matchAll(/^\s*import .+ from ["'](\.\/[^'"]+)["'];/gm))
+				check(new URL(match[1], "http://page" + route).pathname);
+		}
+		check("/studio-js/worker.js"); check("/studio-js/quickjs.wasm");
+		assert.deepEqual([...seen].sort(), [...COMPONENT_ROUTES].sort());
+		for (const route of ["/studio-js/", "/studio-js/package.json", "/studio-js/worker.js?", "/studio-js/../server.ts", "/studio-js/index.js.map"]) {
+			assert.equal(componentAsset(route), undefined);
+		}
+	});
+	it("keeps the documented import and code examples executable", async () => {
+		const guide = readFileSync(new URL("../docs/studio-components.md", import.meta.url), "utf8");
+		const match = /```json\n([\s\S]+?)\n```/.exec(guide)!;
+		const design = checkedDesign(JSON.parse(match[1]));
+		const script = design.widgets[0].body.script!;
+		assert.equal(checkedComponentResult((await run(script)).json).view.children![0].text, "6");
+		const sample = /```js\n([\s\S]+?)\n```/.exec(guide)!;
+		assert.equal(checkedComponentResult((await run(sample[1])).json).view.children![2].text, "Propose 3 pistes pour ");
+	});
+	it("runs real JavaScript with local functions and composes only data, without retaining its realm", async () => {
+		const result = await run([
+			"const Chip = p => h('badge', null, p.title);",
+			"if (event === 'grow') state.n = data.words * 2;",
+			"globalThis.temporary = 2;",
+			"return h('stack', null, h(Chip,{title:local.subject}), h('button',{event:'grow'},state.n),",
+			"  h('button', {insert:'hello ' + locale}, theme));",
+		].join("\n"));
+		assert.deepEqual(checkedComponentResult(result.json), {
+			state: { n: 12 }, view: { kind: "stack", children: [
+				{ kind: "badge", text: "hello" }, { kind: "button", label: "12", action: "event", target: "grow" },
+				{ kind: "button", label: "dark", action: "insert", text: "hello fr" },
+			] },
+		});
+		assert.deepEqual(input.state, {});
+		const next = await run("return h('text',null,[typeof temporary,typeof process,typeof document,typeof fetch,typeof require,typeof postMessage,typeof setTimeout].join(','))");
+		assert.equal(checkedComponentResult(next.json).view.text, Array(7).fill("undefined").join(","));
+	});
+	it("returns bounded diagnostics only, interrupts runaway code and starts over after a failure", async () => {
+		assert.deepEqual(await run("const x=1;\nreturn 2 + ;"), { error: "syntax", line: 2 });
+		assert.deepEqual(await run("const x=1;\nthrow Error(local.subject);"), { error: "failed", line: 2 });
+		assert.equal((await run("for (;;) {}")).error, "limit");
+		assert.equal((await run("return 'x'.repeat(25000)")).error, "limit");
+		assert.ok((await run("return 'abc'.repeat(8000000)")).error);
+		assert.equal(checkedComponentResult((await run("return h('text',null,'again')")).json).view.text, "again");
+	});
+});
 
 describe("composable GUI data", () => {
 	it("moves, edits, inserts and deletes a subtree without rewriting siblings or the input design", () => {

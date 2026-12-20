@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import type { RecordData } from "../../gui/dialogs.ts";
 import { PAGE } from "../../gui/server.ts";
+import { componentAsset, COMPONENT_ROUTES } from "../../gui/studio-assets.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, piStart } from "../pi-under-test.ts";
 import { pathBehindTheDecoy } from "./harness.ts";
 import { carriedFixture, dialogs, waitFor } from "./gui-standalone.ts";
@@ -39,8 +40,13 @@ describe("the carried GUI server and its independently verified children", { ski
 			assert.equal(f.control(["self", "gc"]).status, 1); assert.equal(existsSync(f.store), true);
 			// Every file of the page, its modules each by the path the others import it at.
 			assert.ok(PAGE.has("/dom.js") && PAGE.has("/extensions/shared/visible.ts"), [...PAGE.keys()].join(", "));
-			for (const route of PAGE.keys()) {
+			for (const route of [...PAGE.keys(), ...COMPONENT_ROUTES]) {
 				const response = await fetch(gui.origin + route); assert.equal(response.status, 200, route);
+				if (route.endsWith(".wasm")) {
+					assert.equal(response.headers.get("content-type"), "application/wasm");
+					assert.deepEqual(Buffer.from(await response.arrayBuffer()), componentAsset(route)!.bytes);
+					continue;
+				}
 				const source = await response.text(); assert.ok(source.length > 0);
 				if (route.endsWith("visible.ts")) {
 					const module = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);

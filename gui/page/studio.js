@@ -71,7 +71,8 @@ function ask(slot, w, design, block) {
 	const text = block ? t("studio.editBlockPrompt", { id: w.id, kind: t("studio.kind." + block.kind), path: JSON.stringify(block.path) }) :
 		w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
-	insert(text, undefined, undefined, prepared(design));
+	const code = block?.script ? "\n\n" + t("studio.jsPrompt") + "\n" + JSON.stringify({ script: block.script }, null, 2) : "";
+	insert(text + code, undefined, undefined, prepared(design));
 }
 function create(slot) {
 	closeSessionMenu();
@@ -88,7 +89,7 @@ function render(openView) {
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
-		openView, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
+		openView, preview: !!origin, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));

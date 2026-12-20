@@ -319,10 +319,51 @@ Un bouton de rédaction complète le brouillon.
 C’est toi qui envoies le message. Un bouton peut aussi ouvrir les réglages
 d’apparence, de langue, d’exécution, de composition ou de raccourcis clavier.
 Aucun widget ne peut accepter une permission, lancer une commande ou charger
-du code. Les données saisies sont conservées dans
+du code externe. Les données saisies sont conservées dans
 `sepia/studio.json` côté hôte et séparées des variantes et des textes transmis par
 `compose_ui`. Un brouillon envoyé à ton modèle contient ce que tu y vois, y compris
 les valeurs qu’un bouton y a insérées. Ne saisis pas de secrets dans les widgets.
+
+### Un widget avec sa propre logique
+
+Demande dans le fil « Au-dessus de mon message, affiche le temps de parole au
+rythme de 160 mots par minute. Ajoute deux boutons pour changer de vitesse de
+20 mots par minute et souviens-toi de mon choix. » Tu peux aussi partir de
+**Galerie → Durée de lecture** ou de **Roue des sujets**.
+
+1. Déplie **Code JS** pour lire le programme et la liste des données auxquelles
+   il aura accès. Dans **Aperçu**, clique sur **Essayer le code**. Seuls les
+   résultats de ce test changent. **Voir l’original** interrompt le test.
+2. Après **Appliquer**, clique sur **Activer** sur le composant. L’activation
+   et les choix du widget sont enregistrés pour tes prochaines sessions.
+   **Suspendre** garde ces choix. Pour les effacer, déplie **Code JS** puis
+   clique sur **Effacer la mémoire du composant**.
+3. Dans **…**, modifie le programme ou ses données autorisées. Le nouveau
+   composant demande une nouvelle activation. **Joindre le code au brouillon**
+   prépare une demande à l’IA avec le code visible. Vérifie-le avant l’envoi.
+   L’inspection ordinaire par l’IA donne la structure et les noms des données.
+
+Les programmes sont des fonctions JavaScript synchrones dans QuickJS isolé. Ils
+peuvent dessiner des blocs Sepia et proposer un texte à insérer au clic. Ils
+n’ont accès ni à la page, ni au réseau, ni aux fichiers, ni aux messages. Leur
+mémoire privée se limite à 4 Kio et change uniquement lors d’un clic dans le
+composant. Le code est inclus dans une copie ou un export, l’activation et la
+mémoire restent sur place.
+
+Pour essayer un exemple dans **Widgets**, ajoute un **Composant JavaScript**.
+Avec `words` comme seule donnée autorisée, remplace le code par ceci.
+
+```js
+if (event === "mark") state.start = data.words ?? 0;
+const written = Math.max(0, (data.words ?? 0) - (state.start ?? 0));
+return h("row", null,
+  h("stat", { label: "Nouveaux mots" }, written),
+  h("button", { event: "mark" }, "Repartir de zéro")
+);
+```
+
+[Le guide des composants](docs/studio-components.md) décrit les entrées, les
+événements et les blocs disponibles.
 
 ## Régler l’exécution de l’agent
 

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { blankDesign, checkedDesign, compose, isRecord, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, componentState, compose, isRecord, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -47,6 +47,8 @@ function fields(design: Design) {
 }
 function fits(block: Block | undefined, value: unknown) {
 	switch (block?.kind) {
+		case "component": return isRecord(value) && Object.keys(value).length === 2 &&
+			typeof value.active === "boolean" && componentState(value.state);
 		case "check": return typeof value === "boolean";
 		case "slider": return typeof value === "number" && Number.isSafeInteger(value) && value >= block.min! && value <= block.max!;
 		case "counter": return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 99999;
@@ -114,7 +116,12 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 	const before = fields(from.design), after = fields(to.design);
 	const values = { ...to.values };
 	for (const [k, value] of Object.entries(from.values)) {
-		if (before.get(k)?.kind === after.get(k)?.kind && fits(after.get(k), value)) values[k] = value;
+		const old = before.get(k), next = after.get(k);
+		if (!next || old?.kind !== next.kind || !fits(next, value)) continue;
+		// Activation is never portable. Editing code or the granted inputs
+		// creates a new component, even if it has the same control key.
+		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs))) continue;
+		values[k] = value;
 	}
 	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();
 	return { design: to.design, values };
@@ -303,7 +310,7 @@ export class StudioSession {
 		}
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
+			kind: b.kind, key: b.key, inputs: b.inputs, action: b.action, target: b.target, position: b.position, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",

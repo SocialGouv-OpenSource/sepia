@@ -167,10 +167,13 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				{ kind: "slider", label: "Objectif", key: "goal", min: 1, max: 10, initial: 4 },
 				{ kind: "badge", text: "Objectif atteint", when: { key: "ratio", atLeast: 100 } },
 				{ kind: "button", action: "insert", position: "wrap", text: "**", suffix: "**", label: "Accentuer" },
+				{ kind: "component", key: "more", label: "Objectif personnalisé", inputs: ["words", "local.goal"],
+					script: "if(event==='add') state.n=(state.n??0)+1; return h('row',null, h('text',null,'Ratio ',data.words??0,'/',local.goal+(state.n??0)), h('button',{event:'add'},'Ajouter un mot'))" },
 			] },
 		};
 		const sandbox = createSandbox({ script: { lead: [
 			{ tool: "compose_ui", args: { action: "inspect" } },
+			{ tool: "compose_ui", args: { action: "component_help" } },
 			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [widget] } } },
 			{ text: "Premier aperçu prêt." },
 			{ tool: "compose_ui", args: { action: "inspect" } },
@@ -209,6 +212,12 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			})()`);
 			await click("#studio-offer .primary");
 			await browser.until(`!!document.querySelector("#studio-composer input[type=range]")`);
+			const result = `document.querySelector("#studio-composer .sc-output")?.textContent`;
+			assert.equal(await browser.evaluate(result), "");
+			await named("#studio-composer", "Essayer le code");
+			await browser.until(result + '?.includes("Ratio 0/4")');
+			await named("#studio-composer", "Ajouter un mot");
+			await browser.until(result + '?.includes("Ratio 0/5")');
 			await named("#studio-bar", "Ajuster avec l’IA");
 			await browser.until(`document.getElementById("studio-context").textContent.includes("Composition jointe")`);
 			await browser.evaluate(`document.getElementById("message").value += " Change le libellé et limite les commandes à 30 secondes."; document.getElementById("composer").requestSubmit(); true`);
@@ -226,6 +235,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.querySelector(".harness-notice").textContent.includes("Enregistré")`);
 			await closeTheSettings(browser);
 			await draft("Un petit exemple");
+			assert.equal(await browser.evaluate(result), "");
+			await named("#studio-composer", "Activer");
+			await browser.until(result + '?.includes("Ratio 3/4")');
 			const visible = `document.querySelector("#studio-composer .sw-badge").getClientRects().length > 0`;
 			assert.equal(await browser.evaluate(visible), false);
 			await browser.evaluate(`(() => {
@@ -236,6 +248,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				document.getElementById("message").setSelectionRange(3, 8);
 			})()`);
 			await browser.until(visible);
+			await browser.until(result + '?.includes("Ratio 3/3")');
 			await named("#studio-composer", "Gras");
 			await browser.until(`document.getElementById("message").value === "Un **petit** exemple"`);
 			const colour = `getComputedStyle(document.querySelector("#studio-composer .studio-widget")).backgroundColor`;
@@ -250,6 +263,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`!document.querySelector("#studio-composer .studio-widget")`);
 			await named("#studio-bar", "Rétablir");
 			await browser.until(`document.querySelector("#studio-composer input[type=range]")?.value === "3"`);
+			await browser.until(result + '?.includes("Ratio 3/3")');
+			await named("#studio-composer", "Suspendre");
+			await browser.until(result + ' === ""');
 			await named("#studio-bar", "Annuler");
 			await browser.until(`!document.querySelector("#studio-composer .studio-widget")`);
 			assert.equal(await browser.evaluate(`document.getElementById("message").value`), "Un **petit** exemple");

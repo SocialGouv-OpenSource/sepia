@@ -1,5 +1,6 @@
 // Small, composable controls. Only leaves listening to a changed value update.
 // In particular an incoming token never recreates a text field or steals focus.
+import { component, disposeComponents } from "/studio-components.js";
 import { studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
@@ -123,7 +124,7 @@ function illustration(parent, block, fill, reactive) {
 function widget(w, saved, actions, listeners) {
 	const values = new Map(), nodes = new Map();
 	const init = block => {
-		if (block.key) {
+		if (block.key && block.kind !== "component") {
 			nodes.set(block.key, block);
 			values.set(block.key, saved[w.id + "." + block.key] ?? initial(block));
 		}
@@ -143,6 +144,7 @@ function widget(w, saved, actions, listeners) {
 	// Replace one level of placeholders. Local values are literal text, even when
 	// they themselves contain a token. There is no expression evaluator.
 	function fill(source) {
+		if (actions.event) return String(source); // a separate view, no access to bindings
 		let used = 0;
 		return String(source).replace(/\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}/g, (token, local, key) => {
 			if (used >= 4096) return "";
@@ -173,6 +175,7 @@ function widget(w, saved, actions, listeners) {
 	}
 	function click(b) {
 		switch (b.action) {
+			case "event": return actions.event(b.target);
 			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
 			case "focus": return actions.focus();
 			case "panel": return actions.panel(b.target);
@@ -316,6 +319,16 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "drawing": illustration(wrap, b, fill, reactive); break;
+			case "component": {
+				const key = w.id + "." + b.key;
+				reactive.push(component(wrap, b, {
+					sample: actions.sample, preview: actions.preview, value: saved[key],
+					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
+					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
+					draw: (body, event, insert) => widget({ body }, {}, { event, insert }, []),
+				}));
+				break;
+			}
 			case "chart": {
 				const scores = b.rows.map(r => () => Math.max(0, Number(fill(r[0])) || 0));
 				b.items.forEach((label, i) => {
@@ -355,7 +368,8 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "button": {
-				const run = button(b.label, () => click(b));
+				const label = actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
+				const run = button(label, () => click(b));
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
 					where: t("studio.position." + (b.position ?? "append")), text: (fill(b.text) + (b.suffix ? "…" + fill(b.suffix) : "")).slice(0, 320),
 				})));
@@ -369,6 +383,11 @@ function widget(w, saved, actions, listeners) {
 		section.append(wrap);
 		reactive.push(() => set(section, "hidden", !visibleWhen(b.when, values)));
 		return section;
+	}
+	if (actions.event) {
+		const output = draw(w.body);
+		refresh();
+		return output;
 	}
 	const outer = box(["studio-widget", "sw-" + (w.chrome ?? "card")].join(" "));
 	if (w.colors || actions.sample) studioPalette(outer, studioColors(actions.layout, w.colors));
@@ -401,6 +420,7 @@ let updates = [], timer, activeView, showChat;
 export function showConversation() { if (activeView) showChat?.(); }
 export function updateWidgets() { for (const fn of updates) fn(); }
 export function renderWidgets(design, saved, callbacks) {
+	disposeComponents();
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -433,7 +453,7 @@ export function renderWidgets(design, saved, callbacks) {
 		$("studio-tabs").append(...tabs.values(), add);
 		view(callbacks.openView ?? activeView);
 	} else activeView = undefined;
-	if (widgets.some(w => /"kind":"timer"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
+	if (widgets.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
 		timer = setInterval(updateWidgets, 1000);
 		timer?.unref?.();
 	}

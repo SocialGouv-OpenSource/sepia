@@ -29,14 +29,14 @@ export function editWidget(widget, widgets, ui) {
 		const checklists = ["checked", "total"].includes(calculation?.op);
 		const targets = { step: ["counter", "slider"], toggle: ["check"], clear: [] }[mode];
 		function collect(b) {
-			if (b.key && (!checklists || b.kind === "checklist") && (!targets?.length || targets.includes(b.kind))) {
+			if (b.key && b.kind !== "component" && (!checklists || b.kind === "checklist") && (!targets?.length || targets.includes(b.kind))) {
 				result.set(targets ? b.key : "{{local." + b.key + "}}", b.label);
 			}
 			b.children?.forEach(collect);
 		}
 		collect(widget.body);
 		if (targets || checklists) return result;
-		for (const item of widget.computed ?? []) {
+		for (const item of mode === "component" ? [] : widget.computed ?? []) {
 			if (item === calculation) break;
 			if (item.key) result.set("{{local." + item.key + "}}", t("studio.op." + item.op));
 		}
@@ -181,6 +181,29 @@ export function editWidget(widget, widgets, ui) {
 				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
 		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
 		node.append(fields);
+		if (block.kind === "component") {
+			const editor = group("sc-editor");
+			const entries = new Map([...references("component")].map(([key, text]) => [key.slice(2, -2), text]));
+			const selected = block.inputs ?? [];
+			const available = [...entries.keys()].filter(key => !selected.includes(key));
+			const field = key => (entries.get(key) ?? key) + " · " + key;
+			editor.append(make("p", { class: "note" }, t("studio.jsScope")), make("strong", {}, t("studio.jsInputs")));
+			if (selected.length) for (const key of selected) editor.append(row(make("span", {}, field(key)), click(t("studio.remove"), () => {
+				block.inputs = selected.filter(item => item !== key);
+				refresh();
+			})));
+			else editor.append(make("span", {}, t("studio.jsNone")));
+			if (available.length && selected.length < 12) {
+				let next = available[0];
+				editor.append(row(select(t("studio.jsAddInput"), available, next, value => { next = value; }, field),
+					click(t("studio.add"), () => { block.inputs = [...selected, next]; refresh(); })));
+			}
+			editor.append(input(t("studio.jsCode"), block.script, value => { block.script = value; }, true),
+				make("p", { class: "note" }, t("studio.jsHelp")),
+				row(click(t("studio.preview"), ui.preview, true), click(t("studio.jsShare"), () => ui.shareCode(path, block))),
+				make("p", { class: "note" }, t("studio.jsShareHint")));
+			node.append(editor);
+		}
 		if ("text" in block) node.append(bound(t("studio.content"), block.text, v => { block.text = v; }, true));
 		if (["checklist", "chart", "choice"].includes(block.kind) || (block.kind === "list" && !block.source)) {
 			const values = block.kind === "list" ? bound : input;

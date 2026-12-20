@@ -294,10 +294,49 @@ To add a reference without typing it, select the text to replace, open
 or a calculation. In a calculation, place the caret in the argument to replace.
 Writing buttons prepare a draft for you to send. A button can also open the
 settings for appearance, language, agent execution, interface design or keyboard
-shortcuts. Widgets cannot approve permissions, run commands or load code. Host-side `sepia/studio.json` holds personal
+shortcuts. Widgets cannot approve permissions, run commands or load external code. Host-side `sepia/studio.json` holds personal
 input separately from named designs and data returned by `compose_ui`. Sending a
 draft shares its visible text with your model, including values inserted by
 buttons. Keep secrets out of widgets.
+
+### Widgets with custom logic
+
+Ask in chat, “Above my draft, show how long it would take to read aloud at
+160 words per minute. Add two buttons to adjust the speed in steps of 20 and
+remember my choice.” You can also start with **Gallery → Reading time** or
+**Topic wheel**.
+
+1. Expand **JS source** to review the code and its requested inputs. Choose
+   **Preview** and **Try code**. The test uses temporary values. Switching to
+   the original design stops the test.
+2. After **Apply**, choose **Enable** on the component. Activation and widget
+   choices are saved across sessions. **Pause** keeps your choices. To clear
+   them, expand **JS source** and click **Clear component memory**.
+3. Use **…** to edit the code or its inputs. Changing either requires a new
+   activation. **Include code in draft** prepares a request for the AI with
+   the full source visible. Review it before sending. Ordinary AI inspection
+   gives the structure and names of inputs.
+
+Components run synchronous JavaScript in isolated QuickJS. They can draw
+Sepia blocks and offer text for you to insert on a click. They have no
+access to the page, network, files or messages. Private memory is limited
+to 4 KiB and changes only on a component event. Copies and exports include
+the source. Activation and memory stay behind.
+
+In **Widgets**, add a **JavaScript component** to try this example. With
+`words` as its only input, replace its source with the following code.
+
+```js
+if (event === "mark") state.start = data.words ?? 0;
+const written = Math.max(0, (data.words ?? 0) - (state.start ?? 0));
+return h("row", null,
+  h("stat", { label: "New words" }, written),
+  h("button", { event: "mark" }, "Start over")
+);
+```
+
+See the [component authoring guide](docs/studio-components.md) for inputs,
+events and supported blocks.
 
 ## Agent settings
 

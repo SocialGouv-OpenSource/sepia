@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { COMMAND_BODY_LIMIT, PAGE, ROUTES } from "../gui/server.ts";
+import { COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 
 /**
  * The routes the desktop's proxy forwards to the server (desktop/internal/proxy/routes.json), held
@@ -31,7 +32,7 @@ describe("the routes of the desktop's proxy", () => {
 
 	it("forward every file of the page but its document, and no other", () => {
 		assert.ok(PAGE.has("/"), "the page's document is /");
-		assert.deepEqual([...(file.page as string[])].sort(), [...PAGE.keys()].filter((route) => route !== "/").sort());
+		assert.deepEqual([...(file.page as string[])].sort(), [...PAGE.keys(), ...COMPONENT_ROUTES].filter((route) => route !== "/").sort());
 	});
 
 	it("read whole any body the server takes: its largest bound in UTF-16 units, at three bytes of UTF-8 each", () => {
