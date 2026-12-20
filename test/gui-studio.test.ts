@@ -324,6 +324,7 @@ for (const desktop of [false, true]) {
 		propose(jsWidget(clicker));
 		await click(bar, "Aperçu");
 		assert.match(slot.textContent, /Code JS/);
+		assert.match(slot.textContent, /Topic \(local\.topic\)/);
 		assert.equal(browser.calls.length, 0);
 		enter(byTag(slot, "input")[0], "Mars");
 		enter(byTag(slot, "input")[1], "not shared");
@@ -525,6 +526,12 @@ it("shows a code line without private error text and shares only source by expli
 	await click(slot, "Activer");
 	await until(() => slot.textContent.includes("Ligne 2."));
 	assert.doesNotMatch(slot.textContent, /do not leak/);
+	await click(slot, "Joindre le code pour correction");
+	const request = p.element("message").value;
+	assert.match(request, /compose_ui.*logic.*Ligne 2\./);
+	assert.ok(request.includes(JSON.stringify(script)));
+	assert.doesNotMatch(request, /do not leak/);
+	enter(p.element("message"), "Keep this");
 	await click(slot, "Modifier");
 	const textarea = byTag(panel, "textarea").find(node => node.getAttribute("aria-label") === "Code JavaScript")!;
 	assert.equal(textarea.value, script);
@@ -535,6 +542,36 @@ it("shows a code line without private error text and shares only source by expli
 	assert.ok(draft.includes(JSON.stringify(clicker)));
 	assert.doesNotMatch(draft, /do not leak|throw Error/);
 	assert.equal((await read()).design.widgets[0].body.children![2].script, script);
+	assert.deepEqual(commands(), []);
+});
+
+it("prepares a repair with code and a structural diagnostic without private inputs, memory or output", async () => {
+	const browser = componentBrowser();
+	const script = "if(event === 'break') return h('stack',null,h('badge',null,''));\n" +
+		"if(event) state.memo = local.topic;\nreturn h('row',null,h('button',{event:'save'},'Save'),h('button',{event:'break'},'Break'));";
+	const { p, commands, read } = await open(jsWidget(script), false, browser);
+	const area = p.element("studio-composer");
+	enter(p.element("message"), "Keep my request");
+	enter(byTag(area, "input")[0], "Private input");
+	await click(area, "Activer");
+	await until(() => byTag(area, "button").some(b => b.textContent === "Save"));
+	const save = find(area, "Save");
+	await click(area, "Save");
+	await until(() => !save.isConnected);
+	await click(area, "Break");
+	await until(() => area.textContent.includes("result.view.children[0].text"));
+	assert.deepEqual((await read()).values["logic.card"], { active: true, state: { memo: "Private input" } });
+	assert.equal(p.element("message").value, "Keep my request");
+	const repair = find(area, "Joindre le code pour correction");
+	await click(area, "Joindre le code pour correction");
+	const draft = p.element("message").value;
+	assert.match(draft, /^Keep my request\n\n.*compose_ui.*logic.*\[2\].*result\.view\.children\[0\]\.text/);
+	assert.ok(draft.includes(JSON.stringify(script)));
+	assert.doesNotMatch(draft, /Private input/);
+	await click(area, "Réessayer");
+	repair.onclick!();
+	await wait();
+	assert.equal(p.element("message").value, draft);
 	assert.deepEqual(commands(), []);
 });
 

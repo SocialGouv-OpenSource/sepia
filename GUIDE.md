@@ -350,9 +350,15 @@ remember my choice.” You can also start with **Gallery → Reading time** or
    choices are saved across sessions. **Pause** keeps your choices. To clear
    them, expand **JS source** and click **Clear component memory**.
 3. Use **…** to edit the code or its inputs. Changing either requires a new
-   activation. **Include code in draft** prepares a request for the AI with
+   activation, including when a granted field changes type or label.
+   **Include code in draft** prepares a request for the AI with
    the full source visible. Review it before sending. Ordinary AI inspection
    gives the structure and names of inputs.
+
+If a component fails, **Include code for a fix** prepares a draft with the
+source and a short diagnostic, including a line or block location when available.
+Review the code before sending. The diagnostic omits field values, component
+memory and the exception text.
 
 Components run synchronous JavaScript in isolated QuickJS. They can draw
 Sepia blocks and offer text for you to insert on a click. They have no

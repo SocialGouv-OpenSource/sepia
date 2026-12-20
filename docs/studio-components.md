@@ -155,7 +155,8 @@ la suspension du composant invalide la proposition.
 - **Code JS** présente la source et les entrées. **Essayer le code** utilise une
   mémoire temporaire. Changer d’interface interrompt les rendus en cours.
 - **Activer**, **Suspendre** et **Effacer la mémoire du composant** restent
-  disponibles sur le widget installé. Modifier la source ou la liste des
+  disponibles sur le widget installé. Renommer un champ autorisé ou changer
+  son type demande une nouvelle activation. Modifier la source ou la liste des
   entrées demande une nouvelle activation. Les copies et les exports
   contiennent le code et les valeurs initiales. L’activation et les données
   personnelles sont conservées sur l’hôte séparément.
@@ -164,7 +165,9 @@ la suspension du composant invalide la proposition.
   d’envoyer. Garde les secrets hors des widgets et des exports.
 - Les erreurs de syntaxe ou d’exécution indiquent une ligne quand elle est
   disponible. Les exceptions peuvent contenir des saisies privées, leur texte
-  reste dans la machine virtuelle.
+  reste dans la machine virtuelle. **Joindre le code pour correction** prépare
+  un brouillon avec le code et le diagnostic affiché, sans les données de
+  l’exécution. Relis le brouillon avant l’envoi.
 
 ## Limites techniques
 

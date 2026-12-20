@@ -110,6 +110,17 @@ function read(agent: string): Store {
 function view(state: Store) {
 	return { ...state.active, gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
+// A local input is a grant for the labelled control the user saw. Reusing
+// its key for another control must not silently inherit access to that data.
+function sameGrant(key: string, inputs: string[] | undefined, before: Map<string, Block>, after: Map<string, Block>) {
+	const prefix = key.slice(0, key.indexOf(".") + 1);
+	return (inputs ?? []).every(input => {
+		if (!input.startsWith("local.")) return true;
+		const id = prefix + input.slice(6), old = before.get(id), next = after.get(id);
+		return old && next && old.kind === next.kind && old.label === next.label;
+	});
+}
+
 // A design change is not an edit to the user's notes. Restore removed controls
 // from history, but retain newer input when the field is still compatible.
 function withLatestValues(from: Workspace, to: Workspace): Workspace {
@@ -120,7 +131,8 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 		if (!next || old?.kind !== next.kind || !fits(next, value)) continue;
 		// Activation is never portable. Editing code or the granted inputs
 		// creates a new component, even if it has the same control key.
-		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs))) continue;
+		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs) ||
+			!sameGrant(k, next.inputs, before, after))) continue;
 		values[k] = value;
 	}
 	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();

@@ -95,6 +95,26 @@ describe("opt-in JavaScript components", () => {
 		assert.throws(() => checkedReplacement(" ".repeat(24577)));
 	});
 
+	it("renews consent when a granted local key changes meaning, but not after restyling it", async () => {
+		const agent = place();
+		const original = make({ kind: "stack", children: [
+			{ kind: "field", key: "subject", label: "Topic" }, { ...block, inputs: ["local.subject"] },
+		] });
+		const tweaked = (fields: object) => compose(original, { edit: [{ id: "brief", path: [0], set: fields }] });
+		const approved = { active: true, state: { selection: 2 } };
+		await save(agent, 0, original);
+		await change(agent, "brief.logic", null, approved);
+		await change(agent, "brief.subject", null, "Private");
+		const restyled = await save(agent, 1, tweaked({ look: { surface: "quiet" } }));
+		assert.deepEqual(restyled.values["brief.logic"], approved);
+		const renamed = await save(agent, 2, tweaked({ label: "Contact" }));
+		assert.deepEqual(renamed.values, { "brief.subject": "Private" });
+		await studioRequest(agent, { action: "undo", revision: 3 });
+		assert.deepEqual((await read(agent)).values["brief.logic"], approved);
+		const changed = await save(agent, 4, tweaked({ kind: "note" }));
+		assert.equal(changed.values["brief.logic"], undefined);
+	});
+
 	it("stores activation and memory privately for exactly the chosen code and inputs", async () => {
 		const agent = place(), session = new StudioSession(), base = make(block);
 		const active = { active: true, state: { total: 145, value: "private" } };

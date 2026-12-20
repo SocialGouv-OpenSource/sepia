@@ -82,6 +82,7 @@ function refine() {
 function ask(slot, w, design, block, mode) {
 	const text = mode === "selection" ? t("studio.createTransformPrompt") :
 		mode === "component" ? t("studio.createCodePrompt", { area: t("studio.slot." + slot), slot }) :
+		block?.diagnostic ? t("studio.repairPrompt", { id: w.id, path: JSON.stringify(block.path), diagnostic: block.diagnostic }) :
 		block ? t("studio.editBlockPrompt", { id: w.id, kind: t("studio.kind." + block.kind), path: JSON.stringify(block.path) }) :
 		w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
@@ -94,7 +95,8 @@ function create(slot, mode) {
 	ask(slot, undefined, preview?.design ?? comparing?.design ?? pending, undefined, mode);
 }
 function targetChange(target) {
-	const pending = proposal?.revision === current?.revision && proposal ? placedDesign() : undefined;
+	if (!current) throw new Error(t("said.studio.unavailable"));
+	const pending = proposal?.revision === current.revision ? placedDesign() : undefined;
 	const design = preview?.design ?? comparing?.design ?? pending ?? current.design;
 	if (target.region) {
 		const text = t("studio.targetPrompt", { name: t("studio.region." + target.region), region: target.region });
@@ -117,7 +119,7 @@ function render(openView) {
 	const values = preview ? preview.values : current?.values ?? {};
 	const origin = preview, owner = current;
 	renderWidgets(design, values, {
-		openView, preview: !!origin, selection: studioSelection, clearSelection: clearStudioSelection, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
+		openView, targetChange, preview: !!origin, selection: studioSelection, clearSelection: clearStudioSelection, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
 		panel: key => {
 			if ($("sheet").getAttribute("aria-pressed") !== "true" && $("atelier").getBoundingClientRect?.().width === 0) set($("sheet"), "aria-pressed", "true");
 			openPanel(panelID(key));

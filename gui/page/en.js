@@ -2267,4 +2267,7 @@ export const EN = Object.freeze({
 	"studio.targetHint": "Click a block or choose a target from the list.",
 	"studio.targetPrompt": "Use compose_ui to edit Sepia’s {name} area ({region}). Keep the rest of the interface. I’d like…",
 	"studio.pickConflict": "A proposal already changes this widget. Preview or dismiss the proposal before picking this block.",
+	"studio.repair": "Include code for a fix",
+	"studio.repairPrompt": "Use compose_ui and component_help to fix only the component in widget {id} (path {path}). Keep its current access. Reported issue — {diagnostic}",
+	"studio.jsLocation": " Check {field}.",
 });

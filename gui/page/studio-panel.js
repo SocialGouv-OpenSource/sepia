@@ -229,7 +229,7 @@ function review() {
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		function describe(block) {
-			if (block.kind === "component") item.append(codeDetails(block));
+			if (block.kind === "component") item.append(codeDetails(block, w.body));
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
 				const destination = block.action === "settings" ? settingsLabel(block.target) : block.text ?? block.target ?? "";

@@ -1,6 +1,6 @@
 // Small, composable controls. Only leaves listening to a changed value update.
 // In particular an incoming token never recreates a text field or steals focus.
-import { address } from "/studio-targets.js";
+import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
@@ -352,9 +352,10 @@ function widget(w, saved, actions, listeners) {
 			case "component": {
 				const key = w.id + "." + b.key;
 				reactive.push(component(wrap, b, {
-					sample: actions.sample, preview: actions.preview, value: saved[key],
+					body: w.body, sample: actions.sample, preview: actions.preview, value: saved[key],
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
+					repair: diagnostic => actions.targetChange({ ...blockAddress(w.id, b.kind, path), script: b.script, diagnostic }),
 					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
 					draw: (body, handlers) => widget({ body }, {}, { ...handlers, layout: colors }, []),
 				}));

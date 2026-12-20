@@ -2266,4 +2266,7 @@ export const FR = Object.freeze({
 	"studio.targetHint": "Cliquez sur un bloc ou choisissez une cible dans la liste.",
 	"studio.targetPrompt": "Utilise compose_ui pour retoucher la zone « {name} » ({region}) de Sepia. Garde le reste de l’interface. Je souhaite…",
 	"studio.pickConflict": "Une proposition modifie déjà ce widget. Ouvrez son aperçu ou écartez-la avant de cibler ce bloc.",
+	"studio.repair": "Joindre le code pour correction",
+	"studio.repairPrompt": "Utilise compose_ui et component_help pour corriger uniquement le composant du widget {id} (path {path}). Garde ses accès actuels. Diagnostic affiché — {diagnostic}",
+	"studio.jsLocation": " Vérifie {field}.",
 });

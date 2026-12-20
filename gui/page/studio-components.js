@@ -69,9 +69,19 @@ function evaluate(script, input, current) {
 	return task;
 }
 
-export function codeDetails(b) {
+export function codeDetails(b, body) {
 	const details = make("details", { class: "sc-details" });
-	const reads = (b.inputs ?? []).map(key => key === "selection" ? t("studio.selectionRead") : key.startsWith("local.") ? key : t("studio.binding." + key));
+	const labels = new Map();
+	function collect(block) {
+		if (block.key) labels.set("local." + block.key, block.label);
+		block.children?.forEach(collect);
+	}
+	if (body) collect(body);
+	const reads = (b.inputs ?? []).map(key => {
+		if (key === "selection") return t("studio.selectionRead");
+		if (key.startsWith("local.")) return labels.has(key) ? labels.get(key) + " (" + key + ")" : key;
+		return t("studio.binding." + key);
+	});
 	details.append(make("summary", {}, t("studio.jsSource", { label: b.label })),
 		make("p", { class: "note" }, t("studio.jsScope")),
 		make("p", { class: "note" }, t("studio.jsReads", { keys: reads.join(", ") || t("studio.jsNone") })),
@@ -86,7 +96,7 @@ function identity(control) {
 }
 
 export function component(parent, b, host) {
-	const details = codeDetails(b);
+	const details = codeDetails(b, host.body);
 	if (host.sample) {
 		parent.append(details, make("span", { class: "note" }, t("studio.jsSample")));
 		return () => {};
@@ -136,17 +146,31 @@ export function component(parent, b, host) {
 		if (last === undefined) void render(null);
 		else timer = setTimeout(() => void render(null), 90);
 	}
-	function error(result) {
+	function error(result, field) {
 		controls = new Map();
 		sections = new Map();
 		gestures.length = 0;
 		failed = true;
 		output.replaceChildren();
 		const errors = { failed: "studio.jsError.failed", limit: "studio.jsError.limit", syntax: "studio.jsError.syntax", unavailable: "studio.jsError.unavailable" };
-		const line = Number.isSafeInteger(result?.line) ? t("studio.jsLine", { line: result.line }) : "";
-		putText(status, t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line);
+		const line = Number.isSafeInteger(result?.line) && result.line >= 1 && result.line <= b.script.split("\n").length ?
+			t("studio.jsLine", { line: result.line }) : "";
+		// Report a location in the checked output grammar, never the returned
+		// data, thrown message, stack, selected text or component state.
+		const location = typeof field === "string" && /^result(?:\.[a-zA-Z]+(?:\[\d+\])?){1,12}$/.test(field) ?
+			t("studio.jsLocation", { field }) : "";
+		const diagnosis = t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line + location;
+		putText(status, diagnosis);
 		const retry = button(t("studio.jsRetry"), () => change(true));
 		output.append(retry, button(t("studio.modify"), host.edit));
+		if (result?.error !== "unavailable") {
+			const mine = version;
+			const repair = button(t("studio.repair"), () => {
+				if (!disposed && failed && version === mine) host.repair(diagnosis);
+			});
+			set(repair, "title", t("studio.jsShareHint"));
+			output.append(repair);
+		}
 	}
 	async function transform(event) {
 		if (disposed || !active || busy || failed || !b.inputs?.includes("selection")) return;
@@ -241,7 +265,7 @@ export function component(parent, b, host) {
 				if (next.has(item.key)) { void render(item.name, item.value); return; }
 			}
 			update();
-		} catch { error(); }
+		} catch (cause) { error(undefined, cause?.field); }
 	}
 	mounted.add(() => { disposed = true; host.clearSelection(selectionOwner); clearTimeout(timer); });
 	set(status, "role", "status");

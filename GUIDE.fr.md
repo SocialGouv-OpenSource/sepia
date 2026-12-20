@@ -378,9 +378,15 @@ rythme de 160 mots par minute. Ajoute deux boutons pour changer de vitesse de
    **Suspendre** garde ces choix. Pour les effacer, déplie **Code JS** puis
    clique sur **Effacer la mémoire du composant**.
 3. Dans **…**, modifie le programme ou ses données autorisées. Le nouveau
-   composant demande une nouvelle activation. **Joindre le code au brouillon**
+   composant demande une nouvelle activation, y compris si un champ autorisé
+   change de nom ou de type. **Joindre le code au brouillon**
    prépare une demande à l’IA avec le code visible. Vérifie-le avant l’envoi.
    L’inspection ordinaire par l’IA donne la structure et les noms des données.
+
+Si un composant échoue, **Joindre le code pour correction** prépare une
+demande avec le code et un diagnostic court. Le brouillon peut indiquer une
+ligne ou un emplacement de bloc. Relis le code avant l’envoi. Les valeurs des
+champs, la mémoire et le texte de l’exception restent hors du diagnostic.
 
 Les programmes sont des fonctions JavaScript synchrones dans QuickJS isolé. Ils
 peuvent dessiner des blocs Sepia et proposer un texte à insérer au clic. Ils

@@ -7,7 +7,11 @@ import { colorRegions } from "../../extensions/shared/studio-design.ts";
 
 const locations = new WeakMap();
 export function address(node, id, kind, path) {
-	locations.set(node, { id, kind, path: path ? path.slice(1).split(".").map(Number) : [] });
+	locations.set(node, blockAddress(id, kind, path));
+}
+
+export function blockAddress(id, kind, path) {
+	return { id, kind, path: path ? path.slice(1).split(".").map(Number) : [] };
 }
 
 export function listenForBlock(picking, select) {
