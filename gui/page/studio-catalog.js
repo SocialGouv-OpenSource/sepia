@@ -33,24 +33,24 @@ export function starters() {
 	const summary = grid(stat(t("studio.tokens"), "{{tokens}}"), stat(t("studio.cost"), "{{cost}}"));
 	const changes = { kind: "chart", items: [t("studio.added"), t("studio.removed")], rows: [["{{added}}"], ["{{removed}}"]] };
 	return [
-		{ id: "brief", slot: "composer", title: t("studio.brief"), chrome: "quiet", body: { kind: "row", children: [
+		{ id: "brief", icon: "message", slot: "composer", title: t("studio.brief"), chrome: "quiet", body: { kind: "row", children: [
 			{ kind: "field", label: t("studio.topic"), key: "topic" },
 			insert(t("studio.plan"), t("studio.planText") + " {{local.topic}}"),
 			insert(t("studio.explain"), t("studio.explainText") + " {{local.topic}}"),
 		] } },
-		{ id: "progress", slot: "page", title: t("studio.dashboard"), computed: [
+		{ id: "progress", icon: "tasks", slot: "page", title: t("studio.dashboard"), computed: [
 			{ key: "complete", op: "checked", args: ["{{local.items}}"] }, { key: "all", op: "total", args: ["{{local.items}}"] },
 			{ key: "ratio", op: "percent", args: ["{{local.complete}}", "{{local.all}}"] },
 			{ key: "percent", op: "round", args: ["{{local.ratio}}"] },
 		], body: stack({ kind: "progress", label: t("studio.progress"), value: "{{local.percent}}" },
 			grid({ kind: "checklist", key: "items", label: t("studio.daily"), items: [t("studio.plan"), t("studio.tests"), t("studio.review")] },
 				stack({ kind: "timer", minutes: 25, key: "focus", label: t("studio.focus") }, { kind: "note", key: "notes", label: t("studio.notes") }))) },
-		{ id: "horizon", slot: "composer", title: t("studio.horizon"), chrome: "plain", computed: [
+		{ id: "horizon", icon: "image", slot: "composer", title: t("studio.horizon"), chrome: "plain", computed: [
 			{ key: "words", op: "minimum", args: ["{{words}}", 100] },
 			{ key: "shift", op: "multiply", args: ["{{local.words}}", 3.2] },
 			{ key: "sun", op: "sum", args: ["{{local.shift}}", 40] },
 		], body: stack(horizon("{{local.sun}}"), { kind: "progress", label: t("studio.draftWords"), value: "{{words}}", max: 100 }) },
-		{ id: "goal", slot: "composer", title: t("studio.goal"), chrome: "plain", computed: [
+		{ id: "goal", icon: "gauge", slot: "composer", title: t("studio.goal"), chrome: "plain", computed: [
 			{ key: "ratio", op: "percent", args: ["{{words}}", "{{local.goal}}"] },
 			{ key: "percent", op: "round", args: ["{{local.ratio}}"] },
 		], body: grid(
@@ -58,32 +58,32 @@ export function starters() {
 			stack({ kind: "progress", label: t("studio.draftWords"), value: "{{local.percent}}" },
 				{ kind: "text", text: "{{words}} / {{local.goal}}", when: { key: "ratio", below: 100 } },
 				{ kind: "badge", text: t("studio.goalMet"), when: { key: "ratio", atLeast: 100 } })) },
-		{ id: "overview", slot: "view", title: t("studio.overview"), body: stack(
+		{ id: "overview", icon: "report", slot: "view", title: t("studio.overview"), body: stack(
 			{ kind: "heading", text: "{{title}}" }, { kind: "badge", text: "{{model}} · {{level}}" },
 			grid(stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)),
 			grid(changes, { kind: "note", key: "notes", label: t("studio.notes") })) },
-		{ id: "focus", slot: "workshop", title: t("studio.focus"), chrome: "accent",
+		{ id: "focus", icon: "clock", slot: "workshop", title: t("studio.focus"), chrome: "accent",
 			body: { kind: "timer", key: "clock", label: t("studio.interval"), minutes: 25 } },
-		{ id: "daily", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },
-		{ id: "shortcuts", slot: "actions", title: t("studio.shortcuts"), chrome: "plain",
+		{ id: "daily", icon: "tasks", slot: "sidebar", title: t("studio.daily"), body: { kind: "checklist", key: "list", label: t("studio.tasks") } },
+		{ id: "shortcuts", icon: "plug", slot: "actions", title: t("studio.shortcuts"), chrome: "plain",
 			body: { kind: "row", children: [insert(t("studio.review"), t("studio.reviewText")), insert(t("studio.tests"), t("studio.testsText")), insert(t("studio.summary"), t("studio.summaryText"))] } },
-		{ id: "format", slot: "actions", title: t("studio.format"), chrome: "plain",
+		{ id: "format", icon: "write", slot: "actions", title: t("studio.format"), chrome: "plain",
 			body: { kind: "row", children: [
 				{ ...insert(t("studio.bold"), "**"), position: "wrap", suffix: "**" },
 				{ ...insert(t("studio.snippet"), "```\n"), position: "wrap", suffix: "\n```" },
 				{ ...insert(t("studio.bullet"), "• "), position: "caret" },
 				{ ...insert(t("studio.context"), t("studio.contextText")), position: "prepend" },
 			] } },
-		{ id: "meter", slot: "header", title: t("studio.meter"), chrome: "plain", body: { kind: "row", children: [
+		{ id: "meter", icon: "gauge", slot: "header", title: t("studio.meter"), chrome: "plain", body: { kind: "row", children: [
 			{ kind: "badge", text: "{{model}}" }, { kind: "text", text: "{{tokens}} / {{capacity}} · {{context}}%" }, { kind: "text", text: "{{cost}}", tone: "accent" },
 		] } },
-		{ id: "pad", slot: "workshop", title: t("studio.notes"), body: { kind: "note", key: "memo", label: t("studio.personal") } },
-		{ id: "changes", slot: "workshop", title: t("studio.diff"), body: stack(changes, { kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes" }) },
-		{ id: "reading-time", slot: "composer", title: t("studio.jsReader"), chrome: "quiet", body: newBlock("component", "reading") },
-		{ id: "topic-wheel", slot: "workshop", title: t("studio.jsTopics"), body: stack(
+		{ id: "pad", icon: "write", slot: "workshop", title: t("studio.notes"), body: { kind: "note", key: "memo", label: t("studio.personal") } },
+		{ id: "changes", icon: "report", slot: "workshop", title: t("studio.diff"), body: stack(changes, { kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes" }) },
+		{ id: "reading-time", icon: "clock", slot: "composer", title: t("studio.jsReader"), chrome: "quiet", body: newBlock("component", "reading") },
+		{ id: "topic-wheel", icon: "message", slot: "workshop", title: t("studio.jsTopics"), body: stack(
 			{ kind: "field", label: t("studio.jsTopicList"), key: "topics", initial: t("studio.jsTopicsExample") },
 			{ kind: "component", label: t("studio.jsTopics"), key: "wheel", inputs: ["local.topics"], script: topicWheel }) },
-		{ id: "session", slot: "chat", title: t("studio.session"), body: { kind: "tabs", items: [t("studio.tasks"), t("studio.context")],
+		{ id: "session", icon: "read", slot: "chat", title: t("studio.session"), body: { kind: "tabs", items: [t("studio.tasks"), t("studio.context")],
 			children: [stack(progress, { kind: "list", source: "tasks" }), stack(context, summary)] } },
 	];
 }

@@ -403,6 +403,109 @@ it("chooses readable colour pairs for dark, light and intermediate custom papers
 	assert.deepEqual(studioColors({ accent: "url(file)" }), {});
 });
 
+
+it("manages page and view shortcuts per window without changing the saved design or a preview", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "one", title: "Agenda", icon: "clock", slot: "page", body: { kind: "text", text: "First" } },
+		{ id: "two", title: "Archive", slot: "page", pinned: false, body: { kind: "text", text: "Second" } },
+		{ id: "three", title: "Stats", slot: "view", pinned: false, body: { kind: "text", text: "Third" } },
+		{ id: "four", title: "Private", slot: "view", enabled: false, body: { kind: "text", text: "Fourth" } },
+	] });
+	for (const bad of [{ icon: "url" }, { icon: 2 }, { pinned: "yes" }]) assert.throws(() => compose(design, { widgets: [{ id: "one", ...bad }] }));
+	const cleared = compose(design, { widgets: [{ id: "one", icon: null }, { id: "two", pinned: null }] });
+	assert.equal(cleared.widgets[0].icon, undefined);
+	assert.equal(cleared.widgets[1].pinned, undefined);
+	const { p, read, commands, propose, owner, home } = await open(design);
+	const outline = owner.request(home, { action: "inspect" });
+	assert.equal(outline.widgets[0].icon, "clock");
+	assert.equal(outline.widgets[1].pinned, false);
+	const pages = p.element("studio-page"), tabs = p.element("studio-tabs"), content = p.element("studio-view");
+	assert.equal(byTag(find(pages, "Agenda"), "svg").length, 1);
+	assert.doesNotMatch(tabs.textContent, /Archive|Stats|Private/);
+	await click(pages, "Toutes les pages");
+	assert.doesNotMatch(pages.textContent, /Stats/);
+	await click(pages, "Archive");
+	assert.match(content.textContent, /Second/);
+	assert.doesNotMatch(pages.textContent, /Archive/);
+	assert.equal(find(tabs, "Archive").getAttribute("aria-pressed"), "true");
+	await click(tabs, "Conversation");
+	assert.doesNotMatch(tabs.textContent, /Archive/);
+	await click(pages, "Toutes les pages");
+	await click(pages, "Épingler « Archive »");
+	assert.match(tabs.textContent, /Agenda.*Archive/);
+	await click(tabs, "Vues et pages");
+	assert.doesNotMatch(tabs.textContent, /Private/);
+	await click(tabs, "Épingler « Stats »");
+	await click(tabs, "Stats");
+	assert.match(content.textContent, /Third/);
+	await click(tabs, "Vues et pages");
+	const escape: string[] = [];
+	tabs.onkeydown!({ key: "Escape", preventDefault() { escape.push("prevent"); }, stopPropagation() { escape.push("stop"); } });
+	assert.deepEqual(escape, ["prevent", "stop"]);
+	assert.equal(find(tabs, "Vues et pages").getAttribute("aria-expanded"), "false");
+	await click(pages, "Toutes les pages");
+	await click(pages, "Détacher « Agenda »");
+	assert.doesNotMatch(tabs.textContent, /Agenda/);
+	assert.deepEqual((await read()).design, design);
+	propose(compose(design, { layout: { density: "airy" } }));
+	await click(p.element("studio-bar"), "Aperçu");
+	assert.match(pages.textContent, /Agenda/);
+	assert.doesNotMatch(pages.textContent, /Archive/);
+	await click(p.element("studio-bar"), "Voir l’original");
+	assert.doesNotMatch(pages.textContent, /Agenda/);
+	assert.match(pages.textContent, /Archive/);
+	await click(tabs, "Vues et pages");
+	await click(tabs, "Parcourir la galerie");
+	assert.equal(p.element("panel-studio").hidden, false);
+	assert.deepEqual(commands(), []);
+});
+
+it("finds hidden widgets, moves a sibling through tied orders and applies persistent navigation defaults", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "late", title: "Lecture", slot: "page", order: 20, body: { kind: "text", text: "Third" } },
+		{ id: "separate", title: "Elsewhere", slot: "composer", order: 12, body: { kind: "text", text: "Keep" } },
+		{ id: "early", title: "Écriture", slot: "page", body: { kind: "text", text: "First" } },
+		{ id: "tie", title: "Projet", slot: "page", body: { kind: "text", text: "Second" } },
+		{ id: "off", title: "Notes", slot: "actions", enabled: false, body: { kind: "text", text: "Hidden" } },
+	] });
+	const { p, read } = await open(design);
+	const panel = p.element("panel-studio");
+	p.element("studio-home").onclick!();
+	await wait(); await click(panel, "Widgets");
+	const cards = () => byTag(panel, "section").filter(e => !e.hidden && e.getAttribute("aria-label")?.startsWith("Widget"));
+	const titleList = () => cards().map(card => byTag(card, "strong")[0].textContent);
+	const choose = (root: ElementDouble, label: string, value: string) => enter(byTag(root, "select").find(e => e.getAttribute("aria-label") === label)!, value);
+	const search = byTag(panel, "input").find(e => e.getAttribute("aria-label") === "Rechercher un widget")!;
+	enter(search, "ecriture");
+	assert.deepEqual(titleList(), ["Écriture"]);
+	enter(search, "late");
+	assert.deepEqual(titleList(), ["Lecture"]);
+	enter(search, "no such widget");
+	assert.deepEqual(titleList(), []);
+	await click(panel, "Effacer les filtres");
+	choose(panel, "Filtrer", "off");
+	assert.deepEqual(titleList(), ["Notes"]);
+	choose(panel, "Filtrer", "");
+	choose(panel, "Emplacement", "page");
+	assert.deepEqual(titleList(), ["Écriture", "Projet", "Lecture"]);
+	await click(cards()[1], "Monter");
+	assert.deepEqual(titleList(), ["Projet", "Écriture", "Lecture"]);
+	await click(cards()[2], "Monter");
+	assert.deepEqual(titleList(), ["Projet", "Lecture", "Écriture"]);
+	choose(cards()[2], "Épinglé par défaut", "off");
+	await click(cards()[0], "Modifier");
+	choose(panel, "Icône", "gauge");
+	await click(panel, "Aperçu");
+	assert.match(p.element("studio-page").textContent, /Projet.*Lecture/);
+	assert.doesNotMatch(p.element("studio-page").textContent, /Écriture/);
+	assert.deepEqual((await read()).design, design);
+	await click(p.element("studio-bar"), "Appliquer");
+	const final = (await read()).design;
+	assert.deepEqual(final.widgets.find(w => w.id === "separate"), design.widgets[1]);
+	assert.equal(final.widgets.find(w => w.id === "early")?.pinned, false);
+	assert.equal(final.widgets.find(w => w.id === "tie")?.icon, "gauge");
+});
+
 it("opens a global page, calculates dependent fields and returns to a populated composer", async () => {
 	const { p, commands } = await open(compose(blankDesign(), { widgets: [{
 		id: "plan", title: "Planner", slot: "page",

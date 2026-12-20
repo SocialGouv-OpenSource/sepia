@@ -42,7 +42,10 @@ export type Block = {
 	position?: typeof insertions[number]; suffix?: string;
 	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
+export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
+	"script", "report", "bell", "image", "gauge", "clock"] as const;
 export type Widget = {
+	icon?: typeof widgetIcons[number]; pinned?: boolean;
 	computed?: Calculation[]; colors?: Palette;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
@@ -319,7 +322,9 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon"], at);
+		check(!("icon" in w) || oneOf(w.icon, widgetIcons), at + ".icon");
+		check(!("pinned" in w) || typeof w.pinned === "boolean", at + ".pinned");
 		if ("colors" in w) {
 			check(isRecord(w.colors) && Object.keys(w.colors).length, at + ".colors");
 			for (const [k, value] of Object.entries(w.colors)) check(oneOf(k, paletteKeys) && color(value), at + ".colors");
@@ -456,6 +461,8 @@ export function compose(base: Design, changes: unknown): Design {
 			seen.add(item.id);
 			const before = map.get(item.id) as Widget | undefined;
 			const merged: Record<string, unknown> = { ...before, ...item };
+			if (item.icon === null) delete merged.icon;
+			if (item.pinned === null) delete merged.pinned;
 			if (item.colors === null) delete merged.colors;
 			else if ("colors" in item) {
 				check(isRecord(item.colors), "widgets.colors");

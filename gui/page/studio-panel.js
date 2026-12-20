@@ -7,6 +7,7 @@ import { putText } from "/text.js";
 import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { studioColors } from "/studio-colors.js";
+import { widgetTitle } from "/studio-nav.js";
 import { codeDetails } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
@@ -148,6 +149,7 @@ function select(label, options, value, onEdit, text = v => v) {
 }
 const onOff = (name, value, edit) => select(name, ["on", "off"], value ? "on" : "off", v => edit(v === "on"), option);
 function loadDraft() {
+	filterText = filterSlot = filterKind = "";
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
 	revision = state?.revision;
@@ -211,6 +213,8 @@ function review() {
 		const item = group("se-card");
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
 			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
+		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
+		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		function describe(block) {
 			if (block.kind === "component") item.append(codeDetails(block));
 			if (block.kind === "button") {
@@ -268,24 +272,79 @@ function gallery() {
 	for (const w of examples) {
 		const item = click("", () => add(w));
 		set(item, "class", "se-starter");
-		item.append(make("strong", {}, w.title), make("span", {}, t("studio.slot." + w.slot)));
+		item.append(widgetTitle(make("strong", {}, w.title), w), make("span", {}, t("studio.slot." + w.slot)));
 		list.append(item);
 	}
 	return [hero, ...(personal.length ? [make("h3", {}, t("studio.myWidgets")), ...personal] : []),
 		make("h3", {}, t("studio.tryDesign")), designs, make("h3", {}, t("studio.fromTemplate")), list];
 }
+let filterText = "", filterSlot = "", filterKind = "";
+function orderWidgets(w, offset) {
+	// Keep the order numbers and all other slots intact, including ties.
+	const peers = draft.widgets.filter(item => item.slot === w.slot).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+	const orders = peers.map(item => item.order);
+	const from = peers.indexOf(w);
+	peers.splice(from + offset, 0, peers.splice(from, 1)[0]);
+	let i = 0;
+	draft.widgets = draft.widgets.map(item => {
+		if (item.slot !== w.slot) return item;
+		const next = peers[i], order = orders[i++];
+		if (order === undefined) delete next.order; else next.order = order;
+		return next;
+	});
+	draw();
+}
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
-		click(t("studio.ask"), () => askForChanges("workshop")))];
-	if (!draft.widgets.length) nodes.push(hint(t("studio.noWidgets")));
-	for (const w of draft.widgets) {
-		const item = group("se-card");
-		item.append(row(make("strong", {}, w.title), click(t("studio.modify"), () => goTo("edit", w.id)),
-			click(t("studio.duplicate"), () => add(w)), click(t("studio.remove"), () => remove(w))));
-		item.append(row(select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)),
-			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; })));
-		nodes.push(item);
+		click(t("studio.ask"), () => askForChanges(filterSlot || "workshop")))];
+	if (!draft.widgets.length) return [...nodes, hint(t("studio.noWidgets"))];
+	const search = make("input", { "aria-label": t("studio.searchWidgets"), placeholder: t("studio.searchWidgets"), autocomplete: "off", maxlength: "100" });
+	search.value = filterText;
+	controls.push(search);
+	const list = [], none = hint(t("studio.noResult"));
+	const empty = make("section");
+	empty.append(none, click(t("studio.clearFilters"), () => { filterText = filterSlot = filterKind = ""; draw(); }));
+	const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+	const update = () => {
+		let found = false;
+		for (const { w, card, scripted } of list) {
+			const visible = (!filterSlot || w.slot === filterSlot) && (!filterKind ||
+				(filterKind === "component" ? scripted : (filterKind === "off") === (w.enabled === false))) &&
+				plain(w.title + " " + w.id).includes(plain(filterText.trim()));
+			set(card, "hidden", !visible);
+			if (visible) found = true;
+		}
+		set(empty, "hidden", found);
+	};
+	search.oninput = () => { filterText = search.value; update(); };
+	const labels = { all: "studio.any", on: "studio.shown", off: "studio.hidden", component: "studio.hasCode" };
+	const filters = group("se-filters");
+	filters.append(search,
+		select(t("studio.place"), ["", ...slots], filterSlot, value => { filterSlot = value; update(); }, key => key ? t("studio.slot." + key) : t("studio.any")),
+		select(t("studio.filter"), ["", "on", "off", "component"], filterKind, value => { filterKind = value; update(); }, key => t(labels[key || "all"])));
+	nodes.push(filters, empty);
+	const sorted = [...draft.widgets].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+	const hasScript = b => b.kind === "component" || b.children?.some(hasScript);
+	for (const w of sorted) {
+		const card = make("section", { "aria-label": t("studio.widget", { title: w.title }) });
+		const item = group("se-card"), scripted = hasScript(w.body);
+		const caption = row(widgetTitle(make("strong", {}, w.title), w), make("code", {}, w.id));
+		if (scripted) caption.append(hint(t("studio.hasCode")));
+		const peers = sorted.filter(entry => entry.slot === w.slot);
+		const index = peers.indexOf(w);
+		const commands = row(click(t("studio.modify"), () => goTo("edit", w.id)),
+			click(t("studio.duplicate"), () => add(w)), click(t("studio.remove"), () => remove(w)));
+		if (index > 0) commands.append(click(t("studio.up"), () => orderWidgets(w, -1)));
+		if (index + 1 < peers.length) commands.append(click(t("studio.down"), () => orderWidgets(w, 1)));
+		const fields = row(select(t("studio.place"), slots, w.slot, v => { w.slot = v; draw(); }, v => t("studio.slot." + v)),
+			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; update(); }));
+		if (["view", "page"].includes(w.slot)) fields.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
+		item.append(caption, fields, commands);
+		card.append(item);
+		list.push({ w, card, scripted });
+		nodes.push(card);
 	}
+	update();
 	return nodes;
 }
 function edit() {

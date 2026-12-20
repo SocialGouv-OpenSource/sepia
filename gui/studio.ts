@@ -315,8 +315,8 @@ export class StudioSession {
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
 			layout, customPlaceholder: !!placeholder,
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, body, computed }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, body, computed }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

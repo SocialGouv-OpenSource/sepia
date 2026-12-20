@@ -259,6 +259,18 @@ ou colle une composition. **Aperçu** te permet de l’essayer avant de l’appl
 **Interface d’origine** prépare une remise à zéro à vérifier
 avant de l’appliquer. Les douze dernières modifications peuvent être annulées.
 
+Dans **Widgets**, recherche un nom ou un identifiant. Tu peux afficher les
+widgets masqués ou ceux qui contiennent du JavaScript. **Monter** et **Descendre**
+changent l’ordre dans un même emplacement. Choisis une icône dans **Modifier**.
+Pour une page ou une vue, **Épinglé par défaut** règle sa présence au démarrage.
+
+Dans la barre des sessions, **Toutes les pages** donne aussi accès aux pages
+détachées. **Vues et pages** fait de même près de la conversation. L’épingle
+change les raccourcis uniquement pour cette fenêtre et cette composition.
+Ouvrir une entrée détachée la laisse accessible jusqu’au changement d’onglet.
+Tu peux demander « Épingle ma page de suivi, donne-lui une icône d’horloge et
+garde ma vue Statistiques dans le menu ».
+
 Pour changer la palette générale, ouvre **Disposition**. Pour un seul
 widget, ouvre son menu **…** puis **Couleurs de ce widget**. Choisis le fond
 et l’accent. Les deux couleurs du mode sombre sont facultatives. Vider un

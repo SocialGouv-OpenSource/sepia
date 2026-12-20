@@ -299,6 +299,18 @@ input separately from named designs and data returned by `compose_ui`. Sending a
 draft shares its visible text with your model, including values inserted by
 buttons. Keep secrets out of widgets.
 
+### Managing shortcuts
+
+In **Widgets**, search by title or id and filter by location, visibility or
+JavaScript. Move widgets up and down within the same location and choose
+an icon in the editor. **Pinned by default** sets the initial shortcut
+for pages and views.
+
+Open **All pages** from the sidebar or **Views and pages** next to the chat
+to reach unpinned entries. The pin button changes shortcuts for this window
+and design only. An unpinned entry stays open until you switch tabs. In chat
+try “Pin my tracker with a clock icon and keep Statistics in the menu.”
+
 ### Widgets with custom logic
 
 Ask in chat, “Above my draft, show how long it would take to read aloud at

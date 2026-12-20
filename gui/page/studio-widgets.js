@@ -1,5 +1,6 @@
 // Small, composable controls. Only leaves listening to a changed value update.
 // In particular an incoming token never recreates a text field or steals focus.
+import { navigation, widgetTitle } from "/studio-nav.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
@@ -397,11 +398,11 @@ function widget(w, saved, actions, listeners) {
 	const edit = button("…", () => actions.edit(w.id));
 	set(edit, "aria-label", t("studio.edit", { title: w.title }));
 	set(edit, "title", t("studio.edit", { title: w.title }));
-	header.append(make("strong", {}, w.title), edit);
+	header.append(widgetTitle(make("strong", {}, w.title), w), edit);
 	const content = draw(w.body);
 	if (w.collapsed) {
 		const details = make("details");
-		details.append(make("summary", {}, w.title), content);
+		details.append(widgetTitle(make("summary", {}, w.title), w), content);
 		outer.append(details, edit);
 	} else outer.append(header, content);
 	refresh();
@@ -424,35 +425,25 @@ export function renderWidgets(design, saved, callbacks) {
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const views = new Map(), tabs = new Map(), pages = new Map();
+	const views = new Map(), pages = new Set();
 	function view(id) {
 		activeView = views.has(id) ? id : undefined;
 		set($("studio-view"), "class", pages.has(activeView) ? "studio-slot studio-page" : "studio-slot");
-		for (const [key, tab] of pages) set(tab, "aria-pressed", String(key === activeView));
 		$("studio-view").replaceChildren(...(activeView ? [views.get(activeView)] : []));
-		for (const [key, tab] of tabs) set(tab, "aria-pressed", String(activeView === key));
+		navigation(design, widgets, activeView, { ...callbacks, view });
 	}
 	showChat = () => view();
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
+	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
 	for (const w of widgets) {
 		const element = widget(w, saved, { ...callbacks, layout: design.layout, view }, updates);
+		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else $("studio-" + w.slot).append(element);
 	}
-	if (views.size) {
-		tabs.set(undefined, button(t("studio.conversation"), () => view()));
-		for (const w of widgets) {
-			if (w.slot === "page") pages.set(w.id, button(w.title, () => { callbacks.closeSheet(); view(w.id); }));
-			if (w.slot === "view" || w.slot === "page") tabs.set(w.id, button(w.title, () => view(w.id)));
-		}
-		$("studio-page").append(...pages.values());
-		const add = button(t("studio.viewShortcut"), () => callbacks.create("view"));
-		set(add, "aria-label", t("studio.createView"));
-		set(add, "title", t("studio.createView"));
-		$("studio-tabs").append(...tabs.values(), add);
-		view(callbacks.openView ?? activeView);
-	} else activeView = undefined;
+	if (views.size) view(callbacks.openView ?? activeView);
+	else activeView = undefined;
 	if (widgets.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
 		timer = setInterval(updateWidgets, 1000);
 		timer?.unref?.();

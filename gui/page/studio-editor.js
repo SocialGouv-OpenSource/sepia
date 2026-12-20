@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetSettings } from "../../extensions/shared/studio-design.ts";
+import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 function freshKey(body) {
@@ -52,12 +52,16 @@ export function editWidget(widget, widgets, ui) {
 	const settings = group("se-fields");
 	settings.append(
 		input(t("studio.name"), widget.title, v => { Object.assign(widget, { title: v }); }),
-		select(t("studio.place"), slots, widget.slot, v => { widget.slot = v; }, v => t("studio.slot." + v)),
+		select(t("studio.place"), slots, widget.slot, v => { widget.slot = v; refresh(); }, v => t("studio.slot." + v)),
+		select(t("studio.icon"), ["", ...widgetIcons], widget.icon ?? "", v => {
+			if (v) widget.icon = v; else delete widget.icon;
+		}, v => v ? t("studio.icon." + v) : t("studio.noIcon")),
 		select(t("studio.frame"), ["card", "quiet", "plain", "accent"], widget.chrome ?? "card", v => { widget.chrome = v; }, option),
 		input(t("studio.order"), widget.order ?? 0, v => { widget.order = Number(v); }),
 		onOff(t("studio.enabled"), widget.enabled !== false, v => { widget.enabled = v; }),
 		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
 	);
+	if (["page", "view"].includes(widget.slot)) settings.append(onOff(t("studio.pinned"), widget.pinned !== false, v => { widget.pinned = v; }));
 	outer.append(settings, make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
 	function edit(block, path, parent, index) {
 		const node = group("se-block");
