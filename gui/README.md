@@ -1612,11 +1612,13 @@ submit messages, approve dialogs or access the network. The only dynamic CSS
 values are typed measurements, derived colours, panel order and bounded bar
 widths. The recovery strip and operator questions stay outside the widget tree.
 
-The `layout` and each widget’s `colors` can set `accent`, `paper`,
-`darkAccent` and `darkPaper`. The two dark overrides follow the selected
-scheme. The renderer derives legible foregrounds from the six-digit colours
-and applies the widget palette only at that widget’s root. Patching one
-colour preserves the other three. A null patch resets a colour.
+The `layout`, its `regions` and each widget or block’s `colors` can set
+`accent`, `paper`, `darkAccent` and `darkPaper`. The two dark overrides follow
+the selected scheme. The renderer derives legible foregrounds from the
+six-digit colours. Children inherit each colour independently, starting
+with the native region. Patching one colour preserves the other three.
+A null patch resets a colour. Optional block `look` fields select predefined
+classes for typography, emphasis, spacing, alignment and card style.
 
 The ten slots include a conversation tab (`view`) and a global dashboard
 (`page`) with a sidebar entry. An insert button returns to the conversation and
@@ -1632,13 +1634,32 @@ A `slider` declares integer `min` and `max` within ±99,999. A `step` button
 respects this range. A block can declare a single `when` comparison against
 a local key or live binding such as `{"key":"{{words}}","atLeast":100}`.
 Comparisons are `equals`, `differs`, `atLeast` or `below`. Missing values
-never trigger the condition. Only counts, never draft contents, reach widgets.
+never trigger the condition. Live bindings expose counts for draft words,
+characters and attachments. They exclude the text and the images.
 The editor’s data picker lists names and references without displaying stored
 values. Formula arguments can refer to inputs and earlier calculations only.
 A control action lists targets of the correct type in the same widget.
 
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
-Wrapping requires a `suffix`. The host editor alone works with the selection.
+Wrapping requires a `suffix`. Only the host editor writes the draft.
+
+For custom logic, `component_help` describes the [component API](../docs/studio-components.md).
+The user can inspect code and declared inputs before enabling each component.
+The preview has independent, temporary approvals. Installing a new component,
+changing its program or changing its input permissions requires activation.
+The page passes explicit inputs to a dedicated worker with no network access.
+The worker uses a fresh QuickJS VM per render. Only the worker entry has
+permission to instantiate WebAssembly. The page checks the returned JSON
+against a restricted block grammar before rendering it. A deliberate event
+can update local component state. Neither that state nor the code is part of
+the model’s `inspect` reply. Attaching source for editing is a separate user action.
+
+The optional `selection` input is available only on a transform click.
+The worker receives just the selected range plus the other declared inputs.
+For that call the page accepts only replacement text, discards memory edits
+and checks that the current draft and selection still match before showing
+a comparison. The operator can apply the change and undo it until the next edit.
+
 A `drawing` block has an accessibility label, height in 32–240, and 1–36
 shapes, with up to six drawings per design. The raster drawing area has a fixed
 logical width of 400. Each mark has `shape` (`rect`, `circle`, `line`,
