@@ -253,7 +253,13 @@ a design. Choose **Preview** to try it before applying it.
 **Original interface** opens a preview before any reset. Up to twelve design
 changes can be undone.
 
-Pick a palette under **Layout** or use **Widget colours** in the **…** menu
+Under **Layout → Colours by area**, choose the entire interface, the message
+composer, conversation and views, session sidebar, workshop or header and tabs.
+Widgets inherit their area’s colours. **Use global colours** clears overrides
+only in the selected area. Try “Give just my composer a dark green background
+and mint buttons. Keep the conversation light.”
+
+For a single widget, use **Widget colours** in the **…** menu
 of one widget. Set the paper and accent, with optional dark mode overrides.
 Clear a field to inherit its colour. Sepia adjusts text contrast. You can ask
 “Give my notepad lavender paper by day and a midnight blue background in dark

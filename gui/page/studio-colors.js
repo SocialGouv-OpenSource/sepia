@@ -48,6 +48,16 @@ export function inheritedColors(layout = {}, local = {}) {
 	return { paper, accent, darkPaper, darkAccent };
 }
 
+// A page reached from the sidebar renders centrally, in the same region as
+// a view. Widget and block overrides build on the region they render in.
+const regionOf = {
+	composer: "composer", actions: "composer", header: "header", sidebar: "sessions",
+	chat: "conversation", welcome: "conversation", footer: "conversation", page: "conversation", view: "conversation", workshop: "workshop",
+};
+export function slotColors(layout, slot) {
+	return inheritedColors(layout, layout.regions?.[regionOf[slot]]);
+}
+
 export function studioColors(layout, local) {
 	const { paper, accent, darkPaper, darkAccent } = inheritedColors(layout, local);
 	const colors = [paper, accent, darkPaper, darkAccent];

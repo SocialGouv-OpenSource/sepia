@@ -591,6 +591,21 @@ it("validates live conditions and bounded slider values including after resizing
 	assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 2 })).values, { "brief.goal": 83 });
 });
 
+it("patches just the requested native region and rejects CSS, selectors and unknown keys", () => {
+	const base = compose(design(), { layout: { accent: "#345566" } });
+	const paint = (before: Design, regions: unknown) => compose(before, { layout: { regions } });
+	const initial = paint(base, { composer: { paper: "#fffddd", accent: "#335544" }, header: { darkPaper: "#134357" } });
+	const after = paint(initial, { header: null, composer: { accent: null, darkPaper: "#123123" } });
+	assert.deepEqual(after.layout.regions, { composer: { paper: "#fffddd", darkPaper: "#123123" } });
+	assert.deepEqual(initial.layout.regions, { composer: { paper: "#fffddd", accent: "#335544" }, header: { darkPaper: "#134357" } });
+	assert.deepEqual(paint(after, { composer: { darkPaper: null, paper: null } }), base);
+	assert.deepEqual(paint(initial, null), base);
+	for (const regions of [false, [], "#composer", { composer: [] }, { question: null }, { "#main": { paper: "#ffffff" } },
+		{ composer: { paper: "url(file)" } }, { header: { background: null } }, { sessions: { accent: "#fff" } },
+		JSON.parse('{"__proto__":{"paper":"#333333"}}')]) assert.throws(() => paint(base, regions));
+	assert.throws(() => checkedDesign({ layout: { regions: { composer: {} } }, widgets: [] }));
+});
+
 it("applies independent light and dark colour patches without erasing a widget's structure", () => {
 	const initial = design();
 	const widget = (colors: unknown) => ({ id: "brief", colors });

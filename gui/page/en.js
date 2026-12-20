@@ -2256,4 +2256,11 @@ export const EN = Object.freeze({
 	"studio.galleryCodeHint": "AI can write a widget’s JavaScript. If no specific area is chosen, it appears above the composer.",
 	"studio.createCodePrompt": "Use compose_ui, consult component_help and create a JavaScript widget in Sepia’s {area} area ({slot}). Request only the inputs the widget needs and propose a preview. I’d like…",
 	"studio.createTransformPrompt": "Use compose_ui and component_help to add a composer action (actions). On click, its JavaScript component transforms selected text locally using the selection input and a transform button. Propose a preview. I’d like…",
+	"studio.key.regions": "Colours by area",
+	"studio.region.composer": "Message composer",
+	"studio.region.conversation": "Conversation and views",
+	"studio.region.sessions": "Session sidebar",
+	"studio.region.workshop": "Workshop",
+	"studio.region.header": "Header and tabs",
+	"studio.resetRegion": "Use global colours",
 });

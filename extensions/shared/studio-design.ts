@@ -11,6 +11,8 @@ export const widgetSettings = ["appearance", "language", "studio", "harness", "s
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
 export const paletteKeys = ["accent", "paper", "darkAccent", "darkPaper"] as const;
 export type Palette = Partial<Record<typeof paletteKeys[number], string>>;
+export const colorRegions = ["composer", "conversation", "sessions", "workshop", "header"] as const;
+type RegionColors = Partial<Record<typeof colorRegions[number], Palette>>;
 export const layoutChoices = {
 	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
 	font: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
@@ -33,7 +35,7 @@ export type Calculation = { key: string; op: typeof operations[number]; args: (n
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
 export const kinds = [...containers, "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
-export type Layout = Record<string, string | number | string[]>;
+export type Layout = Record<string, string | number | string[] | RegionColors>;
 export type Block = {
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
@@ -90,6 +92,29 @@ function palette(x: unknown, path: string) {
 	check(isRecord(x) && Object.keys(x).length, path);
 	for (const [k, value] of Object.entries(x)) check(oneOf(k, paletteKeys) && color(value), path);
 }
+/** Merge a partial palette without replacing the other scheme or accent. */
+function patchPalette(before: unknown, changes: unknown, path: string) {
+	if (changes === null) return;
+	check(isRecord(changes), path);
+	const next: Record<string, unknown> = isRecord(before) ? { ...before } : {};
+	for (const [key, value] of Object.entries(changes)) {
+		check(oneOf(key, paletteKeys), path + " key");
+		if (value === null) delete next[key]; else next[key] = value;
+	}
+	if (Object.keys(next).length) return next;
+}
+
+function patchRegions(layout: Record<string, unknown>, changes: unknown) {
+	check(isRecord(changes), "layout.regions");
+	const next: Record<string, unknown> = isRecord(layout.regions) ? { ...layout.regions } : {};
+	for (const [region, colors] of Object.entries(changes)) {
+		check(oneOf(region, colorRegions), "layout.regions");
+		const updated = patchPalette(next[region], colors, "layout.regions." + region);
+		if (updated) next[region] = updated; else delete next[region];
+	}
+	if (Object.keys(next).length) layout.regions = next; else delete layout.regions;
+}
+
 function layoutOf(layout: unknown): Layout {
 	check(isRecord(layout), "layout");
 	for (const [k, x] of Object.entries(layout)) {
@@ -99,7 +124,14 @@ function layoutOf(layout: unknown): Layout {
 			const [low, high] = layoutRanges[k as keyof typeof layoutRanges];
 			ok = int(x, low, high);
 		} else if (oneOf(k, paletteKeys)) ok = color(x);
-		else if (k === "placeholder") ok = label(x, 160);
+		else if (k === "regions") {
+			check(isRecord(x) && Object.keys(x).length, "layout.regions");
+			for (const [region, choices] of Object.entries(x)) {
+				check(oneOf(region, colorRegions), "layout.regions");
+				palette(choices, "layout.regions." + region);
+			}
+			ok = true;
+		} else if (k === "placeholder") ok = label(x, 160);
 		else if (k === "panels") ok = Array.isArray(x) && x.length <= panels.length && new Set(x).size === x.length && x.every(p => oneOf(p, panels));
 		check(ok, "layout." + (name(k) || oneOf(k, paletteKeys) || Object.hasOwn(layoutRanges, k) ? k : "?"));
 	}
@@ -485,7 +517,9 @@ export function compose(base: Design, changes: unknown): Design {
 		check(isRecord(changes.layout), "layout");
 		for (const [k, v] of Object.entries(changes.layout)) {
 			check(k !== "__proto__" && !(k in Object.prototype), "layout key");
-			if (v === null) delete layout[k]; else layout[k] = v;
+			if (v === null) delete layout[k];
+			else if (k === "regions") patchRegions(layout, v);
+			else layout[k] = v;
 		}
 	}
 	const map = new Map<string, unknown>(current.widgets.map(w => [w.id, w]));
@@ -503,15 +537,9 @@ export function compose(base: Design, changes: unknown): Design {
 			const merged: Record<string, unknown> = { ...before, ...item };
 			if (item.icon === null) delete merged.icon;
 			if (item.pinned === null) delete merged.pinned;
-			if (item.colors === null) delete merged.colors;
-			else if ("colors" in item) {
-				check(isRecord(item.colors), "widgets.colors");
-				const next: Record<string, unknown> = { ...before?.colors };
-				for (const [k, value] of Object.entries(item.colors)) {
-					check(oneOf(k, paletteKeys), "widgets.colors key");
-					if (value === null) delete next[k]; else next[k] = value;
-				}
-				if (Object.keys(next).length) merged.colors = next; else delete merged.colors;
+			if ("colors" in item) {
+				const next = patchPalette(before?.colors, item.colors, "widgets.colors");
+				if (next) merged.colors = next; else delete merged.colors;
 			}
 			map.set(item.id, merged);
 		}

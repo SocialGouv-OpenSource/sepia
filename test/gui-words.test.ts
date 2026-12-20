@@ -7,7 +7,7 @@
  */
 import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
-import { kinds, bindings, shapes, widgetIcons, lookChoices, paletteKeys, insertions, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
+import { kinds, bindings, shapes, widgetIcons, lookChoices, colorRegions, paletteKeys, insertions, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { EN } from "../gui/page/en.js";
@@ -62,7 +62,8 @@ function keysAskedByPrefix(): string[] {
 	const harness = [...fields, "profile", ...groups, ...groups.map(key => key + "Hint")].map(key => "harness." + key);
 	const studio = Object.entries({
 		kind: kinds, icon: widgetIcons, binding: bindings, slot: slots, panel: panels, op: operations, position: insertions, shape: shapes,
-		key: [...Object.keys(layoutChoices), ...Object.keys(layoutRanges), ...paletteKeys, "placeholder", "panels"],
+		key: [...Object.keys(layoutChoices), ...Object.keys(layoutRanges), ...paletteKeys, "placeholder", "panels", "regions"],
+		region: colorRegions,
 		look: Object.keys(lookChoices),
 		option: [...Object.values(layoutChoices).flat(), ...Object.entries(lookChoices).flatMap(([k, choices]) => k === "icon" ? [] : [...choices]), "card", "quiet", "accent", "on", "off", "muted", "strong"],
 		action: ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"],

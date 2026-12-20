@@ -287,6 +287,9 @@ aside, .scroll, #question, .diffs, #todo, #changes, .file pre { scrollbar-width:
 .chip svg.ic { margin-right: 5px; }
 .thread { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 24px 8px; }
+/* Native surfaces may each inherit a different foreground and background. */
+.fils, .atelier, .bar, .composer { color: var(--fg); }
+.scroll, .chips, #studio-view, #studio-tabs { background: var(--bg); color: var(--fg); }
 .wrap, .dock-inner { max-width: 780px; margin: 0 auto; }
 .dock { border-top: 1px solid var(--line); background: var(--bg); padding: 8px 24px 10px; }
 .dock-inner { display: flex; flex-direction: column; gap: 7px; }
@@ -906,6 +909,8 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .se-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .se-reference select { flex: 1 1 110px; min-width: 0; max-width: 100%; font-size: 12px; }
 .se-reference button { padding: 5px 8px; font-size: 12px; }
+.se-swatch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.se-swatch span { background: var(--accent); color: var(--on-accent); padding: 5px 10px; border-radius: 8px; }
 .se-color { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: end; gap: 5px; }
 .se-color input[type="color"] { cursor: pointer; height: 36px; width: 36px; padding: 3px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--edge); }
 .se-source input[type="file"] { width: 100%; max-width: 100%; min-width: 0; cursor: pointer; }

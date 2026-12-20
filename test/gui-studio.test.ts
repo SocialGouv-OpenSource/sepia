@@ -1036,6 +1036,10 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 		widgets: [{ id: "brief", slot: "composer", title: "Test", body: { kind: "text", text: "Hello" } }] });
 	const { p, read } = await open(design);
 	const { studioColors } = await p.module("studio-colors.js") as { studioColors(x: object, y?: object): Record<string, string[]> };
+	const { slotColors } = await p.module("studio-colors.js") as { slotColors(layout: object, slot: string): { accent: string } };
+	const regional = { regions: { composer: { accent: "#123456" }, conversation: { accent: "#fedcab" } } };
+	for (const id of ["actions", "composer"]) assert.equal(slotColors(regional, id).accent, "#123456");
+	for (const id of ["view", "page", "chat", "welcome", "footer"]) assert.equal(slotColors(regional, id).accent, "#fedcab");
 	const plain = studioColors(design.layout), local = studioColors(design.layout, { accent: "#501956", darkAccent: "#ffaaff" });
 	assert.deepEqual(local.bg, ["#eef9ff", "#141630"]);
 	assert.notDeepEqual(plain.accent, local.accent);
@@ -1067,6 +1071,82 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 	await click(panel, "Aperçu");
 	await click(p.element("studio-bar"), "Appliquer");
 	assert.deepEqual((await read()).design, design);
+});
+
+it("previews and resets native area palettes independently and shows each change in review", async () => {
+	const design = compose(blankDesign(), { layout: { paper: "#fffdec", darkPaper: "#272512" } });
+	const { p, read } = await open(design);
+	const targets = ["fils", "scroll", "studio-view", "composer", "studio-actions", "studio-composer", "atelier",
+		"topbar", "chips", "studio-header", "studio-tabs", "question", "studio-bar"];
+	const palette = (id: string) => {
+		const tokens = new Map<string, string>();
+		Object.assign(p.element(id), { style: {
+			setProperty: (k: string, v: string) => tokens.set(k, v), removeProperty: (k: string) => tokens.delete(k),
+		} });
+		return tokens;
+	};
+	const regions = Object.fromEntries(targets.map(id => [id, palette(id)]));
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	const show = async () => {
+		p.element("studio-home").onclick!();
+		await wait();
+		await click(panel, "Disposition");
+	};
+	const field = (name: string) => tree(panel).find(n => n.getAttribute("aria-label") === name)!;
+	const area = (value: string) => enter(field("Couleurs par zone"), value);
+	await show();
+	area("composer");
+	assert.equal(field("Choisir · Couleur de fond").value, "#fffdec");
+	enter(field("Couleur de fond"), "#114333");
+	area("workshop");
+	assert.equal(field("Choisir · Couleur de fond").value, "#fffdec");
+	enter(field("Choisir · Couleur d’accent"), "#401175");
+	area("header");
+	enter(field("Couleur de fond"), "#ffcced");
+	area("conversation");
+	enter(field("Fond en mode sombre"), "#001130");
+	area("sessions");
+	enter(field("Couleur de fond"), "#dceffa");
+	area("composer");
+	assert.equal(field("Couleur de fond").value, "#114333");
+	assert.ok(Object.values(regions).every(colors => !colors.size));
+	await click(panel, "Aperçu");
+	assert.equal(regions.composer.get("--bg"), "light-dark(#114333, #114333)");
+	assert.equal(regions.scroll.get("--bg"), "light-dark(#fffdec, #001130)");
+	assert.deepEqual(regions.scroll, regions["studio-view"]);
+	assert.deepEqual(regions.composer, regions["studio-actions"]);
+	assert.deepEqual(regions.composer, regions["studio-composer"]);
+	assert.deepEqual(regions.topbar, regions["studio-tabs"]);
+	assert.deepEqual(regions.topbar, regions["studio-header"]);
+	assert.deepEqual(regions.topbar, regions.chips);
+	assert.notDeepEqual(regions.atelier, regions.composer);
+	assert.notDeepEqual(regions.fils, regions.topbar);
+	assert.equal(regions.question.size, 0);
+	assert.equal(regions["studio-bar"].size, 0);
+	await click(bar, "Voir l’original");
+	assert.ok(Object.values(regions).every(colors => !colors.size));
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Aperçu");
+	await click(bar, "Détails");
+	assert.match(panel.textContent, /Zone de rédaction · Couleur de fond.*#114333/);
+	assert.doesNotMatch(panel.textContent, /\[object Object\]/);
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	const before = (await read()).design.layout;
+	assert.deepEqual(before.regions, {
+		composer: { paper: "#114333" }, workshop: { accent: "#401175" }, header: { paper: "#ffcced" },
+		conversation: { darkPaper: "#001130" }, sessions: { paper: "#dceffa" },
+	});
+	await show();
+	area("composer");
+	await click(panel, "Hériter de la palette générale");
+	assert.equal(field("Choisir · Couleur de fond").value, "#fffdec");
+	await click(panel, "Aperçu");
+	assert.equal(regions.composer.size, 0);
+	assert.ok(regions.atelier.size);
+	await click(bar, "Appliquer");
+	await click(bar, "Annuler");
+	assert.deepEqual((await read()).design.layout, before);
 });
 
 it("edits a nested appearance, previews inherited colours and restores the group defaults", async () => {

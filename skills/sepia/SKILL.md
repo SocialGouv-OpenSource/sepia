@@ -32,6 +32,9 @@ keep the sibling blocks. Use `wrap` then `insert` to place a new control beside 
 single block, `moveChild` to rearrange siblings and `unwrap` to remove a group
 with one child. A `settings` button opens one of the listed tabs.
 Use a widget’s `colors` for local colours, and `layout` for global colours.
+To change only one native area, set `layout.regions` with a palette under
+`composer`, `conversation`, `sessions`, `workshop` or `header`. For example,
+`{"layout":{"regions":{"composer":{"paper":"#142f32"}}}}` leaves chat alone.
 For one block or group use `edit` with `set.look` and `set.colors`. Both merge
 by key. For example, `{"look":{"size":"display","align":"center"}}`
 centres and enlarges a value. Reset individual keys with `null`.

@@ -2,7 +2,7 @@
 // outside every customizable slot and stays available while trying a design.
 import { api } from "/api.js";
 import { action, button, error } from "/controls.js";
-import { $, make, set, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
+import { $, make, set, studioPalette, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
 import { onLanguageChange, t } from "/i18n.js";
 import { appendStudioDraft, clearStudioSelection, detachDesign, studioEnter, studioSelection } from "/composer.js";
 import { closeSessionMenu } from "/settings.js";
@@ -30,12 +30,23 @@ export function studioDetails(preferred) {
 	const tools = shown().layout.tools;
 	defaultDetails(!tools || tools === "default" ? preferred : tools === "expanded");
 }
+// Only known native regions get independent colours. No proposal can
+// choose selectors or recolour another region through an element id.
+const surfaces = {
+	sessions: ["fils"], workshop: ["atelier"], conversation: ["scroll", "studio-view"],
+	composer: ["composer", "studio-composer", "studio-actions"], header: ["topbar", "chips", "studio-header", "studio-tabs"],
+};
 function layoutOf(layout) {
 	const classes = Object.keys(layoutChoices).filter(k => layout[k]).map(k => "ui-" + k + "-" + layout[k]);
 	if (layout.radius !== undefined) classes.push("ui-radius");
 	if (layout.fontSize !== undefined) classes.push("ui-fontSize");
 	set($("studio-layout"), "class", classes.join(" "));
 	studioTokens(layout, studioColors(layout));
+	for (const [name, ids] of Object.entries(surfaces)) {
+		if (!lastLayout?.regions?.[name] && !layout.regions?.[name]) continue;
+		const colors = layout.regions?.[name] ? studioColors(layout, layout.regions[name]) : {};
+		for (const id of ids) studioPalette($(id), colors);
+	}
 	if (layout.workshop !== lastLayout?.workshop) set($("rail-toggle"), "aria-pressed", String(!layout.workshop || layout.workshop === "open"));
 	if (!same(layout.panels, lastLayout?.panels)) {
 		for (const panel of panels) studioPanelOrder(panelID(panel), (layout.panels ?? panels).indexOf(panel));

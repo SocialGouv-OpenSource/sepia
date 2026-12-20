@@ -2,7 +2,7 @@
 // In particular an incoming token never recreates a text field or steals focus.
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { component, disposeComponents } from "/studio-components.js";
-import { inheritedColors, studioColors } from "/studio-colors.js";
+import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
@@ -444,7 +444,7 @@ function widget(w, saved, actions, listeners) {
  * saved workspace, its values, page actions or refresh timer. */
 export function widgetSample(spec, layout = {}) {
 	const ignore = () => {};
-	return widget(spec, {}, { layout, sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
+	return widget(spec, {}, { layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
 }
 
 let updates = [], timer, activeView, showChat;
@@ -467,7 +467,7 @@ export function renderWidgets(design, saved, callbacks) {
 	$("studio-tabs").replaceChildren();
 	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
 	for (const w of widgets) {
-		const element = widget(w, saved, { ...callbacks, layout: design.layout, view }, updates);
+		const element = widget(w, saved, { ...callbacks, layout: slotColors(design.layout, w.slot), view }, updates);
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else $("studio-" + w.slot).append(element);

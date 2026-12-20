@@ -4,9 +4,9 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
-import { inheritedColors, studioColors } from "/studio-colors.js";
+import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
 import { codeDetails } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
@@ -101,8 +101,8 @@ function input(label, value, onEdit, lines = false, references) {
 }
 // Retain the text field for exact values, clearing and keyboard use. The
 // native colour control always has a concrete fallback, even when inherited.
-let colorPickers = [];
-function palette(owner, inherit) {
+let colorPickers = [], colorRegion = "";
+function palette(owner, inherit, write) {
 	const fields = group("se-fields"), defaults = { paper: "#fbf6e4", accent: "#7b5a13", darkPaper: "#1c1a15", darkAccent: "#e5c271" };
 	const original = owner?.colors ?? (owner ? {} : draft.layout);
 	for (const key of paletteKeys) {
@@ -126,6 +126,7 @@ function palette(owner, inherit) {
 				if (Object.keys(original).length) owner.colors = original;
 				else delete owner.colors;
 			}
+			write?.(owner?.colors);
 			for (const update of colorPickers) update();
 			sample?.();
 		};
@@ -151,6 +152,7 @@ function select(label, options, value, onEdit, text = v => v) {
 }
 const onOff = (name, value, edit) => select(name, ["on", "off"], value ? "on" : "off", v => edit(v === "on"), option);
 function loadDraft() {
+	colorRegion = "";
 	filterText = filterSlot = filterKind = "";
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
@@ -204,6 +206,15 @@ function review() {
 	for (const k of new Set([...Object.keys(base.layout), ...Object.keys(draft.layout)])) {
 		const before = base.layout[k], after = draft.layout[k];
 		if (JSON.stringify(before) === JSON.stringify(after)) continue;
+		if (k === "regions") {
+			for (const region of colorRegions) for (const key of paletteKeys) {
+				const oldColor = before?.[region]?.[key], newColor = after?.[region]?.[key];
+				if (oldColor !== newColor) list.push(row(
+					make("strong", {}, t("studio.region." + region) + " · " + t("studio.key." + key)),
+					make("span", {}, (oldColor ?? t("studio.default")) + " → " + (newColor ?? t("studio.default")))));
+			}
+			continue;
+		}
 		const show = value => value === undefined ? t("studio.default") : Array.isArray(value) ? value.map(id => t("studio.panel." + id)).join(", ") :
 			Object.hasOwn(layoutChoices, k) ? option(value) : String(value);
 		list.push(row(make("strong", {}, t("studio.key." + k)), make("span", {}, show(before) + " → " + show(after))));
@@ -382,11 +393,11 @@ function edit() {
 	sample();
 	return [row(change, back),
 		row(saved, copyWidget), hint(t("studio.collectHint")), container,
-		make("strong", {}, t("studio.widgetColors")), palette(w),
+		make("strong", {}, t("studio.widgetColors")), palette(w, () => slotColors(draft.layout, w.slot)),
 		editWidget(w, draft.widgets, {
 			row, group, input, select, click, refresh: draw, option, onOff,
 			blockPalette: (block, parents) => palette(block, () =>
-				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(draft.layout, w.colors))),
+				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
 			shareCode: (path, block) => askForChanges(w.slot, w, { kind: block.kind, path, script: block.script }),
 			preview: () => {
@@ -395,6 +406,36 @@ function edit() {
 			},
 		}),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
+}
+function layoutPalette(values) {
+	const region = colorRegion;
+	const field = group("se-card");
+	const name = id => id ? t("studio.region." + id) : t("studio.whole");
+	const scope = select(t("studio.key.regions"), ["", ...colorRegions], region, id => {
+		colorRegion = id;
+		draw();
+	}, name);
+	const owner = region ? { colors: values.regions?.[region] } : undefined;
+	const preview = group("se-swatch");
+	preview.append(make("strong", {}, name(region)), make("span", {}, t("studio.key.accent")));
+	const sample = () => studioPalette(preview, studioColors(values, owner?.colors));
+	function update(colors) {
+		if (!region) return;
+		if (colors) (values.regions ??= {})[region] = colors;
+		else if (values.regions) {
+			delete values.regions[region];
+			if (!Object.keys(values.regions).length) delete values.regions;
+		}
+	}
+	const fields = palette(owner, undefined, colors => { update(colors); sample(); });
+	const line = row(scope);
+	if (region) line.append(click(t("studio.resetRegion"), () => {
+		update();
+		draw();
+	}));
+	sample();
+	field.append(line, fields, preview);
+	return field;
 }
 function layout() {
 	const grid = group("se-fields"), values = draft.layout;
@@ -406,7 +447,7 @@ function layout() {
 		grid.append(input(t("studio.key." + k) + " (" + lo + "–" + hi + ")", values[k] ?? "", v => setValue(k, v.trim() ? Number(v) : "")));
 	}
 	grid.append(input(t("studio.key.placeholder"), values.placeholder ?? "", v => setValue("placeholder", v.trim())));
-	const colors = palette();
+	const colors = layoutPalette(values);
 	const order = group("se-card");
 	order.append(make("strong", {}, t("studio.key.panels")));
 	const names = values.panels ?? [...panels];
@@ -421,7 +462,7 @@ function layout() {
 		if (i >= 0 && i < names.length - 1) line.append(click(t("studio.down"), () => swap(1)));
 		order.append(line);
 	}
-	return [grid, hint(t("studio.colorHelp")), colors, order, click(t("studio.resetLayout"), () => { draft.layout = {}; draw(); })];
+	return [grid, hint(t("studio.colorHelp")), colors, order, click(t("studio.resetLayout"), () => { draft.layout = {}; colorRegion = ""; draw(); })];
 }
 function library() {
 	const state = host.state();

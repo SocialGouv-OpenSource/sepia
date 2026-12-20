@@ -279,8 +279,14 @@ Ouvrir une entrée détachée la laisse accessible jusqu’au changement d’ong
 Tu peux demander « Épingle ma page de suivi, donne-lui une icône d’horloge et
 garde ma vue Statistiques dans le menu ».
 
-Pour changer la palette générale, ouvre **Disposition**. Pour un seul
-widget, ouvre son menu **…** puis **Couleurs de ce widget**. Choisis le fond
+Dans **Disposition → Couleurs par zone**, choisis l’interface entière, la
+zone de rédaction, la conversation et ses vues, la barre des sessions,
+l’atelier ou l’en-tête et ses onglets. Les widgets héritent de la palette de
+leur zone. **Hériter de la palette générale** réinitialise uniquement la zone
+choisie. Tu peux demander « Mets seulement la zone de rédaction en vert
+sombre avec des boutons menthe. Garde la conversation sur fond clair. »
+
+Pour un seul widget, ouvre son menu **…** puis **Couleurs de ce widget**. Choisis le fond
 et l’accent. Les deux couleurs du mode sombre sont facultatives. Vider un
 champ rend la couleur héritée. Sepia ajuste le contraste du texte. Tu peux
 aussi demander « Donne à mon bloc-notes un fond lavande le jour et un fond

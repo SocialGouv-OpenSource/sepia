@@ -2255,4 +2255,11 @@ export const FR = Object.freeze({
 	"studio.galleryCodeHint": "L’IA peut écrire le JavaScript d’un widget. Sans zone précise, il apparaît au-dessus du message.",
 	"studio.createCodePrompt": "Utilise compose_ui, consulte component_help et crée un widget JavaScript dans la zone « {area} » ({slot}) de Sepia. Limite les données aux besoins du widget et propose un aperçu. Je voudrais…",
 	"studio.createTransformPrompt": "Utilise compose_ui et component_help pour ajouter un bouton aux actions du composeur (actions). Au clic, son composant JavaScript transforme localement ma sélection avec l’entrée selection et un bouton transform. Propose un aperçu. Je souhaite…",
+	"studio.key.regions": "Couleurs par zone",
+	"studio.region.composer": "Zone de rédaction",
+	"studio.region.conversation": "Conversation et vues",
+	"studio.region.sessions": "Barre des sessions",
+	"studio.region.workshop": "Atelier",
+	"studio.region.header": "En-tête et onglets",
+	"studio.resetRegion": "Hériter de la palette générale",
 });
