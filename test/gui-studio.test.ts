@@ -247,6 +247,15 @@ for (const desktop of [false, true]) {
 		await pick();
 		await click(bar, "Décrire à l’IA");
 		assert.match(message.value, /compose_ui.*Zone de rédaction.*\(composer\)/);
+		for (const [id, region] of [["fils", "sessions"], ["atelier", "workshop"], ["topbar", "header"], ["scroll", "conversation"], ["composer", "composer"]]) {
+			await pick();
+			assert.equal(p.click(p.element("abort")), false);
+			assert.equal(p.click(p.element(id)), true, id);
+			await wait();
+			assert.ok(message.value.includes("(" + region + ")"));
+			assert.doesNotMatch(message.value, /Private|Hidden|Not for the model/);
+			assert.equal(p.click(p.element(id)), false);
+		}
 		assert.deepEqual(commands(), []);
 		assert.deepEqual((await read()).design, design);
 		assert.deepEqual((await read()).values, { "brief.secret": "Private contents" });

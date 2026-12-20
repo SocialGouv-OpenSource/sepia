@@ -223,9 +223,10 @@ appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
 
 To refine an existing item, choose **Create → Pick an element** and click a
-widget block. This click prepares a request for the AI and skips the block’s
-usual action. The list also includes native areas, inactive views and collapsed
-groups. Only the block type and location are added to the draft. Choose
+widget block or a native area such as the composer. This click prepares
+a request for the AI and skips the usual action. The list also includes
+inactive views and collapsed groups. The draft identifies the area or the
+block’s type and position. Its displayed contents stay private. Choose
 **Close** to exit the picker.
 
 For custom behaviour choose **Create → JavaScript widget** and a location,

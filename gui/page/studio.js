@@ -492,7 +492,7 @@ function banner(focusCreator = false) {
 	toFocus?.focus();
 }
 export function wireStudio() {
-	listenForBlock(() => creator === "target" && !failedSave, targetChange);
+	listenForBlock(() => creator === "target" && !failedSave, targetChange, surfaces);
 	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({ select, switchDraft: () => { if (!preview && current) render(); }, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({

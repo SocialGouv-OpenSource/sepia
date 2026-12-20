@@ -358,6 +358,12 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.querySelector("#studio-view input[type=range]")?.value === "2"`);
 			await browser.until(output + '.includes(" / 280 mots")');
 			await named("#studio-bar", "Écarter");
+			await draft("Modifier ici");
+			await click("#studio-compose");
+			await named("#studio-bar", "Cibler un élément");
+			await click("#send");
+			await browser.until(`document.getElementById("message").value.includes("compose_ui")`);
+			assert.match(await browser.evaluate<string>(`document.getElementById("message").value`), /^Modifier ici\n\n.*\(composer\)/);
 		} finally { await browser.close(); await gui.close(); }
 	});
 	it("displays a real pi text stream before replacing it with one final answer", async () => {

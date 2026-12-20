@@ -14,15 +14,23 @@ export function blockAddress(id, kind, path) {
 	return { id, kind, path: path ? path.slice(1).split(".").map(Number) : [] };
 }
 
-export function listenForBlock(picking, select) {
+export function listenForBlock(picking, select, surfaces) {
+	// Use the very same roots as regional appearance. The innermost mapped
+	// target wins, so a widget keeps its exact address inside a native area.
+	for (const [region, ids] of Object.entries(surfaces)) {
+		for (const id of ids) locations.set($(id), { region });
+	}
+	// Keep the emergency stop, picker exit and open reviews under operator control.
+	const protectedNodes = new Set(["abort", "studio-compose", "aside", "studio-offer", "folder-popover", "session-menu"].map(id => $(id)));
 	onStudioClick(event => {
 		if (!picking() || !$("question").hidden || !$("settings-modal").hidden) return;
 		for (let node = event.target; node; node = node.parentElement) {
+			if (protectedNodes.has(node)) return;
 			const target = locations.get(node);
 			if (!target || !node.isConnected) continue;
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			action(() => { if (picking()) select(target); })();
+			action(() => { if (picking() && node.isConnected && $("question").hidden && $("settings-modal").hidden) select(target); })();
 			return;
 		}
 	});

@@ -233,10 +233,11 @@ raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
 
 Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
-clique sur le bloc. Cette fois le clic prépare une demande à l’IA et laisse
-l’action du bloc de côté. La liste donne aussi accès aux zones natives, aux
-vues fermées et aux groupes repliés. Seuls le type et l’emplacement du bloc
-sont ajoutés au brouillon. **Fermer** quitte le ciblage.
+clique sur un bloc ou sur une zone de Sepia, par exemple la zone de rédaction.
+Le clic prépare une demande à l’IA et laisse l’action habituelle de côté.
+La liste donne aussi accès aux vues fermées et aux groupes repliés.
+Le brouillon indique la zone ou l’emplacement et le type du bloc. Le contenu
+affiché reste privé. **Fermer** quitte le ciblage.
 
 Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
 un emplacement, par exemple **Au-dessus du message**. Décris le résultat en
