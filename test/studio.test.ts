@@ -169,30 +169,24 @@ describe("opt-in JavaScript components", () => {
 describe("isolated component interpreter", () => {
 	const input = { state: {}, data: { words: 6 }, local: { subject: "hello" }, event: "grow", locale: "fr", theme: "dark" };
 	const run = (source: string) => evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes, source, input);
-	it("serves a closed set of worker assets, with Wasm compilation only on the entry response", () => {
-		const seen = new Set<string>();
-		function check(route: string) {
-			if (seen.has(route)) return;
-			seen.add(route);
-			const result = componentAsset(route);
-			assert.ok(result?.bytes.length, route);
-			if (route.endsWith("worker.js")) {
-				assert.match(result.policy, /'wasm-unsafe-eval'/);
-				assert.doesNotMatch(result.policy, /'unsafe-eval'|'unsafe-inline'/);
-				assert.match(result.policy, /connect-src 'none'/);
-				assert.match(result.policy, /worker-src 'none'/);
-			} else assert.equal(result.policy, CSP);
-			if (route.endsWith("wasm")) {
-				assert.equal(result.type, "application/wasm");
-				return;
-			}
-			assert.match(result.type, /javascript/);
-			for (const match of result.bytes.toString().matchAll(/^\s*import .+ from ["'](\.\/[^'"]+)["'];/gm))
-				check(new URL(match[1], "http://page" + route).pathname);
-		}
-		check("/studio-js/worker.js"); check("/studio-js/quickjs.wasm");
-		assert.deepEqual([...seen].sort(), [...COMPONENT_ROUTES].sort());
-		for (const route of ["/studio-js/", "/studio-js/package.json", "/studio-js/worker.js?", "/studio-js/../server.ts", "/studio-js/index.js.map"]) {
+	it("serves one import-free worker module and the engine, keeping Wasm off the page", () => {
+		const routes = ["/studio-js/worker.js", "/studio-js/quickjs.wasm"];
+		assert.deepEqual(COMPONENT_ROUTES, routes);
+		const worker = componentAsset(routes[0])!;
+		assert.match(worker.type, /javascript/);
+		assert.match(worker.policy, /script-src 'wasm-unsafe-eval';/);
+		assert.doesNotMatch(worker.policy, /'self'|'unsafe-eval'|'unsafe-inline'/);
+		assert.match(worker.policy, /connect-src 'none'/);
+		assert.match(worker.policy, /worker-src 'none'/);
+		const script = worker.bytes.toString("utf8");
+		assert.ok(!/^\s*import\b|sourceMappingURL=/m.test(script), "a desktop worker must load without subrequests");
+		assert.ok(script.includes("class QuickJS") && script.includes("async function evaluate(") && script.includes("self.onmessage"));
+		const wasm = componentAsset(routes[1])!;
+		assert.equal(wasm.type, "application/wasm");
+		assert.equal(wasm.policy, CSP);
+		assert.ok(wasm.bytes.length);
+		for (const route of ["/studio-js/", "/studio-js/engine.js", "/studio-js/index.js", "/studio-js/package.json",
+			"/studio-js/worker.js?", "/studio-js/../server.ts", "/studio-js/index.js.map"]) {
 			assert.equal(componentAsset(route), undefined);
 		}
 	});

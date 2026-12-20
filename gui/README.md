@@ -1661,8 +1661,10 @@ The user can inspect code and declared inputs before enabling each component.
 The preview has independent, temporary approvals. Installing a new component,
 changing its program or changing its input permissions requires activation.
 The page passes explicit inputs to a dedicated worker with no network access.
-The worker uses a fresh QuickJS VM per render. Only the worker entry has
-permission to instantiate WebAssembly. The page checks the returned JSON
+The worker uses a fresh QuickJS VM per render. WebKit under `wails://`
+requires a single worker module. The host combines six fixed files and
+removes their five known imports, with no widget code in this response.
+Only the worker entry has permission to instantiate WebAssembly. The page checks the returned JSON
 against a restricted block grammar before rendering it. A deliberate event
 can update local component state. Neither that state nor the code is part of
 the model’s `inspect` reply. Attaching source for editing is a separate user action.
