@@ -232,16 +232,19 @@ function review() {
 	}
 	return list;
 }
-function askForChanges(where, widget, block) {
+function askForChanges(where, widget, block, mode) {
 	if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
-	host.ask(where, widget, checkedDesign(draft), block);
+	host.ask(where, widget, checkedDesign(draft), block, mode);
 }
+const hasScript = b => b.kind === "component" || b.children?.some(hasScript);
 function gallery() {
 	const hero = group("se-hero");
 	hero.append(make("h3", {}, t("studio.hero")), make("p", {}, t("studio.example")));
 	let where = "";
 	const location = select(t("studio.place"), ["", ...slots], where, v => { where = v; }, v => v ? t("studio.slot." + v) : t("studio.whole"));
-	hero.append(row(location, click(t("studio.ask"), () => askForChanges(where), true)), hint(t("studio.reviewFirst")));
+	const scripted = click(t("studio.createCode"), () => askForChanges(where || "composer", undefined, undefined, "component"));
+	hero.append(row(location, click(t("studio.ask"), () => askForChanges(where), true), scripted),
+		hint(t("studio.galleryCodeHint")), hint(t("studio.reviewFirst")));
 	const personal = [];
 	for (const [index, design] of (host.state().gallery?.items ?? []).entries()) {
 		const w = design.widgets[0];
@@ -275,6 +278,7 @@ function gallery() {
 		const item = click("", () => add(w));
 		set(item, "class", "se-starter");
 		item.append(widgetTitle(make("strong", {}, w.title), w), make("span", {}, t("studio.slot." + w.slot)));
+		if (hasScript(w.body)) item.append(make("span", { class: "se-codeTag" }, t("studio.hasCode")));
 		list.append(item);
 	}
 	return [hero, ...(personal.length ? [make("h3", {}, t("studio.myWidgets")), ...personal] : []),
@@ -326,7 +330,6 @@ function widgets() {
 		select(t("studio.filter"), ["", "on", "off", "component"], filterKind, value => { filterKind = value; update(); }, key => t(labels[key || "all"])));
 	nodes.push(filters, empty);
 	const sorted = [...draft.widgets].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const hasScript = b => b.kind === "component" || b.children?.some(hasScript);
 	for (const w of sorted) {
 		const card = make("section", { "aria-label": t("studio.widget", { title: w.title }) });
 		const item = group("se-card"), scripted = hasScript(w.body);

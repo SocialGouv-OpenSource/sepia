@@ -232,6 +232,14 @@ session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
 raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
 
+Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
+un emplacement, par exemple **Au-dessus du message**. Décris le résultat en
+français, comme « Estime la durée de lecture du brouillon à deux vitesses et
+laisse-moi changer de vitesse au clic ». **Créer → Outil de sélection** prépare
+une demande pour une transformation locale, par exemple un tri des lignes.
+Le raccourci ne recopie pas la sélection. Relis le brouillon entier avant de
+l’envoyer, y compris le texte présent avant le clic.
+
 1. L’agent utilise `compose_ui` pour préparer une proposition dans le fil. Tu
    peux changer l’emplacement de chaque widget sous la réponse.
 2. **Aperçu** te laisse essayer l’interface réelle. **Détails** montre les

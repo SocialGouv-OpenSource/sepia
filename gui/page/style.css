@@ -686,9 +686,13 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #studio-compose:hover { background: var(--accent-quiet); }
 #studio-bar, #studio-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; overflow: auto; flex: none; }
 #studio-tabs { max-height: 12dvh; }
+.sc-creator { display: flex; flex: 1 1 100%; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sc-creator > strong { flex: 1 1 160px; }
+.sc-prompt { flex: 1 1 100%; color: var(--fg-dim); }
+.se-codeTag { justify-self: start; color: var(--accent); background: var(--accent-quiet); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
 #studio-bar { background: var(--bg-raise); max-height: 23dvh; border-left: 3px solid var(--accent); }
 #studio-bar button, #studio-tabs button { padding: 5px 9px; font-size: 12px; overflow-wrap: anywhere; }
-#studio-tabs button[aria-pressed="true"], .se-row button[aria-pressed="true"], .sw-tabs button[aria-pressed="true"] { background: var(--accent-quiet); border-color: var(--accent); }
+#studio-bar button[aria-pressed="true"], #studio-tabs button[aria-pressed="true"], .se-row button[aria-pressed="true"], .sw-tabs button[aria-pressed="true"] { background: var(--accent-quiet); border-color: var(--accent); }
 .studio-summary { flex: 1 1 180px; min-width: 0; display: grid; gap: 3px; }
 .studio-summary span { overflow: auto; max-height: 4em; font-size: 12px; color: var(--fg-dim); overflow-wrap: anywhere; }
 .studio-slot { min-width: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); align-content: start; }

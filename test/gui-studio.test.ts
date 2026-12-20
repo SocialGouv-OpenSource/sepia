@@ -162,6 +162,54 @@ it("keeps the unsent draft and its image when asking for a page, tab or workshop
 	assert.equal((await read()).revision, 1);
 });
 
+for (const desktop of [false, true]) {
+	it("prepares scoped component requests without sending or copying a selection " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const design = compose(blankDesign(), { widgets: [{ id: "board", slot: "page", title: "Test", body: { kind: "text", text: "Private" } }] });
+		const { p, read, commands } = await open(design, desktop);
+		const message = p.element("message"), bar = p.element("studio-bar"), trigger = p.element("studio-compose");
+		const go = async () => { trigger.onclick!(); await wait(); };
+		enter(message, "Keep this");
+		await go();
+		assert.equal(trigger.getAttribute("aria-expanded"), "true");
+		const escaped: string[] = [];
+		bar.onkeydown!({ key: "Escape", preventDefault() { escaped.push("prevent"); }, stopPropagation() { escaped.push("stop"); } });
+		assert.deepEqual(escaped, ["prevent", "stop"]);
+		assert.equal(trigger.getAttribute("aria-expanded"), "false");
+		assert.equal(message.value, "Keep this");
+		await go();
+		await click(bar, "Widget JavaScript");
+		assert.equal(find(bar, "Widget JavaScript").getAttribute("aria-pressed"), "true");
+		await click(bar, "Au-dessus du message");
+		assert.match(message.value, /^Keep this\n\n.*compose_ui.*component_help.*\(composer\)/);
+		assert.equal(trigger.getAttribute("aria-expanded"), "false");
+		enter(message, "Selected private");
+		message.selectionStart = 0;
+		message.selectionEnd = 8;
+		await go();
+		assert.equal(find(bar, "Widget JavaScript").getAttribute("aria-pressed"), "false");
+		await click(bar, "Outil de sélection");
+		assert.match(message.value, /^Selected private\n\n.*compose_ui.*component_help.*\(actions\).*selection.*transform/);
+		assert.equal(message.value.split("Selected").length, 2);
+		for (const [region, menu, slot] of [["studio-page", "Toutes les pages", "page"], ["studio-tabs", "Vues et pages", "view"]]) {
+			enter(message, "");
+			await click(p.element(region), menu);
+			await click(p.element(region), "Widget JavaScript");
+			assert.match(message.value, /component_help/);
+			assert.ok(message.value.includes("(" + slot + ")"));
+		}
+		enter(message, "");
+		p.element("studio-home").onclick!();
+		await wait();
+		const panel = p.element("panel-studio");
+		enter(byTag(panel, "select").find(s => s.getAttribute("aria-label") === "Emplacement")!, "workshop");
+		await click(panel, "Widget JavaScript");
+		assert.match(message.value, /component_help.*\(workshop\)/);
+		assert.doesNotMatch(message.value, /Private/);
+		assert.deepEqual(commands(), []);
+		assert.deepEqual((await read()).design, design);
+	});
+}
+
 it("retires the undo receipt when another window has applied a design", async () => {
 	const { p, read, feed, home, propose } = await open();
 	const bar = p.element("studio-bar");

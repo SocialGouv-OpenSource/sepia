@@ -84,7 +84,8 @@ export function navigation(design, all, active, callbacks) {
 		const tools = box("sn-tools");
 		const close = () => { opened = undefined; draw(scope); callbacks.closeSheet(); };
 		tools.append(button(t("studio.browse"), () => { close(); callbacks.edit(); }),
-			button(t("studio.ask"), () => { close(); callbacks.create(scope); }));
+			button(t("studio.ask"), () => { close(); callbacks.create(scope); }),
+			button(t("studio.createCode"), () => { close(); callbacks.create(scope, "component"); }));
 		list.append(tools);
 		root.append(list);
 		root.onkeydown = e => {

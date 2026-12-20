@@ -2249,4 +2249,11 @@ export const EN = Object.freeze({
 	"studio.option.grow": "Grow",
 	"studio.option.full": "Full row",
 	"studio.option.primary": "Primary",
+	"studio.createCode": "JavaScript widget",
+	"studio.createTransform": "Selection tool",
+	"studio.codeHint": "Pick a location. Describe how it should work to AI, then try the code in Preview.",
+	"studio.blocksHint": "Choose an area. The request will stay in your draft.",
+	"studio.galleryCodeHint": "AI can write a widget’s JavaScript. If no specific area is chosen, it appears above the composer.",
+	"studio.createCodePrompt": "Use compose_ui, consult component_help and create a JavaScript widget in Sepia’s {area} area ({slot}). Request only the inputs the widget needs and propose a preview. I’d like…",
+	"studio.createTransformPrompt": "Use compose_ui and component_help to add a composer action (actions). On click, its JavaScript component transforms selected text locally using the selection input and a transform button. Propose a preview. I’d like…",
 });

@@ -67,17 +67,19 @@ function refine() {
 	const design = preview?.design ?? comparing?.design ?? placedDesign();
 	insert(t("studio.refinePrompt"), undefined, undefined, prepared(design));
 }
-function ask(slot, w, design, block) {
-	const text = block ? t("studio.editBlockPrompt", { id: w.id, kind: t("studio.kind." + block.kind), path: JSON.stringify(block.path) }) :
+function ask(slot, w, design, block, mode) {
+	const text = mode === "selection" ? t("studio.createTransformPrompt") :
+		mode === "component" ? t("studio.createCodePrompt", { area: t("studio.slot." + slot), slot }) :
+		block ? t("studio.editBlockPrompt", { id: w.id, kind: t("studio.kind." + block.kind), path: JSON.stringify(block.path) }) :
 		w ? t("studio.editPrompt", { id: w.id, title: w.title }) :
 		slot ? t("studio.slotPrompt", { area: t("studio.slot." + slot), slot }) : t("studio.prompt");
 	const code = block?.script ? "\n\n" + t("studio.jsPrompt") + "\n" + JSON.stringify({ script: block.script }, null, 2) : "";
 	insert(text + code, undefined, undefined, prepared(design));
 }
-function create(slot) {
+function create(slot, mode) {
 	closeSessionMenu();
 	const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
-	ask(slot, undefined, preview?.design ?? comparing?.design ?? pending);
+	ask(slot, undefined, preview?.design ?? comparing?.design ?? pending, undefined, mode);
 }
 function edit(id) {
 	targetWidget(id);
@@ -323,20 +325,43 @@ function offerExecution(value) {
 			if (execution === value && thread === review.thread) offerExecution();
 		}));
 }
-function banner() {
+function creatorChoices() {
+	// All entry points prepare a draft. In particular the selection shortcut
+	// never reads the selected text and does not ask a provider to transform it.
+	const coded = creator === "component";
+	const group = make("div", { class: "sc-creator" });
+	const mode = button(t("studio.createCode"), () => {
+		creator = coded ? "blocks" : "component";
+		banner(true);
+	});
+	set(mode, "aria-pressed", String(coded));
+	group.append(make("strong", {}, t("studio.createWhere")), mode,
+		button(t("studio.createTransform"), () => create("actions", "selection")),
+		button(t("studio.close"), closeCreator));
+	const hint = make("span", { class: "sc-prompt" }, t(coded ? "studio.codeHint" : "studio.blocksHint"));
+	const places = ["composer", "actions", "workshop", "sidebar", "view", "page", "header", "welcome", "chat", "footer"]
+		.map(slot => button(t("studio.slot." + slot), () => create(slot, coded ? "component" : "blocks")));
+	if (!coded) places.push(button(t("studio.whole"), () => create()), button(t("harness.title"), () => insert(t("harness.prompt"))));
+	places.push(button(t("studio.browse"), () => { creator = false; banner(); edit(); }));
+	return { mode, items: [group, hint, ...places] };
+}
+function closeCreator() {
+	creator = false;
+	banner();
+	$("studio-compose").focus();
+}
+function banner(focusCreator = false) {
 	offer();
 	const bar = $("studio-bar");
+	let toFocus;
 	const items = [];
 	if (failedSave) {
 		items.push(make("strong", {}, t("studio.valueFailed")),
 			button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
 	} else if (creator) {
-		items.push(make("strong", {}, t("studio.createWhere")));
-		for (const slot of ["composer", "actions", "workshop", "sidebar", "view", "page", "header", "welcome", "chat", "footer"]) {
-			items.push(button(t("studio.slot." + slot), () => create(slot)));
-		}
-		items.push(button(t("harness.title"), () => insert(t("harness.prompt"))), button(t("studio.whole"), () => create()), button(t("studio.title"), () => { creator = false; banner(); edit(); }),
-			button(t("studio.close"), () => { creator = false; banner(); }));
+		const choices = creatorChoices();
+		items.push(...choices.items);
+		if (focusCreator) toFocus = choices.mode;
 	} else if (!preview && !comparing && proposal && current && proposal.revision !== current.revision) {
 		items.push(make("strong", {}, t("studio.stale")), button(t("studio.refine"), () => insert(t("studio.rebasePrompt"))),
 			button(t("studio.dismiss"), discard));
@@ -370,6 +395,8 @@ function banner() {
 	}
 	bar.replaceChildren(...items);
 	set(bar, "hidden", !items.length);
+	set($("studio-compose"), "aria-expanded", String(!!creator && !failedSave));
+	toFocus?.focus();
 }
 export function wireStudio() {
 	onVisibility(() => { if (!onScreen()) flushValues(); });
@@ -386,7 +413,17 @@ export function wireStudio() {
 		load: async name => tryDesign((await request({ action: "load", name })).preview),
 	});
 	$("studio-home").onclick = action(() => edit());
-	$("studio-compose").onclick = action(() => { creator = !creator; banner(); });
+	$("studio-compose").onclick = action(() => {
+		if (creator) return closeCreator();
+		creator = "blocks";
+		banner(true);
+	});
+	$("studio-bar").onkeydown = event => {
+		if (!creator || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		closeCreator();
+	};
 	$("studio-new-page").onclick = action(() => create("page"));
 	$("studio-new-view").onclick = action(() => create("view"));
 	$("studio-add").onclick = action(() => create("workshop"));

@@ -2248,4 +2248,11 @@ export const FR = Object.freeze({
 	"studio.option.grow": "Étendre",
 	"studio.option.full": "Toute la ligne",
 	"studio.option.primary": "Principal",
+	"studio.createCode": "Widget JavaScript",
+	"studio.createTransform": "Outil de sélection",
+	"studio.codeHint": "Choisissez où placer le widget. Décrivez sa logique à l’IA, puis essayez le code dans l’aperçu.",
+	"studio.blocksHint": "Choisissez une zone à modifier. La demande restera dans votre brouillon.",
+	"studio.galleryCodeHint": "L’IA peut écrire le JavaScript d’un widget. Sans zone précise, il apparaît au-dessus du message.",
+	"studio.createCodePrompt": "Utilise compose_ui, consulte component_help et crée un widget JavaScript dans la zone « {area} » ({slot}) de Sepia. Limite les données aux besoins du widget et propose un aperçu. Je voudrais…",
+	"studio.createTransformPrompt": "Utilise compose_ui et component_help pour ajouter un bouton aux actions du composeur (actions). Au clic, son composant JavaScript transforme localement ma sélection avec l’entrée selection et un bouton transform. Propose un aperçu. Je souhaite…",
 });

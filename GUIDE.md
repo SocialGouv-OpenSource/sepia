@@ -222,6 +222,13 @@ in the workshop or **Create a view with AI** in the session menu. **+ View**
 appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
 
+For custom behaviour choose **Create → JavaScript widget** and a location,
+for example **Above composer**. Describe the result in your own words, such as
+“Estimate reading time at two speeds and let me switch between them on click.”
+**Create → Selection tool** prepares a request for a local transformation
+such as sorting lines. The shortcut leaves the selection in place without
+copying it. Review the whole draft before sending, including existing text.
+
 1. The agent uses `compose_ui` to propose a design in that conversation. Pick where
    each widget should appear in the card below the reply.
 2. Choose **Preview** to try the actual interface. **Details** lists the changes
