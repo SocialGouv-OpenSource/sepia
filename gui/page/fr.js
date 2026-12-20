@@ -2269,4 +2269,8 @@ export const FR = Object.freeze({
 	"studio.repair": "Joindre le code pour correction",
 	"studio.repairPrompt": "Utilise compose_ui et component_help pour corriger uniquement le composant du widget {id} (path {path}). Garde ses accès actuels. Diagnostic affiché — {diagnostic}",
 	"studio.jsLocation": " Vérifie {field}.",
+	"studio.rehearsal": "Répétition",
+	"studio.speakingTime": "Temps de parole",
+	"studio.speech": "Prise de parole",
+	"studio.speechTools": "Temps de parole, idées de sujets et listes · JavaScript",
 });

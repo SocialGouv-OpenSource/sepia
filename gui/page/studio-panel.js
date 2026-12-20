@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { appendWidgets, blankDesign, checkedDesign, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -275,7 +275,7 @@ function gallery() {
 		const item = click("", () => {
 			if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
 			const combined = appendWidgets(draft, { layout, widgets });
-			host.preview(checkedDesign({ ...combined, layout: { ...combined.layout, ...layout } }));
+			host.preview(compose(combined, { layout }));
 		});
 		set(item, "class", "se-design");
 		studioPalette(item, studioColors(layout));

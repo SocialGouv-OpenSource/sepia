@@ -1494,6 +1494,50 @@ it("inserts live and local references at the selection and limits formula and ac
 	assert.equal((await read()).values["helper.topic"], "Private");
 });
 
+it("rehearses a speech from a word count, keeps unrelated palettes and never sends the draft", async () => {
+	const browser = componentBrowser();
+	const original = compose(blankDesign(), { layout: { regions: { header: { accent: "#345555" } } } });
+	const { p, commands, read } = await open(original, false, browser);
+	const panel = p.element("panel-studio"), view = p.element("studio-view"), bar = p.element("studio-bar");
+	const message = p.element("message"), draft = "privé ".repeat(210);
+	enter(message, draft);
+	p.element("studio-home").onclick!();
+	await wait();
+	const item = byTag(panel, "button").find(b => b.className === "se-design" && b.textContent.startsWith("Prise de parole"));
+	assert.ok(item);
+	item.onclick!();
+	await wait();
+	assert.equal(browser.calls.length, 0);
+	await click(view, "Essayer le code");
+	const shown = (text: string) => until(() => view.textContent.includes(text));
+	await shown("1 min 30 s");
+	assert.match(view.textContent, /210 \/ 420 mots/);
+	assert.equal(byTag(view, "canvas").length, 1);
+	const input = (label: string) => byTag(view, "input").find(n => n.getAttribute("aria-label") === label)!;
+	enter(input("Durée cible (min)"), "1");
+	await shown("Mots en trop70");
+	enter(input("Mots par minute"), "100");
+	await shown("Mots en trop110");
+	assert.match(view.textContent, /2 min 6 s/);
+	await click(view, "Réinitialiser");
+	await shown("Mots disponibles210");
+	assert.equal(input("Durée cible (min)").value, "3");
+	assert.deepEqual((await read()).design, original);
+	assert.ok(browser.calls.every(call => !JSON.stringify(call.input).includes("privé")));
+	await click(view, "Brouillon · Adapter à l’oral");
+	assert.ok(message.value.startsWith("Adapte ce texte à l’oral en 420 mots maximum."));
+	assert.ok(message.value.endsWith(draft));
+	await click(bar, "Appliquer");
+	const final = await read();
+	assert.deepEqual(final.values, {});
+	assert.deepEqual(final.design.widgets.map(w => w.id), ["rehearsal", "topic-wheel", "pad", "lists"]);
+	assert.deepEqual(final.design.layout.regions, {
+		header: { accent: "#345555" }, sessions: { paper: "#173337", accent: "#b5e5c4" },
+		composer: { paper: "#f0f8f2", accent: "#20554a", darkPaper: "#1d3534", darkAccent: "#aff0cb" },
+	});
+	assert.deepEqual(commands(), []);
+});
+
 it("previews complete workspaces without overwriting existing widgets, then accepts or refines them", async () => {
 	const original = compose(blankDesign(), { layout: { radius: 16 }, widgets: [{
 		id: "goal", slot: "sidebar", title: "Existing", body: { kind: "note", key: "pad", label: "Local" },

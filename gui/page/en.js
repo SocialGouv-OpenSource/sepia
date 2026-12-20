@@ -2270,4 +2270,8 @@ export const EN = Object.freeze({
 	"studio.repair": "Include code for a fix",
 	"studio.repairPrompt": "Use compose_ui and component_help to fix only the component in widget {id} (path {path}). Keep its current access. Reported issue — {diagnostic}",
 	"studio.jsLocation": " Check {field}.",
+	"studio.rehearsal": "Rehearsal",
+	"studio.speakingTime": "Speaking time",
+	"studio.speech": "Public speaking",
+	"studio.speechTools": "Timing, topic ideas and lists · JavaScript",
 });

@@ -1,7 +1,7 @@
 // Starters are ordinary editable widget trees, built from exactly the same
 // primitives that the model and the graphical composer can combine.
 import { t } from "/i18n.js";
-import { readingTime, topicWheel, listTransform } from "../../extensions/shared/studio-examples.ts";
+import { readingTime, topicWheel, listTransform, rehearsal } from "../../extensions/shared/studio-examples.ts";
 
 const stat = (label, text) => ({ kind: "stat", label, text });
 const grid = (...children) => ({ kind: "grid", columns: 2, children });
@@ -89,6 +89,8 @@ export function starters() {
 		] } },
 		{ id: "pad", icon: "write", slot: "workshop", title: t("studio.notes"), body: { kind: "note", key: "memo", label: t("studio.personal") } },
 		{ id: "changes", icon: "report", slot: "workshop", title: t("studio.diff"), body: stack(changes, { kind: "button", label: t("studio.showFiles"), action: "panel", target: "changes" }) },
+		{ id: "rehearsal", icon: "clock", slot: "view", title: t("studio.rehearsal"),
+			body: { kind: "component", label: t("studio.speakingTime"), key: "speech", inputs: ["words"], script: rehearsal } },
 		{ id: "lists", icon: "tasks", slot: "actions", title: t("studio.selectionLists"), chrome: "plain",
 			body: { kind: "component", label: t("studio.selectionLists"), key: "format", inputs: ["selection"], script: listTransform } },
 		{ id: "reading-time", icon: "clock", slot: "composer", title: t("studio.jsReader"), chrome: "quiet", body: newBlock("component", "reading") },
@@ -128,6 +130,18 @@ export function workspaces(samples) {
 				paper: "#fff7eb", accent: "#883d1d", darkPaper: "#271e1d", darkAccent: "#ffc4a4",
 			},
 			widgets: use("horizon"),
+		},
+		{
+			name: t("studio.speech"), description: t("studio.speechTools"), symbol: "clock",
+			layout: {
+				font: "serif", messages: "cards", chatWidth: 880, workshop: "open", radius: 12, composerHeight: 92,
+				paper: "#fbf8ef", accent: "#205856", darkPaper: "#132528", darkAccent: "#a8ddc0",
+				regions: {
+					sessions: { paper: "#173337", accent: "#b5e5c4" },
+					composer: { paper: "#f0f8f2", accent: "#20554a", darkPaper: "#1d3534", darkAccent: "#aff0cb" },
+				},
+			},
+			widgets: use("rehearsal", "topic-wheel", "pad", "lists"),
 		},
 	];
 }

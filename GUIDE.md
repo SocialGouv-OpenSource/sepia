@@ -247,9 +247,17 @@ copying it. Review the whole draft before sending, including existing text.
    undid. If another window applies a design, review the changes again.
 
 You can also build a design with **Ctrl+, → Compose the interface**. Start in the
-**Gallery** with **Writing**, **Project tracking** or **Reading** to preview a
+**Gallery** with **Writing**, **Project tracking**, **Reading** or
+**Public speaking** to preview a
 palette, a layout and new widgets alongside your existing ones. Choose
-**Refine with AI** to continue from this preview. You can also create a card
+**Refine with AI** to continue from this preview.
+
+In **Public speaking**, open **Rehearsal** and choose **Try code**. Draft a
+speech in the composer. The time estimate uses only the word count. Move the
+sliders to change the pace or target duration. **Draft · Adapt for speaking**
+adds an instruction above your draft for you to review before sending.
+
+You can also create a card
 under **Widgets**, add blocks, rearrange them, and
 choose a location. A **Central view** becomes a tab alongside the conversation.
 A **Global page** also appears in the session sidebar.

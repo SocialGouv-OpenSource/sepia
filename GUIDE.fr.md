@@ -259,10 +259,17 @@ l’envoyer, y compris le texte présent avant le clic.
    changements, vérifie à nouveau la proposition.
 
 Tu peux aussi tout faire dans **Ctrl+, → Composer l’interface**. La **Galerie**
-propose trois espaces complets et des exemples de widgets modifiables. Essaie
-**Rédaction**, **Suivi de projet** ou **Lecture**. Chaque aperçu combine une
+propose quatre espaces complets et des exemples de widgets modifiables. Essaie
+**Rédaction**, **Suivi de projet**, **Lecture** ou **Prise de parole**.
+Chaque aperçu combine une
 palette, une disposition et de nouveaux widgets, en gardant les tiens.
 Choisis **Ajuster avec l’IA** pour poursuivre à partir de cet aperçu.
+Dans **Prise de parole**, ouvre l’onglet **Répétition** et choisis **Essayer
+le code**. Écris ton discours dans le composeur. L’indicateur de durée a
+seulement besoin du nombre de mots. Déplace les curseurs pour tester un autre
+débit ou changer la durée cible. **Brouillon · Adapter à l’oral** ajoute une
+consigne en tête du texte, à relire avant l’envoi.
+
 Dans **Widgets**, crée ou duplique une carte,
 ajoute des blocs, déplace-les et choisis où les afficher. Une **Vue centrale**
 apparaît comme un onglet à côté de la conversation. Une **Page globale** est

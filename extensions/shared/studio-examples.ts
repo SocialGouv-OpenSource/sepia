@@ -38,6 +38,51 @@ return h("stack", null,
   )
 );`;
 
+export const rehearsal = String.raw`const fr = locale === "fr";
+if (event === "minutes") state.minutes = value;
+if (event === "speed") state.speed = value;
+if (event === "reset") { delete state.speed; delete state.minutes; }
+const words = data.words ?? 0;
+const minutes = state.minutes ?? 3, speed = state.speed ?? 140;
+const total = minutes * speed;
+const remaining = total - words, extra = remaining < 0;
+const seconds = Math.ceil(60 * words / speed);
+const time = Math.floor(seconds / 60) + " min " + seconds % 60 + " s";
+const used = Math.round(100 * words / total);
+const length = fr ? "Durée cible (min)" : "Target (min)";
+const pace = fr ? "Mots par minute" : "Words per minute";
+const title = fr ? "Temps de parole" : "Speaking time";
+const limit = extra ? (fr ? "Mots en trop" : "Words over") : (fr ? "Mots disponibles" : "Words left");
+const ask = fr ? "Adapte ce texte à l’oral en " + total + " mots maximum." :
+  "Adapt this text for speaking in at most " + total + " words.";
+const marks = Array.from({ length: 32 }, (_, i) => {
+  const x = 6 + 12.25 * i, major = i % 4 === 0;
+  const full = i < Math.round(32 * words / total);
+  return { shape: "line", points: [x, major ? 7 : 12, x, major ? 29 : 24],
+    ink: full ? (extra ? "#ffac80" : "#bdebc6") : "#5c8386", weight: 5 };
+});
+
+return h("stack", null,
+  h("stack", { look: { surface: "quiet", corners: "round" },
+    colors: { paper: "#12383d", accent: "#bdebc6" } },
+    h("row", { look: { align: "spread" } },
+      h("heading", { look: { font: "serif", size: "large", icon: "clock" } }, title),
+      h("badge", { look: { font: "mono" } }, words, " / ", total, fr ? " mots" : " words")),
+    h("drawing", { height: 36, label: title + " · " + used + "%", marks })),
+  h("grid", { columns: 2 },
+    h("stat", { label: fr ? "Durée estimée" : "Estimated time",
+      look: { surface: "tinted", size: "display" } }, time),
+    h("stat", { label: limit, look: { surface: "card", size: "display" },
+      colors: extra ? { paper: "#fff1df", accent: "#a13019" } : undefined }, Math.abs(remaining))),
+  h("grid", { columns: 2, look: { surface: "quiet", spacing: "airy" } },
+    h("slider", { key: "minutes", label: length, min: 1, max: 30, initial: minutes }),
+    h("slider", { key: "speed", label: pace, min: 80, max: 240, initial: speed })),
+  h("row", null,
+    words > 0 && h("button", { insert: ask, position: "prepend",
+      look: { icon: "write", emphasis: "primary" } }, fr ? "Adapter à l’oral" : "Adapt for speaking"),
+    h("button", { event: "reset" }, fr ? "Réinitialiser" : "Reset"))
+);`;
+
 export const listTransform = String.raw`const fr = locale === "fr";
 if (selection !== null) {
   return selection.split("\n").map(line => {
