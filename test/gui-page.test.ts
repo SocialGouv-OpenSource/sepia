@@ -296,7 +296,7 @@ describe("dom.js, the closed builder of the page", () => {
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds, the texts of index.html and the theme and the language of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-current", "button aria-expanded", "button aria-label", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
+			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-controls", "button aria-current", "button aria-expanded", "button aria-label", "button aria-level", "button aria-pressed", "button aria-selected", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
 			"div aria-label", "div class", "div role", "html data-theme", "html lang", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section aria-label", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
 			"textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class", "ul aria-label", "ul class", "ul role",
 		].sort());

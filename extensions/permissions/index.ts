@@ -115,6 +115,7 @@ const INTERNAL_TOOLS = new Set([
 	PLAN_TOOL,
 	"agent",
 	"send_message",
+	"session_message",
 	"list_agents",
 	"stop_agent",
 	"tool_search",

@@ -208,6 +208,22 @@ des clés en clair, y compris leurs réglages non secrets. Le `models.json` de S
 protégé car ses en-têtes peuvent contenir des identifiants. L’import explicite par ce panneau
 de réglages reste possible.
 
+## Onglets de conversation et sessions liées
+
+Sur le bureau et dans le navigateur, la barre du haut affiche les conversations actives. Clique sur **+** pour ouvrir un brouillon. Choisis son fournisseur et son modèle puis envoie un premier message pour démarrer la session. Chaque onglet garde son texte en cours. Les flèches gauche et droite déplacent le focus. Entrée ou Espace ouvre l’onglet ciblé.
+
+**×** masque l’onglet sélectionné. La touche Suppr masque l’onglet ciblé. L’agent continue de travailler et ses liaisons restent actives. Rouvre le fil depuis la liste latérale. Pour arrêter l’agent, utilise **Session → Terminer**.
+
+Pour faire dialoguer deux agents principaux dans la même interface en mode ordinaire, démarre deux sessions, puis suis ces étapes.
+
+1. Dans la première, ouvre **Session → Sessions liées** et choisis la seconde.
+2. Vérifie les deux dossiers et les deux modèles. Clique sur **Autoriser les échanges**. Le symbole **↔** signale les sessions qui peuvent s’écrire.
+3. Utilise l’adresse affichée dans le menu. Par exemple, demande « Envoie le résumé de ton diagnostic à session-2 avec session_message et demande-lui de te répondre avec ses objections. »
+
+Chaque message contient le texte choisi par l’agent et l’adresse de la session émettrice. L’autre agent peut le lire et répondre, même si son onglet est masqué. Les messages peuvent donc transmettre des informations à un autre fournisseur et déclencher des appels payants. Une liaison ne partage automatiquement ni l’historique ni les permissions. Les échanges sont limités à 12 messages au total par liaison et à 4 096 octets UTF-8 par message.
+
+Dans **Sessions liées**, clique sur **Délier** pour couper la liaison. Recrée-la pour renouveler la limite. Les messages déjà transmis restent dans les conversations. Changer les réglages du profil, actualiser les fournisseurs, créer une branche ou terminer une session retire les liaisons concernées. Elles ne survivent pas au redémarrage du serveur. Le mode strict et les équipes pilotées par Ultracode gardent leur propre isolation. Les sous-agents d’une même équipe utilisent toujours `send_message`.
+
 ## Profils et classifieur des actions
 
 Dans **Réglages → Fournisseurs et modèles**, crée un profil nommé avec un fournisseur et, si tu le souhaites, un modèle, un niveau de réflexion et un classifieur des actions. Tu peux choisir un profil par défaut pour les nouvelles conversations.

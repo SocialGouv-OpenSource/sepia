@@ -62,6 +62,7 @@ export function speak(choice) {
  */
 export const OF_THE_HTML = Object.freeze([
  ["task-workspaces", "task.title"],
+ ["session-links", "links.title"],
 	["page-title", "html.title"],
 	["heading", "html.heading"],
 	["fils", "html.panel", "aria-label"],

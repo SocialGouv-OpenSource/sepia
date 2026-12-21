@@ -269,6 +269,19 @@ aside, .scroll, #question, .diffs, #todo, #changes, .file pre { scrollbar-width:
 
 /* The middle: the bar, the chips of a narrow window, the transcript that scrolls alone and the dock that never does. */
 .maincol { display: flex; flex-direction: column; min-width: 0; height: 100dvh; }
+/* The conversations belong to this page. Only the list scrolls, leaving close and new in reach. */
+#conversation-tabs:empty { display: none; }
+#conversation-tabs { display: flex; flex: none; min-width: 0; gap: 4px; padding: 0 8px; align-items: center; border-bottom: 1px solid var(--line); background: var(--bg-side); }
+#conversation-tabs [role="tablist"] { display: flex; flex: 1; min-width: 0; gap: 4px; padding: 6px 4px; overflow-x: auto; scrollbar-width: thin; }
+#conversation-tabs button { flex: none; padding: 6px 8px; min-height: 32px; border-color: var(--bg-side); background: var(--bg-side); color: var(--fg-dim); }
+#conversation-tabs button:hover:enabled { color: var(--fg); background: var(--accent-quiet); }
+#conversation-tabs .conversation-tab { display: flex; align-items: center; max-width: min(100%, 16rem); white-space: nowrap; }
+.conversation-tab span { overflow: hidden; text-overflow: ellipsis; }
+#conversation-tabs .conversation-tab[aria-selected="true"] { border-color: var(--edge); color: var(--fg); background: var(--bg-card); font-weight: 600; }
+.conversation-tab:is(.input, .working, .done) .ic { color: var(--accent); }
+.conversation-tab.exited .ic { color: var(--danger); }
+#conversation-tabs .conversation-new .ic { margin: 0; }
+#conversation-tabs .conversation-close { width: 34px; font-size: 17px; line-height: 1; text-align: center; }
 .bar { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .titleblock { min-width: 0; flex: 1; margin: 0 4px; }
 #heading { font-size: 14px; margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

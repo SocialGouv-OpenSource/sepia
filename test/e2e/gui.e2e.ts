@@ -231,6 +231,77 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		}
 	});
 
+	it("exchanges attributed messages between two linked sessions on different providers and stops on unlink", async () => {
+		const f = await fixture({ script: { lead: [
+			{ tool: "session_message", args: {} },
+			{ tool: "session_message", args: { to: "session-2", message: "review the blue patch" } },
+			{ text: "waiting for review" },
+			{ echo: "reply received: " },
+			{ tool: "session_message", args: { to: "session-2", message: "after unlink" } },
+			{ text: "retry finished" },
+		] } }, () => ["-e", path.join(REPO_ROOT, "test/fixtures/session-message-provider.ts")]);
+		const streams: Awaited<ReturnType<typeof events>>[] = [];
+		try {
+			const sender = await f.newThread();
+			const made = await f.api("new", { path: f.sandbox.project, profileId: null, override: { model: "correspondent/reviewer" } });
+			assert.equal(made.status, 201);
+			const receiver = (await made.json() as { id: string }).id;
+			const unlinked = await f.newThread();
+			const source = await events(f, sender);
+			streams.push(source);
+			const target = await events(f, receiver);
+			streams.push(target);
+			const change = async (linked: boolean) => {
+				const links = await f.api("session-links", { thread: sender });
+				assert.equal(links.status, 200);
+				const { revision, current, peers } = await links.json() as { revision: number; current: RecordData; peers: RecordData[] };
+				const peer = peers.find(item => item.id === receiver);
+				assert.deepEqual([current.address, current.model, peer?.address, peer?.model, peer?.linked],
+					["session-1", "fake/main", "session-2", "correspondent/reviewer", !linked]);
+				const response = await f.api("session-links", { thread: sender, peer: receiver, revision, linked, confirm: true });
+				assert.equal(response.status, 200);
+			};
+			await change(true);
+			await f.command(sender, { type: "prompt", message: "Ask for review. Private note: sender-only." });
+			const listed = await source.until(record => record.type === "message_end" && (record.message as RecordData).role === "toolResult");
+			const visible = JSON.stringify((listed.message as RecordData).content);
+			assert.match(visible, /session-2/);
+			assert.doesNotMatch(visible, /session-3/);
+			await source.until(record => record.type === "agent_settled");
+			const incoming = (record: RecordData) => record.type === "message_end" && (record.message as RecordData).customType === "sepia-session-message";
+			const request = await target.until(incoming);
+			assert.match(String((request.message as RecordData).content), /session-1[\s\S]*review the blue patch/);
+			const [dialog] = questions(await target.until(record => questions(record).length > 0));
+			assert.equal(dialog.title, "Reply ready");
+			const at = source.records.length;
+			assert.equal((await answer(f, receiver, dialog, { confirmed: true })).status, 200);
+			const reply = await source.until(incoming, at);
+			assert.match(String((reply.message as RecordData).content), /session-2[\s\S]*blue patch reviewed/);
+			await Promise.all([source.until(record => record.type === "agent_settled", at), target.until(record => record.type === "agent_settled")]);
+			const echoed = await source.until(record => record.type === "message_end" && (record.message as RecordData).role === "assistant", at);
+			assert.equal((echoed.message as RecordData).provider, "fake");
+			assert.match(JSON.stringify(echoed.message), /reply received: .*blue patch reviewed/);
+			const reviewer = await target.until(record => record.type === "message_end" && (record.message as RecordData).role === "assistant");
+			assert.equal((reviewer.message as RecordData).provider, "correspondent");
+
+			await change(false);
+			const retry = source.records.length;
+			await f.command(sender, { type: "prompt", message: "Try again" });
+			await source.until(record => record.type === "agent_settled", retry);
+			const refused = source.records.slice(retry).find(record => record.type === "message_end" && (record.message as RecordData).role === "toolResult");
+			assert.ok(refused);
+			assert.equal((refused.message as RecordData).toolName, "session_message");
+			assert.equal((refused.message as RecordData).isError, true);
+			const history = await f.command(receiver, { type: "get_messages" });
+			assert.doesNotMatch(JSON.stringify(history.data), /sender-only|after unlink/);
+			assert.equal(target.records.filter(incoming).length, 1);
+			assert.deepEqual(((await f.command(unlinked, { type: "get_messages" })).data as RecordData).messages, []);
+		} finally {
+			await Promise.all(streams.map(stream => stream.close()));
+			await f.gui.close();
+		}
+	});
+
 	it("creates independent threads, streams a prompt and reply, switches and reaps the children", async () => {
 		const f = await fixture({ script: { lead: [{ echo: "Réponse : " }] } });
 		try {

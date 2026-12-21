@@ -30,12 +30,13 @@ import { drawMarkdown } from "/prose.js";
 import { called, changed, changeUnread, forgetChanges } from "/review.js";
 import { modeIs } from "/settings.js";
 import { messageBlocks, putText, withoutColours } from "/text.js";
+import { textIn } from "/words.js";
 
 let LABELS;
 onLanguage(() => { LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") }; });
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
 let CUSTOM;
-onLanguage(() => { CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage"), "sepia-durable-team-message-v1": t("transcript.teamMessage") }); });
+onLanguage(() => { CUSTOM = Object.freeze({ "sepia-session-message": t("links.received"), "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage"), "sepia-durable-team-message-v1": t("transcript.teamMessage") }); });
 /** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
 const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
@@ -299,6 +300,13 @@ export function drawMessage(message, target) {
 	}
 	const preview = target !== undefined;
 	const custom = message?.role === "custom" && typeof message.customType === "string" && Object.hasOwn(CUSTOM, message.customType);
+	if (custom && message.customType === "sepia-session-message") {
+		const { from, message: body } = message.details ?? {};
+		if (typeof from === "string" && /^session-[1-9]\d{0,15}$/.test(from) && typeof body === "string" && body.length <= 4096
+			&& message.content === textIn("en", "links.envelope", { from, body: JSON.stringify(body) })) {
+			message = { ...message, content: t("links.incoming", { from }) + "\n" + body };
+		}
+	}
 	if (!preview && message?.role === "user") breakTurn();
 	const at = Number.isFinite(message?.timestamp) ? message.timestamp : undefined;
 	if (!preview && message?.role === "user") userAt = at;

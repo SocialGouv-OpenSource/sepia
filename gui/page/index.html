@@ -38,6 +38,7 @@
  <div class="prail"><button id="rail-new" type="button" class="rbtn rnew"><span id="rail-new-label" class="visually-hidden"></span></button><button id="rail-search" type="button" class="rbtn"><span id="rail-search-label" class="visually-hidden"></span></button><p id="rail-label" class="rlabel"></p><section id="rail-triage"></section><button id="rail-all" type="button" class="rbtn rall"><span id="rail-all-label" class="rword"></span></button><button id="rail-gear" type="button" class="rbtn rgear" aria-haspopup="dialog"><span id="rail-gear-label" class="visually-hidden"></span></button></div>
 </aside>
 <main id="main" class="maincol">
+ <div id="conversation-tabs"></div>
  <header id="topbar" class="bar">
   <button id="sheet" type="button" class="barbtn sheet" aria-pressed="false"><span id="sheet-label" class="blabel"></span><span id="sheet-mark" class="hot"></span></button>
   <div class="titleblock"><h2 id="heading"></h2><p id="where" class="run where"></p><p id="runline" class="run"></p></div>
@@ -46,7 +47,7 @@
   <button id="next-wait" type="button" class="ghost triage" hidden><span id="next-wait-label" class="blabel"></span></button>
   <button id="details" type="button" class="barbtn" aria-pressed="false"><span id="details-label" class="blabel"></span></button>
   <button id="rail-toggle" type="button" class="barbtn atelier" aria-pressed="true"><span id="rail-toggle-label" class="blabel"></span></button>
-  <section id="session-actions-anchor"><details id="session-menu" class="session-menu"><summary id="session-menu-label" class="barbtn"></summary><div class="session-actions"><span id="session" class="usage"></span><button id="rename" type="button" disabled></button><button id="fork" type="button" disabled></button><button id="compact" type="button" class="compact" disabled></button><button id="memory" type="button" disabled></button><button id="task-workspaces" type="button" disabled></button><button id="studio-new-view" type="button"></button><button id="end" type="button" class="end" disabled></button></div></details></section>
+  <section id="session-actions-anchor"><details id="session-menu" class="session-menu"><summary id="session-menu-label" class="barbtn"></summary><div class="session-actions"><span id="session" class="usage"></span><button id="rename" type="button" disabled></button><button id="fork" type="button" disabled></button><button id="compact" type="button" class="compact" disabled></button><button id="memory" type="button" disabled></button><button id="session-links" type="button" disabled></button><button id="task-workspaces" type="button" disabled></button><button id="studio-new-view" type="button"></button><button id="end" type="button" class="end" disabled></button></div></details></section>
  </header>
  <div id="chips" class="chips"></div>
  <div id="studio-layout"></div>
@@ -54,7 +55,7 @@
  <section id="studio-bar" aria-live="polite" hidden></section>
  <div id="studio-header" class="studio-slot"></div>
  <div id="studio-tabs"></div>
- <div class="thread">
+ <div id="conversation-panel" class="thread" role="tabpanel" aria-labelledby="heading">
   <div id="studio-view" class="studio-slot"></div>
   <div id="scroll" class="scroll"><div class="wrap">
    <p id="connection" role="status"></p>

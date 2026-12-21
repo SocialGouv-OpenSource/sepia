@@ -1484,6 +1484,14 @@ unchanged.
 The Providers panel can scan local tool configurations on a click and import a reviewed candidate.
 The source matrix, supported shapes, bounds and secret handling are documented in [IMPORT.md](IMPORT.md).
 No source file is modified; OAuth uses Sepia’s own login and encrypted ZCode keys are entered again.
+## Conversation tabs and session messages
+
+The desktop WebView and the browser use the same conversation tabs. The existing attention stream drives the tab list. Only the selected tab follows its transcript. Closing a tab hides it locally and keeps the worker running.
+
+`POST /api/session-links` with `{thread}` lists eligible live conversations for the operator. To change one pair, include `peer`, the displayed `revision`, boolean `linked` and `confirm: true`. The GUI server owns the pairs in memory. Only the operator can create or remove a pair. A profile transition, provider refresh, fork or worker exit invalidates consent and any outstanding confirmations.
+
+The ordinary GUI lead can call `session_message` with no arguments to list linked addresses, or with `to` and `message`. The host assigns the source, checks both live endpoints, reserves one of 12 sends in the pair, verifies the recipient’s current extension command, then checks the exact pair again before dispatch. The receiver accepts up to 4,096 UTF-8 bytes as untrusted custom text and requests a follow-up turn. Acceptance does not prove that the model answered. Failed or uncertain deliveries after reservation count against the limit and are never retried automatically. Strict workers and managed Ultracode teams do not participate.
+
 ## Session profiles (U3-3)
 
 The Providers settings panel creates, edits, deletes and selects a default profile. A profile holds
