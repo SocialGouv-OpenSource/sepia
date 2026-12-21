@@ -539,6 +539,9 @@ export class ThreadChild {
 
 	get messaging(): boolean { return this.ready && !this.closing && !this.refreshing && !!this.inboxCommand && !!this.exchange; }
 
+	/** Include the command lookup and delivery window, before a run starts. */
+	get mailPending(): boolean { return !this.exited && (this.receiving || this.exchanging); }
+
 	private async outgoing(record: RecordData): Promise<void> {
 		if (typeof record.id !== "string") return;
 		const answer = { type: "extension_ui_response", id: record.id };

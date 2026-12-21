@@ -428,7 +428,8 @@ function attentionOf(thread: Thread): RecordData {
 /**
  * How many threads work or wait for an answer, from the server's own state of them: each thread
  * being opened (`pending`, until its handshake ends), and each live one that runs, compacts, has
- * agents that may be at work in the background, has a question waiting, or has a prompt pi has
+ * agents that may be at work in the background, awaits a Studio decision or a session message,
+ * has a question waiting, or has a prompt pi has
  * not answered yet. A child's exit clears all of these (`fail` of child.ts, `child_exit` of the
  * thread's state): an ended thread counts for nothing. The desktop asks before its window closes
  * when it is above 0: closing ends every thread.
@@ -437,6 +438,7 @@ function atWorkOf(threads: Iterable<Thread>, pending: ReadonlySet<Thread>): numb
 	let count = pending.size;
 	for (const thread of threads) {
 		if (thread.state.runs() || thread.state.compacts() || thread.state.agentsAtWork().length > 0 || thread.child.dialogs.waiting > 0 || thread.child.promptUnanswered) count += 1;
+		else if (thread.child.mailPending || thread.studio.trial) count += 1;
 	}
 	return count;
 }

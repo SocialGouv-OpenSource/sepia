@@ -88,6 +88,24 @@ async function quit() {
 const state = async thread => (await api("command", { thread, command: { type: "get_state" } })).data;
 async function check() {
     await boot();
+    // Test the packaged files through the same origin and allowlist as the
+    // renderer. An inventory comparison alone cannot detect missing assets.
+    for (const path of routes.page) {
+        const resource = await proxy.handle(new Request(page + path.slice(1)));
+        assert.equal(resource.status, 200);
+        const policy = resource.headers.get("content-security-policy");
+        assert.ok(policy);
+        if (path === "/studio-js/worker.js") {
+            assert.ok(policy.includes("connect-src 'none'") && policy.includes("worker-src 'none'"));
+        }
+        const bytes = new Uint8Array(await resource.arrayBuffer());
+        assert.ok(bytes.length > 0);
+        if (path === "/studio-js/quickjs.wasm") {
+            assert.equal(resource.headers.get("content-type"), "application/wasm");
+            assert.ok(WebAssembly.validate(bytes));
+        }
+    }
+    console.log("PASS installed UI assets", routes.page.length);
     await host.save("theme", "dark");
     assert.equal((await api("folders")).folders.length, 0);
     assert.ok((await api("folders/check", { path: project })).path);
@@ -109,6 +127,14 @@ async function check() {
     }
     const threads = await Promise.all(models.map(model => api("new", { path: project, override: { model: "local/" + model } })));
     assert.ok(threads[0].id !== threads[1].id && threads[0].folder === threads[1].folder);
+    const thread = threads[0].id, peer = threads[1].id;
+    const links = await api("session-links", { thread });
+    assert.ok(links.peers.some(item => item.id === peer && !item.linked));
+    const unconfirmed = { thread, peer, linked: true, revision: links.revision };
+    assert.equal((await post("session-links", unconfirmed)).status, 400);
+    const after = await api("session-links", { thread: peer });
+    assert.ok(after.peers.some(item => item.id === thread && !item.linked));
+    console.log("PASS independent agents and refusal of an unconfirmed link");
     await Promise.all(threads.map(async ({ id }, i) => {
         assert.equal((await state(id)).model?.id, models[i]);
         await api("command", { thread: id, command: { type: "prompt", message: "essai-" + models[i] } });

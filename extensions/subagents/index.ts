@@ -100,7 +100,7 @@ const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 /** Tools every subagent keeps, whatever its definition lists. */
 const TEAM_TOOLS = ["send_message", "list_agents", "todo"];
 /** Tools of the session the user talks to that make no sense in a subagent. */
-const LEAD_ONLY_TOOLS = new Set(["exit_plan_mode"]);
+const LEAD_ONLY_TOOLS = new Set(["exit_plan_mode", "session_message"]);
 
 /**
 	* What the calling model is told of a record of an agent's that passed the bound of a record and

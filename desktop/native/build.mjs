@@ -67,6 +67,7 @@ function payload(pkg) {
     for (const path of tracked) {
         if (!NOT_CARRIED.includes(path)) copy(join(root, path), join(pkg, path));
     }
+    copy(join(root, "LICENSE"), join(pkg, "LICENSE"));
     for (const [slot, from] of dependencyClosure(root)) {
         if (!from.startsWith(join(root, "node_modules") + sep)) throw new Error("External dependency");
         cpSync(from, join(pkg, slot), { recursive: true, filter: source => source !== join(from, "node_modules") });
