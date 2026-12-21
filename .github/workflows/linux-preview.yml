@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -qq update
-          sudo apt-get -qq install --no-install-recommends build-essential pkg-config dpkg-dev desktop-file-utils librsvg2-bin librsvg2-common libgdk-pixbuf-2.0-bin libwebkit2gtk-4.1-dev libgtk-3-dev
+          sudo apt-get -qq install --no-install-recommends build-essential pkg-config dpkg-dev desktop-file-utils librsvg2-bin librsvg2-common libwebkit2gtk-4.1-dev libgtk-3-dev
 
       - name: Verify and prepare pinned build tools
         run: |
@@ -84,7 +84,8 @@ jobs:
           export default async function* report(events) {
             for await (const event of events) {
               if (event.type !== 'test:fail') continue
-              const line = Number(event.data.line)
+              const match = event.data.details?.error?.cause?.stack?.match(/test\/package\/deb\.test\.ts:(\d+):/)
+              const line = Number(match?.[1] ?? event.data.line)
               if (Number.isInteger(line) && line > 0 && line < 2000) {
                 yield '::error file=test/package/deb.test.ts,line=' + line + '::Package test failed\n'
               }
