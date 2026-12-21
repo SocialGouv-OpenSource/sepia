@@ -156,7 +156,6 @@ article .technical-start .more {margin:0}
 article a.peek {display:inline-flex;gap:9px;align-items:center;padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--white);font-size:15px;font-weight:660;text-decoration:none}
 article a.peek:hover {border-color:var(--accent)}
 .walkthrough {margin:24px auto;max-width:550px}
-.development,article p.development {font-size:15px;line-height:1.55;border-left:3px solid var(--amber);color:var(--sub);padding-left:14px;margin:20px 0 0}
 .exchange {padding:40px 0 48px;border-top:1px solid var(--line)}
 .exchange-grid {display:grid;grid-template-columns:1fr 1fr;gap:7%;align-items:center}
 .exchange-grid .walkthrough {margin:0 auto;width:100%}
