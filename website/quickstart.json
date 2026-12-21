@@ -1,6 +1,43 @@
 {
   "fr": [
     {
+      "id": "desktop",
+      "title": "Installer l’application de bureau",
+      "intro": "Cette préversion pour Linux x86-64 installe l’application de bureau et la ligne de commande. Le paquet a été construit sur Ubuntu 24.04.",
+      "steps": [
+        {
+          "title": "Installer le fichier .deb",
+          "text": "Télécharge le paquet, puis ouvre-le dans le gestionnaire de logiciels de ton système. Si tu préfères APT, ouvre un terminal dans le dossier du fichier téléchargé et lance la commande suivante.",
+          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb"
+        },
+        {
+          "title": "Ouvrir Sepia",
+          "text": "Choisis sepia dans le menu des applications ou lance la commande ci-dessous. Pour essayer une disposition sans connecter de modèle, ouvre Composer l’interface puis Galerie et choisis Suivi de projet.",
+          "code": "sepia-desktop"
+        },
+        {
+          "title": "Démarrer une session",
+          "text": "Dans Réglages → Fournisseurs et modèles, ajoute ton fournisseur, connecte-toi et enregistre un profil avec ton modèle. Choisis un dossier avec Ctrl+O, sélectionne le profil sous ton brouillon et envoie ta première demande."
+        },
+        {
+          "title": "Compiler depuis les sources (facultatif)",
+          "text": "Pour compiler ton propre paquet sur Debian ou Ubuntu x86-64, installe Devbox et Go 1.26 dans /usr/local/go, puis ajoute les dépendances suivantes.",
+          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev"
+        },
+        {
+          "title": "Cloner le dépôt",
+          "text": "Récupère les sources de Sepia et ouvre le shell Devbox. Attends que la nouvelle invite de commande apparaisse.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell"
+        },
+        {
+          "title": "Construire le paquet Debian",
+          "text": "Dans Devbox, installe les dépendances du projet. La tâche deb compile les deux exécutables et affiche le chemin du paquet.",
+          "code": "task setup\ntask deb"
+        }
+      ],
+      "note": "Si tu as compilé Sepia, installe le paquet indiqué par task deb ou ouvre directement .scratch/standalone/sepia-desktop. Le profil de l’application est distinct de celui de pi lancé depuis les sources."
+    },
+    {
       "id": "browser",
       "title": "Ouvrir Sepia dans le navigateur",
       "intro": "Sur Linux, tu peux essayer l’interface avec Git, Node.js 24 et npm. Pour explorer la galerie, aucun compte de modèle n’est nécessaire.",
@@ -35,34 +72,6 @@
         }
       ],
       "note": "Garde le serveur ouvert pendant la session. Arrête-le avec Ctrl+C dans le terminal. Cette méthode lance directement l’interface depuis les sources. Le parcours Devbox permet aussi d’installer les réglages fournis avec Sepia."
-    },
-    {
-      "id": "desktop",
-      "title": "Installer l’application de bureau",
-      "intro": "Retrouve la même interface dans une fenêtre Linux x86-64, avec les notifications du système et le sélecteur de dossiers natif.",
-      "steps": [
-        {
-          "title": "Préparer le dépôt",
-          "text": "Depuis la racine du dépôt cloné, ouvre Devbox. Si tu as déjà exécuté task setup dans ce shell, passe directement à la compilation.",
-          "code": "devbox shell"
-        },
-        {
-          "title": "Installer les dépendances du projet",
-          "text": "Cette étape installe pi et récupère les modules Go nécessaires à la fenêtre.",
-          "code": "task setup"
-        },
-        {
-          "title": "Compiler les deux exécutables",
-          "text": "Pour la fenêtre native, prévois sur la machine hôte Go 1.26 dans /usr/local/go, GCC, G++, pkg-config et les bibliothèques de développement WebKitGTK 4.1 et GTK 3. Depuis Devbox, lance les deux compilations.",
-          "code": "task standalone\ntask desktop"
-        },
-        {
-          "title": "Lancer l’application",
-          "text": "Garde sepia et sepia-desktop côte à côte. Le point propose le dossier courant, que tu peux ajouter depuis la fenêtre.",
-          "code": ".scratch/standalone/sepia-desktop ."
-        }
-      ],
-      "note": "Par défaut, l’application utilise le dossier d’agent du binaire autonome. Connecte ton fournisseur dans les réglages, même si tu l’as déjà fait dans le pi du dépôt."
     },
     {
       "id": "team",
@@ -151,6 +160,43 @@
   ],
   "en": [
     {
+      "id": "desktop",
+      "title": "Install the desktop app",
+      "intro": "This Linux x86-64 preview installs the desktop app and command line. The package was built on Ubuntu 24.04.",
+      "steps": [
+        {
+          "title": "Install the .deb file",
+          "text": "Download the package and open it in your system’s software installer. To use APT instead, open a terminal in the download folder and run the following command.",
+          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb"
+        },
+        {
+          "title": "Open Sepia",
+          "text": "Choose sepia from the applications menu or run the command below. To try a layout without connecting a provider, open Compose the interface → Gallery and select Project tracking.",
+          "code": "sepia-desktop"
+        },
+        {
+          "title": "Start a session",
+          "text": "In Settings → Providers & models, add your provider, sign in and save a profile with your chosen model. Choose a folder with Ctrl+O, select the profile below the draft and send your first request."
+        },
+        {
+          "title": "Build from source (optional)",
+          "text": "To build your own package on Debian or Ubuntu x86-64, install Devbox and Go 1.26 at /usr/local/go, then add these dependencies.",
+          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev"
+        },
+        {
+          "title": "Clone the repository",
+          "text": "Get the Sepia source code and open the Devbox shell. Wait for the new prompt before continuing.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell"
+        },
+        {
+          "title": "Build the Debian package",
+          "text": "Install the project dependencies in Devbox. The deb task builds both executables and prints the path to the package.",
+          "code": "task setup\ntask deb"
+        }
+      ],
+      "note": "After building Sepia, install the package printed by task deb or open .scratch/standalone/sepia-desktop directly. The desktop app uses a separate profile from pi run from source."
+    },
+    {
       "id": "browser",
       "title": "Open Sepia in your browser",
       "intro": "On Linux, try the interface with Git, Node.js 24 and npm. You can explore the gallery without a model provider.",
@@ -185,34 +231,6 @@
         }
       ],
       "note": "Keep the server running during the session. Stop it with Ctrl+C in the terminal. This starts the interface from source. The Devbox guide also covers installing the bundled settings."
-    },
-    {
-      "id": "desktop",
-      "title": "Build the desktop app",
-      "intro": "Use the same interface in a Linux x86-64 window, with system notifications and a native folder picker.",
-      "steps": [
-        {
-          "title": "Prepare the checkout",
-          "text": "Open Devbox in the cloned repository. If you have already run task setup in this shell, skip ahead to the build.",
-          "code": "devbox shell"
-        },
-        {
-          "title": "Install project dependencies",
-          "text": "This installs pi and downloads the Go modules for the desktop window.",
-          "code": "task setup"
-        },
-        {
-          "title": "Build both executables",
-          "text": "The native window needs Go 1.26 at /usr/local/go, GCC, G++, pkg-config and the WebKitGTK 4.1 and GTK 3 development libraries on the host. Run both builds from Devbox.",
-          "code": "task standalone\ntask desktop"
-        },
-        {
-          "title": "Launch the app",
-          "text": "Keep sepia and sepia-desktop in the same folder. The dot suggests the current directory, which you can add from the window.",
-          "code": ".scratch/standalone/sepia-desktop ."
-        }
-      ],
-      "note": "By default, the desktop app uses the standalone binary’s agent directory. Sign in through Settings even if you’ve already connected your provider in the checkout’s version of pi."
     },
     {
       "id": "team",

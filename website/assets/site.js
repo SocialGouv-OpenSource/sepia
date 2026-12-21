@@ -10,7 +10,12 @@ function setTheme(dark) {
   root.classList.toggle('dark',dark)
   toggle.setAttribute('aria-pressed',String(dark))
 }
-try { setTheme(localStorage.getItem('sepia-docs-theme') === 'dark') } catch {}
+// The head has already restored the theme before loading the stylesheet.
+toggle.setAttribute('aria-pressed',String(root.classList.contains('dark')))
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return
+  try { setTheme(localStorage.getItem('sepia-docs-theme') === 'dark') } catch {}
+})
 toggle.onclick = () => {
   setTheme(!root.classList.contains('dark'))
   try { localStorage.setItem('sepia-docs-theme',root.classList.contains('dark') ? 'dark' : 'light') } catch {}
@@ -33,6 +38,65 @@ burger.onclick = () => {
 document.addEventListener('click', event => {
   if (!lang.contains(event.target) && !burger.contains(event.target)) closeMenus()
 })
+// A local hint only. Mobile and ambiguous agents always get a manual choice.
+function systemHint() {
+  const platform = navigator.userAgentData?.platform || navigator.platform
+  const ua = navigator.userAgent
+  if (navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|CrOS/i.test(ua) ||
+      (/Mac/.test(platform) && navigator.maxTouchPoints > 1)) return null
+  if (/^Linux/i.test(platform)) return 'Linux'
+  if (/^Mac/i.test(platform)) return 'macOS'
+  if (/^Win/i.test(platform)) return 'Windows'
+  return null
+}
+const picker = $('.platform-picker')
+const detected = systemHint()
+const linuxX64 = detected === 'Linux' && !/arm|aarch/i.test(navigator.platform) &&
+  /x86_64|amd64/i.test(navigator.platform + ' ' + navigator.userAgent)
+const suggested = $('[data-suggest]')
+const platforms = all('[data-platform]')
+let choice = detected
+function selectSystem(system) {
+  choice = system
+  for (const button of platforms) button.setAttribute('aria-pressed',String(button.dataset.platform === system))
+  for (const pane of all('[data-system]')) pane.hidden = pane.dataset.system !== system
+  $('.choose-os').hidden = Boolean(system)
+  $('.architecture-note').hidden = detected !== 'Linux' || linuxX64
+}
+function openPicker(event) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  closeMenus()
+  selectSystem(choice)
+  picker.showModal()
+  const active = platforms.find(b => b.dataset.platform === choice) || platforms[0]
+  active.focus()
+}
+if (suggested) {
+  const label = $('#os-status')
+  if (linuxX64) {
+    suggested.href = picker.querySelector('.package').href
+    label.textContent = 'Linux · .deb · x86-64'
+  } else {
+    if (detected && detected !== 'Linux') {
+      label.textContent = detected + t(' · indisponible', ' · not yet available')
+      suggested.querySelector('span').textContent = t('Voir les versions', 'View releases')
+    }
+    suggested.dataset.picker = ''
+  }
+}
+for (const link of all('[data-picker]')) {
+  link.setAttribute('aria-haspopup','dialog')
+  link.onclick = openPicker
+}
+for (const button of platforms) button.onclick = () => selectSystem(button.dataset.platform)
+picker.onclick = event => {
+  const bounds = picker.getBoundingClientRect()
+  const outside = event.clientX < bounds.left || event.clientX > bounds.right ||
+    event.clientY < bounds.top || event.clientY > bounds.bottom
+  if (event.target.closest('.more') || (event.target === picker && outside)) picker.close()
+}
+window.addEventListener('pageshow', event => { if (event.persisted && picker.open) picker.close() })
 const contents = $('.contents')
 const media = matchMedia('(max-width:920px)')
 if (contents) {
@@ -102,7 +166,7 @@ if (filter) {
   addEventListener('hashchange', () => { filter.value = ''; filter.oninput(); document.querySelector('.command:target')?.scrollIntoView() })
 }
 
-const dialog = $('dialog')
+const dialog = $('dialog:not(.platform-picker)')
 const hits = $('.hits')
 const query = $('.query input')
 let index
@@ -179,6 +243,7 @@ query.onkeydown = event => {
 }
 addEventListener('keydown', event => {
   if (event.key === 'Escape') closeMenus()
+  if (picker.open) return
   if ((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) ||
       (event.key === '/' && !event.target.matches('input,textarea'))) {
     event.preventDefault()

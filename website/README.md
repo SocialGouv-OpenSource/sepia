@@ -4,6 +4,14 @@
 
 The site is static. The main branch contains the source. GitHub Pages serves the root of the separate `gh-pages` branch. Changes to `main` alone leave the published site unchanged.
 
+## Desktop downloads
+
+The header opens the platform picker on every page. The home page links directly to the Linux package when the browser reports Linux x86-64. Mobile visitors and ambiguous platforms can select a target manually. The browser does the detection locally.
+
+Publish and verify each release asset before enabling its link. The preview tag and package filename are in [build.mjs](build.mjs). Update [the desktop guide](quickstart.json) and the [main README](../README.md) with the same version. The macOS and Windows panels currently link to the release list. When installers are available, keep the platform and architecture choices available even when a browser supplies a hint.
+
+The page head restores the theme and paints the document background before any external asset loads. Keep that initialization synchronous. The browser checks exercise the platform picker and reload the pages with the deferred script withheld.
+
 ## Edit
 
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.

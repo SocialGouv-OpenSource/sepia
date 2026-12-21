@@ -72,6 +72,15 @@ async function check(base) {
           }
           const report = await tab.evaluate(async () => {
             const issues = [], assets = [];
+            if (document.body.dataset.page === 'guides') {
+              const first = document.querySelector('article h2');
+              if (first?.id !== 'desktop' || document.querySelector('.contents nav a')?.hash !== '#desktop') {
+                issues.push('desktop setup is not the first guide');
+              }
+            }
+            if (document.body.dataset.page === 'home' && document.querySelector('.card')?.hash !== '#desktop') {
+              issues.push('desktop setup is not the first guide card');
+            }
             const imgs = [...document.images];
             await Promise.all(imgs.map(async img => {
               img.loading = 'eager';
@@ -157,6 +166,51 @@ async function check(base) {
         } else {
           url.hash = '';
           resources.set(url.href, source);
+        }
+      }
+      // Reproduce slow navigation. The persisted theme must work even before the
+      // deferred script has arrived, including after switching languages.
+      if (width === 768) {
+        source = 'platform picker';
+        for (const [platform, expected] of [['MacIntel','macOS'],['Win32','Windows'],['Linux x86_64','Linux'],['iPhone','']]) {
+          const sample = await context.newPage();
+          sample.setDefaultTimeout(5000);
+          await sample.addInitScript(id => {
+            Object.defineProperty(navigator, 'platform', { value: id });
+            Object.defineProperty(navigator, 'userAgentData', { value: undefined });
+          }, platform);
+          await sample.goto(new URL('index.html', base).href);
+          const direct = (await sample.locator('[data-suggest]').getAttribute('href')).endsWith('.deb');
+          if (direct !== (expected === 'Linux')) fail('wrong download for ' + platform);
+          await sample.locator('.get-app').click();
+          const activeSystem = () => sample.evaluate(() =>
+            document.querySelector('[data-platform][aria-pressed=true]')?.dataset.platform || '');
+          if (await activeSystem() !== expected) fail('detection failed for ' + platform);
+          for (const os of ['Windows','macOS','Linux']) {
+            await sample.locator('[data-platform="' + os + '"]').click();
+            if (await activeSystem() !== os || (await sample.locator('dialog .package').isVisible()) !== (os === 'Linux')) {
+              fail('manual selection failed for ' + os);
+            }
+          }
+          await sample.close();
+        }
+        source = 'initial theme';
+        await tab.goto(new URL('index.html', base).href);
+        await tab.locator('.theme').click();
+        await tab.route('**/assets/site.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+        for (const file of pages) {
+          await tab.goto(new URL(file, base).href);
+          const dark = await tab.evaluate(() => {
+            const root = getComputedStyle(document.documentElement);
+            return root.colorScheme === 'dark' && root.backgroundColor === 'rgb(28, 26, 21)' &&
+              getComputedStyle(document.body).backgroundColor === root.backgroundColor;
+          });
+          if (!dark) fail('light flash before site.js on ' + file);
+        }
+        await tab.evaluate(() => localStorage.setItem('sepia-docs-theme', 'light'));
+        await tab.goto(new URL('index.html', base).href);
+        if (await tab.evaluate(() => getComputedStyle(document.documentElement).colorScheme !== 'light')) {
+          fail('explicit light theme lost');
         }
       }
       await context.close();

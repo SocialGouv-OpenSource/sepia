@@ -1,4 +1,5 @@
 const icons = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
   arrow: '<path d="M3 12h17m-7-7 7 7-7 7"/>',
   up: '<path d="M12 21V3m-7 7 7-7 7 7"/>',

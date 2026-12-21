@@ -2,12 +2,12 @@
 
 # Sepia
 
-[Documentation en français](https://socialgouv-opensource.github.io/sepia/) · [English docs](https://socialgouv-opensource.github.io/sepia/en.html) · [Quick start](#quick-start)
+**[Download Sepia for Linux · .deb · x86-64](https://github.com/SocialGouv-OpenSource/sepia/releases/download/v0.1.0-preview.1/sepia-code_0.1.0-5_amd64.deb)** · [Installation](#install-the-desktop-app) · [Français](https://socialgouv-opensource.github.io/sepia/) · [English](https://socialgouv-opensource.github.io/sepia/en.html)
 
 **Ready to go. 100% hackable.**
 
 Sepia is an open-source agent harness built on [pi](https://pi.dev). Pick your models
-and run agents side by side in your browser or the Linux desktop app. You can even
+and run agents side by side in the Linux desktop app or your browser. You can even
 ask your agents to redesign the interface. Try a writing workspace, add a project
 dashboard or build your own tools with pi extensions.
 
@@ -20,6 +20,53 @@ dashboard or build your own tools with pi extensions.
 *Example session with simulated project data.*
 
 ## Quick start
+
+### Install the desktop app
+
+The [Linux preview](https://github.com/SocialGouv-OpenSource/sepia/releases/tag/v0.1.0-preview.1)
+includes the desktop shortcut, native window and standalone command line. It was built on
+Ubuntu 24.04 for x86-64. Download the package above and open it in your software installer,
+or run these commands from your download folder.
+
+```bash
+sudo apt install ./sepia-code_0.1.0-5_amd64.deb
+sepia-desktop
+```
+
+Open **Settings → Providers & models**, connect a provider and save a profile.
+Choose your folder with Ctrl+O and select the profile below your draft.
+
+[Desktop installation guide](https://socialgouv-opensource.github.io/sepia/guides.html#desktop) · [Try the browser interface](https://socialgouv-opensource.github.io/sepia/guides.html#browser)
+
+<details>
+<summary>Build the desktop package from source on Debian or Ubuntu</summary>
+
+Install [Devbox](https://www.jetify.com/devbox) and [Go 1.26](https://go.dev/doc/install)
+on the host. The desktop build looks for Go at `/usr/local/go/bin/go`.
+
+```bash
+sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev
+git clone https://github.com/SocialGouv-OpenSource/sepia.git
+cd sepia
+devbox shell
+```
+
+In the Devbox shell, install the project dependencies and build the Debian package.
+
+```bash
+task setup
+task deb
+```
+
+To try the window before installing the package, run `.scratch/standalone/sepia-desktop`.
+To install it, use the file printed by `task deb`. Adjust the filename if the version changes.
+
+```bash
+sudo apt install ./.scratch/deb/sepia-code_0.1.0-5_amd64.deb
+sepia-desktop
+```
+
+</details>
 
 ### Open the web interface
 
@@ -36,13 +83,11 @@ Open the full one-time address in your browser and keep it private. Keep the ser
 Explore **Compose the interface → Gallery → Project tracking** without a provider, or open
 **Settings → Providers & models** and create a profile to start working with an agent. Stop the server with Ctrl+C.
 
-[Try the browser interface](https://socialgouv-opensource.github.io/sepia/guides.html#browser) · [Build the desktop application](https://socialgouv-opensource.github.io/sepia/guides.html#desktop)
-
 ### Set up pi and the command line
 
-From the cloned repository, use Linux and [devbox](https://www.jetify.com/devbox). pi comes with the repository:
-`package.json` pins its version, `task setup` installs it under `node_modules`, and `bin/pi`
-starts it.
+On Linux, open [Devbox](https://www.jetify.com/devbox) in the cloned repository.
+`task setup` installs the version of pi pinned in `package.json`. The `bin/pi` launcher
+starts that version.
 
 ```bash
 devbox shell
@@ -124,10 +169,8 @@ Two binaries are built from this repository, and one Debian package carries both
 | `task deb` | the package of both under `.scratch/deb/`, after the two above; `Depends` from `dpkg-shlibdeps` on `sepia-desktop` | devbox, with the host's `dpkg-deb` and `dpkg-shlibdeps` |
 
 `sepia-desktop` finds `sepia` in its own folder, which is why the package installs both in
-`/usr/bin`. It is built against the machine's WebKitGTK: two builds of one tree give one
-`sepia-desktop` and one `.deb` on one machine, and another machine gives others. Install the
-package with `sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb`, which brings its
-dependencies; how the window behaves is in GUIDE.md, “The desktop application”.
+`/usr/bin`. The app links to the host's WebKitGTK, so builds may differ across machines.
+See the [installation steps](#install-the-desktop-app) and the [desktop user guide](GUIDE.md#the-desktop-application).
 
 ## Permission modes
 

@@ -10,6 +10,9 @@ const save = (file, data) => writeFileSync(resolve(output, file), data)
 const read = file => JSON.parse(readFileSync(resolve(source, file)))
 const { version, homepage } = read('../package.json')
 const github = 'https://github.com/SocialGouv-OpenSource/sepia'
+const preview = 'v0.1.0-preview.1'
+const deb = 'sepia-code_0.1.0-5_amd64.deb'
+const linuxPackage = `${github}/releases/download/${preview}/${deb}`
 const fonts = ['bricolage-grotesque', 'dm-sans', 'ibm-plex-mono']
 const assets = ['interface-fr.webp', 'interface-en.webp', 'logo.svg', 'sepia.webp', 'style.css', 'site.js',
   ...fonts.flatMap(name => [name + '.woff2', name + '-LICENSE.txt'])]
@@ -34,15 +37,47 @@ for (const lang of ['fr','en']) {
   const tagline = t('Sepia est un harness open source bâti sur pi. Choisis tes modèles et lance tes agents en parallèle. Tu peux même leur demander de redessiner ton interface.',
                     'Sepia is an open-source agent harness built on pi. Pick your models, run agents in parallel and even ask them to redesign your workspace.')
   const brand = `<a class="brand" href="${href('home')}"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a>`
-  const titles = t(['Dans le navigateur','Sur le bureau','Sous-agents','Installation avec pi'],['Web interface','Desktop app','Subagents','Install with pi'])
-  const subtitles = t(['Essaie Sepia et personnalise ta fenêtre.', 'Compile l’application native pour Linux.', 'Lance deux recherches en parallèle avec Ultracode.', 'Configure pi et ses extensions avec Devbox.'],
-    ['Try Sepia and customize your workspace.', 'Build the native Linux application.', 'Run two parallel searches with Ultracode.', 'Configure pi and its extensions with Devbox.'])
-  const art = [4,3,2,0,1]
+  const topics = {
+    desktop: { art:3, section:19, title:t('Application de bureau','Desktop app'),
+      info:t('Installe Sepia sur Debian ou Ubuntu.', 'Install Sepia on Debian or Ubuntu.') },
+    browser: { art:4, section:18, title:t('Dans le navigateur','Web interface'),
+      info:t('Essaie Sepia et personnalise ta fenêtre.', 'Try Sepia and customize your workspace.') },
+    team: { art:2, section:12, title:t('Sous-agents','Subagents'),
+      info:t('Lance deux recherches en parallèle avec Ultracode.', 'Run two parallel searches with Ultracode.') },
+    install: { art:0, section:1, title:t('Installation avec pi','Install with pi'),
+      info:t('Configure pi et ses extensions avec Devbox.', 'Configure pi and its extensions with Devbox.') },
+    session: { art:1, section:8 }
+  }
   const search = t('Rechercher','Search')
   const entries = []
   const copy = `<button type="button" class="copy-btn" aria-label="${t('Copier','Copy')}" title="${t('Copier','Copy')}">${icon('copy')}${icon('check')}</button>`
   const code = str => `<pre><code>${escape(str)}</code>${copy}</pre>`
-  const cta = (url, label) => `<a class="btn primary" href="${url}">${label}${icon('arrow')}</a>`
+  const download = t('Télécharger Sepia','Download Sepia')
+  const platforms = ['Linux','macOS','Windows']
+  const install = href('guides')+'#desktop'
+  const packageLink = `<a class="btn primary package" href="${linuxPackage}">${icon('download')} ${t('Télécharger le .deb','Download .deb')}</a>`
+  const platformPicker = `<dialog class="platform-picker" aria-labelledby="download-title">
+    <div class="picker-head"><h2 id="download-title">${download}</h2>
+      <form method="dialog"><button aria-label="${t('Fermer','Close')}">${icon('close')}</button></form></div>
+    <div class="platforms" role="group" aria-label="${t('Système d’exploitation','Operating system')}">
+      ${platforms.map(name => `<button type="button" data-platform="${name}" aria-pressed="false">${name}</button>`).join('')}
+    </div>
+    <div class="platform-info" aria-live="polite">
+      <p class="choose-os">${t('Choisis le système de ton ordinateur.', 'Choose your computer’s operating system.')}</p>
+      <div data-system="Linux" hidden>
+        <h3>Debian / Ubuntu · x86-64</h3>
+        <p>${t('Préversion','Preview')} ${preview} · <a href="${github}/releases/tag/${preview}">${t('Notes de version','Release notes')}</a></p>
+        <p class="architecture-note" hidden>${t('Ce paquet est réservé aux processeurs x86-64.', 'This package is only for x86-64 processors.')}</p>
+        ${packageLink}
+        <a class="more" href="${install}">${t('Guide d’installation','Installation guide')} ${icon('arrow')}</a>
+      </div>
+      ${platforms.slice(1).map(os => `<div data-system="${os}" hidden>
+        <h3>${t('Sepia pour ','Sepia for ')}${os}</h3>
+        <p>${t('L’application pour '+os+' n’est pas encore disponible.','The '+os+' app is not available yet.')}</p>
+        <a class="more" href="${github}/releases">${t('Voir les versions publiées','View releases')} ${icon('diagonal')}</a>
+      </div>`).join('')}
+    </div>
+  </dialog>`
   function page(key, content) {
     const title = key === 'home' ? 'Sepia — Documentation' : pages[key] + ' · Sepia'
     const nav = Object.entries(pages).map(([k, label]) => `<a href="${href(k)}"${key===k?' aria-current="page"':''}>${label}</a>`).join('')
@@ -54,6 +89,15 @@ for (const lang of ['fr','en']) {
 <html lang="${lang}">
 <head>
   <meta charset="utf-8">
+  <script>
+    try {
+      if (localStorage.getItem('sepia-docs-theme') === 'dark') document.documentElement.classList.add('dark')
+    } catch {}
+  </script>
+  <style>
+    :root {color-scheme:light;--bg:#fbf6e4;background-color:var(--bg)}
+    :root.dark {color-scheme:dark;--bg:#1c1a15}
+  </style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title}</title>
   <meta name="description" content="${tagline}">
@@ -81,6 +125,7 @@ for (const lang of ['fr','en']) {
       </details>
       <button class="theme" title="${toggle}" aria-label="${toggle}">${icon('moon')}${icon('sun')}</button>
       <a class="repo" href="${github}" aria-label="GitHub">${icon('github')}</a>
+      <a class="get-app" data-picker href="${install}" aria-label="${download}">${icon('download')}<span>${t('Télécharger','Download')}</span></a>
       <button class="hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav">${icon('menu')}${icon('close')}</button>
     </div>
   </div></header>
@@ -90,21 +135,23 @@ for (const lang of ['fr','en']) {
   <dialog aria-label="${search}"><div class="query">${icon('search')}<input type="search" autocomplete="off" placeholder="${t('Rechercher dans la documentation…','Search the documentation…')}" aria-label="${search}" autofocus>
     <button aria-label="${t('Fermer','Close')}" class="dismiss">${icon('close')}</button></div><div class="hits"></div>
   </dialog>
+  ${platformPicker}
   <div role="status" class="feedback"></div>
 </body></html>`)
   }
 
-  const cards = guides.slice(0,4).map(({id}, i) => `<a class="card" href="${href('guides')}#${id}">
-    <div>${illustration(art[i])}${icon('diagonal')}</div>
-    <h3>${titles[i]}</h3><p>${subtitles[i]}</p></a>`).join('')
+  const cards = guides.filter(({id}) => topics[id].title).map(({id}) => `<a class="card" href="${href('guides')}#${id}">
+    <div>${illustration(topics[id].art)}${icon('diagonal')}</div>
+    <h3>${topics[id].title}</h3><p>${topics[id].info}</p></a>`).join('')
   page('home', `<section class="hero">
     <div class="pitch">
       <div class="eyebrow"><span class="dot"></span>Documentation <span class="version">v${version}</span></div>
       <h1>${t('Prêt à l’emploi.', 'Ready to go.')}<br>${t('100 % ', '100% ')}<em>hackable.<svg aria-hidden="true" viewBox="0 0 250 15" preserveAspectRatio="none"><path d="M3 11Q100 -5 241 6Q255 9 241 11Q138 6 6 15Q-2 15 3 11Z"/></svg></em></h1>
       <p>${tagline}</p>
-      <div class="actions">${cta(href('guides')+'#browser',t('Premiers pas','Get started'))}
+      <div class="actions"><a class="btn primary" data-suggest aria-describedby="os-status" href="${install}">${icon('download')} <span>${download}</span></a>
         <a class="btn secondary" href="#interface">${icon('screen')} ${t('Voir l’interface', 'See the app')}</a>
       </div>
+      <div class="os-choice"><span id="os-status"></span><a data-picker href="${install}">${t('Choisir mon système','Choose platform')} ${icon('down')}</a></div>
     </div>
     <div class="mascot"><img src="assets/sepia.webp" width="1536" height="1024" alt="${t('Une seiche au sourire en coin, casque ambré et café à la main.', 'A sly cuttlefish in amber headphones with coffee and a laptop.')}" fetchpriority="high"></div>
   </section>
@@ -144,11 +191,12 @@ for (const lang of ['fr','en']) {
     </details></aside><article>${body}</article></div>`
   }
   const quickToc = guides.map(({title,id},i) => `<a href="#${id}"><small>0${i+1}</small> ${title}</a>`).join('')
-  const quickBody = guides.map(({title, id, intro, steps, note},i) => {
+  const quickBody = guides.map(({title, id, intro, steps, note}) => {
     const link = href('guides')+'#'+id
     entries.push([pages.guides,title,link,intro])
     return `<section>
-      <h2 id="${id}" data-alt="${id}">${illustration(art[i])}${title}</h2><p class="lead">${intro}</p>
+      <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}</h2><p class="lead">${intro}</p>
+${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-picker href="${install}">${t('Autres systèmes','Other platforms')} ${icon('down')}</a></div>` : ''}
       ${steps.map(({title:step,text,code:str},j) => {
         const anchor = id+'-'+(j+1)
         entries.push([title,step,href('guides')+'#'+anchor, text+' '+(str??'')])
@@ -157,7 +205,7 @@ for (const lang of ['fr','en']) {
           <p>${introText}</p>${str?code(str):''}`
       }).join('')}
       <p class="note">${icon('spark')}<span>${escape(note)}</span></p>
-      <a class="more" href="${href('reference')}#${sections[[18,19,12,1,8][i]].id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
+      <a class="more" href="${href('reference')}#${sections[topics[id].section].id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
     </section>`
   }).join('')
   page('guides',reader(quickToc,`<h1>${t('Guides pratiques','Hands-on guides')}</h1>${quickBody}`,pages.guides))
