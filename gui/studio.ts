@@ -186,7 +186,7 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 		if (plugin !== owner(to.design)) continue;
 		if (!next || old?.kind !== next.kind || !fits(next, value)) continue;
 		// Updated plugins may reuse an id for a field with a different meaning.
-		if (plugin && old.label !== next.label) continue;
+		if ((plugin || old.preference || next.preference) && old.label !== next.label) continue;
 		if (next.kind === "timer" && (old.minutes !== next.minutes || old.rest !== next.rest || old.rounds !== next.rounds)) continue;
 		// Activation is never portable. Editing code or the granted inputs
 		// creates a new component, even if it has the same control key.
@@ -221,10 +221,38 @@ function suspendPaused(state: Store) {
 			state.active.values[key] = { ...value, active: false };
 	}
 }
+// Treat one preferences form as a single transaction. An operator can
+// prepare a paused package without enabling it or waking up its scripts.
+function configure(state: Store, data: Record<string, unknown>) {
+	exact(data, "action", "revision", "scope", "id", "changes");
+	const { scope, id, changes } = data;
+	if (typeof id !== "string" || (scope !== "plugin" && scope !== "widget") ||
+		!Array.isArray(changes) || !changes.length) return invalid();
+	const { design, values } = state.active;
+	const fieldsOfDesign = fields(design);
+	if (changes.length > fieldsOfDesign.size) return invalid();
+	const next = { ...values }, seen = new Set<string>();
+	for (const entry of changes) {
+		if (!isRecord(entry)) return invalid();
+		exact(entry, "key", "before", "value");
+		const { key, before, value } = entry;
+		if (typeof key !== "string" || seen.has(key)) return invalid();
+		seen.add(key);
+		const field = fieldsOfDesign.get(key);
+		if (!field?.preference || (value !== null && !fits(field, value))) return invalid();
+		const widget = key.split(".")[0], owner = design.plugins?.find(p => p.widgets.includes(widget));
+		if (scope === "plugin" ? owner?.id !== id : owner || widget !== id) return invalid();
+		if (!same(values[key] ?? null, before)) return conflict();
+		if (value === null) delete next[key]; else next[key] = value;
+	}
+	if (Buffer.byteLength(JSON.stringify(next)) > MAX_VALUES) return invalid();
+	state.active.values = next;
+}
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
 	const previousDesign = state.active.design;
 	switch (data.action) {
+		case "configure": configure(state, data); break;
 		case "switch_widget": {
 			exact(data, "action", "revision", "id", "widget", "enabled");
 			const { id, widget, enabled } = data;
@@ -313,7 +341,9 @@ function change(state: Store, data: Record<string, unknown>) {
 		case "value": {
 			exact(data, "action", "revision", "key", "before", "value");
 			const key = data.key, values = state.active.values;
-			if (typeof key !== "string" || !fits(fields(state.active.design).get(key), data.value)) return invalid();
+			if (typeof key !== "string") return invalid();
+			const field = fields(state.active.design).get(key);
+			if (field?.preference === "panel" || !fits(field, data.value)) return invalid();
 			if (!availableWidgets(state).has(key.split(".")[0])) return invalid();
 			if (!same(values[key] ?? null, data.before)) return conflict();
 			values[key] = data.value;
@@ -685,7 +715,7 @@ export class StudioSession {
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, first: b.first, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
+			kind: b.kind, key: b.key, preference: b.preference, first: b.first, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
 			inputs: b.inputs, actions: b.actions, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {

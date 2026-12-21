@@ -33,6 +33,7 @@ export const insertions = ["append", "prepend", "caret", "wrap"] as const;
 export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
+export const preferenceKinds = ["choice", "slider", "check"] as const;
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
 export const kinds = [...containers, "split", "outlet", "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
@@ -40,6 +41,7 @@ export type Layout = Record<string, string | number | string[] | RegionColors>;
 type Condition = { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 export type Block = {
 	entries?: { widget: string; when?: Condition }[]; first?: boolean;
+	preference?: "panel" | "both";
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
@@ -214,6 +216,10 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			path + ".kind (display block or component control)");
 	}
 	const allowed = ["kind", "tone", "when", "colors", "look"];
+	if ("preference" in x) {
+		check(!ctx.output && oneOf(x.kind, preferenceKinds) && oneOf(x.preference, ["panel", "both"]), path + ".preference (panel or both on choice, check or slider)");
+		allowed.push("preference");
+	}
 	if ("colors" in x) palette(x.colors, path + ".colors");
 	if ("look" in x) {
 		check(isRecord(x.look) && Object.keys(x.look).length, path + ".look");
@@ -486,6 +492,18 @@ function checkPlugin(info: unknown, at: string): asserts info is PluginInfo {
 		(info.widgets.length > 0 || info.composer !== undefined), at + ".widgets");
 }
 
+/** Settings are a projection of declared controls, never a second copy
+ * of their values. Only the authenticated GUI can submit a settings form. */
+export function widgetPreferences(widget: Widget) {
+	const entries: Block[] = [];
+	function visit(b: Block) {
+		if (b.preference) entries.push(b);
+		b.children?.forEach(visit);
+	}
+	visit(widget.body);
+	return entries;
+}
+
 /** Bindings are read-only aliases of direct controls. A consumer can never
  * forward an alias, read the state of a program or target a linked control. */
 export function inputSources(widget: Widget, widgets: Widget[]) {
@@ -510,7 +528,8 @@ export function inputGrants(widget: Widget, widgets: Widget[], inputs?: string[]
 	const sources = inputSources(widget, widgets);
 	return inputs.map(input => {
 		const field = input.startsWith("local.") && sources.get(input.slice(6));
-		return field ? [input, field.source.id, field.control.key, field.control.kind, field.control.label] : input;
+		return field ? [input, field.source.id, field.control.key, field.control.kind, field.control.label,
+			...(field.control.preference ? [field.control.preference] : [])] : input;
 	});
 }
 
@@ -621,6 +640,12 @@ export function checkedDesign(data: unknown): Design {
 		check(!("chrome" in w) || oneOf(w.chrome, ["card", "quiet", "plain", "accent"]), at + ".chrome");
 		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear(); ctx.steps.clear(); ctx.clears.clear();
 		block(w.body, ctx, at + ".body");
+		for (const [key, b] of ctx.keys) {
+			if (!b.preference) continue;
+			check(w.scope !== "thread", at + ".preference (shared widgets only)");
+			if (b.preference === "panel") check(!ctx.clears.has(key) && !ctx.steps.has(key) && !ctx.toggles.has(key),
+				at + ".preference (panel-only fields are read-only for buttons)");
+		}
 		const local = new Set([...ctx.keys.keys()].filter(k => ctx.keys.get(k)?.kind !== "component"));
 		if ("publish" in w) {
 			check(Array.isArray(w.publish) && w.publish.length <= 12 && new Set(w.publish).size === w.publish.length &&
@@ -996,6 +1021,7 @@ export function pluginAccess(bundle: PluginBundle) {
 	}
 	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
 	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
+	const preferences = bundle.widgets.flatMap(w => widgetPreferences(w).map(b => w.id + "." + b.key));
 	const placements = [...widgetParents(bundle.widgets)].map(([child, { host }]) => ({ child, host: host.id }));
-	return { ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
+	return { ...(preferences.length ? { preferences } : {}), ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

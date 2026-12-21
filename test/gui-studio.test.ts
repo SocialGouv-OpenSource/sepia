@@ -401,6 +401,66 @@ for (const desktop of [false, true]) {
 	});
 }
 
+it("Studio edits a paused plugin’s private preferences, then resets them without changing its manifest", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "speech-panel", title: "Read", slot: "composer", body: { kind: "stack", children: [
+		{ kind: "choice", key: "tone", label: "Tone", items: ["Brief", "Detailed"], preference: "panel" },
+		{ kind: "check", key: "visible", label: "Show", initial: true, preference: "both" },
+		{ kind: "slider", key: "count", label: "Count", min: 1, max: 5, initial: 3, preference: "panel" },
+		{ kind: "badge", text: "{{local.tone}} · {{local.count}}" },
+	] } }] };
+	const design = installPlugin(blankDesign(), pack);
+	const { p, read, commands } = await open(design);
+	const panel = p.element("panel-studio"), slot = p.element("studio-composer");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	assert.match(panel.textContent, /Préférence locale · speech-panel.tone/);
+	assert.equal(find(panel, "Enregistrer mes préférences").disabled, true);
+	enter(fieldFor(panel, "Tone"), "Detailed");
+	enter(fieldFor(panel, "Count"), "4");
+	enter(fieldFor(panel, "Show"), "off");
+	assert.deepEqual((await read()).values, {});
+	await click(panel, "Enregistrer mes préférences");
+	assert.match(panel.textContent, /Préférences enregistrées/);
+	assert.equal((await read()).grants, undefined);
+	assert.equal(slot.children.length, 0);
+	assert.equal(fieldFor(panel, "Tone").value, "Detailed");
+	await click(panel, "Autoriser et activer");
+	assert.match(slot.textContent, /Detailed · 4/);
+	assert.equal(byTag(slot, "input").length + byTag(slot, "select").length, 0);
+	assert.equal(find(slot, "Show").getAttribute("aria-pressed"), "false");
+	await click(panel, "Reprendre les valeurs par défaut");
+	assert.equal(fieldFor(panel, "Tone").value, "Brief");
+	assert.equal(fieldFor(panel, "Count").value, "3");
+	assert.equal(fieldFor(panel, "Show").value, "on");
+	assert.match(slot.textContent, /Detailed · 4/);
+	await click(panel, "Enregistrer mes préférences");
+	assert.match(slot.textContent, /Brief · 3/);
+	assert.equal(find(slot, "Show").getAttribute("aria-pressed"), "true");
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual((await read()).design, design);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio configures a personal widget using its own preference controls", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "personal", title: "Reader", slot: "composer", body: {
+		kind: "stack", children: [{ kind: "check", label: "Enabled", key: "show" }, { kind: "text", text: "Ready", when: { key: "show", equals: true } }],
+	} }] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+	await click(slot, "Modifier le widget « Reader »");
+	enter(fieldFor(panel, "Où régler ce contrôle"), "both");
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Widgets");
+	enter(fieldFor(panel, "Enabled"), "on");
+	await click(panel, "Enregistrer mes préférences");
+	assert.deepEqual((await read()).values, { "personal.show": true });
+	assert.equal(find(slot, "Enabled").getAttribute("aria-pressed"), "true");
+	await click(slot, "Enabled");
+	assert.deepEqual((await read()).values, { "personal.show": false });
+});
+
 it("Studio plugins test isolated code with synthetic facts, import a versioned update and prepare repairs visibly", async () => {
 	const components = componentBrowser();
 	const { p, read, commands } = await open(installPlugin(blankDesign(), pluginManifest()), false, components);

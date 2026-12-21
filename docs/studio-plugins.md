@@ -255,6 +255,42 @@ n’a qu’un parent, avec quatre niveaux au maximum. Les pages, les vues et
 les widgets déjà utilisés dans une ligne du composeur gardent leur place.
 Copier un parent inclut ses enfants et leurs liaisons.
 
+## Donner des préférences à une extension
+
+Dans **Gérer les extensions → Mes extensions**, déplie **Préférences**.
+Le minuteur **Concentration** permet par exemple de masquer le nombre de
+mots du brouillon. Une extension en pause accepte ses réglages et reste
+en pause. Pour un widget personnel, ouvre sa carte dans **Widgets**.
+
+Dans l’éditeur d’un widget partagé, choisis **Où régler ce contrôle**
+pour chaque case, choix ou curseur. L’option **Widget et préférences**
+(`preference: "both"`) conserve le contrôle directement dans le widget.
+**Préférences seulement** (`preference: "panel"`) réserve sa modification
+au formulaire. Les préférences sont toujours visibles dans le formulaire,
+même si le bloc appartient à une section repliée ou conditionnelle.
+
+```json
+{
+  "kind": "stack",
+  "children": [
+    { "kind": "choice", "key": "tone", "label": "Ton", "preference": "panel",
+      "items": ["Concis", "Détaillé"] },
+    { "kind": "slider", "key": "pages", "label": "Pages", "preference": "both",
+      "min": 1, "max": 8, "initial": 2 },
+    { "kind": "button", "label": "Préparer", "action": "insert",
+      "text": "Prépare le rapport. Ton {{local.tone}}, limite de {{local.pages}} pages." }
+  ]
+}
+```
+
+**Enregistrer mes préférences** applique toutes les modifications du
+formulaire ensemble. Si un autre écran a modifié un même contrôle entre-temps,
+recharge avant de recommencer. **Reprendre les valeurs par défaut** prépare
+la réinitialisation. Enregistre pour la confirmer. Les choix sont conservés
+sur cet appareil pour tous les fils. Le manifeste ne contient que les valeurs
+par défaut. Les programmes autorisés qui déclarent ces champs en entrée
+peuvent en lire la valeur comme celle de tout autre contrôle local.
+
 ## Composer une vue avec deux widgets
 
 Ouvre **Widgets → Réunir deux widgets** dans les réglages de l’interface.

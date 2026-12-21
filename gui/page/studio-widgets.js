@@ -428,6 +428,7 @@ function widget(w, saved, actions, listeners) {
 		}
 	}
 	function draw(b, parent = inheritedColors(actions.layout, w.colors), path = "", conditions = []) {
+		if (b.preference === "panel") return make("section", { hidden: true });
 		if (b.when) conditions = [...conditions, b.when];
 		const colors = b.colors ? inheritedColors(parent, b.colors) : parent;
 		const classes = ["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")];

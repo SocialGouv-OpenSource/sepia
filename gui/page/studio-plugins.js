@@ -25,7 +25,8 @@ export function featuredPlugins() {
 			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 320 },
 				body: { kind: "stack", children: [
 					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25, rest: 5, rounds: 4 },
-					{ kind: "text", text: t("studio.focusWords") + " {{words}}" },
+					{ kind: "check", key: "show-words", label: t("studio.focusWords"), initial: true, preference: "panel" },
+					{ kind: "text", text: t("studio.focusWords") + " {{words}}", when: { key: "show-words", equals: true } },
 					{ kind: "button", label: t("studio.focusLog"), action: "insert", text: t("studio.focusText") },
 				] } },
 		] },
@@ -75,6 +76,7 @@ function accessLabels(bundle) {
 	for (const read of access.reads) uses.push(read.startsWith("list.") ? t("studio.source." + read.slice(5)) : t("studio.binding." + read));
 	for (const placement of access.placements ?? []) uses.push(t("studio.nestedLabel", placement));
 	for (const link of access.links ?? []) uses.push(t("studio.linkLabel", link));
+	for (const key of access.preferences ?? []) uses.push(t("studio.prefControl", { key }));
 	for (const name of access.local) uses.push(t("studio.pluginLocal", { name }));
 	for (const key of access.actions) uses.push(t("studio.native." + key));
 	return uses;
@@ -404,6 +406,7 @@ export function manager(draft, ui) {
 				}
 				card.append(group);
 			}
+			ui.preferences(card, "plugin", p.id, bundle.widgets);
 			const actions = row(tryItem(() => bundle, result));
 			if (current) actions.append(click(t(enabled ? "studio.disablePlugin" : "studio.enablePlugin"), async () => {
 				check();

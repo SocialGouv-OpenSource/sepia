@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { inputSources, widgetParents, deckKeys, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { inputSources, preferenceKinds, widgetPreferences, widgetParents, deckKeys, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
@@ -86,7 +86,7 @@ export function editWidget(widget, widgets, ui) {
 		const checklists = ["checked", "total"].includes(calculation?.op);
 		const targets = { step: ["counter", "slider"], toggle: ["check"], clear: [] }[mode];
 		function collect(b) {
-			if (b.key && b.kind !== "component" && (!checklists || b.kind === "checklist") && (!targets?.length || targets.includes(b.kind))) {
+			if (b.key && b.kind !== "component" && (!targets || b.preference !== "panel") && (!checklists || b.kind === "checklist") && (!targets?.length || targets.includes(b.kind))) {
 				result.set(targets ? b.key : "{{local." + b.key + "}}", b.label);
 			}
 			b.children?.forEach(collect);
@@ -122,13 +122,14 @@ export function editWidget(widget, widgets, ui) {
 		input(t("studio.order"), widget.order ?? 0, v => { widget.order = Number(v); }),
 		onOff(t("studio.enabled"), widget.enabled !== false, v => { widget.enabled = v; }),
 		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
-		select(t("studio.inputScope"), ["shared", "thread"], widget.scope ?? "shared", v => {
+		select(t("studio.inputScope"), widgetPreferences(widget).length ? ["shared"] : ["shared", "thread"], widget.scope ?? "shared", v => {
 			if (v === "thread") widget.scope = v; else delete widget.scope;
 			refresh();
 		}, v => t(v === "thread" ? "studio.perThread" : "studio.sharedInputs")),
 	);
 	if (["page", "view"].includes(widget.slot)) settings.append(onOff(t("studio.pinned"), widget.pinned !== false, v => { widget.pinned = v; }));
 	outer.append(settings, make("p", { class: "note" }, t("studio.scopeHelp")), make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
+	if (widgetPreferences(widget).length) outer.append(make("p", { class: "note" }, t("studio.prefShared")));
 	outer.append(connections(widget, widgets, ui));
 	function appearance(block, parents) {
 		const fields = group("se-fields");
@@ -326,6 +327,11 @@ export function editWidget(widget, widgets, ui) {
 			else { delete block.items; block.source = v; }
 			refresh();
 		}, v => t("studio.source." + v)));
+		if (preferenceKinds.includes(block.kind) && widget.scope !== "thread")
+			fields.append(select(t("studio.prefPlacement"), ["", "both", "panel"], block.preference ?? "", v => {
+				if (v) block.preference = v; else delete block.preference;
+				refresh();
+			}, v => t(v === "both" ? "studio.prefBoth" : v === "panel" ? "studio.prefOnly" : "studio.prefNone")));
 		if (block.kind === "check") fields.append(onOff(t("studio.initial"), !!block.initial, v => { block.initial = v; }));
 		if (["note", "field", "choice", "counter", "slider"].includes(block.kind)) fields.append(input(t("studio.initial"), block.initial ?? "", v => {
 			if (v === "") delete block.initial;

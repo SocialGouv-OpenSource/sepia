@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, checkedCatalog, inputSources, widgetParents, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, widgetParents, widgetPreferences, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -401,6 +401,73 @@ function grouping() {
 	return panel;
 }
 
+// The installed extension and the widget share these exact controls. Stage
+// changes here until Apply, then commit the form against the values displayed.
+function preferences(card, scope, id, widgets) {
+	const entries = widgets.map(w => [w, widgetPreferences(w)]).filter(([, list]) => list.length);
+	if (!entries.length) return;
+	const state = host.state(), screen = status;
+	const applied = () => state === host.state() && owner === host.owner() && revision === state.revision &&
+		JSON.stringify(draft) === JSON.stringify(state.design);
+	const form = make("details", { class: "sp-review sp-preferences" });
+	form.append(make("summary", {}, t("studio.preferences")));
+	card.append(form);
+	if (!applied()) { form.append(hint(t("studio.prefApplyFirst"))); return; }
+	form.append(hint(t("studio.prefHelp")));
+	const edits = new Map(), reset = [];
+	const record = (key, before, value) => {
+		if (before === value) edits.delete(key);
+		else edits.set(key, { key, before, value });
+		set(save, "disabled", edits.size === 0);
+	};
+	for (const [widget, options] of entries) {
+		const fields = group("se-fields");
+		if (scope === "plugin") form.append(make("strong", {}, widget.title));
+		for (const block of options) {
+			const key = widget.id + "." + block.key, before = state.values[key] ?? null;
+			const fallback = block.initial ?? (block.kind === "check" ? false : block.kind === "choice" ? block.items[0] : block.min);
+			const value = before ?? fallback;
+			const write = next => record(key, before, next);
+			let field, restore;
+			if (block.kind === "slider") {
+				const label = make("label", { class: "se-label" }, block.label);
+				const meter = make("strong");
+				field = make("input", { type: "range", "aria-label": block.label, min: String(block.min), max: String(block.max) });
+				const show = () => putText(meter, field.value + " (" + block.min + " – " + block.max + ")");
+				field.value = String(value);
+				show();
+				field.oninput = () => { write(Number(field.value)); show(); };
+				label.append(field, meter);
+				fields.append(label);
+				controls.push(field);
+				restore = () => { field.value = String(fallback); show(); };
+			} else {
+				const toggle = block.kind === "check";
+				const entry = toggle ? onOff(block.label, value, write) : select(block.label, block.items, value, write);
+				field = entry.children[0];
+				fields.append(entry);
+				restore = () => { field.value = toggle ? (fallback ? "on" : "off") : fallback; };
+			}
+			reset.push(() => { restore(); record(key, before, null); });
+		}
+		form.append(fields);
+	}
+	const save = click(t("studio.prefSave"), async () => {
+		if (!edits.size) return;
+		if (!active || status !== screen || !applied()) return note(t("said.studio.conflict"));
+		const changes = [...edits.values()];
+		await host.change("configure", { scope, id, changes });
+		if (active && status === screen && host.state().revision === state.revision + 1 &&
+			changes.every(entry => (host.state().values[entry.key] ?? null) === entry.value)) {
+			loadDraft();
+			draw();
+			note(t("studio.prefSaved"), true);
+		}
+	}, true);
+	set(save, "disabled", true);
+	form.append(row(save, click(t("studio.prefDefaults"), () => { for (const restore of reset) restore(); })));
+}
+
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
 		click(t("studio.ask"), () => askForChanges(filterSlot || "workshop")))];
@@ -447,6 +514,7 @@ function widgets() {
 			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; update(); }));
 		if (["view", "page"].includes(w.slot)) fields.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		item.append(caption, fields, commands);
+		if (!draft.plugins?.some(p => p.widgets.includes(w.id))) preferences(item, "widget", w.id, [w]);
 		card.append(item);
 		list.push({ w, card, scripted });
 		nodes.push(card);
@@ -632,7 +700,7 @@ function plugins() {
 	const screen = status;
 	const valid = () => active && screen === status && revision === host.state().revision && owner === host.owner();
 	return manager(draft, {
-		row, click, input, onOff, host, note, valid, source: packageEditor,
+		row, click, input, onOff, host, note, valid, preferences, source: packageEditor,
 		importFile: () => importFile(true),
 		editDeck: id => { deckOwner = id; deckContext = undefined; goTo("deck"); },
 		editWidget: id => goTo("edit", id),

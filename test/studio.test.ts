@@ -168,6 +168,61 @@ describe("Studio extensions and composable message controls", () => {
 		assert.equal((await read(agent)).revision, 0);
 		assert.deepEqual((await read(agent)).design, blankDesign());
 	});
+	it("keeps local preferences out of manifests and applies a typed form atomically even while paused", async () => {
+		const agent = place();
+		const pack = { ...source(), widgets: make({ kind: "stack", children: [
+			{ kind: "choice", label: "Tone", key: "tone", preference: "panel", items: ["Brief", "Long"] },
+			{ kind: "check", label: "Show", key: "show", preference: "both", initial: true },
+			{ kind: "slider", label: "Time", key: "duration", preference: "panel", min: 1, max: 30, initial: 5 },
+			{ kind: "field", label: "Message", key: "memo" }, text("{{local.tone}} {{local.duration}}"),
+		] }).widgets };
+		const design = installPlugin(blankDesign(), pack);
+		await save(agent, 0, design);
+		const session = new StudioSession();
+		const settings = (changes: unknown, revision = 1, scope = "plugin", id = pack.id) =>
+			studioRequest(agent, { action: "configure", revision, scope, id, changes });
+		const tone = { key: "brief.tone", before: null, value: "Long" };
+		const show = { key: "brief.show", before: null, value: false };
+		const duration = { key: "brief.duration", before: null, value: 17 };
+		for (const bad of [[], [tone, tone], [tone, { ...duration, value: 31 }], [tone, { ...show, value: 0 }],
+			[{ ...tone, key: "brief.memo" }], [{ ...tone, value: "Other" }], [{ ...tone, extra: true }], [null]])
+			await assert.rejects(settings(bad), invalid);
+		await assert.rejects(settings([tone], 1, "plugin", "missing"), invalid);
+		await assert.rejects(settings([tone], 1, "widget", "brief"), invalid);
+		await assert.rejects(settings([tone, { ...show, before: true }]), stale);
+		assert.deepEqual((await read(agent)).values, {});
+		const configured = await settings([tone, show, duration]);
+		assert.deepEqual(configured.values, { "brief.tone": "Long", "brief.show": false, "brief.duration": 17 });
+		assert.equal(configured.grants, undefined);
+		assert.deepEqual(configured.design, design);
+		assert.equal(configured.revision, 2);
+		assert.equal(configured.undo, 1);
+		await assert.rejects(settings([tone]), stale);
+		await assert.rejects(settings([{ ...tone, value: "Brief" }], 2), stale);
+		const outline = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(outline, /"preference":"panel"/);
+		assert.doesNotMatch(outline, /Brief|Long|17/);
+		await grant(agent, 2, true);
+		await assert.rejects(change(agent, "brief.tone", "Long", "Brief", 3), invalid);
+		await change(agent, "brief.show", false, true, 3);
+		await assert.rejects(settings([{ ...show, before: false, value: null }], 3), stale);
+		const reset = await settings([{ ...tone, before: "Long", value: null }, { ...show, before: true, value: null }], 3);
+		assert.deepEqual(reset.values, { "brief.duration": 17 });
+		assert.deepEqual(reset.grants, [pack.id]);
+	});
+	it("accepts only shared, finite preference controls and keeps panel-only values read-only", () => {
+		const flag = { kind: "check", label: "Visible", key: "show", preference: "panel" };
+		assert.throws(() => make({ ...flag, kind: "field" }));
+		assert.throws(() => make({ ...flag, preference: true }));
+		assert.throws(() => compose(make(flag), { widgets: [{ id: "brief", scope: "thread" }] }));
+		for (const action of ["clear", "toggle"])
+			assert.throws(() => make({ kind: "stack", children: [flag, { kind: "button", label: "Change", action, target: flag.key }] }));
+		assert.throws(() => make({ kind: "stack", children: [{ ...flag, kind: "slider", min: 1, max: 4 },
+			{ kind: "button", label: "Change", action: "step", value: 1, target: flag.key }] }));
+		assert.doesNotThrow(() => make({ kind: "stack", children: [{ ...flag, preference: "both" },
+			{ kind: "button", label: "Change", action: "toggle", target: flag.key }] }));
+	});
+
 	it("restores one older version with independent consent and leaves unrelated edits and live notes intact", async () => {
 		const agent = place(), pack = source(), session = new StudioSession();
 		const one = installPlugin(blankDesign(), pack);
