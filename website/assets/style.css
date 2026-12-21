@@ -120,7 +120,7 @@ article .package-actions a.btn {color:var(--on-accent);text-decoration:none}
 .flight {position:absolute;width:23%;right:3%;top:19%;color:var(--accent);opacity:.73;pointer-events:none}
 @media(max-width:1250px) {.flight {display:none}}
 .shortcuts p {margin:14px 0;color:var(--sub);font-size:18px}
-.shortcuts pre {max-width:780px}
+.shortcuts .message-sample {max-width:780px}
 footer {border-top:1px solid var(--line)}
 footer .wrap {padding:22px 0;gap:24px;font-size:14px;min-height:110px}
 footer .sleepy {width:134px;aspect-ratio:2;margin-left:auto}
@@ -143,6 +143,27 @@ aside {position:sticky;top:calc(var(--bar) + 32px);max-height:calc(100dvh - var(
 .contents a:hover,.contents .active {color:var(--strong);background:var(--soft);border-radius:0 9px 9px 0}
 .contents .active {box-shadow:inset 3px 0 var(--amber)}
 .contents small {font-family:var(--mono);padding-top:2px}
+.toc-group {display:block;margin:20px 14px 5px;color:var(--accent);font:600 12px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.toc-group:first-child {margin-top:0}
+.technical-start {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding:20px;background:var(--soft);border-radius:14px;font-weight:700}
+article .technical-start .more {margin:0}
+.message-sample {position:relative;padding:17px 22px 21px;background:var(--white);border-radius:17px 17px 4px 17px;border:1px solid var(--line);margin:18px 0 24px}
+.message-sample div {display:flex;align-items:center;gap:9px;color:var(--strong);font-size:15px;font-weight:700;margin:2px 40px 13px 0}
+.message-sample code {display:block;font:inherit;line-height:1.55;border:none;background:none;white-space:pre-wrap;padding:0}
+.message-sample .copy-btn {color:var(--strong);background:var(--soft);border-color:var(--line)}
+.message-sample .copy-btn:hover {border-color:var(--strong)}
+.message-sample .copied .check {color:var(--strong)}
+article a.peek {display:inline-flex;gap:9px;align-items:center;padding:9px 13px;border:1px solid var(--line);border-radius:12px;background:var(--white);font-size:15px;font-weight:660;text-decoration:none}
+article a.peek:hover {border-color:var(--accent)}
+.walkthrough {margin:24px auto;max-width:550px}
+.view-detail {position:relative;width:100%;border:1px solid var(--line);border-radius:14px;cursor:zoom-in;overflow:hidden}
+.view-detail img {display:block;width:100%;height:auto}
+.view-detail span {position:absolute;bottom:9px;right:9px;background:var(--white);border:1px solid var(--line);padding:4px 8px;border-radius:8px}
+.detail {width:fit-content;max-width:95vw;max-height:92dvh;overflow:auto;margin:auto;overscroll-behavior:contain}
+.detail img {display:block;width:min(94vw,930px);min-width:540px;height:auto}
+.detail form {position:sticky;left:0;top:0;background:var(--bg);display:flex;justify-content:flex-end;padding:6px}
+.detail button {padding:8px;background:var(--soft);border-radius:9px}
+.dark .view-detail img {filter:brightness(.85)}
 article,.commands {font-size:17px}
 article {overflow-wrap:anywhere;line-height:1.75}
 article section {margin-bottom:64px}
@@ -214,6 +235,8 @@ pre code {display:block}
 .command a:hover {text-decoration:underline}
 .command a svg {width:15px}
 .command pre {margin:0}
+.app-path {display:flex;align-items:baseline;gap:8px;color:var(--sub);font-size:15px;line-height:1.55;margin:.4em 0}
+.app-path .icon {width:16px;height:16px;align-self:start;margin-top:3px}
 .command:target pre {box-shadow:0 0 0 3px var(--amber)}
 dialog {color:var(--ink);background:var(--bg);width:min(92vw,660px);max-height:78dvh;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:18px;margin:12dvh auto auto;box-shadow:0 18px 90px #17110938}
 dialog::backdrop {background:#17141166;backdrop-filter:blur(4px)}
@@ -238,7 +261,7 @@ body:has(dialog[open]) {overflow:hidden}
 .search-dialog .query {flex:none}
 .query .dismiss {width:32px;height:32px;background:var(--soft);border-radius:9px}
 .scopes,.palette-help {display:flex;align-items:center;gap:6px;flex:none}
-.scopes {padding:12px 16px}
+.scopes {padding:12px 16px;flex-wrap:wrap}
 .scopes button {font-size:14px;font-weight:620;padding:6px 12px;border-radius:9px}
 .scopes button:hover {background:var(--soft)}
 .scopes [aria-pressed=true],.scopes [aria-pressed=true]:hover {background:var(--ink);color:var(--bg)}
@@ -344,7 +367,8 @@ body:has(dialog[open]) {overflow:hidden}
   .search-dialog .query {padding:10px;gap:7px;height:54px}
   .search-dialog .query input {font-size:16px}
   .scopes {gap:0;justify-content:space-between;padding:8px;flex-wrap:wrap}
-  .scopes button {padding:7px 5px;font-size:clamp(11px,3.5vw,14px)}
+  .scopes button {padding:7px 4px;font-size:clamp(11px,3.15vw,14px)}
+  .message-sample {padding:16px}
   .palette-help,.hits .arrow {display:none}
   .hits a {padding:11px;gap:10px}
   footer .wrap {gap:10px;justify-content:space-between}
@@ -417,7 +441,7 @@ figcaption svg {width:15px}
 .stops .number {flex:none;margin:0}
 .stops button:hover,.stops button[aria-pressed=true] {border-color:var(--line);background:var(--soft)}
 .stops button[aria-pressed=true] .number {background:#e5ac55;color:#171410}
-.a4 {color:#f8a450}
+.a4 {color:#f8a450}.a5 {color:#f3c671}
 @media (max-width:1100px) {
   .tour {gap:2%;grid-template-columns:1.55fr 1fr}
   .stops button {padding:11px 12px;font-size:15px}

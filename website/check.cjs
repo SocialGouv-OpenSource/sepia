@@ -2,7 +2,7 @@
 // From the Sepia checkout: node website/check.cjs http://127.0.0.1:8000/sepia/
 const { existsSync } = require('node:fs');
 const { chromium } = require(require.resolve('playwright', { paths: [process.cwd()] }));
-const pages = ['index.html', 'en.html', 'guides.fr.html', 'guides.html', 'commands.fr.html', 'commands.html', 'reference.fr.html', 'reference.html'];
+const pages = ['index.html', 'en.html', 'guides.fr.html', 'guides.html', 'examples.fr.html', 'examples.html', 'commands.fr.html', 'commands.html', 'reference.fr.html', 'reference.html'];
 const widths = [375, 768, 1440];
 const errors = new Set();
 const resources = new Map();
@@ -16,6 +16,11 @@ async function checkSearch(tab, file, fail) {
   await tab.locator('.finder').click();
   await input.waitFor();
   if (!await input.evaluate(el => document.activeElement === el)) fail('search input did not receive focus');
+  await tab.locator('[data-scope="examples"]').click();
+  const examples = tab.locator('.hits a[href*="examples' + suffix + '#"]');
+  await examples.first().waitFor();
+  if (await hits.count() !== await examples.count()) fail('example filter returned unrelated results');
+  await tab.locator('[data-scope="all"]').click();
   // Both languages teach /login in a guide as well as listing it in Commands.
   await input.fill('/login');
   await command.waitFor();
@@ -174,6 +179,26 @@ async function checkViewer(tab, fail) {
   await search.waitFor({ state: 'detached' });
 }
 
+async function checkAppGuide(tab, fail) {
+  for (const shot of await tab.locator('.view-detail').all()) {
+    await shot.click();
+    const modal = tab.locator('.detail[open]');
+    await modal.locator('img').evaluate(img => img.decode());
+    if (await shot.locator('img').getAttribute('src') !== await modal.locator('img').getAttribute('src')) fail('wrong detail image');
+    await tab.keyboard.press('Escape');
+    await modal.waitFor({state:'detached'});
+    if (!await shot.evaluate(el => document.activeElement === el)) fail('detail lost keyboard focus');
+  }
+  for (const area of ['0','1','2']) {
+    await tab.locator('[data-view="' + area + '"]').first().click();
+    const viewer = tab.locator('.viewer[open]');
+    await viewer.waitFor();
+    if (await viewer.locator('[data-area="' + area + '"]').getAttribute('aria-pressed') !== 'true') fail('wrong screenshot focus');
+    await viewer.locator('.viewer-close').click();
+    await viewer.waitFor({state:'detached'});
+  }
+}
+
 async function checkReading(tab, fail) {
   const link = tab.locator('article h3[id] .permalink').first();
   const target = await link.evaluate(a => a.parentElement.id);
@@ -268,9 +293,18 @@ async function check(base) {
           const report = await tab.evaluate(async () => {
             const issues = [], assets = [];
             if (document.body.dataset.page === 'guides') {
+              const guided = [...document.querySelectorAll('article section:not(.technical)')];
+              if (!guided.length || guided.some(s => s.querySelector('pre'))) issues.push('shell code in app walkthrough');
+              if (document.querySelector('.technical ~ section:not(.technical)')) issues.push('app guide after terminal guides');
+              if (!document.querySelector('#first') || !document.querySelector('#models')) issues.push('first session missing');
               const first = document.querySelector('article h2');
               if (first?.id !== 'desktop' || document.querySelector('.contents nav a')?.hash !== '#desktop') {
                 issues.push('desktop setup is not the first guide');
+              }
+            }
+            if (document.body.dataset.page === 'examples') {
+              for (const example of document.querySelectorAll('article section')) {
+                if (example.querySelectorAll('.message-sample code').length !== 2) issues.push('missing prompt or follow-up');
               }
             }
             if (document.body.dataset.page === 'home' && document.querySelector('.card')?.hash !== '#desktop') {
@@ -347,7 +381,10 @@ async function check(base) {
             await checkViewer(tab, fail).catch(() => fail('screenshot viewer interaction failed'));
             await checkSearch(tab, file, fail).catch(() => fail('search palette interaction failed'));
           }
-          if (width === 375 && /^(guides|reference)/.test(file)) {
+          if (width === 375 && file.startsWith('guides')) {
+            await checkAppGuide(tab, fail).catch(() => fail('guide screenshot interaction failed'));
+          }
+          if (width === 375 && /^(guides|examples|reference)/.test(file)) {
             await checkReading(tab, fail).catch(() => fail('mobile section navigation failed'));
           }
           console.log((errors.size === before ? 'OK' : 'FAIL') + ' ' + source +

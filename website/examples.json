@@ -1,0 +1,96 @@
+{
+  "fr": [
+    {
+      "id": "speech",
+      "title": "Tenir en 90 secondes",
+      "intro": "Pour présenter une bibliothèque d’objets au conseil de quartier, ouvre Nouvelle session et choisis Sans dossier.",
+      "prompt": "Écris une intervention de 90 secondes, soit environ 180 mots à mon débit. Notre bibliothèque prête gratuitement des outils le samedi matin. En six mois, 48 familles ont emprunté 120 objets. Ouvre sur une perceuse dont on a besoin pour poser une seule étagère. Termine en demandant deux bénévoles pour l’accueil. N’invente aucun chiffre.",
+      "result": "Lis le texte à voix haute avec un chronomètre. Vérifie que les 120 prêts et les 48 familles restent bien distincts et que l’appel aux bénévoles tient dans le temps imparti.",
+      "followup": "Ramène le texte à 150 mots pour me laisser le temps de faire deux pauses. Marque chaque pause par un saut de ligne et garde la dernière phrase.",
+      "guide": "first"
+    },
+    {
+      "id": "event",
+      "title": "Repérer les imprévus avant la séance",
+      "intro": "Dans une nouvelle session Sans dossier, fais examiner une projection en plein air par deux agents. Suis leur travail dans l’Atelier.",
+      "prompt": "Deux agents doivent examiner ce plan en parallèle. Confie l’accueil du public au premier et le calendrier au second. Nous attendons 70 personnes dans la cour. En cas de pluie, la salle compte 40 places. Le film commence à 21 h, dure 95 minutes et la cour doit être vide à 22 h 30. Réunis leurs critiques et propose une solution pour chaque problème.",
+      "result": "Le bilan devrait relever les 30 places manquantes en cas de pluie et la fin du film à 22 h 35, avant même la sortie du public.",
+      "followup": "Garde les 70 places en extérieur et prévois 15 minutes pour évacuer la cour. Donne l’heure de début la plus tardive et propose un plan de repli en deux séances si la pluie est annoncée.",
+      "guide": "team"
+    },
+    {
+      "id": "document",
+      "title": "Relire une consigne sans modifier le fichier",
+      "intro": "Choisis ton dossier dans **Nouvelle session → Dossier**. Envoie d’abord « Réponds simplement OK, sans utiliser d’outils ». Sous le message, choisis **Mode → plan**. Remplace consignes.md par le nom du fichier à relire.",
+      "prompt": "Lis uniquement consignes.md. Pour une personne qui découvre la procédure, repère jusqu’à trois passages ambigus. Cite chaque extrait avec son numéro de ligne, pose la question qu’il laisse ouverte et propose une reformulation. Réponds dans le fil sans modifier de fichier.",
+      "result": "Retrouve chaque citation dans le document. Si tu lis « envoyer rapidement », la relecture devrait demander quel délai s’applique sans en inventer un.",
+      "followup": "Reprends le passage le plus ambigu. Donne une version en une phrase et une autre en étapes numérotées. Mets entre crochets les précisions qui manquent. Laisse le fichier intact.",
+      "guide": "review"
+    },
+    {
+      "id": "layouts",
+      "title": "Comparer deux espaces de traduction",
+      "intro": "Pour garder un glossaire à portée de main, ouvre Créer puis Comparer des variantes dans la zone de saisie. Remplace la suggestion par cette demande.",
+      "prompt": "Propose deux variantes de mon interface pour traduire des recettes. Dans les deux, crée une fiche Glossaire avec les traductions « fouet » pour « whisk » et « zeste » pour « zest ». Dans la première, place-la au-dessus du message. Dans la seconde, place-la dans l’Atelier. Garde le reste de la disposition.",
+      "result": "Dans Aperçu, passe d’une Variante à l’autre. Vérifie que tu peux lire les deux traductions et compare la place qui reste pour ton brouillon. Choisis ta préférée, puis Ajuster avec l’IA.",
+      "followup": "Garde l’emplacement sélectionné et ajoute « mijoter » pour « simmer ». Mets chaque paire de mots sur sa propre ligne pour que je puisse la retrouver d’un coup d’œil.",
+      "guide": "studio"
+    },
+    {
+      "id": "code",
+      "title": "Suivre un clic dans le code",
+      "intro": "Ouvre **Nouvelle session → Dossier** et choisis le projet d’une application. Pour comprendre comment elle enregistre les données, pars du libellé d’un bouton que tu connais.",
+      "prompt": "Dans ce projet, retrouve le bouton Enregistrer et suis le clic jusqu’à l’endroit où les données sont conservées. Pour chaque étape, donne le chemin du fichier, le numéro de ligne et le nom de la fonction. Si tu perds la trace, dis où. Si plusieurs boutons correspondent, demande-moi lequel suivre. Ne modifie rien.",
+      "result": "Ouvre les fichiers cités et vérifie que chaque fonction appelle bien la suivante. Si le code s’arrête à une requête réseau, le stockage côté serveur reste à confirmer.",
+      "followup": "Trouve un test qui couvre un échec d’enregistrement. Cite le fichier et la ligne de l’assertion, puis explique ce que voit la personne qui a cliqué. Si ce cas manque, propose un scénario de test dans le fil sans écrire de fichier.",
+      "guide": "projects"
+    }
+  ],
+  "en": [
+    {
+      "id": "speech",
+      "title": "Keep a talk to 90 seconds",
+      "intro": "To pitch a lending library to your neighborhood council, open New session and choose No folder.",
+      "prompt": "Write a 90-second talk, about 180 words at my pace. Our library lends tools for free on Saturday mornings. In six months, 48 families have borrowed 120 items. Open with the example of needing a drill to put up just one shelf. End by asking for two volunteers to staff the front desk. Use only the figures I’ve given you.",
+      "result": "Time yourself reading the talk aloud. Check that the audience can tell the 120 loans apart from the 48 families and that you have time to ask for volunteers.",
+      "followup": "Cut the talk to 150 words so I have room for two pauses. Mark each pause with a line break and keep the last sentence.",
+      "guide": "first"
+    },
+    {
+      "id": "event",
+      "title": "Spot problems before movie night",
+      "intro": "Start a new session with No folder and ask two agents to review an outdoor screening. Follow their progress in the Workshop.",
+      "prompt": "Have two agents review this plan in parallel. Ask one to check audience arrangements and the other to check the schedule. We expect 70 people in the courtyard. Our indoor rain venue seats 40. The film starts at 9 pm, runs for 95 minutes and the courtyard must be empty by 10.30 pm. Combine their findings and suggest a fix for each problem.",
+      "result": "The review should flag a shortage of 30 seats if it rains. The film would end at 10.35 pm, before anyone has had time to leave.",
+      "followup": "Keep all 70 outdoor seats and allow 15 minutes to clear the courtyard. Give me the latest possible start time and a two-screening backup plan if rain is forecast.",
+      "guide": "team"
+    },
+    {
+      "id": "document",
+      "title": "Review instructions without editing the file",
+      "intro": "Choose your folder under **New session → Folder**. First send “Just reply OK without using any tools.” Below the message, choose **Mode → plan**. Replace instructions.md with the name of the file to review.",
+      "prompt": "Read only instructions.md. Flag up to three passages that might confuse someone following the procedure for the first time. Quote each passage with its line number, ask the question it leaves open and suggest clearer wording. Reply in this thread and leave all files untouched.",
+      "result": "Find each quote in the original document. If an instruction says “send promptly,” the review should ask what the deadline is without inventing one.",
+      "followup": "Take the most ambiguous passage and give me two versions, one in a single sentence and one in numbered steps. Put any missing details in square brackets. Leave the file untouched.",
+      "guide": "review"
+    },
+    {
+      "id": "layouts",
+      "title": "Compare two translation layouts",
+      "intro": "To keep a glossary handy, open Create in the message composer and choose Compare variants. Replace the suggested text with this request.",
+      "prompt": "Propose two interface variants for translating recipes. Give both a Glossary card with the French translations “fouet” for “whisk” and “zeste” for “zest.” Put the card above the composer in the first version and in the Workshop in the second. Keep the rest of the layout as it is.",
+      "result": "In Preview, switch between designs using Variant. Check that both translations are legible and compare how much space you have for your draft. Pick your favorite, then choose Refine with AI.",
+      "followup": "Keep the card where it is in the selected version and add “mijoter” for “simmer.” Give each pair its own line so I can find it at a glance.",
+      "guide": "studio"
+    },
+    {
+      "id": "code",
+      "title": "Trace a click through the code",
+      "intro": "Open **New session → Folder** and choose an application’s project folder. To see how it saves data, start with the label of a button you recognize.",
+      "prompt": "Find the Save button in this project and trace a click to where the data is stored. Give the file path, line number and function name for each step. If you lose the trail, say where. If several buttons match, ask me which one to follow. Don’t change anything.",
+      "result": "Open the cited files and check that each function calls the next one. If the code ends at a network request, you still need to confirm how the server stores the data.",
+      "followup": "Find a test that covers a failed save. Cite the file and line containing the assertion, then explain what the person who clicked Save sees. If the case is missing, suggest a test scenario in this thread without writing any files.",
+      "guide": "projects"
+    }
+  ]
+}

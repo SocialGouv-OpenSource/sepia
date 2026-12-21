@@ -3,39 +3,203 @@
     {
       "id": "desktop",
       "title": "Installer l’application de bureau",
-      "intro": "Cette préversion pour Linux x86-64 installe l’application de bureau et la ligne de commande. Le paquet a été construit sur Ubuntu 24.04.",
+      "intro": "La préversion est disponible sur Linux x86-64 au format .deb. Tu peux explorer l’interface et essayer les dispositions du Studio avant de connecter un modèle.",
       "steps": [
         {
           "title": "Installer le fichier .deb",
-          "text": "Télécharge le paquet, puis ouvre-le dans le gestionnaire de logiciels de ton système. Si tu préfères APT, ouvre un terminal dans le dossier du fichier téléchargé et lance la commande suivante.",
-          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb"
+          "text": "Dans **Téléchargements**, ouvre le fichier avec le gestionnaire de logiciels de Debian ou Ubuntu. Clique sur **Installer** et confirme si ton système le demande."
         },
         {
           "title": "Ouvrir Sepia",
-          "text": "Choisis sepia dans le menu des applications ou lance la commande ci-dessous. Pour essayer une disposition sans connecter de modèle, ouvre Composer l’interface puis Galerie et choisis Suivi de projet.",
-          "code": "sepia-desktop"
+          "text": "Cherche **sepia** dans le menu des applications. Dans la disposition d’origine, les sessions sont à gauche et la conversation au centre. Le bouton **Atelier** ouvre le suivi du travail à droite.",
+          "area": 0
         },
         {
-          "title": "Démarrer une session",
-          "text": "Dans Réglages → Fournisseurs et modèles, ajoute ton fournisseur, connecte-toi et enregistre un profil avec ton modèle. Choisis un dossier avec Ctrl+O, sélectionne le profil sous ton brouillon et envoie ta première demande."
-        },
-        {
-          "title": "Compiler depuis les sources (facultatif)",
-          "text": "Pour compiler ton propre paquet sur Debian ou Ubuntu x86-64, installe Devbox et Go 1.26 dans /usr/local/go, puis ajoute les dépendances suivantes.",
-          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev"
-        },
-        {
-          "title": "Cloner le dépôt",
-          "text": "Récupère les sources de Sepia et ouvre le shell Devbox. Attends que la nouvelle invite de commande apparaisse.",
-          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell"
-        },
-        {
-          "title": "Construire le paquet Debian",
-          "text": "Dans Devbox, installe les dépendances du projet. La tâche deb compile les deux exécutables et affiche le chemin du paquet.",
-          "code": "task setup\ntask deb"
+          "title": "Faire un premier essai sans compte",
+          "text": "En bas à gauche, ouvre **Composer l’interface → Galerie** et choisis **Rédaction**. Repère le compteur de mots dans l’aperçu. Pour retrouver ta fenêtre de départ, choisis **Écarter**.",
+          "link": "compare"
         }
       ],
-      "note": "Si tu as compilé Sepia, installe le paquet indiqué par task deb ou ouvre directement .scratch/standalone/sepia-desktop. Le profil de l’application est distinct de celui de pi lancé depuis les sources."
+      "note": "La fenêtre est en anglais ? Ouvre **Settings → Language** et choisis **Français**. La langue change immédiatement."
+    },
+    {
+      "id": "models",
+      "title": "Connecter un modèle",
+      "intro": "Le fournisseur donne accès aux modèles. Tu peux en choisir un pour chaque conversation et garder tes réglages préférés dans un profil.",
+      "steps": [
+        {
+          "title": "Ajouter un fournisseur",
+          "text": "Ouvre la roue dentée **Réglages → Profils**. Dans **Fournisseurs et modèles**, clique sur **Ajouter un fournisseur**. Choisis **Fournisseur connu**, puis sélectionne ton fournisseur et le modèle à essayer.",
+          "image": "profiles"
+        },
+        {
+          "title": "Se connecter",
+          "text": "Si **Se connecter à ce fournisseur** apparaît, suis les étapes proposées et attends la confirmation. Si tu utilises une clé API, saisis-la dans le champ prévu puis clique sur **Enregistrer**. Garde la clé hors de la conversation."
+        },
+        {
+          "title": "Retrouver ce choix dans un profil",
+          "text": "Pour réutiliser ce modèle, clique sur **Créer un profil**, donne-lui un nom comme « Rédaction » et choisis **Enregistrer le profil**. Tu peux aussi passer cette étape et sélectionner directement un modèle."
+        },
+        {
+          "title": "Choisir le modèle de la conversation",
+          "text": "Ferme les réglages. Sous le brouillon, choisis ton **Profil** si tu en as créé un, puis ouvre **Modèle**. Clique sur le modèle voulu. Vérifie le nom affiché sous le message avant de l’envoyer. Dans une fenêtre étroite, déplie **…** pour afficher ces choix.",
+          "image": "draft"
+        }
+      ],
+      "note": "Tu as connecté un fournisseur mais le modèle n’a pas changé ? Rouvre **Modèle** sous le message. L’ajout d’un fournisseur laisse les conversations existantes telles quelles. Ton fournisseur peut facturer les demandes."
+    },
+    {
+      "id": "first",
+      "title": "Des notes à l’invitation",
+      "intro": "Trois lignes de notes suffisent pour préparer une invitation, l’affiner et repartir avec un texte prêt à partager. Les données de cet exemple sont fictives.",
+      "steps": [
+        {
+          "title": "Commencer sans dossier",
+          "text": "Clique sur **Nouvelle session**. Sous la zone de saisie, ouvre **Dossier** et choisis **Sans dossier**. Vérifie le **Modèle**. Au premier envoi, Sepia crée un dossier privé pour cette session."
+        },
+        {
+          "title": "Écrire la première demande",
+          "text": "Copie ces notes, colle-les dans le brouillon et clique sur **Envoyer**. La réponse apparaît au centre. Vérifie que le lieu est encore à confirmer.",
+          "prompt": "Rédige une invitation en trois phrases à partir de ces notes. Distingue ce qui est confirmé de ce qui reste à décider.\n\nAtelier de dessin jeudi à 14 h, durée 45 minutes.\nLina apporte le matériel.\nLa salle reste à confirmer."
+        },
+        {
+          "title": "Ajuster le ton",
+          "text": "Dans le même fil, précise le public. La seconde réponse devrait garder l’heure et la durée, même si tu ne les répètes pas.",
+          "prompt": "Adresse-toi à des débutants. Rassure-les sur le matériel et termine par une question pour savoir qui vient. Garde le tout sous 60 mots."
+        },
+        {
+          "title": "Récupérer le texte",
+          "text": "Sur la réponse qui te plaît, clique sur **Copier la réponse**. Colle-la dans ton courriel et relis-la avant de l’envoyer. Dans Sepia, ouvre **Session → Renommer…** et donne au fil le nom « Atelier de dessin ».",
+          "link": "examples"
+        }
+      ],
+      "note": "Si tu veux corriger la consigne pendant que l’agent travaille, utilise **Orienter**. Pour lui donner la suite une fois sa réponse terminée, utilise **Mettre en file**."
+    },
+    {
+      "id": "projects",
+      "title": "Passer d’un projet à l’autre",
+      "intro": "Prépare un deuxième texte à partir de tes fichiers tout en gardant l’invitation sous la main.",
+      "steps": [
+        {
+          "title": "Choisir le dossier de travail",
+          "text": "Ouvre **Nouvelle session → Dossier → Choisir un dossier…**. Dans l’application de bureau, sélectionne le dossier du projet. Dans le navigateur, saisis son chemin et valide avec Entrée. Vérifie le chemin sous le titre avant d’envoyer ta demande."
+        },
+        {
+          "title": "Interroger un document",
+          "text": "Remplace « programme.md » par le nom d’un fichier texte du dossier que tu peux partager avec ton modèle. Compare ensuite les citations au document.",
+          "prompt": "Lis programme.md sans le modifier. Quels horaires sont déjà fixés ? Cite la ligne qui confirme chaque horaire et signale les incertitudes."
+        },
+        {
+          "title": "Retrouver le bon fil",
+          "text": "Dans la colonne de gauche, ouvre **Rechercher partout** et tape « Atelier de dessin ». Sélectionne la session. Si une autre attend une réponse, tu la retrouveras dans **À traiter**, même si elle appartient à un autre dossier.",
+          "area": 0
+        },
+        {
+          "title": "Essayer une autre version",
+          "text": "Une fois les agents au repos et les questions réglées, choisis **Session → Repartir d’un message…**. Sélectionne ta première demande et remplace l’invitation par une annonce pour le site. Relis le brouillon, puis envoie-le."
+        }
+      ],
+      "note": "Ta première conversation reste enregistrée. Les deux sessions utilisent le même dossier. Repartir d’un message conserve les modifications déjà faites dans les fichiers."
+    },
+    {
+      "id": "team",
+      "title": "Faire travailler deux agents",
+      "intro": "Demande deux relectures de la même invitation et suis chaque agent dans l’Atelier.",
+      "steps": [
+        {
+          "title": "Donner un rôle à chacun",
+          "text": "Reprends le fil « Atelier de dessin » ou ouvre une nouvelle session. Cette demande contient tout le texte à relire.",
+          "prompt": "Lance deux agents en arrière-plan pour relire cette invitation. L’un vérifie les informations pratiques, l’autre le ton pour des débutants. Attends leurs deux retours et propose une version corrigée sans inventer le lieu.\n\nJeudi à 14 h, viens dessiner pendant 45 minutes. Lina apporte le matériel. Salle à confirmer. Tu viens ?"
+        },
+        {
+          "title": "Voir qui travaille",
+          "text": "Ouvre **Atelier → Arrière-plan**. Sous **Agents**, retrouve le nom et la dernière activité des agents lancés. Si le modèle a répondu seul, demande-lui explicitement de déléguer les deux relectures.",
+          "area": 1
+        },
+        {
+          "title": "Intervenir si nécessaire",
+          "text": "Si une question apparaît dans **À traiter**, ouvre la session et clique sur **Question** pour lire la demande. Pour cette relecture, les agents ont déjà tout le texte dans le fil."
+        },
+        {
+          "title": "Comparer les retours",
+          "text": "Lis les deux retours dans le fil. Vérifie que la synthèse conserve les informations pratiques et que l’agent n’a pas donné de salle précise. S’il manque un avis, demande lequel est encore attendu."
+        }
+      ],
+      "note": "Les agents peuvent générer plusieurs appels au modèle. Dans **Atelier → Contexte**, consulte la consommation affichée. La facturation dépend du fournisseur."
+    },
+    {
+      "id": "review",
+      "title": "Relire une modification",
+      "intro": "Passe de l’invitation dans le fil à un fichier que tu pourras réutiliser. Fais cet essai dans un dossier de test.",
+      "steps": [
+        {
+          "title": "Vérifier le mode de la session",
+          "text": "Dans une nouvelle session, choisis ton dossier de test et envoie d’abord « Réponds simplement OK, sans utiliser d’outils ». Une fois le fil lancé, ouvre **Mode** sous le message et choisis **default**. La ligne doit maintenant indiquer **demander**."
+        },
+        {
+          "title": "Demander une seule écriture",
+          "text": "Vérifie que le fichier n’existe pas encore dans ton dossier. Pour cette demande, le seul résultat attendu est un nouveau fichier texte.",
+          "prompt": "Crée uniquement invitation.txt avec ce texte exact, sans toucher à aucun autre fichier. Si le fichier existe déjà, arrête-toi.\n\nAtelier de dessin jeudi à 14 h. Durée 45 minutes. Lina apporte le matériel. Salle à confirmer."
+        },
+        {
+          "title": "Répondre à la demande d’autorisation",
+          "text": "Si Sepia demande ton accord, clique sur **Question** au-dessus du fil. Vérifie le chemin et le texte proposé. Les lignes ajoutées portent un + et les suppressions un −. Clique sur **Autoriser une fois** si tout correspond, ou sur **Refuser et dire pourquoi** pour corriger la demande.",
+          "area": 2
+        },
+        {
+          "title": "Contrôler le résultat",
+          "text": "Après l’écriture, ouvre **Atelier → Modifications**. Retrouve le fichier et le nombre de lignes écrites. Pour une édition, tu peux aussi examiner les lignes modifiées. Ouvre le fichier dans ton éditeur pour vérifier le résultat final."
+        }
+      ],
+      "note": "Les règles actives peuvent déjà autoriser certaines actions. L’Atelier retrace les modifications de cette session après exécution. Pour accepter ou refuser une action en attente, reviens à la question.",
+      "warning": true
+    },
+    {
+      "id": "memory",
+      "title": "Retrouver une décision",
+      "intro": "Garde une citation exacte de l’horaire de l’atelier pour la réutiliser dans la même conversation.",
+      "steps": [
+        {
+          "title": "Conserver une citation",
+          "text": "Dans la session enregistrée « Atelier de dessin », attends la fin des réponses. Ouvre **Session → Mémoire → Ajouter**. Nomme le sujet « atelier.horaire » et choisis **Décision**."
+        },
+        {
+          "title": "Choisir la source",
+          "text": "Sélectionne ton message initial et la phrase qui précise le jour, l’heure et la durée. Vérifie la citation et son origine avant de l’enregistrer."
+        },
+        {
+          "title": "Joindre la décision à une question",
+          "text": "Colle cette question seule, sans image, puis clique sur **Envoyer**. Choisis un budget pour les extraits, sélectionne « atelier.horaire » et ouvre **Voir la sélection**. Vérifie la source et le modèle avant de cliquer sur **Envoyer avec les extraits**.",
+          "prompt": "@memory À quelle heure l’atelier se termine-t-il ? Montre le calcul à partir de la décision."
+        }
+      ],
+      "note": "14 h plus 45 minutes donnent 14 h 45. La citation est jointe pour ce tour. Réutilise **@memory** si tu veux la joindre à une autre question."
+    },
+    {
+      "id": "studio",
+      "title": "Redessiner son interface",
+      "intro": "Transforme ton brouillon en espace de répétition pour présenter l’atelier. Pars d’une disposition de la Galerie ou demande un outil sur mesure.",
+      "steps": [
+        {
+          "title": "Essayer la vue Prise de parole",
+          "text": "Ouvre **Composer l’interface → Galerie → Prise de parole**. Dans l’aperçu, sélectionne **Répétition → Essayer le code** pour tester le widget intégré. Colle ton texte dans le brouillon sans l’envoyer. Fais varier le débit et observe la durée estimée.",
+          "link": "compare"
+        },
+        {
+          "title": "Décrire un outil sur mesure",
+          "text": "Choisis **Écarter** pour quitter l’essai. Vide le brouillon et ouvre un fil avec ton modèle. Envoie cette demande comme un message ordinaire.",
+          "prompt": "Ajoute au-dessus de mon message un compteur qui estime la durée de lecture à 130 mots par minute. Quand je dépasse 90 secondes, affiche le nombre de mots à enlever. Garde la liste des sessions à gauche."
+        },
+        {
+          "title": "Comparer avant d’appliquer",
+          "text": "Dans la proposition, ouvre **Détails**, puis **Aperçu**. Teste le compteur avec un texte court puis un texte de plus de 195 mots. Utilise **Voir l’original** pour comparer. Tu peux demander une correction dans le même fil."
+        },
+        {
+          "title": "Garder ou écarter la proposition",
+          "text": "Choisis **Appliquer** pour garder la nouvelle disposition ou **Écarter** pour l’abandonner. Après application, **Annuler** restaure la version précédente et **Rétablir** revient à ta nouvelle interface."
+        }
+      ],
+      "note": "La disposition appliquée est commune aux dossiers qui utilisent le même répertoire d’agent. Les saisies d’essai dans les widgets de l’aperçu restent temporaires."
     },
     {
       "id": "browser",
@@ -50,7 +214,8 @@
         {
           "title": "Lancer l’interface locale",
           "text": "Installe les dépendances puis démarre le serveur. Ouvre le lien local complet affiché dans le terminal. Ce lien est à usage unique, garde-le pour toi.",
-          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts"
+          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts",
+          "warning": true
         },
         {
           "title": "Essayer une disposition",
@@ -58,48 +223,53 @@
         },
         {
           "title": "Choisir un modèle",
-          "text": "Ouvre les Réglages avec Ctrl+virgule. Dans Fournisseurs et modèles, ajoute ton fournisseur et connecte-toi. Crée un profil avec le modèle de ton choix, enregistre-le puis sélectionne-le sous le brouillon."
+          "text": "Ouvre **Réglages → Profils → Fournisseurs et modèles**. Ajoute un fournisseur, connecte-toi puis ferme les réglages. Sous le brouillon, choisis **Modèle**."
         },
         {
           "title": "Adapter Sepia à ton travail",
           "text": "Envoie cette demande dans le fil. Ouvre Aperçu pour essayer le résultat, puis choisis Appliquer ou Écarter. Les appels au modèle dépendent du tarif de ton fournisseur.",
-          "code": "J’écris un discours. Ajoute au-dessus de mon message une estimation de la durée de lecture à voix haute, à 130 mots par minute."
+          "prompt": "J’écris un discours. Ajoute au-dessus de mon message une estimation de la durée de lecture à voix haute, à 130 mots par minute."
         },
         {
           "title": "Faire travailler deux agents en parallèle",
           "text": "Envoie ces notes fictives et suis les deux agents dans l’Atelier à droite. Tu peux ensuite ouvrir ton propre projet avec Ctrl+O.",
-          "code": "Confie ces notes à deux agents en parallèle. L’un relève les décisions, l’autre les questions ouvertes. Rédige un bref compte rendu.\n\nOn lance la bêta jeudi. Lina prépare les invitations. On attend encore la liste des participants. Une démo en anglais est envisagée, qui peut s’en charger ?"
+          "prompt": "Confie ces notes à deux agents en parallèle. L’un relève les décisions, l’autre les questions ouvertes. Rédige un bref compte rendu.\n\nOn lance la bêta jeudi. Lina prépare les invitations. On attend encore la liste des participants. Une démo en anglais est envisagée, qui peut s’en charger ?"
         }
       ],
-      "note": "Garde le serveur ouvert pendant la session. Arrête-le avec Ctrl+C dans le terminal. Cette méthode lance directement l’interface depuis les sources. Le parcours Devbox permet aussi d’installer les réglages fournis avec Sepia."
+      "note": "Garde le serveur ouvert pendant la session. Arrête-le avec Ctrl+C dans le terminal. Cette méthode lance directement l’interface depuis les sources. Le parcours Devbox permet aussi d’installer les réglages fournis avec Sepia.",
+      "technical": true
     },
     {
-      "id": "team",
-      "title": "Travailler en équipe",
-      "intro": "Avec Ultracode, confie deux pistes de recherche à des sous-agents et demande une seule synthèse.",
+      "id": "build",
+      "title": "Compiler le paquet Debian",
+      "intro": "Ce parcours sert à fabriquer ton propre paquet à partir des sources. Si tu as déjà téléchargé le fichier .deb, tu peux l’installer directement.",
       "steps": [
         {
-          "title": "Découvrir les rôles",
-          "text": "Dans pi, consulte les agents disponibles. Les agents explore parcourent le code en lecture seule. Chacun a son propre contexte.",
-          "code": "/agents"
+          "title": "Préparer la compilation",
+          "text": "Pour compiler ton propre paquet sur Debian ou Ubuntu x86-64, installe Devbox et Go 1.26 dans /usr/local/go, puis ajoute les dépendances suivantes.",
+          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev",
+          "anchor": "desktop-4"
         },
         {
-          "title": "Fixer des limites",
-          "text": "Avant de lancer la recherche, accorde à toute l’équipe 40 appels d’outils, 2 tentatives de délégation et 10 minutes, temps d’approbation compris.",
-          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+          "title": "Cloner le dépôt",
+          "text": "Récupère les sources de Sepia et ouvre le shell Devbox. Attends que la nouvelle invite de commande apparaisse.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell",
+          "anchor": "desktop-5"
         },
         {
-          "title": "Croiser deux points de vue",
-          "text": "Donne une mission distincte à chaque agent et précise ce que tu veux retrouver dans le bilan.",
-          "code": "/ultracode Demande à un agent explore de lire les instructions de démarrage et à un autre de vérifier les scripts. Signale les écarts avec les fichiers et les lignes. Ne modifie rien."
+          "title": "Construire le paquet Debian",
+          "text": "Dans Devbox, installe les dépendances du projet. La tâche deb compile les deux exécutables et affiche le chemin du paquet.",
+          "code": "task setup\ntask deb",
+          "anchor": "desktop-6"
         },
         {
-          "title": "Suivre la recherche",
-          "text": "Consulte les étapes, les délégations et le budget consommé. Pour interrompre le travail, utilise /ultracode stop.",
-          "code": "/ultracode status"
+          "title": "Installer depuis un terminal",
+          "text": "Depuis le dossier du paquet, adapte le nom du fichier à ta version. Pour la préversion téléchargée, utilise les commandes ci-dessous.",
+          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb\nsepia-desktop"
         }
       ],
-      "note": "Ces limites portent sur le travail de l’équipe. Le coût des appels au modèle dépend de ton fournisseur."
+      "note": "Si tu as compilé Sepia, installe le paquet indiqué par task deb ou ouvre directement .scratch/standalone/sepia-desktop. Le profil de l’application est distinct de celui de pi lancé depuis les sources.",
+      "technical": true
     },
     {
       "id": "install",
@@ -127,7 +297,8 @@
           "code": "task apply\ntask doctor"
         }
       ],
-      "note": "Pour un premier essai sans modifier ~/.pi, lance task dev après task setup. Cette session utilise son propre dossier sous .scratch/."
+      "note": "Pour un premier essai sans modifier ~/.pi, lance task dev après task setup. Cette session utilise son propre dossier sous .scratch/.",
+      "technical": true
     },
     {
       "id": "session",
@@ -147,7 +318,7 @@
         {
           "title": "Poser une question concrète",
           "text": "Demande à pi de citer ses sources. Tu pourras ouvrir les fichiers et vérifier le chemin qu’il propose.",
-          "code": "Quel fichier est exécuté au démarrage du projet ? Suis les trois premiers appels et cite les fichiers et les lignes."
+          "prompt": "Quel fichier est exécuté au démarrage du projet ? Suis les trois premiers appels et cite les fichiers et les lignes."
         },
         {
           "title": "Autoriser une modification",
@@ -155,46 +326,242 @@
           "code": "/permissions"
         }
       ],
-      "note": "Les modes règlent les demandes d’autorisation. Dans une installation ordinaire, les commandes approuvées s’exécutent avec les droits de ton compte."
+      "note": "Les modes règlent les demandes d’autorisation. Dans une installation ordinaire, les commandes approuvées s’exécutent avec les droits de ton compte.",
+      "technical": true,
+      "warning": true
+    },
+    {
+      "id": "ultracode",
+      "title": "Piloter Ultracode dans pi",
+      "intro": "Avec Ultracode, confie deux pistes de recherche à des sous-agents et demande une seule synthèse.",
+      "steps": [
+        {
+          "title": "Découvrir les rôles",
+          "text": "Dans pi, consulte les agents disponibles. Les agents explore parcourent le code en lecture seule. Chacun a son propre contexte.",
+          "code": "/agents"
+        },
+        {
+          "title": "Fixer des limites",
+          "text": "Avant de lancer la recherche, accorde à toute l’équipe 40 appels d’outils, 2 tentatives de délégation et 10 minutes, temps d’approbation compris.",
+          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+        },
+        {
+          "title": "Croiser deux points de vue",
+          "text": "Donne une mission distincte à chaque agent et précise ce que tu veux retrouver dans le bilan.",
+          "code": "/ultracode Demande à un agent explore de lire les instructions de démarrage et à un autre de vérifier les scripts. Signale les écarts avec les fichiers et les lignes. Ne modifie rien."
+        },
+        {
+          "title": "Suivre la recherche",
+          "text": "Consulte les étapes, les délégations et le budget consommé. Pour interrompre le travail, utilise /ultracode stop.",
+          "code": "/ultracode status"
+        }
+      ],
+      "note": "Ces limites portent sur le travail de l’équipe. Le coût des appels au modèle dépend de ton fournisseur.",
+      "technical": true,
+      "warning": true
     }
   ],
   "en": [
     {
       "id": "desktop",
       "title": "Install the desktop app",
-      "intro": "This Linux x86-64 preview installs the desktop app and command line. The package was built on Ubuntu 24.04.",
+      "intro": "The preview is available as a .deb for x86-64 Linux. Explore the interface and try Studio layouts before connecting a model.",
       "steps": [
         {
           "title": "Install the .deb file",
-          "text": "Download the package and open it in your system’s software installer. To use APT instead, open a terminal in the download folder and run the following command.",
-          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb"
+          "text": "In **Downloads**, open the file with the software installer on Debian or Ubuntu. Click **Install** and confirm if your system asks."
         },
         {
           "title": "Open Sepia",
-          "text": "Choose sepia from the applications menu or run the command below. To try a layout without connecting a provider, open Compose the interface → Gallery and select Project tracking.",
-          "code": "sepia-desktop"
+          "text": "Find **sepia** in the applications menu. The default layout puts sessions on the left and the conversation in the middle. Select **Workshop** to follow the work on the right.",
+          "area": 0
         },
         {
-          "title": "Start a session",
-          "text": "In Settings → Providers & models, add your provider, sign in and save a profile with your chosen model. Choose a folder with Ctrl+O, select the profile below the draft and send your first request."
-        },
-        {
-          "title": "Build from source (optional)",
-          "text": "To build your own package on Debian or Ubuntu x86-64, install Devbox and Go 1.26 at /usr/local/go, then add these dependencies.",
-          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev"
-        },
-        {
-          "title": "Clone the repository",
-          "text": "Get the Sepia source code and open the Devbox shell. Wait for the new prompt before continuing.",
-          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell"
-        },
-        {
-          "title": "Build the Debian package",
-          "text": "Install the project dependencies in Devbox. The deb task builds both executables and prints the path to the package.",
-          "code": "task setup\ntask deb"
+          "title": "Try a layout without an account",
+          "text": "At the bottom left, open **Compose the interface → Gallery** and select **Writing**. Find the word counter in the preview. Choose **Dismiss** to return to the original layout.",
+          "link": "compare"
         }
       ],
-      "note": "After building Sepia, install the package printed by task deb or open .scratch/standalone/sepia-desktop directly. The desktop app uses a separate profile from pi run from source."
+      "note": "If the window opens in French, go to **Réglages → Langue** and select **English**. The language changes immediately."
+    },
+    {
+      "id": "models",
+      "title": "Connect a model",
+      "intro": "A provider gives you access to models. Pick a model for each conversation and save your preferred settings as a profile.",
+      "steps": [
+        {
+          "title": "Add a provider",
+          "text": "Open the gear icon and go to **Settings → Profiles**. Under **Providers & models**, click **Add a provider**. Choose **Known provider**, then select your provider and the model you want to try.",
+          "image": "profiles"
+        },
+        {
+          "title": "Sign in",
+          "text": "If **Sign in with this provider** appears, follow the prompts and wait for confirmation. If you use an API key, enter it in the dedicated field and click **Save**. Keep the key out of the conversation."
+        },
+        {
+          "title": "Save your choice as a profile",
+          "text": "To reuse this model, click **Create a profile**, give it a name such as “Writing” and click **Save profile**. You can also skip this step and select a model directly."
+        },
+        {
+          "title": "Choose the conversation model",
+          "text": "Close Settings. Below your draft, select your **Profile** if you created one, then open **Model**. Click the model you want. Check its name below the message before sending. In a narrow window, expand **…** to see these options.",
+          "image": "draft"
+        }
+      ],
+      "note": "Connected a provider but still see the previous model? Reopen **Model** below the message. Adding a provider leaves existing conversations unchanged. Your provider may charge for requests."
+    },
+    {
+      "id": "first",
+      "title": "From notes to an invitation",
+      "intro": "Turn a few notes into an invitation, refine the wording and take away a message ready to share. This example uses fictional details.",
+      "steps": [
+        {
+          "title": "Start without a project folder",
+          "text": "Click **New session**. Below the message box, open **Folder** and select **No folder**. Check **Model**. On the first send, Sepia creates a private folder for this session."
+        },
+        {
+          "title": "Send your first request",
+          "text": "Copy these notes, paste them into the draft and click **Send**. The response appears in the middle. Check that the venue is still marked as unconfirmed.",
+          "prompt": "Write a three-sentence invitation from these notes. Make clear what is confirmed and what is still open.\n\nDrawing workshop on Thursday at 2 pm, lasting 45 minutes.\nLina will bring supplies.\nThe room is still to be confirmed."
+        },
+        {
+          "title": "Adjust the tone",
+          "text": "In the same conversation, specify the audience. The second version should keep the time and duration even though you haven’t repeated them.",
+          "prompt": "Write for beginners. Reassure them about supplies and end by asking who can come. Keep it under 60 words."
+        },
+        {
+          "title": "Take the text with you",
+          "text": "Click **Copy the answer** on the version you like. Paste it into your email and review it before sending. In Sepia, choose **Session → Rename…** and name the conversation “Drawing workshop”.",
+          "link": "examples"
+        }
+      ],
+      "note": "While the agent is working, use **Steer** to change direction. Use **Queue** to give it a follow-up once it finishes the current answer."
+    },
+    {
+      "id": "projects",
+      "title": "Switch between projects",
+      "intro": "Work on a second piece using your files while keeping the invitation within reach.",
+      "steps": [
+        {
+          "title": "Pick the working folder",
+          "text": "Choose **New session → Folder → Choose a folder…**. In the desktop app, pick the project folder. In the browser, type its path and press Enter. Check the path below the title before sending."
+        },
+        {
+          "title": "Ask about a document",
+          "text": "Replace “agenda.md” with a text file in this folder that you can share with your model. Check the quotes against the file.",
+          "prompt": "Read agenda.md without editing it. Which times are confirmed? Quote the line supporting each time and flag anything uncertain."
+        },
+        {
+          "title": "Find the right conversation",
+          "text": "On the left, open **Search everywhere** and type “Drawing workshop”. Select the session. If another conversation needs a reply, find it under **To handle**, even if it belongs to a different folder.",
+          "area": 0
+        },
+        {
+          "title": "Try an alternative",
+          "text": "Once agents are idle and questions are resolved, select **Session → Start again from a message…**. Pick your first request and ask for a website announcement instead of an invitation. Review the draft, then send it."
+        }
+      ],
+      "note": "Your original conversation stays saved. Both sessions use the same folder. Starting again from a message leaves previous file changes in place."
+    },
+    {
+      "id": "team",
+      "title": "Run two agents together",
+      "intro": "Ask for two independent reviews of the same invitation and follow each agent in the Workshop.",
+      "steps": [
+        {
+          "title": "Give each agent a role",
+          "text": "Return to “Drawing workshop” or start a new session. This request includes everything the agents need.",
+          "prompt": "Launch two background agents to review this invitation. Have one check the practical details and the other the tone for beginners. Wait for both reports and suggest a revised version without inventing a venue.\n\nJoin us on Thursday at 2 pm for 45 minutes of drawing. Lina will bring supplies. Room to be confirmed. Are you in?"
+        },
+        {
+          "title": "See who is working",
+          "text": "Open **Workshop → Background**. Under **Agents**, look for each active agent’s name and latest activity. If the model answered on its own, explicitly ask it to delegate the two reviews.",
+          "area": 1
+        },
+        {
+          "title": "Respond when needed",
+          "text": "If a question appears under **To handle**, open the session and click **Question** to read it. For this review the agents already have all the text in the conversation."
+        },
+        {
+          "title": "Compare the reviews",
+          "text": "Read both reports in the conversation. Check that the final version retains the practical details and leaves the room unconfirmed. If one opinion is missing, ask which report is still pending."
+        }
+      ],
+      "note": "Agents may make several model calls. Check the reported usage in **Workshop → Context**. Charges depend on the provider."
+    },
+    {
+      "id": "review",
+      "title": "Review a change",
+      "intro": "Turn the invitation in the conversation into a file you can reuse. Try this in a test folder.",
+      "steps": [
+        {
+          "title": "Check the session mode",
+          "text": "In a new session, pick your test folder and first send “Just reply OK without using any tools.” Once the conversation has started, open **Mode** below the message and select **default**. The mode should now read **ask**."
+        },
+        {
+          "title": "Ask for one file",
+          "text": "Check that the file doesn’t already exist in your folder. The only expected change is a new text file.",
+          "prompt": "Create only invitation.txt with the exact text below. Leave all other files unchanged. Stop if the file already exists.\n\nDrawing workshop on Thursday at 2 pm. Duration 45 minutes. Lina will bring supplies. Room to be confirmed."
+        },
+        {
+          "title": "Respond to an approval request",
+          "text": "If Sepia asks for approval, click **Question** above the conversation. Check the path and proposed text. A + marks an addition and a − marks a deletion. Click **Allow once** if everything matches, or **Deny and explain why** to request a correction.",
+          "area": 2
+        },
+        {
+          "title": "Check the result",
+          "text": "After the write, open **Workshop → Changes**. Find the file and the line count. For an edit, you can also inspect the changed lines. Open the file in your editor to check the final result."
+        }
+      ],
+      "note": "Existing rules may already allow certain actions. The Workshop shows changes made during this session after they run. Return to the question to approve or deny a pending action.",
+      "warning": true
+    },
+    {
+      "id": "memory",
+      "title": "Recall a decision",
+      "intro": "Keep an exact quote of the workshop time to use again in the same conversation.",
+      "steps": [
+        {
+          "title": "Save a quote",
+          "text": "In the saved “Drawing workshop” conversation, wait for the responses to finish. Choose **Session → Memory → Add**. Name the topic “workshop.time” and choose **Decision**."
+        },
+        {
+          "title": "Select the source",
+          "text": "Select your initial message and the sentence specifying the day, time and duration. Check the quote and its source before saving."
+        },
+        {
+          "title": "Attach the decision to a question",
+          "text": "Paste this question on its own, without an image, and click **Send**. Choose an excerpt budget, select “workshop.time” and open **Preview selection**. Check the source and model before clicking **Send with excerpts**.",
+          "prompt": "@memory When does the workshop end? Show the calculation using the decision."
+        }
+      ],
+      "note": "Adding 45 minutes to 2 pm gives 2.45 pm. The quote is attached for this turn. Use **@memory** again to attach it to another question."
+    },
+    {
+      "id": "studio",
+      "title": "Redesign your workspace",
+      "intro": "Turn your draft into a rehearsal space for introducing the workshop. Start from a Gallery layout or ask for a custom tool.",
+      "steps": [
+        {
+          "title": "Try Public speaking",
+          "text": "Open **Compose the interface → Gallery → Public speaking**. In the preview, choose **Rehearsal → Try code** to test the built-in widget. Paste your text into the draft without sending it. Change the speaking rate and watch the time estimate.",
+          "link": "compare"
+        },
+        {
+          "title": "Describe a custom tool",
+          "text": "Choose **Dismiss** to leave the trial. Clear the draft and open a conversation with your model. Send this request as a regular message.",
+          "prompt": "Above my message, add a counter that estimates speaking time at 130 words per minute. When I go over 90 seconds, show how many words to cut. Keep the session list on the left."
+        },
+        {
+          "title": "Compare before applying",
+          "text": "In the proposal, open **Details**, then **Preview**. Test the counter with a short text, then with more than 195 words. Use **Show original** to compare. You can ask for adjustments in the same conversation."
+        },
+        {
+          "title": "Keep or dismiss the proposal",
+          "text": "Choose **Apply** to keep the layout or **Dismiss** to discard it. After applying, **Undo** restores the previous version and **Redo** brings your new layout back."
+        }
+      ],
+      "note": "The layout applies across folders that share the same agent directory. Trial inputs in preview widgets are temporary."
     },
     {
       "id": "browser",
@@ -209,7 +576,8 @@
         {
           "title": "Launch the local interface",
           "text": "Install the dependencies and start the server. Open the full local link printed in the terminal. Keep this one-time link private.",
-          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts"
+          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts",
+          "warning": true
         },
         {
           "title": "Try a layout",
@@ -217,48 +585,53 @@
         },
         {
           "title": "Choose a model",
-          "text": "Press Ctrl+comma for Settings. Open Providers & models, add your provider and sign in. Create and save a profile for the model you want, then select it below your draft."
+          "text": "Open **Settings → Profiles → Providers & models**. Add a provider, sign in, then close Settings. Select **Model** below the draft."
         },
         {
           "title": "Adapt Sepia to your work",
           "text": "Send the request below. Open Preview to try the result, then choose Apply or Dismiss. Your provider may charge for model calls.",
-          "code": "I’m writing a speech. Above my message, show how long it would take to read my draft aloud at 130 words per minute."
+          "prompt": "I’m writing a speech. Above my message, show how long it would take to read my draft aloud at 130 words per minute."
         },
         {
           "title": "Run two agents in parallel",
           "text": "Send these sample notes and follow both agents in the Workshop on the right. You can then open your own project with Ctrl+O.",
-          "code": "Ask two agents to read these notes in parallel. Have one list decisions and the other identify open questions. Write a brief summary.\n\nWe’re launching the beta on Thursday. Lina will prepare the invitations. We’re still waiting on the guest list. We’re considering a demo in English. Who could lead it?"
+          "prompt": "Ask two agents to read these notes in parallel. Have one list decisions and the other identify open questions. Write a brief summary.\n\nWe’re launching the beta on Thursday. Lina will prepare the invitations. We’re still waiting on the guest list. We’re considering a demo in English. Who could lead it?"
         }
       ],
-      "note": "Keep the server running during the session. Stop it with Ctrl+C in the terminal. This starts the interface from source. The Devbox guide also covers installing the bundled settings."
+      "note": "Keep the server running during the session. Stop it with Ctrl+C in the terminal. This starts the interface from source. The Devbox guide also covers installing the bundled settings.",
+      "technical": true
     },
     {
-      "id": "team",
-      "title": "Work with a team",
-      "intro": "Use Ultracode to give two subagents separate questions and get a single report back.",
+      "id": "build",
+      "title": "Build the Debian package",
+      "intro": "Use this route to build a package from source. If you already downloaded the .deb, open it in your software installer.",
       "steps": [
         {
-          "title": "Meet the agents",
-          "text": "In pi, look up the available roles. Each explore agent reads the code in its own context and works in read-only mode.",
-          "code": "/agents"
+          "title": "Prepare the build",
+          "text": "To build your own package on Debian or Ubuntu x86-64, install Devbox and Go 1.26 at /usr/local/go, then add these dependencies.",
+          "code": "sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev",
+          "anchor": "desktop-4"
         },
         {
-          "title": "Set limits",
-          "text": "Before starting, give the whole team 40 tool calls, 2 delegation attempts and 10 minutes, including time spent waiting for approvals.",
-          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+          "title": "Clone the repository",
+          "text": "Get the Sepia source code and open the Devbox shell. Wait for the new prompt before continuing.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia\ndevbox shell",
+          "anchor": "desktop-5"
         },
         {
-          "title": "Compare two perspectives",
-          "text": "Assign a distinct task to each agent and explain what the final report should include.",
-          "code": "/ultracode Ask one explore agent to read the startup instructions and another to check the scripts. Report discrepancies with file names and line numbers. Leave all files unchanged."
+          "title": "Build the Debian package",
+          "text": "Install the project dependencies in Devbox. The deb task builds both executables and prints the path to the package.",
+          "code": "task setup\ntask deb",
+          "anchor": "desktop-6"
         },
         {
-          "title": "Check progress",
-          "text": "Inspect steps, delegations and remaining work against the budget. To interrupt the run, use /ultracode stop.",
-          "code": "/ultracode status"
+          "title": "Install from a terminal",
+          "text": "From the package folder, replace the filename with your build’s name. These commands use the downloadable preview.",
+          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb\nsepia-desktop"
         }
       ],
-      "note": "These limits apply to the team’s work. Your provider determines the cost of model calls."
+      "note": "After building Sepia, install the package printed by task deb or open .scratch/standalone/sepia-desktop directly. The desktop app uses a separate profile from pi run from source.",
+      "technical": true
     },
     {
       "id": "install",
@@ -286,7 +659,8 @@
           "code": "task apply\ntask doctor"
         }
       ],
-      "note": "To try Sepia without changing ~/.pi, run task dev after task setup. This session uses a separate agent directory under .scratch/."
+      "note": "To try Sepia without changing ~/.pi, run task dev after task setup. This session uses a separate agent directory under .scratch/.",
+      "technical": true
     },
     {
       "id": "session",
@@ -306,7 +680,7 @@
         {
           "title": "Ask a specific question",
           "text": "Ask pi to cite the code so you can open the files and check the path it traced.",
-          "code": "Which file runs when the project starts? Trace the first three calls and give me the file names and line numbers."
+          "prompt": "Which file runs when the project starts? Trace the first three calls and give me the file names and line numbers."
         },
         {
           "title": "Approve a change",
@@ -314,7 +688,39 @@
           "code": "/permissions"
         }
       ],
-      "note": "Permission modes control when pi asks for approval. In a standard installation, approved commands run with your account’s privileges."
+      "note": "Permission modes control when pi asks for approval. In a standard installation, approved commands run with your account’s privileges.",
+      "technical": true,
+      "warning": true
+    },
+    {
+      "id": "ultracode",
+      "title": "Run Ultracode in pi",
+      "intro": "Use Ultracode to give two subagents separate questions and get a single report back.",
+      "steps": [
+        {
+          "title": "Meet the agents",
+          "text": "In pi, look up the available roles. Each explore agent reads the code in its own context and works in read-only mode.",
+          "code": "/agents"
+        },
+        {
+          "title": "Set limits",
+          "text": "Before starting, give the whole team 40 tool calls, 2 delegation attempts and 10 minutes, including time spent waiting for approvals.",
+          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+        },
+        {
+          "title": "Compare two perspectives",
+          "text": "Assign a distinct task to each agent and explain what the final report should include.",
+          "code": "/ultracode Ask one explore agent to read the startup instructions and another to check the scripts. Report discrepancies with file names and line numbers. Leave all files unchanged."
+        },
+        {
+          "title": "Check progress",
+          "text": "Inspect steps, delegations and remaining work against the budget. To interrupt the run, use /ultracode stop.",
+          "code": "/ultracode status"
+        }
+      ],
+      "note": "These limits apply to the team’s work. Your provider determines the cost of model calls.",
+      "technical": true,
+      "warning": true
     }
   ]
 }

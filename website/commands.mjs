@@ -18,3 +18,25 @@ export const commands = [
   ['/mcp', 'other-commands', 'Gérer les serveurs MCP.', 'Manage MCP servers.'],
   ['/skill:sepia', 'other-commands', 'Donner à pi le plan de la configuration de Sepia.', 'Give pi a map of your Sepia configuration.']
 ]
+
+// Paths to comparable tasks in the desktop app. These are not slash-command aliases.
+export function appPath(command,t) {
+  const providers = t('Réglages → Profils → Fournisseurs et modèles','Settings → Profiles → Providers & models')
+  const add = providers + t(' → Ajouter un fournisseur',' → Add a provider')
+  switch (command) {
+    case '/login': return add
+    case '/provider list': return providers
+    case '/provider add': return add + t(' → Adresse personnalisée / LiteLLM',' → Custom endpoint / LiteLLM')
+    case '/model':
+    case '/provider': return t('Modèle → Choisir le modèle, sous le message','Model → Choose the model, below the message')
+    case '/permissions': return t('Mode, sous le message dans un fil actif','Mode below the message in an existing conversation')
+    case '/agents': return t('Atelier → Arrière-plan → Agents pour suivre les agents lancés','Workshop → Background → Agents to track running agents')
+    case '/todos': return t('Atelier → Tâches','Workshop → Tasks')
+    case '/explore': return t('Demande dans le fil de répartir la recherche entre deux agents.','Ask in the conversation to split the research between two agents.')
+    case '/review': return t('Demande une relecture dans le fil. Atelier → Modifications montre les changements de la session.','Ask for a review in the conversation. Workshop → Changes shows this session’s edits.')
+    case '/ultracode': return t('Écris « ultracode » sans barre oblique dans ta demande pour cette mission.','Include “ultracode” without a slash in your request for this run.')
+    default: return command.startsWith('/ultracode ')
+      ? t('Tu peux aussi saisir cette commande dans le fil.','You can also enter this command in the conversation.')
+      : ''
+  }
+}

@@ -25,7 +25,9 @@ The [search palette and theme selector](tools.mjs) use local assets. The automat
 ## Edit
 
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.
-- Edit [quickstart.json](quickstart.json) for the walkthroughs and [commands.mjs](commands.mjs) for the command list. The walkthroughs in [build.mjs](build.mjs) and the commands link to chapters by their English heading IDs.
+- Edit [quickstart.json](quickstart.json) for the walkthroughs. Keep the desktop app first, followed by workflows you can complete in the GUI. Set `technical` on the source and terminal guides. Use `**label**` for visible controls, `prompt` for a copyable message and `code` for shell commands. Preserve old steps with an explicit `anchor` if you move them.
+- [examples.json](examples.json) pairs each request with a way to check the answer, a follow-up message and a related guide. Keep the same IDs in both languages. The [terminal commands](commands.mjs) remain available from the technical guides, the reference and the search palette.
+- The reference displays GUI chapters first. Its translated IDs and paragraph numbers still follow the source order. The walkthroughs in [build.mjs](build.mjs) and the commands link to chapters by their English heading IDs.
 - [build.mjs](build.mjs) renders both languages and builds the local search indexes. [assets/](assets/) contains the fonts, illustrations, stylesheet and browser code.
 
 ## Preview

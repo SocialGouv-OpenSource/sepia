@@ -24,19 +24,29 @@ dashboard or build your own tools with pi extensions.
 ### Install the desktop app
 
 The [Linux preview](https://github.com/SocialGouv-OpenSource/sepia/releases/tag/v0.1.0-preview.1)
-includes the desktop shortcut, native window and standalone command line. It was built on
-Ubuntu 24.04 for x86-64. Download the package above and open it in your software installer,
-or run these commands from your download folder.
+was built on Ubuntu 24.04 for x86-64. Open the downloaded .deb in your software
+installer, select **Install**, then launch **sepia** from the applications menu.
+
+Try **Compose the interface → Gallery → Writing** without an account. To start
+working with a model, follow these steps.
+
+1. Open **Settings → Profiles**. Under **Providers & models**, choose **Add a provider** and connect your account.
+2. Select **New session → Folder → No folder**. Below the draft, open **Model** and pick your model.
+3. Paste a few notes, ask for a short invitation and click **Send**. Use **Copy the answer** to take the result into your email app.
+
+[Desktop walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#desktop) · [Examples to try](https://socialgouv-opensource.github.io/sepia/examples.html) · [Follow two agents](https://socialgouv-opensource.github.io/sepia/guides.html#team) · [Design your workspace](https://socialgouv-opensource.github.io/sepia/guides.html#studio)
+
+<details>
+<summary>Install the preview with APT</summary>
+
+Run these commands from the download folder.
 
 ```bash
 sudo apt install ./sepia-code_0.1.0-5_amd64.deb
 sepia-desktop
 ```
 
-Open **Settings → Providers & models**, connect a provider and save a profile.
-Choose your folder with Ctrl+O and select the profile below your draft.
-
-[Desktop installation guide](https://socialgouv-opensource.github.io/sepia/guides.html#desktop) · [Try the browser interface](https://socialgouv-opensource.github.io/sepia/guides.html#browser)
+</details>
 
 <details>
 <summary>Build the desktop package from source on Debian or Ubuntu</summary>
@@ -70,6 +80,11 @@ sepia-desktop
 
 ### Open the web interface
 
+[Browser walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#browser)
+
+<details>
+<summary>Run the web interface from source</summary>
+
 On Linux with Git, Node.js 24 and npm, run
 
 ```bash
@@ -81,9 +96,14 @@ node gui/server.ts
 
 Open the full one-time address in your browser and keep it private. Keep the server running.
 Explore **Compose the interface → Gallery → Project tracking** without a provider, or open
-**Settings → Providers & models** and create a profile to start working with an agent. Stop the server with Ctrl+C.
+**Settings → Profiles → Providers & models** to connect your account. Stop the server with Ctrl+C.
+
+</details>
 
 ### Set up pi and the command line
+
+<details>
+<summary>Install pi with Devbox and configure the terminal</summary>
 
 On Linux, open [Devbox](https://www.jetify.com/devbox) in the cloned repository.
 `task setup` installs the version of pi pinned in `package.json`. The `bin/pi` launcher
@@ -137,6 +157,8 @@ directory of its own under `.scratch/`, to try a change without touching `~/.pi`
 `task pin -- <version>` moves the repository to another version of pi, and
 `task update:models` refreshes the model catalogs of the providers that have credentials
 (with none, pi contacts nobody and still answers that the catalogs were refreshed).
+
+</details>
 
 ## What it adds to pi
 

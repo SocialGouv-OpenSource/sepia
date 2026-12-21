@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { icon, illustration } from './icons.mjs'
 import { guide } from './reference.mjs'
-import { commands } from './commands.mjs'
+import { commands, appPath } from './commands.mjs'
 import { highlightCode } from './highlight.mjs'
 import { studio, studioImages } from './studio.mjs'
 import { palette, appearance } from './tools.mjs'
@@ -19,6 +19,7 @@ const deb = 'sepia-code_0.1.0-5_amd64.deb'
 const linuxPackage = `${github}/releases/download/${preview}/${deb}`
 const fonts = ['bricolage-grotesque', 'dm-sans', 'ibm-plex-mono']
 const assets = ['interface-fr.webp', 'interface-en.webp', 'logo.svg', 'sepia.webp', 'style.css', 'site.js',
+  'providers-fr.webp', 'providers-en.webp', 'draft-fr.webp', 'draft-en.webp',
   'highlight.css', 'paper.svg', 'studio.css', 'studio.js', ...studioImages,
   'sepia-night.webp', 'sepia-reading.webp', 'sepia-empty.webp', 'sepia-sleep.webp',
   ...fonts.flatMap(name => [name + '.woff2', name + '-LICENSE.txt'])]
@@ -32,13 +33,20 @@ const path = (page, lang) => page === 'home' ? (lang === 'fr' ? 'index.html' : '
 const reference = {fr: guide('GUIDE.fr.md'), en: guide('GUIDE.md')}
 if (reference.fr.length !== reference.en.length) throw Error('The two guides must have matching chapters')
 const quick = read('quickstart.json')
+const recipes = read('examples.json')
+for (const items of [quick, recipes]) {
+  const keys = rows => rows.flatMap(({ id, steps = [] }) =>
+    [id, ...steps.map((s, i) => s.anchor || id + '-' + (i + 1))])
+  if (keys(items.fr).join() !== keys(items.en).join()) throw Error('Mismatched guide or example anchors')
+}
+const prose = s => escape(s).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
 
 for (const lang of ['fr','en']) {
   const fr = lang === 'fr'
   const other = fr ? 'en' : 'fr'
   const t = (a,b) => fr ? a : b
   const href = page => path(page, lang)
-  const pages = {home: t('Accueil', 'Home'), guides:'Guides', commands:t('Commandes','Commands'), reference:t('Référence','Reference')}
+  const pages = {home: t('Accueil', 'Home'), guides:'Guides', examples:t('Exemples','Examples'), reference:t('Référence','Reference'), commands:t('Commandes','Commands')}
   const guides = quick[lang]
   const sections = reference[lang]
   // Both guides keep the same chapter order. Resolve links by English heading ID
@@ -53,15 +61,24 @@ for (const lang of ['fr','en']) {
   const brand = `<a class="brand" href="${href('home')}"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a>`
   const topics = {
     desktop: { art:3, section:'the-desktop-application', title:t('Application de bureau','Desktop app'),
-      info:t('Installe Sepia sur Debian ou Ubuntu.', 'Install Sepia on Debian or Ubuntu.') },
-    browser: { art:4, section:'the-web-interface-first-version', title:t('Dans le navigateur','Web interface'),
-      info:t('Essaie Sepia et personnalise ta fenêtre.', 'Try Sepia and customize your workspace.') },
-    team: { art:2, section:'ultracode', title:t('Sous-agents','Subagents'),
-      info:t('Lance deux recherches en parallèle avec Ultracode.', 'Run two parallel searches with Ultracode.') },
-    install: { art:0, section:'getting-started', title:t('Installation avec pi','Install with pi'),
-      info:t('Configure pi et ses extensions avec Devbox.', 'Configure pi and its extensions with Devbox.') },
-    session: { art:1, section:'permission-modes' }
+      info:t('Installe Sepia et visite la Galerie sans compte.', 'Install Sepia and explore the Gallery without an account.') },
+    models: { art:4, section:'providers-and-imports-in-settings', title:t('Modèles','Models') },
+    first: { art:5, section:'the-web-interface-first-version', title:t('Premier message','First message'),
+      info:t('Transforme trois lignes de notes en invitation.', 'Turn three lines of notes into an invitation.') },
+    projects: { art:0, section:'the-web-interface-first-version', title:t('Projets','Projects') },
+    team: { art:2, section:'subagents', title:t('Deux agents','Two agents'),
+      info:t('Confie le fond et la forme à deux relecteurs.', 'Have one reviewer check facts and another check tone.') },
+    review: { art:5, section:'permission-modes', title:t('Modifications','Changes') },
+    memory: { art:0, section:'session-memory', title:t('Mémoire','Memory') },
+    studio: { art:4, section:'compose-the-interface-with-ai', title:'Studio',
+      info:t('Demande un compteur de temps de parole sur mesure.', 'Ask for a custom speaking timer in your draft.') },
+    browser: { art:4, section:'the-web-interface-first-version', title:t('Navigateur','Browser') },
+    build: { art:0, section:'the-standalone-binary', title:t('Compilation','Build') },
+    install: { art:0, section:'getting-started', title:'Devbox' },
+    session: { art:1, section:'permission-modes', title:'Terminal' },
+    ultracode: { art:2, section:'ultracode', title:'Ultracode' }
   }
+
   const search = t('Rechercher','Search')
   const action = t('Sepia en action','Sepia in action')
   const expand = t('Agrandir la capture','Expand the screenshot')
@@ -109,7 +126,7 @@ for (const lang of ['fr','en']) {
   </dialog>`
   function page(key, content) {
     const title = key === 'home' ? 'Sepia — Documentation' : pages[key] + ' · Sepia'
-    const nav = Object.entries(pages).map(([k, label]) => `<a href="${href(k)}"${key===k?' aria-current="page"':''}>${label}</a>`).join('')
+    const nav = ['home','guides','examples','reference'].map(k => `<a href="${href(k)}"${key===k?' aria-current="page"':''}>${pages[k]}</a>`).join('')
     const change = t('English','Français')
     const skip = t('Aller au contenu','Skip to content')
     const url = homepage + (href(key) === 'index.html' ? '' : href(key))
@@ -167,12 +184,12 @@ for (const lang of ['fr','en']) {
   <img class="sleepy" loading="lazy" src="assets/sepia-sleep.webp" alt="">
   <a href="#top" class="up">${t('Haut de page','Back to top')} ${icon('up')}</a></div></footer>
   ${palette(t,pages)}
-  ${platformPicker}${key === 'home' ? '\n  ' + viewer : ''}
+  ${platformPicker}${key === 'home' || key === 'guides' ? '\n  ' + viewer : ''}
   <div role="status" class="feedback"></div>
 </body></html>`))
   }
 
-  const cards = guides.filter(({id}) => topics[id].title).map(({id}) => `<a class="card" href="${href('guides')}#${id}">
+  const cards = guides.filter(({id}) => topics[id].info).map(({id}) => `<a class="card" href="${href('guides')}#${id}">
     <div>${illustration(topics[id].art)}${icon('diagonal')}</div>
     <h3>${topics[id].title}</h3><p>${topics[id].info}</p></a>`).join('')
   page('home', `<section class="hero">
@@ -211,7 +228,7 @@ for (const lang of ['fr','en']) {
       </div>
     </div>
   </section>
-  ${studio(lang,href('reference')+'#'+chapter('compose-the-interface-with-ai').id)}
+  ${studio(lang,href('guides')+'#studio')}
   <section class="starts">
     <div class="section-title"><h2>${icon('spark')}${t('Guides pratiques','Hands-on guides')}</h2><a href="${href('guides')}">${t('Tous les guides','All guides')} ${icon('arrow')}</a></div>
     <div class="cards">${cards}</div>
@@ -224,9 +241,9 @@ for (const lang of ['fr','en']) {
       <path d="m75 34 3 12 13 3-13 3-3 12-4-12-11-3 11-3zm153 105 3 9 10 2-10 3-3 10-3-10-10-3 10-2z" fill="var(--amber)" stroke="none"/>
     </svg>
     <h2>${t('À toi de jouer.', 'Your turn.')}</h2>
-    <p>${t('Dans une session pi, répartis une question entre plusieurs agents.', 'In a pi session, split a question between agents.')}</p>
-    ${code(t('/explore Comment les tests de ce projet sont-ils organisés ?', '/explore How are the tests in this project organized?'))}
-    <a class="more" href="${href('commands')}">${t('Voir les commandes','Browse commands')} ${icon('arrow')}</a>
+    <p>${t('Ouvre une nouvelle session dans Sepia, choisis « Sans dossier » et colle ce message.', 'Open a new session in Sepia, choose “No folder” and paste this message.')}</p>
+    ${draft(guides.find(g => g.id === 'first').steps.find(s => s.prompt).prompt)}
+    <a class="more" href="${href('guides')}#first">${t('Peaufiner mon invitation','Refine my invitation')} ${icon('arrow')}</a>
   </section>`)
   function reader(toc, body, title) {
     return `<div class="reader"><aside><details class="contents" open>
@@ -234,35 +251,94 @@ for (const lang of ['fr','en']) {
     </details></aside><article>${shortcuts(body)}</article></div>`
   }
   const permalink = id => `<a class="permalink" href="#${id}" aria-label="${t('Lien vers cette section','Link to this section')}">${icon('link')}${icon('check')}</a>`
-  const quickToc = guides.map(({title,id},i) => `<a href="#${id}" data-short="${topics[id].title || 'Terminal'}"><small>0${i+1}</small> ${title}</a>`).join('')
-  const quickBody = guides.map(({title, id, intro, steps, note},index) => {
+  function draft(text,label=t('Message à copier','Message to copy')) {
+    return `<div class="message-sample"><div>${icon('message')}${label}</div><code>${escape(text)}</code>${copy}</div>`
+  }
+  function more(url, title) {
+    return `<a class="more" href="${url}">${escape(title)} ${icon('arrow')}</a>`
+  }
+  function stepMedia({area,image,link}) {
+    if (image) {
+      const [asset,width,height,alt] = image === 'profiles'
+        ? ['providers',968,t(694,654),t('L’onglet Profils et le bouton Ajouter un fournisseur dans les réglages.','The Profiles tab and Add a provider button in Settings.')]
+        : ['draft',1000,t(440,386),t('Le choix du dossier et le bouton Envoyer au-dessus de Profil et Modèle.','The folder picker and Send button above Profile and Model.')]
+      return `<figure class="walkthrough">
+        <button type="button" class="view-detail" aria-label="${expand}" aria-haspopup="dialog">
+          <img loading="lazy" src="assets/${asset}-${lang}.webp" width="${width}" height="${height}" alt="${alt}"><span>${icon('expand')}</span>
+        </button>
+        <figcaption>${alt}</figcaption>
+      </figure>`
+    }
+    if (area != null) {
+      const name = t(['Repérer les sessions','Voir les agents dans l’Atelier','Voir une demande d’autorisation'],['Locate the sessions','See agents in the Workshop','See an approval request'])[area]
+      return `<a class="peek" data-view="${area}" href="assets/interface-${lang}.webp">${icon('expand')}${name}</a>`
+    }
+    if (link === 'examples') return more(href('examples'),t('Essayer d’autres exemples','Try other examples'))
+    if (link === 'compare') return more(href('home')+'#studio',t('Comparer les quatre dispositions','Compare all four layouts'))
+    return ''
+  }
+  const commandLink = more(href('commands'), t('Commandes du terminal','Terminal commands'))
+  const groupLabel = text => `<span class="toc-group">${text}</span>`
+  const quickToc = guides.map(({title,id,technical},i) => {
+    const group = !i ? groupLabel(t('Dans l’application','In the app')) : technical && !guides[i-1].technical ? groupLabel(t('Depuis les sources','From source')) : ''
+    return `${group}<a href="#${id}" data-short="${topics[id].title}"><small>${String(i+1).padStart(2,'0')}</small> ${title}</a>`
+  }).join('') + commandLink
+  const quickBody = guides.map(({title, id, intro, steps, note, warning, technical},index) => {
     const link = href('guides')+'#'+id
     entries.push([pages.guides,title,link,intro])
-    return `<section>
-      <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}${permalink(id)}</h2><p class="lead">${intro}</p>
+    const group = technical && !guides[index-1].technical ? `<div class="technical-start">${t('Depuis les sources et le terminal','From source and the terminal')} ${commandLink}</div>` : ''
+    return `${group}<section${technical?' class="technical"':''}>
+      <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}${permalink(id)}</h2><p class="lead">${escape(intro)}</p>
 ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-picker href="${install}">${t('Autres systèmes','Other platforms')} ${icon('down')}</a></div>` : ''}
-      ${steps.map(({title:step,text,code:str},j) => {
-        const anchor = id+'-'+(j+1)
-        entries.push([title,step,href('guides')+'#'+anchor, text+' '+(str??'')])
-        const introText = escape(text).replace('Devbox', '<a href="https://www.jetify.com/devbox">Devbox</a>')
-        let instructions = `<p>${introText}</p>`
-        if (anchor === 'browser-2') instructions = callout(t,'warning',instructions)
-        const prompt = ['browser-5','browser-6','session-3'].includes(anchor)
-        const example = str ? (prompt ? callout(t,'example',code(str)) : code(str)) : ''
-        return `<h3 id="${anchor}" data-alt="${anchor}"><span class="number">${j+1}</span> ${step}${permalink(anchor)}</h3>
-          ${instructions}${example}`
+      ${steps.map((s,j) => {
+        const anchor = s.anchor || id+'-'+(j+1)
+        const text = prose(s.text).replace('Devbox', '<a href="https://www.jetify.com/devbox">Devbox</a>')
+        entries.push([title,s.title,href('guides')+'#'+anchor, textOf(text)+' '+(s.prompt ?? s.code ?? '')])
+        const para = `<p>${text}</p>`
+        return `<h3 id="${anchor}" data-alt="${anchor}"><span class="number">${j+1}</span> ${escape(s.title)}${permalink(anchor)}</h3>
+          ${s.warning ? callout(t,'warning',para) : para}${stepMedia(s)}${s.prompt ? draft(s.prompt) : s.code ? code(s.code) : ''}`
       }).join('')}
-      ${callout(t,['team','session'].includes(id)?'warning':'tip',`<p>${escape(note)}</p>`)}
-      <a class="more" href="${href('reference')}#${chapter(topics[id].section).id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
+      ${callout(t,warning?'warning':'tip',`<p>${prose(note)}</p>`)}
+      ${more(href('reference')+'#'+chapter(topics[id].section).id, t('Dans la référence', 'In the reference'))}
       ${neighbors(t,guides,index)}
     </section>`
   }).join('')
-  page('guides',reader(quickToc,`<div class="guide-head"><h1>${t('Guides pratiques','Hands-on guides')}</h1><img class="reader-mascot" src="assets/sepia-reading.webp" width="384" height="256" alt=""></div>${quickBody}`,pages.guides))
+  const detail = `<dialog class="detail" aria-label="${expand}"><form method="dialog"><button aria-label="${t('Fermer','Close')}">${icon('close')}</button></form></dialog>`
+  page('guides',reader(quickToc,`<div class="guide-head"><h1>${t('Guides pratiques','Hands-on guides')}</h1><img class="reader-mascot" src="assets/sepia-reading.webp" width="384" height="256" alt=""></div>${quickBody}`,pages.guides)+detail)
 
-  const toc = sections.map(({title, id, children},i) =>
-    `<a href="#${id}">${i ? escape(title) : 'Introduction'}</a>${children.map(child => `<a class="sub" href="#${child.id}">${escape(child.title)}</a>`).join('')}`
+  const examplesToc = recipes[lang].map(({id,title}) => `<a href="#${id}">${escape(title)}</a>`).join('')
+  const examplesBody = recipes[lang].map(({id,title,intro,prompt,result,followup,guide},i) => {
+    const target = guides.find(g => g.id === guide)
+    entries.push([pages.examples,title,href('examples')+'#'+id,[textOf(prose(intro)),prompt,textOf(prose(result)),followup].join(' ')])
+    return `<section>
+      <h2 id="${id}" data-alt="${id}">${illustration(topics[guide].art)}${escape(title)}${permalink(id)}</h2>
+      <p>${prose(intro)}</p>${draft(prompt)}
+      <h3 id="${id}-check" data-alt="${id}-check">${t('À vérifier','What to check')}${permalink(id+'-check')}</h3>
+      <p>${prose(result)}</p>${draft(followup,t('Pour aller plus loin','Follow-up message'))}
+      ${more(href('guides')+'#'+guide,target.title)}
+      ${neighbors(t,recipes[lang],i)}
+    </section>`
+  }).join('')
+  page('examples',reader(examplesToc,`<h1>${t('À essayer dans Sepia','Try it in Sepia')}</h1>
+    <p class="lead">${t('Choisis un exemple, copie le message dans une session et vérifie le résultat avant de poursuivre.','Pick an example, paste the message into a session and check the result before following up.')}</p>
+    ${more(href('guides')+'#models',t('Connecter un modèle','Connect a model'))}${examplesBody}`,pages.examples))
+
+
+  // Keep the source index for translated links and published paragraph anchors.
+  const app = ['providers-and-imports-in-settings','profiles-and-the-action-classifier',
+    'compose-the-interface-with-ai','agent-settings','session-memory',
+    'the-desktop-application','the-web-interface-first-version'].map(chapter)
+  const ordered = [...app,...sections.filter(s => !app.includes(s))]
+  const toc = groupLabel(t('Dans l’application','In the app')) + ordered.map(({title, id, children}) =>
+    (id === sections[0].id ? groupLabel(t('Pi et le terminal','Pi and the terminal')) + commandLink : '') +
+    `<a href="#${id}">${id === sections[0].id ? 'Introduction' : escape(title)}</a>${children.map(child => `<a class="sub" href="#${child.id}">${escape(child.title)}</a>`).join('')}`
   ).join('')
-  const body = sections.map(({title, html, id, children}, i) => {
+  const intro = `<h1>${pages.reference}</h1>
+    <p class="lead">${t('Pour connecter ton modèle, ouvre la roue dentée, puis <strong>Profils → Fournisseurs et modèles</strong>. Pour personnaliser ta fenêtre, choisis <strong>Composer l’interface</strong> en bas à gauche.','To connect a model, open the gear menu, then <strong>Profiles → Providers & models</strong>. Select <strong>Compose the interface</strong> at the bottom left to customize your workspace.')}</p>
+    ${more(href('guides')+'#first', t('Envoyer mon premier message','Send my first message'))}`
+  const body = ordered.map(section => {
+    let {title, html, id, children} = section
+    const i = sections.indexOf(section)
     const into = reference[other][i]
     const link = href('reference')+'#'
     entries.push([pages.reference,title,link+id,''])
@@ -278,7 +354,8 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
             alt = into.children[children.findIndex(item => item.id === anchor)]?.id ?? alt
             entries.push([title,group,link+anchor,''])
           }
-          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${depth === '1' ? '' : permalink(anchor)}</h${depth}>`
+          if (depth === '1') return `<h2 data-alt="${alt}" id="${anchor}">${t('Pi et le terminal','Pi and the terminal')}${permalink(anchor)}</h2>`
+          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${permalink(anchor)}</h${depth}>`
         }
         const text = textOf(content)
         if (text.length < 10) return all
@@ -292,18 +369,20 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
       })
     return `<section>${html.replaceAll('</pre>',copy+'</pre>').replaceAll('<table>','<div class="table" tabindex="0"><table>').replaceAll('</table>','</table></div>')}</section>`
   }).join('')
-  page('reference', reader(toc,body,t('Sommaire','Contents')))
+  page('reference', reader(toc,intro+body,t('Sommaire','Contents')))
 
-  const examples = commands.map(([command,section,frText,enText], i) => {
+  const commandRows = commands.map(([command,section,frText,enText], i) => {
     const info = t(frText,enText)
+    const gui = appPath(command,t)
     const target = chapter(section)
     entries.push([pages.commands,command,href('commands')+'#cmd-'+i,info])
     return `<section class="command" id="cmd-${i}" data-alt="cmd-${i}">${code(command)}
-      <div><p>${info}</p><a href="${href('reference')}#${target.id}">${target.title} ${icon('arrow')}</a></div></section>`
+      <div><p>${info}</p>${gui ? `<p class="app-path">${icon('screen')}${escape(gui)}</p>` : ''}<a href="${href('reference')}#${target.id}">${target.title} ${icon('arrow')}</a></div></section>`
   }).join('')
   page('commands', `<div class="commands"><h1>${pages.commands}</h1>
-    <p class="lead">${t('À saisir dans une session pi ouverte depuis le dépôt.','Type these commands in a pi session started from the checkout.')}</p>
+    <p class="lead">${t('Ces commandes s’utilisent dans le terminal de pi. Dans l’application, les réglages et l’Atelier donnent accès aux actions courantes.','These commands run in the pi terminal. In the app, Settings and the Workshop cover everyday tasks.')}</p>
+    <a class="more" href="${href('guides')}#models">${t('Utiliser l’application','Use the desktop app')} ${icon('arrow')}</a>
     <label class="filter">${icon('search')}<input type="search" aria-label="${search}" placeholder="${t('Filtrer les commandes…','Filter commands…')}"></label>
-    ${examples}<p class="empty" hidden>${t('Aucune commande trouvée.','No commands found.')}</p></div>`)
+    ${commandRows}<p class="empty" hidden>${t('Aucune commande trouvée.','No commands found.')}</p></div>`)
   save(`search.${lang}.json`,JSON.stringify(entries))
 }

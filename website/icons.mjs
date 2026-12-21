@@ -1,4 +1,5 @@
 const icons = {
+  message: '<path d="M7 3h10a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4Z"/><path d="M8 9h8m-8 4h5"/>',
   terminal: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6 0h4"/>',
   pages: '<rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10M10 8h7m-7 4h5"/>',
   bulb: '<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9Zm0 3h6m-4 2h2m-3-13 2 2 2-2m-2 2v5"/>',
@@ -28,12 +29,13 @@ const icons = {
 }
 export const icon = key => `<svg class="icon ${key}" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`
 
-// Small spot illustrations for the four guides.
+// Small spot illustrations for guides and examples.
 const art = [
   '<path fill="currentColor" d="m9 20 23-10 23 10v27L32 58 9 47Z"/><path fill="white" d="m9 20 23-10 23 10-23 11Z"/><path d="M32 31v27M20 15l24 11v9l4-4 3 1v-9L28 12" fill="#222"/><path d="m16 35 4 5-4 2m7 1 4 2M8 9l4 4m3-10 2 5M3 16h4"/>',
   '<rect x="6" y="12" width="52" height="41" rx="6" fill="#242220"/><rect x="9" y="9" width="52" height="41" rx="6" fill="white"/><path fill="currentColor" d="M9 22h52v22q0 6-6 6H15q-6 0-6-6Z"/><path d="m20 30 6 6-6 6m12-1h9M16 16h1m5 0h1m5 0h1" stroke-width="3"/>',
   '<path d="M31 25v10m-15 9v-9h32v9"/><g fill="currentColor"><rect x="19" y="5" width="24" height="20" rx="9"/><rect x="3" y="40" width="24" height="19" rx="9"/><rect x="37" y="40" width="24" height="19" rx="9"/></g><path d="M27 13v4m8-4v4M12 47v4m7-4v4m26-4v4m7-4v4" stroke-width="3.5"/><path d="m50 17 6-2m-5-3 3-4M7 16h5m-2-8 4 4"/>',
   '<path fill="white" d="M25 42h14l4 12H21Z"/><rect x="4" y="8" width="56" height="38" rx="4" fill="currentColor"/><path fill="white" d="M4 38h56v4q0 4-4 4H8q-4 0-4-4Z"/><path d="M16 55h32M31 42h2M13 21l8-6m-7 12 13-10"/><path fill="#252220" d="m40 23 14 8-6 2 4 7-4 2-4-7-4 4Z"/>',
-  '<rect x="6" y="10" width="52" height="44" rx="6" fill="white"/><path fill="currentColor" d="M6 22h52v26q0 6-6 6H12q-6 0-6-6Z"/><path d="M14 16h1m5 0h1m5 0h1M17 29v17M24 30h25M24 37h15m-15 7h8" stroke-width="3"/><path fill="#252220" d="M42 35l18 11-8 1 4 9-5 2-4-9-5 6Z"/>'
+  '<rect x="6" y="10" width="52" height="44" rx="6" fill="white"/><path fill="currentColor" d="M6 22h52v26q0 6-6 6H12q-6 0-6-6Z"/><path d="M14 16h1m5 0h1m5 0h1M17 29v17M24 30h25M24 37h15m-15 7h8" stroke-width="3"/><path fill="#252220" d="M42 35l18 11-8 1 4 9-5 2-4-9-5 6Z"/>',
+  '<rect x="14" y="12" width="44" height="31" rx="8" fill="#222"/><path fill="currentColor" d="M13 8h32q8 0 8 8v17q0 8-8 8H26L12 53V41q-7 0-7-8V16q0-8 8-8Z"/><path d="M15 20h27m-27 9h18M42 52l5 4m5-9 7 2" stroke-width="3"/>'
 ]
 export const illustration = i => `<svg class="art a${i}" aria-hidden="true" width="60" height="60" viewBox="0 0 64 64" stroke="#23211f" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" fill="none">${art[i]}</svg>`

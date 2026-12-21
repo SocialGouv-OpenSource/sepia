@@ -13,7 +13,7 @@ export function appearance(t) {
 
 export function palette(t,pages) {
   const search = t('Rechercher','Search')
-  const scopes = {all:t('Tout','All'),guides:pages.guides,commands:pages.commands,reference:pages.reference}
+  const scopes = {all:t('Tout','All'),guides:pages.guides,examples:pages.examples,reference:pages.reference,commands:'Terminal'}
   return `<dialog class="search-dialog" aria-label="${search}">
     <div class="query">${icon('search')}<input type="search" role="combobox" aria-controls="results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" placeholder="${t('Rechercher dans la documentation…','Search the documentation…')}" aria-label="${search}" autofocus>
     <button aria-label="${t('Fermer','Close')}" class="dismiss">${icon('close')}</button></div>
@@ -24,6 +24,6 @@ export function palette(t,pages) {
     <div class="hits" role="listbox" id="results" aria-label="${t('Résultats','Results')}"></div>
     <div class="palette-help"><span><kbd>↑</kbd><kbd>↓</kbd> ${t('Parcourir','Navigate')}</span><span><kbd>↵</kbd> ${t('Ouvrir','Open')}</span><span><kbd>${t('Échap','Esc')}</kbd> ${t('Fermer','Close')}</span></div>
     <template class="empty-search"><div class="no-results"><img src="assets/sepia-empty.webp" alt=""><b>${t('Aucun résultat','No results')}</b><p>${t('Essaie un autre mot ou élargis la recherche.','Try another word or broaden your search.')}</p></div></template>
-    ${['book','terminal','pages','arrow'].map(name=>`<template data-glyph="${name}">${icon(name)}</template>`).join('')}
+    ${['book','message','terminal','pages','arrow'].map(name=>`<template data-glyph="${name}">${icon(name)}</template>`).join('')}
   </dialog>`
 }
