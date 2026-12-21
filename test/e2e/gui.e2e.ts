@@ -1361,6 +1361,109 @@ it("Memory GUI links an approved publication and shows a stale link after withdr
 	}
 });
 
+it("Studio Creator replays a pending test on reconnect, reports its result once and keeps refusal separate from installation", { timeout: 120_000 }, async () => {
+	const bundle = (script: string) => ({
+		format: "sepia.plugin/1", id: "counter", name: "Counter", version: "1.0.0", description: "A writing goal.",
+		widgets: [{ id: "goal", title: "Words", slot: "floating", body: { kind: "component", key: "words", label: "Count", inputs: ["words"], script } }],
+	});
+	const broken = bundle("return h('unknown')");
+	const repaired = bundle("return h('text', null, data.words)");
+	const f = await fixture({ script: { lead: [
+		{ tool: "compose_ui", args: { action: "test_plugin", changes: broken } },
+		{ tool: "compose_ui", args: { action: "test_plugin", changes: repaired } },
+		{ text: "Finished" },
+	] } });
+	try {
+		const thread = await f.newThread();
+		const report = (sequence: number, report: RecordData) => f.api("studio", { action: "test_result", thread, sequence, report });
+		const first = await events(f, thread);
+		try {
+			await f.command(thread, { type: "prompt", message: "Check my writing goal." });
+			const request = await first.until(r => r.type === "studio_test" && !!r.trial);
+			assert.deepEqual(request.trial, { sequence: 1, bundle: broken });
+		} finally { await first.close(); }
+		const attention = await streamed(f, "attention", {});
+		const live = await events(f, thread);
+		try {
+			const waiting = await attention.until(r => r.type === "snapshot");
+			assert.equal((waiting.threads as RecordData[]).find(item => item.id === thread)?.input, true);
+			const snapshot = await live.until(r => r.type === "snapshot");
+			assert.deepEqual(snapshot.studioTest, { sequence: 1, bundle: broken });
+			assert.equal(snapshot.studio, undefined);
+			const issue = { status: "failed", component: 1, problem: "output", gesture: 0 };
+			assert.equal((await report(1, issue)).status, 200);
+			await live.until(r => r.type === "studio_test" && !r.trial);
+			const second = await live.until(r => r.type === "studio_test" && !!r.trial);
+			assert.deepEqual(second.trial, { sequence: 2, bundle: repaired });
+			assert.equal((await report(1, issue)).status, 409);
+			const declined = { status: "declined" };
+			const listed = (input: boolean) => (r: RecordData) => r.type === "thread" && (r.thread as RecordData)?.id === thread && (r.thread as RecordData).input === input;
+			const cleared = await attention.until(listed(false));
+			const again = await attention.until(listed(true), attention.records.indexOf(cleared) + 1);
+			assert.equal((await report(2, declined)).status, 200);
+			await attention.until(listed(false), attention.records.indexOf(again) + 1);
+			assert.doesNotMatch(JSON.stringify(attention.records), /sepia\.plugin|return h\(|studioTest/);
+			await live.until(r => r.type === "agent_settled");
+			const answers = live.records.filter(r => r.type === "message_end").map(r => r.message as RecordData)
+				.filter(m => m.role === "toolResult" && m.toolName === "compose_ui");
+			assert.deepEqual(answers.map(m => m.content), [issue, declined].map(receipt => [{ type: "text", text: JSON.stringify(receipt) }]));
+			assert.equal(live.records.some(r => r.type === "studio" || questions(r).length > 0), false);
+			const view = await (await f.api("studio", { action: "read" })).json() as RecordData;
+			assert.equal(view.revision, 0);
+			assert.deepEqual(view.design, { layout: {}, widgets: [] });
+		} finally { await live.close(); await attention.close(); }
+	} finally { await f.gui.close(); }
+});
+
+it("Studio Creator applies only the pending package and returns a bounded status after a second GUI decision", { timeout: 120_000 }, async () => {
+	const draft = { id: "clock", version: "1.0.0" };
+	const manifest = { format: "sepia.plugin/1", ...draft, name: "Clock", description: "My clock",
+		widgets: [{ id: "elapsed", title: "Time", slot: "floating", body: { kind: "text", text: "{{time}}" } }] };
+	const action = (operation: string) => ({ tool: "compose_ui", args: { action: "manage_plugin", changes: { ...draft, operation } } });
+	const f = await fixture({ script: { lead: [
+		{ tool: "compose_ui", args: { action: "propose_plugin", changes: manifest } },
+		action("install"), action("verify"), action("remove"), { text: "Done." },
+	] } });
+	try {
+		const thread = await f.newThread();
+		const live = await events(f, thread);
+		const ask = (operation: string) => live.until(r => r.type === "studio_test" && (r.trial as RecordData)?.operation === operation);
+		const decide = (sequence: number, revision: number, decision: unknown) =>
+			f.api("studio", { action: "plugin_decision", thread, sequence, revision, decision });
+		try {
+			await f.command(thread, { type: "prompt", message: "Please install the clock." });
+			const install = await ask("install");
+			assert.deepEqual(install.trial, { operation: "install", bundle: manifest, sequence: 1, revision: 0, proposal: 1 });
+			assert.equal((await f.api("studio", { action: "test_result", thread, sequence: 1, report: { status: "passed" } })).status, 409);
+			assert.equal((await decide(1, 0, "activate")).status, 200);
+			await ask("verify");
+			assert.equal((await decide(1, 0, "approve")).status, 409);
+			const other = await events(f, thread);
+			try {
+				const snapshot = await other.until(r => r.type === "snapshot");
+				assert.equal(snapshot.studio, undefined);
+				assert.equal((snapshot.studioTest as RecordData).operation, "verify");
+			} finally { await other.close(); }
+			const counts = { mounted: 1, visible: 1, ready: 0, failed: 0 };
+			assert.equal((await decide(2, 1, { ...counts, input: "private" })).status, 400);
+			assert.equal((await decide(2, 1, counts)).status, 200);
+			await ask("remove");
+			assert.equal((await decide(3, 1, "decline")).status, 200);
+			await live.until(r => r.type === "agent_settled");
+			const receipts = live.records.filter(r => r.type === "message_end").map(r => r.message as RecordData)
+				.filter(m => m.role === "toolResult" && m.toolName === "compose_ui").slice(1);
+			assert.deepEqual(receipts.map(m => m.content), [
+				{ status: "installed", ...draft, active: true },
+				{ status: "verified", ...draft, active: true, ...counts },
+				{ status: "declined" },
+			].map(receipt => [{ type: "text", text: JSON.stringify(receipt) }]));
+			const view = await (await f.api("studio", { action: "read" })).json() as RecordData;
+			assert.deepEqual(view.grants, ["clock"]);
+			assert.equal(view.revision, 1);
+		} finally { await live.close(); }
+	} finally { await f.gui.close(); }
+});
+
 it("Studio GUI composes through pi, refines the same preview, and only the page installs it", { timeout: 120_000 }, async () => {
 	const widget = { id: "counter", title: "Focus", slot: "composer", body: { kind: "counter", label: "Items", key: "items" } };
 	const f = await fixture({ script: { lead: [

@@ -239,10 +239,21 @@ The classifier uses the chat override, then the profile classifier, then the pro
 In the app or browser, ask in a normal conversation. For example, “Move sessions
 to the right, enlarge the text and add a Topic field above my message with buttons
 for drafting a plan and a review.” **Create** in the message composer offers
-ten locations. For direct access, use **+ Page** in the session sidebar, **Add**
+eleven locations. For direct access, use **+ Page** in the session sidebar, **Add**
 in the workshop or **Create a view with AI** in the session menu. **+ View**
 appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
+
+For a little help, open **Create → Guided creation**. Try **Focus timer**
+in a **Floating window**. Choose one preview, three variants or a reusable
+plugin. Choose **Plugin with installation request** to ask for
+installation and a rendering check as well. **Review the full request**
+shows the instructions. **Add to draft** lets you edit them before sending.
+
+For an idea, ask “Suggest a widget to compare my sessions”. If a card
+appears below the reply, choose where to put it and click **Customize
+this idea**. You can also dismiss the suggestion or open a suggested
+example in Studio.
 
 To refine an existing item, choose **Create → Pick an element** and click a
 widget block or a native area such as the composer. This click prepares
@@ -250,6 +261,13 @@ a request for the AI and skips the usual action. The list also includes
 inactive views and collapsed groups. The draft identifies the area or the
 block’s type and position. Its displayed contents stay private. Choose
 **Close** to exit the picker.
+
+With an independent personal widget, open **Create → Arrange widgets**.
+Drag the widget to a location or click it and then the destination.
+You can also group two widgets as tabs, try a different order with the
+up and down arrows, or undo a move. Drag a tab into another group to
+move it there. **Ungroup** restores the original locations. Check the
+**Preview** before you choose **Apply**.
 
 For custom behaviour choose **Create → JavaScript widget** and a location,
 for example **Above composer**. Describe the result in your own words, such as
@@ -268,6 +286,121 @@ copying it. Review the whole draft before sending, including existing text.
 4. **Apply** saves the design for all folders of this agent directory. **Undo**
    restores the previous version. **Redo** brings back the design you just
    undid. If another window applies a design, review the changes again.
+
+### Arrange the message composer
+
+Try “Move the model picker above the editor, keep Send on the right and add a
+button to draft a review.” Choose **Create → Build with AI** or open **Ctrl+, →
+Compose the interface → Composer**. Start with **Compact toolbar** or **Writing
+mode**. Drag a control onto another in the diagram or use the arrow keys
+to move it. Add or remove items by row. Widgets above the editor and in
+the action area are eligible. With a plugin installed,
+use **Layout to edit** to choose **My personal composer** or the plugin’s
+composer. Enable the plugin again to use its new layout. **Edit composer**
+above the draft opens the current layout directly. Choose **Standard
+composer** to switch back temporarily.
+
+**Guided form** replaces the editor with questions. Filling them out prepares
+a message for review. You decide when to send. **Use standard editor** restores
+the draft and images. **Use custom composer** returns to the form. You can
+still interrupt the run even if you leave that control out of every row.
+
+To adapt the controls to the situation, choose **New condition**, then
+**Add layout**. Try a shorter toolbar for narrow screens, an attachment
+picker when a file is present or a prominent Stop button during a reply.
+The first matching condition wins. Changes wait until the current input
+method composition ends.
+
+### Float and dock widgets
+
+Use **Create → Adjust sizes** to drag the column dividers or move them with
+the arrow keys. Adjust the reading width, composer height and code size,
+then review the result before applying it.
+
+Under **Widgets → Group two widgets**, pick two personal widgets, a layout
+and a destination. Try resizable panes or tabs. Choose **Link widgets** in
+the widget editor to read a field published by another widget in the same
+group. For example, reuse a note title in a button that drafts a message.
+To tick a dashboard checkbox from the composer, link it to the composer
+widget, turn on **Let this widget’s buttons change…** and choose the field
+as the button’s target. Try it in preview without changing your inputs.
+
+Choose **Create → Floating window** or **↗** on a docked widget. Drag its title
+to move it and its lower right corner to resize it. You can also use the arrow
+keys, **Shift** to move faster and **Escape** to restore the initial placement.
+**Keep** saves the position and size. Drop the title onto any of the four
+targets or choose a destination under **Dock**. A preview keeps these changes
+temporary.
+
+### Create, test and share a plugin
+
+1. Choose **Create → Create a plugin with AI** and describe the widgets, data and
+   gestures you want. The model can validate the manifest and ask for a test
+   in the conversation. Review the code and choose **Test and reply to AI** or
+   **Decline test**. The request expires after 90 seconds. AI can use a failure
+   category and location to repair the code. To start without a model, open
+   **Create → Manage plugins → Examples** and try **Focus time**.
+2. Under **Preview → Review and test**, inspect access and source. **Test in
+   isolation** checks the first render and samples up to four gestures per
+   component with synthetic data. If a test fails, **Attach source and
+   diagnostic** prepares a repair request. Review the manifest and your entire
+   draft before sending it.
+3. **Allow in preview** grants the listed access for this trial. JavaScript
+   still waits for **Try code**. A model button opens the picker. You choose
+   the model. A standalone widget asks before each native gesture.
+4. **Install paused** saves the plugin. Open **Manage plugins → My plugins**
+   and choose **Allow and enable**. Start individual JavaScript components with
+   **Enable** on their widgets. A new default composer pauses the previous
+   default plugin. To keep both active, choose a condition like **Empty draft**
+   or **Widgets only**. Use **Give … priority** to decide between matching
+   conditions.
+5. Open **Versions, sharing and removal**, then share with **Copy plugin**
+   or **Save JSON file** if your browser offers it.
+   **Build from my widgets** creates a manifest from existing widgets. It
+   includes code, text and initial values. Local input, memory and approvals
+   stay on your machine. Under **Import or update**, pick a file or paste the
+   manifest. Updates keep the same id, increase the version and require fresh
+   approval. Search **My plugins** by plugin or widget name. **Prepare next
+   version** loads the manifest and increments the version. The preview
+   shows newly requested access. Use **Pause** or **Review removal** to
+   retire a plugin.
+
+AI can request installation in the conversation. Check the name, version and
+requested access. **Install, allow and reply** enables the plugin. JavaScript
+components still need approval. You can decline each operation. In **My
+plugins**, use **Check live status** to see widget placement and rendering
+failures. A request to verify the result lets you share the counts separately.
+If the plugin provides a composer, this report also shows whether you’re
+using it in this window.
+
+In **Examples**, try **Adapt with AI**. The request names the original
+example shipped with Sepia. Describe what to keep and what to change.
+Any local copy you customized stays private.
+
+To combine two plugins, enable **Session goal** and enter a goal. Enable
+**Focus time** to bring it into the timer through a named slot. Pause
+**Focus time** under **My plugins** to move the goal back to the workshop.
+Under **Widgets and settings** you can pause individual widgets. Local
+preferences stay separate from the exported manifest. Under **Preferences**,
+choose **Adjust with AI** and try “Hide the word count below the timer”.
+Check the proposed values before applying them to all threads. Your previous
+values stay on this device.
+
+In **Examples**, try the **Writing desk**. Enable it and choose **Edit brief**
+to see the topic, audience and format on the left and the request and review
+list on the right. **Prepare outline** and **Prepare draft** use those three
+fields. Personal notes stay in the thread. On a small screen, try `//plan`
+and `//draft` in the composer.
+
+Under **Versions, sharing and removal**, choose **Keep this version**. In the
+**Local catalog** you can find a saved or recent version, compare its access
+and restore it paused while keeping other plugins intact. You can also share
+the catalog as a JSON file.
+
+The [plugin format guide](docs/studio-plugins.md) includes an importable
+example and the supported actions.
+
+### Variants and gallery
 
 Ask “Show me three composer options, one compact, one for writing and one
 for code.” **Create → Compare variants** prepares this request. Choose a

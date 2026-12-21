@@ -159,6 +159,9 @@ export function newBlock(kind, key) {
 	switch (kind) {
 		case "stack": case "row": return { kind, children: [child] };
 		case "grid": return { kind, columns: 2, children: [child] };
+		case "split": return { kind, label, key, initial: 50, children: [
+			{ kind: "stack", children: [child] }, { kind: "stack", children: [{ ...child }] },
+		] };
 		case "tabs": return { kind, items: [label], children: [child] };
 		case "fold": return { kind, label, children: [child] };
 		case "divider": return { kind };
@@ -172,6 +175,7 @@ export function newBlock(kind, key) {
 		case "button": return { kind, label, action: "insert", text: t("studio.reviewText") };
 		case "choice": return { kind, label, key, items: [t("studio.plan"), t("studio.explain")] };
 		case "slider": return { kind, label, key, min: 0, max: 100, initial: 50 };
+		case "outlet": return { kind, label, entries: [] };
 		case "timer": return { kind, label, key, minutes: 25 };
 		case "component": return { kind, label: t("studio.jsReader"), key, inputs: ["words"], script: readingTime };
 		default: return { kind, label, key };

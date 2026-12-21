@@ -1,3 +1,4 @@
+import { studioSuggestion } from "/studio-data.js";
 import { profileStatus } from "/profiles-panel.js";
 import { grantsStatus } from "/grants-panel.js";
 import { presentationOf, render } from "../../extensions/shared/presentation.ts";
@@ -99,6 +100,11 @@ function turnNow() { turn ??= newTurn(); return turn; }
 function finish(group) {
 	if (group.finished) return;
 	group.finished = true;
+	if (group.suggestion && group.answered) {
+		group.body.append(group.suggestion);
+		followEnd();
+	}
+	group.suggestion = undefined;
 	group.took = Number.isFinite(group.started) && Number.isFinite(group.last) && group.last > group.started ? group.last - group.started : undefined;
 	sayTurn(group);
 	if (lastFinished !== undefined && lastFinished !== group) settle(lastFinished.details);
@@ -294,6 +300,14 @@ export function drawMessage(message, target) {
 	if (message?.role === "toolResult") {
 		resulted(message, placeAlone);
 		changed(message);
+		if (target === undefined && message.toolName === "compose_ui" && message.isError !== true) {
+			const card = studioSuggestion(message.toolCallId, message.details?.suggestion);
+			if (card) {
+				const group = turnNow();
+				group.suggestion = card;
+				group.answered = false;
+			}
+		}
 		// The task list as the todo tool wrote it: it holds while the extension puts its widget away.
 		if (message.toolName === "todo" && message.isError !== true) todosAre(message.details?.todos);
 		return;
@@ -361,6 +375,9 @@ export function drawMessage(message, target) {
 	if (answer.some((text) => text !== "")) head.append(copyButton(answer.join("\n\n"), t("transcript.copyAnswer")));
 	set(article, "class", message?.role === "user" ? "msg-user" : message?.role === "assistant" ? "prose" : "notice");
 	place.append(article);
+	if (!preview && turn?.suggestion && message?.role === "assistant") {
+		turn.answered = !["error", "aborted", "toolUse"].includes(message.stopReason) && answer.some(text => text.trim());
+	}
 	followEnd();
 }
 

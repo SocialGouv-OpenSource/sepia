@@ -281,13 +281,16 @@ export class ThreadChild {
 				this.write({ ...answer, cancelled: true });
 				return;
 			}
-			let result: unknown;
-			try { result = this.studio(JSON.parse(record.placeholder)); }
-			catch (error) {
-				result = { error: error instanceof Error && error.message.startsWith("Invalid compose_ui field: ") ?
-					error.message : "GUI design unavailable or invalid. Inspect the schema and try a smaller change." };
-			}
-			this.write({ ...answer, value: JSON.stringify(result) });
+			const reply = (result: unknown) => this.write({ ...answer, value: JSON.stringify(result) });
+			const refused = (error: unknown) => reply({ error: error instanceof Error && error.message.startsWith("Invalid compose_ui field: ") ?
+				error.message : "GUI design unavailable or invalid. Inspect the schema and try a smaller change." });
+			try {
+				const result = this.studio(JSON.parse(record.placeholder));
+				// A Creator test may wait for a GUI decision. Keep reading the
+				// stream, including interrupts, while the request is pending.
+				if (result instanceof Promise) void result.then(reply, refused);
+				else reply(result);
+			} catch (error) { refused(error); }
   } else if (record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === TASK_STATUS) {
    try{if(typeof record.statusText==="string"&&Buffer.byteLength(record.statusText)<=16384){const value=JSON.parse(record.statusText);if(value.request===this.taskRequest)this.taskReply=value;}}catch{}
   } else if (record.type === "extension_ui_request" && record.method === "input" && record.title === TASK_OPERATOR) {

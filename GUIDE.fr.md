@@ -247,12 +247,24 @@ Le classifieur utilise le réglage de la conversation, puis celui du profil, pui
 Dans l’application ou le navigateur, écris directement ta demande dans le fil.
 Par exemple, « Mets les sessions à droite, agrandis le texte et ajoute au-dessus du
 message un champ Sujet avec deux boutons pour préparer un plan ou une relecture. »
-**Créer** dans le composeur permet de choisir parmi dix emplacements. Tu peux
+**Créer** dans le composeur permet de choisir parmi onze emplacements. Tu peux
 aussi partir de la zone à enrichir. Utilise **+ Page** dans la barre des sessions,
 **Ajouter** dans l’atelier ou **Créer une vue avec l’IA** dans le menu de la
 session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
 raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
+
+Tu peux aussi passer par **Créer → Création guidée**. Essaie **Minuteur
+de concentration** et **Fenêtre flottante**. Choisis un aperçu, trois
+variantes ou une extension réutilisable. Pour demander aussi l’installation
+et un contrôle du rendu, choisis **Extension avec proposition d’installation**.
+**Voir la demande complète** affiche les instructions. **Ajouter au brouillon**
+te laisse les modifier avant l’envoi.
+
+Tu veux d’abord une idée ? Demande « Suggère un widget pour comparer
+mes séances ». Si une carte apparaît sous la réponse, choisis où afficher
+le widget et clique sur **Personnaliser cette idée**. Tu peux aussi
+**Ignorer cette suggestion** ou ouvrir un exemple dans le Studio.
 
 Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
 clique sur un bloc ou sur une zone de Sepia, par exemple la zone de rédaction.
@@ -260,6 +272,14 @@ Le clic prépare une demande à l’IA et laisse l’action habituelle de côté
 La liste donne aussi accès aux vues fermées et aux groupes repliés.
 Le brouillon indique la zone ou l’emplacement et le type du bloc. Le contenu
 affiché reste privé. **Fermer** quitte le ciblage.
+
+Dès qu’un widget personnel est libre, ouvre **Créer → Organiser les
+widgets**. Fais-le glisser vers un emplacement, ou clique sur le widget
+puis sur la destination. Tu peux aussi réunir deux widgets en onglets,
+essayer un autre ordre au clavier avec les flèches haut et bas, ou
+annuler un déplacement. Fais glisser un onglet vers un autre groupe
+pour l’y placer. **Dissocier** rend aux widgets leurs emplacements
+d’origine. Vérifie l’**Aperçu** avant **Appliquer**.
 
 Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
 un emplacement, par exemple **Au-dessus du message**. Décris le résultat en
@@ -280,6 +300,135 @@ l’envoyer, y compris le texte présent avant le clic.
    d’agent. **Annuler** restaure la version précédente. **Rétablir** revient à
    la composition que tu viens d’annuler. Si une autre fenêtre applique des
    changements, vérifie à nouveau la proposition.
+
+### Un composeur à ta main
+
+Essaie « Place le choix du modèle au-dessus du texte, garde Envoyer à droite
+et ajoute un bouton pour préparer une revue ». Le raccourci **Créer → Composer
+avec l’IA** prépare cette demande. Pour le faire toi-même, ouvre **Ctrl+, →
+Composer l’interface → Composeur**. Pars de **Barre compacte** ou de **Mode
+écriture**. Dans le schéma, dépose une commande sur une autre ou utilise les
+flèches pour la déplacer. Ajoute ou retire les éléments ligne par ligne.
+Les widgets au-dessus du message et dans les actions peuvent rejoindre
+ces lignes. Si tu as installé une extension, **Disposition à modifier** permet
+de choisir **Mon composeur personnel** ou celui de l’extension. Après modification
+d’une extension, autorise-la à nouveau pour utiliser sa nouvelle disposition.
+Le bouton **Modifier le composeur** au-dessus du brouillon retrouve directement
+la disposition à l’écran. **Composeur d’origine** permet de la quitter temporairement.
+
+**Formulaire guidé** remplace le champ par des questions. Une fois le formulaire
+rempli, **Relire le brouillon** prépare un message. L’envoi reste ton choix.
+**Revenir au message** retrouve le texte et les images du brouillon,
+**Retrouver ma composition** réaffiche le formulaire. L’interruption reste
+accessible même si tu retires sa commande de toutes les lignes.
+
+Pour adapter les commandes à la situation, choisis **Nouvelle condition**
+puis **Ajouter une disposition**. Une ligne plus courte sur écran étroit,
+le sélecteur de pièces jointes quand une image est présente ou un bouton
+bien visible pendant la réponse peuvent coexister. La première condition
+remplie l’emporte. Si tu utilises un clavier qui compose un
+caractère en plusieurs frappes, la disposition attend la fin de la saisie
+pour changer.
+
+### Fenêtres et ancrage
+
+Avec **Créer → Ajuster les dimensions**, fais glisser les séparateurs des
+colonnes ou utilise les flèches du clavier. Ajuste la largeur de lecture,
+la hauteur du composeur et la taille du code. Vérifie le résultat avant
+de l’appliquer.
+
+Dans **Widgets → Réunir deux widgets**, choisis deux widgets personnels,
+leur disposition et leur destination. Essaie les panneaux redimensionnables
+ou les onglets. Dans l’éditeur d’un widget, **Lier des widgets** permet de
+lire un champ publié par un autre widget du même groupe. Tu peux par
+exemple reprendre le titre d’une note dans un bouton qui prépare un message.
+Pour cocher une étape du tableau depuis le composeur, relie la case au
+widget du composeur. Active **Autoriser les boutons de ce widget à modifier…**
+puis choisis ce champ comme cible du bouton. L’aperçu permet de l’essayer
+sans changer tes saisies.
+
+Choisis **Créer → Fenêtre flottante** ou le bouton **↗** sur un widget ancré.
+Fais glisser son titre puis le coin inférieur droit pour le redimensionner.
+Le clavier fonctionne aussi avec les flèches, **Maj** pour aller plus vite
+et **Échap** pour revenir au placement initial. **Garder** mémorise la
+position et les dimensions. Pour ancrer, dépose le titre sur une des quatre
+zones proposées ou choisis une destination dans **Ancrer**. Dans un aperçu,
+ces changements restent à l’essai.
+
+### Créer, tester et partager une extension
+
+1. Choisis **Créer → Créer une extension avec l’IA**. Décris les widgets, les
+   données nécessaires et les gestes souhaités. L’IA peut vérifier le manifeste
+   avant de le proposer et te demander un test dans le fil. Lis le code puis
+   choisis **Tester et répondre à l’IA** ou **Refuser le test**. Après 90 secondes
+   sans réponse, l’essai expire. L’IA peut corriger une erreur à partir de sa
+   catégorie et de sa position. **Créer → Gérer les extensions → Exemples**
+   permet aussi de commencer sans modèle, par exemple avec **Concentration**.
+2. Dans **Aperçu → Examiner et tester**, lis les accès et le code.
+   **Tester en isolation** vérifie le premier affichage et jusqu’à quatre
+   interactions par composant avec des données fictives. Si le test échoue,
+   **Joindre la source et le diagnostic** prépare la demande de correction.
+   Relis le manifeste et ton brouillon avant d’envoyer.
+3. **Autoriser dans l’aperçu** donne accès aux données indiquées pour cet essai.
+   Le JavaScript attend encore **Essayer le code**. Un bouton de modèle ouvre
+   le sélecteur. Tu confirmes toi-même le choix. Une action native dans un
+   widget indépendant demande ton accord à chaque clic.
+4. **Installer en pause** enregistre l’extension. Ouvre **Gérer les extensions
+   → Mes extensions**, puis **Autoriser et activer**. Pour lancer un composant
+   JavaScript, clique aussi sur **Activer** sur son widget. Avec **Par défaut**,
+   un nouveau composeur met en pause l’extension qui fournissait le précédent.
+   Pour garder les deux, choisis une condition comme **Brouillon vide** ou
+   **Widgets seulement**. **Donner la priorité à…** détermine quelle extension
+   l’emporte si plusieurs conditions sont remplies.
+5. Pour partager, ouvre **Versions, partage et suppression**, puis choisis
+   **Copier l’extension** ou **Enregistrer le fichier
+   JSON** si le navigateur le propose. **Créer avec mes widgets** prépare un
+   manifeste à partir de tes propres widgets. Il contient le code, les textes
+   et les valeurs initiales. Les saisies, la mémoire et les accords restent sur
+   ta machine. **Importer ou mettre à jour** accepte un fichier ou le texte
+   collé. Une mise à jour reprend l’identifiant avec une version supérieure
+   et demande une nouvelle activation. Dans **Mes extensions**, cherche le nom
+   d’une extension ou d’un de ses widgets. **Préparer une nouvelle version**
+   reprend le manifeste et incrémente sa version. L’aperçu indique les nouveaux
+   accès demandés. Tu peux aussi **Mettre en pause** ou **Préparer la suppression**.
+
+L’IA peut te proposer une installation dans le fil. Vérifie le nom, la
+version et les accès. **Installer, autoriser et répondre** active l’extension.
+Les composants JavaScript demandent encore ton accord. Tu peux refuser
+chaque opération. **Bilan local** dans **Mes extensions** montre les widgets
+affichés et les échecs. Si l’IA demande une vérification, tu décides
+séparément de partager les compteurs. Si l’extension propose un composeur,
+le bilan indique aussi si tu l’utilises dans cette fenêtre.
+
+Dans **Exemples**, essaie **Adapter avec l’IA**. La demande reprend
+l’identifiant du modèle fourni avec Sepia. Décris ce que tu veux garder
+et ce que tu veux changer. Ton éventuelle copie personnalisée reste privée.
+
+Pour voir deux extensions coopérer, active **Cap de la séance** et saisis
+un objectif. Active **Concentration**. L’objectif rejoint le minuteur grâce
+à un emplacement nommé. Suspends **Concentration** dans **Mes extensions**
+pour retrouver l’objectif dans l’atelier. Dans **Widgets et réglages**, tu
+peux aussi suspendre un seul widget. Les préférences enregistrées localement
+restent distinctes du manifeste exporté. Dans **Préférences**, tu peux
+choisir **Régler avec l’IA** et préciser « Masque le nombre de mots sous
+le minuteur ». Relis les valeurs proposées et confirme pour tous tes fils.
+Tes anciennes valeurs restent sur cet appareil.
+
+Dans **Exemples**, essaie le **Bureau de rédaction**. Une fois l’extension
+activée, **Cadrer le texte** ouvre le sujet, le public et le format à gauche,
+la consigne et la relecture à droite. **Préparer le plan** et **Préparer le
+texte** reprennent ces trois champs. Les notes personnelles restent dans le
+fil. Sur écran étroit, essaie aussi `//plan` et `//texte` dans le composeur.
+
+Dans **Versions, partage et suppression**, choisis **Conserver cette version**.
+Le **Catalogue local** permet de retrouver une version conservée ou récente,
+de comparer ses accès puis de la rétablir en pause sans changer les autres
+extensions. Le catalogue se partage aussi sous forme de fichier JSON.
+
+Le [guide du format des extensions](docs/studio-plugins.md) contient un exemple
+prêt à importer et les limites des actions disponibles.
+
+### Variantes et galerie
 
 Pour comparer des idées, demande « Propose trois versions du composeur,
 une compacte, une pour rédiger et une orientée code ». **Créer → Comparer des

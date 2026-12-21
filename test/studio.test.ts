@@ -7,7 +7,7 @@ import * as quickjs from "quickjs-wasi";
 import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
 import { CSP } from "../gui/security.ts";
-import { appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedPlugin, composerChain, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -28,6 +28,787 @@ const design = () => make({ kind: "stack", children: [
 	{ kind: "grid", columns: 2, children: [{ kind: "check", label: "On", key: "enabled" }, { kind: "note", label: "Notes", key: "memo" }] },
 ] });
 
+describe("Studio extensions and composable message controls", () => {
+	const source = () => ({
+		format: "sepia.plugin/1", id: "planner", name: "Writing assistant", description: "Plan the next paragraph", version: "1.0.0",
+		widgets: design().widgets, composer: { rows: [["@brief"], ["editor"], ["create", "model", "send", "abort"]] },
+	});
+	const grant = (agent: string, revision: number, allow: boolean) => studioRequest(agent, { action: "grant", id: "planner", revision, allow });
+	it("checks every adaptive composer branch, including ownership and hidden submission buttons", () => {
+		const rows = [["editor"], ["create", "send"]];
+		const choice = { when: "narrow", rows: [["@brief"], ["abort"]] };
+		const withModes = (variants: unknown) => compose(design(), { composer: { rows, variants } });
+		for (const bad of [null, {}, [choice, choice], [{ ...choice, when: "other" }], [{ ...choice, when: "running", extra: true }],
+			[{ ...choice, rows: [["send", "@brief"]] }], [{ ...choice, rows: [["queue"]] }], [{ ...choice, rows: [["@missing"]] }],
+			[{ ...choice, rows: [["editor", "editor"]] }], [{ ...choice, variants: [] }]])
+			assert.throws(() => withModes(bad));
+		const active = withModes([choice, { when: "attachments", rows: [["attachments"], ["editor", "send"]] }]);
+		assert.throws(() => compose(active, { widgets: [{ id: "brief", slot: "floating" }] }));
+		const plugin = checkedPlugin({ ...source(), composer: active.composer });
+		assert.deepEqual(pluginAccess(plugin).parts, ["editor", "create", "send", "abort", "attachments"]);
+		assert.deepEqual(pluginAccess(plugin).contexts, ["narrow", "attachments"]);
+		const installed = installPlugin(blankDesign(), plugin);
+		assert.throws(() => compose(installed, { composer: active.composer }));
+		assert.deepEqual(displayedDesign(installed, ["planner"]).composer, active.composer);
+	});
+	it("rejects duplicated controls, unknown references, hidden sends, and out-of-bounds floating windows", () => {
+		const base = design();
+		const arrange = (rows: unknown) => compose(base, { composer: { rows } });
+		for (const rows of [[], [[]], [["send"]], [["@brief","queue"]], [["@brief","send"]], [["@nowhere"]], [["editor"], ["editor"]], [["#message"]], [["editor","permissions"]]])
+			assert.throws(() => arrange(rows));
+		assert.deepEqual(compose(arrange([["@brief"]]), { composer: null }), base);
+		const frame = { x: 25, y: 80, width: 400, height: 200 };
+		const move = (props: object) => compose(base, { widgets: [{ id: "brief", slot: "floating", frame: { ...frame, ...props } }] });
+		assert.deepEqual(move({}).widgets[0].frame, frame);
+		for (const patch of [{ x: -1 }, { y: 101 }, { width: 2 }, { height: Infinity }, { x: 1.5 }, { html: "x" }]) assert.throws(() => move(patch));
+	});
+	it("round trips versioned packages with independent identity, strict ownership and immutable inputs", () => {
+		const item = source(), installed = installPlugin(blankDesign(), item);
+		assert.deepEqual(pluginBundle(installed, item.id), item);
+		assert.deepEqual(removePlugin(installed, item.id), blankDesign());
+		assert.deepEqual(displayedDesign(installed, []).widgets, []);
+		assert.equal(displayedDesign(installed, []).composer, undefined);
+		assert.deepEqual(displayedDesign(installed, [item.id]).composer, item.composer);
+		assert.throws(() => installPlugin(design(), item));
+		for (const patch of [{ version: "1" }, { id: "constructor" }, { values: {} }, { grants: ["planner"] }, { activated: true }, { format: "npm" }, { source: "remote" }])
+			assert.throws(() => checkedPlugin({ ...item, ...patch }));
+		assert.throws(() => installPlugin(installed, item));
+		assert.throws(() => installPlugin(installed, { ...item, version: "0.9.9" }));
+		const update = installPlugin(installed, { ...item, version: "1.10.0" });
+		assert.throws(() => installPlugin(update, { ...item, version: "1.9.9" }));
+		assert.throws(() => compose(installed, { remove: ["brief"] }));
+		assert.throws(() => compose(installed, { composer: { rows: [["@brief"]] } }));
+		assert.throws(() => checkedDesign({ ...installed, plugins: [...installed.plugins!, { ...installed.plugins![0], id: "second" }] }));
+		assert.throws(() => checkedPlugin({ ...item, widgets: make({ kind: "button", action: "view", target: "another", label: "Go" }).widgets }));
+	});
+	it("lets Creator validate a manifest without changing the workspace, executing code or overwriting another proposal", async () => {
+		const agent = place(), session = new StudioSession();
+		const check = (changes: unknown) => session.exchange(agent, { action: "check_plugin", changes });
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Example", script: "throw Error('private source')",
+			inputs: ["words"], actions: ["model"] }).widgets };
+		const report = JSON.stringify(check(item));
+		assert.match(report, /"checked":true.*"reads":\["words"\].*"actions":\["model"\].*"codeExecuted":false/);
+		assert.doesNotMatch(report, /private source|Example|assistant|grants/);
+		assert.equal(session.proposal, undefined);
+		assert.throws(() => check({ ...item, version: "latest" }));
+		const saved = await save(agent, 0, installPlugin(blankDesign(), item));
+		assert.throws(() => check(item));
+		session.exchange(agent, { action: "propose", changes: { layout: { density: "compact" } } });
+		const pending = session.proposal;
+		check({ ...item, version: "1.1.0" });
+		assert.equal(session.proposal, pending);
+		assert.deepEqual(await read(agent), saved);
+	});
+	it("bounds each synthetic sequence and binds failures to a declared step", async () => {
+		const block = { kind: "component", key: "code", label: "Test", script: "return h('button',{event:'next'},'Next')" };
+		const step = { event: "next", expect: "1" };
+		for (const scenario of [[], [step, step, step, step, step], [{ event: "!" }], [{ ...step, value: [] }],
+			[{ ...step, expect: " " }], [{ ...step, value: 10.1 }], [{ ...step, expect: "a".repeat(161) }], [{ ...step, script: "x" }]])
+			assert.throws(() => make({ ...block, scenario }));
+		const agent = place(), session = new StudioSession();
+		const pack = { ...source(), widgets: make({ ...block, scenario: [step] }).widgets };
+		const waiting = session.exchange(agent, { action: "test_plugin", changes: pack });
+		const error = { status: "failed", component: 1, gesture: 1, problem: "expectation" };
+		for (const patch of [{ gesture: 0 }, { gesture: 2 }, { line: 42 }, { text: "payload" }])
+			assert.throws(() => session.answerTest(1, { ...error, ...patch }), invalid);
+		session.answerTest(1, error);
+		assert.deepEqual(await waiting, error);
+	});
+	it("requires an exact Creator test receipt, scoped to the current request, with no free text or access to saved values", async () => {
+		const agent = place(), session = new StudioSession();
+		let shown = 0;
+		const bundle = { ...source(), widgets: make({ kind: "component", key: "code", label: "Test", script: "throw Error('private')" }).widgets };
+		const begin = () => session.exchange(agent, { action: "test_plugin", changes: bundle }, () => { shown++; });
+		assert.deepEqual(await session.exchange(agent, { action: "test_plugin", changes: source() }), { status: "no-code", codeExecuted: false });
+		assert.throws(() => session.exchange(agent, { action: "test_plugin", changes: { ...bundle, grants: ["planner"] } }));
+		const first = begin();
+		assert.equal(shown, 1);
+		assert.equal(session.trial?.sequence, 1);
+		assert.throws(begin, stale);
+		const report = { status: "failed", component: 1, gesture: 2, problem: "failed", line: 1 };
+		for (const change of [{ component: 2 }, { gesture: 5 }, { gesture: -1 }, { line: "private" }, { problem: "private" }, { stack: "private" }])
+			assert.throws(() => session.answerTest(1, { ...report, ...change }), invalid);
+		assert.throws(() => session.answerTest(1, { status: "passed", source: "private" }), invalid);
+		assert.throws(() => session.answerTest(2, report), stale);
+		session.answerTest(1, report);
+		assert.deepEqual(await first, report);
+		assert.equal(session.trial, undefined);
+		assert.equal(shown, 2);
+		const second = begin();
+		assert.throws(() => session.answerTest(1, report), stale);
+		session.answerTest(2, { status: "declined" });
+		assert.deepEqual(await second, { status: "declined" });
+		const third = begin();
+		session.cancelTrial();
+		assert.deepEqual(await third, { status: "cancelled" });
+		assert.equal(session.proposal, undefined);
+		assert.equal((await read(agent)).revision, 0);
+	});
+	it("looks up bundled examples in both languages and keeps customized copies private", async () => {
+		const agent = place(), session = new StudioSession(), id = "sepia-focus";
+		const list = (changes?: unknown) => session.exchange(agent,
+			{ action: "plugin_examples", ...(changes !== undefined ? { changes } : {}) }) as {
+				language: string; examples: { id: string; name: string; version: string }[]; example: unknown;
+			};
+		const english = list({ language: "en" }), french = list({ language: "fr" });
+		assert.deepEqual(english.examples.map(e => e.id), ["sepia-focus", "sepia-brief", "sepia-cockpit", "sepia-intent", "sepia-desk"]);
+		assert.equal(list().examples.length, english.examples.length);
+		assert.equal(english.examples[0].name, "Focus time");
+		assert.equal(french.examples[0].name, "Concentration");
+		assert.doesNotMatch(JSON.stringify(english), /return h\(|"script":/);
+		const frenchClock = checkedPlugin(list({ language: "fr", id }).example);
+		const selection = { language: "fr", id, version: frenchClock.version };
+		const select = (changes: unknown) => session.request(agent, { action: "propose_example", changes });
+		for (const bad of [false, null, [], { language: "other" }, { id: "absent" }, { id, version: "1.0.0" },
+			{ id, language: "fr", source: "catalog" }]) assert.throws(() => list(bad), invalid);
+		for (const bad of [null, {}, { id }, { id, language: "en" }, { id, version: frenchClock.version },
+			{ ...selection, version: "0.0.0" }, { ...selection, language: "de" }, { ...selection, manifest: frenchClock }])
+			assert.throws(() => select(bad), invalid);
+		assert.equal(Boolean(session.proposal), false);
+		assert.doesNotMatch(JSON.stringify(select(selection)), /Concentration|Bilan/);
+		assert.deepEqual(pluginBundle(session.proposal!.design, id), frenchClock);
+		assert.equal((await read(agent)).revision, 0);
+		const another = new StudioSession();
+		await save(agent, 0, installPlugin(blankDesign(), { ...frenchClock, name: "Private replacement", description: "local text" }));
+		const reading = list({ id, language: "fr" });
+		assert.deepEqual(reading.example, frenchClock);
+		assert.doesNotMatch(JSON.stringify(reading), /Private replacement|local text/);
+		assert.throws(() => another.request(agent, { action: "propose_example", changes: selection }), /plugin.version/);
+		assert.equal(another.proposal, undefined);
+		assert.equal((await read(agent)).revision, 1);
+	});
+	const catalog = (...packages: unknown[]) => ({ format: "sepia.catalog/1", packages });
+	it("rejects malformed, ambiguous or oversized catalogs before retaining any package", () => {
+		const item = source();
+		for (const bad of [null, {}, catalog(), { ...catalog(item), grants: ["planner"] }, { ...catalog(item), format: "other" },
+			catalog(item, item), catalog(item, { ...item, values: {} }), catalog(item, { ...item, name: "Same version" }),
+			catalog(...Array.from({ length: 25 }, (_, i) => ({ ...item, version: "1.0." + i })))])
+			assert.throws(() => checkedCatalog(bad));
+		const large = { ...item, widgets: make({ kind: "stack", children: Array.from({ length: 12 }, () => text("a".repeat(1800))) }).widgets };
+		assert.throws(() => checkedCatalog(catalog(...Array.from({ length: 10 }, (_, i) => ({ ...large, version: "1.0." + i })))), /192 KiB/);
+		assert.equal(checkedCatalog(catalog(item, { ...item, version: "2.0.0" })).packages.length, 2);
+	});
+	it("serializes catalog edits independently and retires a withdrawn version before approval", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const add = (edition: number, item: unknown) => studioRequest(agent, { action: "catalog_add", edition, revision: 0, catalog: catalog(item) });
+		const kept = await add(0, pack);
+		assert.equal(kept.revision, 0);
+		assert.equal(kept.undo, 0);
+		assert.equal(kept.catalog?.edition, 1);
+		await assert.rejects(() => add(0, pack), stale);
+		await assert.rejects(() => add(1, { ...pack, name: "Replaced" }), invalid);
+		await assert.rejects(() => add(1, { ...pack, active: true }), invalid);
+		assert.deepEqual((await add(1, pack)).catalog, kept.catalog);
+		assert.deepEqual(session.exchange(agent, { action: "plugin_versions" }),
+			{ catalog: [{ id: "planner", version: "1.0.0" }], history: [] });
+		assert.throws(() => session.exchange(agent, { action: "plugin_versions", changes: {} }), invalid);
+		const selection = { source: "catalog", id: "planner", version: "1.0.0" };
+		assert.throws(() => session.request(agent, { action: "propose_version", changes: { ...selection, source: "web" } }), invalid);
+		const proposal = session.request(agent, { action: "propose_version", changes: selection });
+		assert.doesNotMatch(JSON.stringify(proposal), /Writing assistant|paragraph|Topic|Plan /);
+		assert.throws(() => session.request(agent, { action: "propose_version", changes: selection }), /pending preview/);
+		const result = session.exchange(agent, { action: "manage_plugin", changes: { id: pack.id, version: pack.version, operation: "install" } });
+		const forgotten = await studioRequest(agent, { action: "catalog_forget", revision: 0, edition: 1, id: pack.id, version: pack.version });
+		assert.deepEqual(forgotten.catalog, { edition: 2, packages: [] });
+		await add(2, { ...pack, name: "Changed after the offer" });
+		await assert.rejects(() => session.decide(agent, session.trial!.sequence, 0, "activate"), stale);
+		assert.deepEqual(await result, { status: "superseded" });
+		assert.equal((await read(agent)).revision, 0);
+		assert.deepEqual((await read(agent)).design, blankDesign());
+	});
+	it("keeps local preferences out of manifests and applies a typed form atomically even while paused", async () => {
+		const agent = place();
+		const pack = { ...source(), widgets: make({ kind: "stack", children: [
+			{ kind: "choice", label: "Tone", key: "tone", preference: "panel", items: ["Brief", "Long"] },
+			{ kind: "check", label: "Show", key: "show", preference: "both", initial: true },
+			{ kind: "slider", label: "Time", key: "duration", preference: "panel", min: 1, max: 30, initial: 5 },
+			{ kind: "field", label: "Message", key: "memo" }, text("{{local.tone}} {{local.duration}}"),
+		] }).widgets };
+		const design = installPlugin(blankDesign(), pack);
+		await save(agent, 0, design);
+		const session = new StudioSession();
+		const settings = (changes: unknown, revision = 1, scope = "plugin", id = pack.id) =>
+			studioRequest(agent, { action: "configure", revision, scope, id, changes });
+		const tone = { key: "brief.tone", before: null, value: "Long" };
+		const show = { key: "brief.show", before: null, value: false };
+		const duration = { key: "brief.duration", before: null, value: 17 };
+		for (const bad of [[], [tone, tone], [tone, { ...duration, value: 31 }], [tone, { ...show, value: 0 }],
+			[{ ...tone, key: "brief.memo" }], [{ ...tone, value: "Other" }], [{ ...tone, extra: true }], [null]])
+			await assert.rejects(settings(bad), invalid);
+		await assert.rejects(settings([tone], 1, "plugin", "missing"), invalid);
+		await assert.rejects(settings([tone], 1, "widget", "brief"), invalid);
+		await assert.rejects(settings([tone, { ...show, before: true }]), stale);
+		assert.deepEqual((await read(agent)).values, {});
+		const configured = await settings([tone, show, duration]);
+		assert.deepEqual(configured.values, { "brief.tone": "Long", "brief.show": false, "brief.duration": 17 });
+		assert.equal(configured.grants, undefined);
+		assert.deepEqual(configured.design, design);
+		assert.equal(configured.revision, 2);
+		assert.equal(configured.undo, 1);
+		await assert.rejects(settings([tone]), stale);
+		await assert.rejects(settings([{ ...tone, value: "Brief" }], 2), stale);
+		const outline = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(outline, /"preference":"panel"/);
+		assert.doesNotMatch(outline, /Brief|Long|17/);
+		await grant(agent, 2, true);
+		await assert.rejects(change(agent, "brief.tone", "Long", "Brief", 3), invalid);
+		await change(agent, "brief.show", false, true, 3);
+		await assert.rejects(settings([{ ...show, before: false, value: null }], 3), stale);
+		const reset = await settings([{ ...tone, before: "Long", value: null }, { ...show, before: true, value: null }], 3);
+		assert.deepEqual(reset.values, { "brief.duration": 17 });
+		assert.deepEqual(reset.grants, [pack.id]);
+	});
+	it("applies an AI preference request only after review and keeps the baseline, choices and edits private", async () => {
+		const agent = place(), session = new StudioSession();
+		const pack = { ...source(), widgets: make({ kind: "stack", children: [
+			{ kind: "choice", label: "Tone", key: "tone", preference: "panel", items: ["Personal", "Office"] },
+			{ kind: "check", label: "Flag", key: "show", preference: "both", initial: true },
+			{ kind: "slider", label: "Length", key: "duration", preference: "panel", min: 1, max: 30, initial: 5 },
+			{ kind: "field", label: "Never edit", key: "memo" },
+		] }).widgets };
+		const personal = compose(blankDesign(), { widgets: [{ id: "local", title: "Personal", slot: "chat",
+			body: { kind: "check", key: "show", label: "Flag", preference: "panel" } }] });
+		const design = installPlugin(personal, pack);
+		await save(agent, 0, design);
+		const ask = (settings: unknown) => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "configure", id: "planner", version: "1.0.0", settings,
+		} });
+		const tone = { key: "brief.tone", value: 2 }, show = { key: "brief.show", value: false };
+		const duration = { key: "brief.duration", value: 23 };
+		for (const bad of [false, null, [], {}, [tone, tone], [tone, { ...duration, value: 31 }],
+			[{ ...tone, value: "Office" }], [{ ...tone, value: 0 }], [{ ...tone, value: 3 }], [{ ...tone, value: 1.5 }],
+			[{ ...show, before: null }], [{ ...show, value: 0 }], [{ ...show, key: "local.show" }],
+			[{ key: "brief.memo", value: null }], [{ key: "brief.memo", value: "write" }], Array(13).fill(show)])
+			assert.throws(() => ask(bad), invalid);
+		const check = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(check, /"choices":2/);
+		assert.match(check, /"min":1,"max":30/);
+		assert.doesNotMatch(check, /Personal|Office|Never edit/);
+		const declined = ask([show]);
+		await session.decide(agent, session.trial!.sequence, 1, "decline");
+		assert.deepEqual(await declined, { status: "declined" });
+		const queued = ask([tone, show, duration]);
+		const offer = session.trial!;
+		assert.deepEqual(offer.settings, [{ key: "brief.tone", value: "Office" }, show, duration]);
+		assert.deepEqual((await read(agent)).values, {});
+		await assert.rejects(session.decide(agent, offer.sequence, 1, "activate"), invalid);
+		await assert.rejects(session.decide(agent, offer.sequence, 1, { settings: [show] }), invalid);
+		const store = await session.decide(agent, offer.sequence, 1, "approve");
+		assert.deepEqual(await queued, { status: "configured", id: "planner", version: "1.0.0", count: 3 });
+		assert.deepEqual(store!.values, { "brief.tone": "Office", "brief.show": false, "brief.duration": 23 });
+		assert.deepEqual(store!.design, design);
+		assert.equal(store!.grants, undefined);
+		assert.doesNotMatch(JSON.stringify(session.request(agent, { action: "inspect" })), /Office|23/);
+		await assert.rejects(session.decide(agent, offer.sequence, 1, "approve"), stale);
+		await grant(agent, 2, true);
+		const reset = [{ key: "brief.tone", value: null }, { key: "brief.show", value: null }];
+		const pending = ask(reset);
+		assert.doesNotMatch(JSON.stringify(session.trial!.settings), /before|23|Office/);
+		await change(agent, "brief.show", false, true, 3);
+		await assert.rejects(session.decide(agent, session.trial!.sequence, 3, "approve"), stale);
+		assert.deepEqual(await pending, { status: "superseded" });
+		assert.deepEqual((await read(agent)).values, { "brief.tone": "Office", "brief.show": true, "brief.duration": 23 });
+		const again = ask(reset);
+		const result = await session.decide(agent, session.trial!.sequence, 3, "approve");
+		assert.deepEqual(result!.values, { "brief.duration": 23 });
+		assert.deepEqual(result!.grants, ["planner"]);
+		assert.deepEqual(await again, { status: "configured", id: "planner", version: "1.0.0", count: 2 });
+	});
+	it("accepts only shared, finite preference controls and keeps panel-only values read-only", () => {
+		const flag = { kind: "check", label: "Visible", key: "show", preference: "panel" };
+		assert.throws(() => make({ ...flag, kind: "field" }));
+		assert.throws(() => make({ ...flag, preference: true }));
+		assert.throws(() => compose(make(flag), { widgets: [{ id: "brief", scope: "thread" }] }));
+		for (const action of ["clear", "toggle"])
+			assert.throws(() => make({ kind: "stack", children: [flag, { kind: "button", label: "Change", action, target: flag.key }] }));
+		assert.throws(() => make({ kind: "stack", children: [{ ...flag, kind: "slider", min: 1, max: 4 },
+			{ kind: "button", label: "Change", action: "step", value: 1, target: flag.key }] }));
+		assert.doesNotThrow(() => make({ kind: "stack", children: [{ ...flag, preference: "both" },
+			{ kind: "button", label: "Change", action: "toggle", target: flag.key }] }));
+	});
+
+	it("restores one older version with independent consent and leaves unrelated edits and live notes intact", async () => {
+		const agent = place(), pack = source(), session = new StudioSession();
+		const one = installPlugin(blankDesign(), pack);
+		await save(agent, 0, one);
+		await grant(agent, 1, true);
+		await change(agent, "brief.memo", null, "Old private value", 2);
+		const two = installPlugin(one, { ...pack, version: "1.10.0" });
+		await save(agent, 2, two);
+		await grant(agent, 3, true);
+		const later = compose(two, { layout: { density: "compact" }, widgets: [{ id: "other", slot: "sidebar", title: "Keep it", body: text("Personal") }] });
+		await save(agent, 4, later);
+		await change(agent, "brief.memo", "Old private value", "Latest private value", 5);
+		const { id, version } = pack;
+		const versions = session.exchange(agent, { action: "plugin_versions" });
+		assert.deepEqual(versions, { history: [{ id, version }], catalog: [] });
+		await assert.rejects(() => studioRequest(agent, { action: "load_version", id, version, revision: 4 }), stale);
+		const release = await studioRequest(agent, { action: "load_version", id, version, revision: 5 });
+		assert.ok("release" in release);
+		assert.doesNotMatch(JSON.stringify(release.release), /private value|Personal|grants/);
+		assert.throws(() => session.request(agent, { action: "propose_plugin", changes: pack }), /newer version/);
+		session.request(agent, { action: "propose_version", changes: { source: "history", id, version } });
+		const pending = session.exchange(agent, { action: "manage_plugin", changes: { operation: "install", id, version } });
+		const restored = await session.decide(agent, session.trial!.sequence, 5, "approve");
+		assert.deepEqual(await pending, { status: "installed", id, version, active: false });
+		assert.equal(restored?.design.plugins?.[0].version, "1.0.0");
+		assert.equal(restored?.design.widgets.find(w => w.id === "other")!.title, "Keep it");
+		assert.deepEqual(restored?.design.layout, later.layout);
+		assert.equal(restored?.values["brief.memo"], "Latest private value");
+		assert.deepEqual(restored?.grants, []);
+		assert.deepEqual(restored?.versions, [{ id, version: "1.10.0" }]);
+	});
+	it("keeps widget switches local to a reviewed package and suspends child programs with the parent", async () => {
+		const agent = place();
+		const pack = { ...source(), widgets: [...source().widgets,
+			{ id: "host", slot: "header", title: "Area", body: { kind: "outlet", label: "One", entries: [{ widget: "child" }] } },
+			{ id: "child", slot: "sidebar", title: "Tool", body: { kind: "component", label: "Program", key: "code", script: "return {}" } },
+			{ id: "extra", slot: "footer", title: "Optional", enabled: false, body: text("Details") },
+		] };
+		const installed = installPlugin(blankDesign(), pack);
+		await save(agent, 0, installed);
+		const flip = (revision: number, widget: string, enabled: unknown, id = "planner") =>
+			studioRequest(agent, { action: "switch_widget", revision, id, widget, enabled });
+		await assert.rejects(() => flip(1, "host", 1), invalid);
+		await assert.rejects(() => flip(1, "host", true, "unknown"), invalid);
+		await assert.rejects(() => flip(1, "absent", true), invalid);
+		const pending = await flip(1, "extra", true);
+		assert.deepEqual(pending.switches, { extra: true });
+		assert.deepEqual(displayedDesign(installed, [], pending.switches).widgets, []);
+		await grant(agent, 2, true);
+		const value = { active: true, state: { count: 5 } };
+		await change(agent, "child.code", null, value, 3);
+		await assert.rejects(() => flip(2, "host", false), stale);
+		const off = await flip(3, "host", false);
+		assert.deepEqual(off.switches, { extra: true, host: false });
+		assert.deepEqual(off.values["child.code"], { active: false, state: value.state });
+		assert.deepEqual(off.grants, ["planner"]);
+		assert.deepEqual(pluginBundle(off.design, "planner"), checkedPlugin(pack));
+		await assert.rejects(() => change(agent, "child.code", off.values["child.code"], value, 4), invalid);
+		await change(agent, "brief.memo", null, "Still working", 4);
+		const moved = compose(installed, { widgets: [{ id: "host", slot: "floating" }] });
+		assert.deepEqual((await save(agent, 4, moved)).switches, off.switches);
+		const on = await flip(5, "host", true);
+		assert.deepEqual(on.switches, { extra: true });
+		assert.deepEqual(on.values["child.code"], off.values["child.code"]);
+		const update = installPlugin(moved, { ...pack, version: "2.0.0" });
+		const next = await save(agent, 6, update);
+		assert.equal(next.switches, undefined);
+		assert.deepEqual(next.grants, []);
+		assert.equal(next.values["brief.memo"], "Still working");
+	});
+	it("requires an operator decision for each installation, verification and lifecycle change", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const command = (operation: string, version = pack.version) => session.exchange(agent, {
+			action: "manage_plugin", changes: { operation, version, id: pack.id },
+		});
+		const answer = (decision: unknown) => session.decide(agent, session.trial!.sequence, session.trial!.revision, decision);
+		assert.throws(() => command("install"));
+		assert.throws(() => command("enable"));
+		session.request(agent, { action: "propose_plugin", changes: pack });
+		assert.throws(() => command("install", "2.0.0"));
+		assert.throws(() => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "install", id: pack.id, version: pack.version, approved: true,
+		} }), invalid);
+		const no = command("install");
+		assert.equal((await read(agent)).revision, 0);
+		assert.throws(() => command("install"), stale);
+		assert.throws(() => session.answerTest(1, { status: "passed" }), stale);
+		await assert.rejects(session.decide(agent, 1, 1, "activate"), stale);
+		await assert.rejects(answer({ approve: true }), invalid);
+		await answer("decline");
+		assert.deepEqual(await no, { status: "declined" });
+		await assert.rejects(session.decide(agent, 1, 0, "activate"), stale);
+		assert.ok(session.proposal);
+		const yes = command("install");
+		const installed = await answer("activate");
+		assert.equal(installed?.revision, 1);
+		assert.deepEqual(installed?.grants, ["planner"]);
+		assert.equal(session.proposal, undefined);
+		assert.deepEqual(await yes, { status: "installed", id: "planner", version: "1.0.0", active: true });
+		await change(agent, "brief.memo", null, "private note");
+		const verify = command("verify");
+		const counts = { mounted: 1, visible: 1, composer: true, ready: 0, failed: 0 };
+		for (const bad of [{ text: "private" }, { mounted: 2 }, { mounted: 0 }, { visible: -1 }, { visible: 2 }, { composer: "draft" }, { ready: 1 }, { failed: -1 }, { ready: "0" }])
+			await assert.rejects(answer({ ...counts, ...bad }), invalid);
+		await answer(counts);
+		assert.deepEqual(await verify, { status: "verified", id: "planner", version: "1.0.0", active: true, ...counts });
+		assert.equal((await read(agent)).revision, 1);
+		for (const [operation, status] of [["pause", "paused"], ["enable", "enabled"], ["remove", "removed"]] as const) {
+			const result = command(operation);
+			await assert.rejects(answer("activate"), invalid);
+			await answer("approve");
+			assert.deepEqual(await result, { status, id: "planner", version: "1.0.0", active: operation === "enable" });
+		}
+		assert.deepEqual((await read(agent)).design.widgets, []);
+		const restored = await studioRequest(agent, { action: "undo", revision: 4 });
+		assert.equal(restored.values["brief.memo"], "private note");
+		assert.deepEqual(restored.grants, []);
+	});
+	it("never installs unrelated edits, a superseded proposal or a stale revision from a Creator card", async () => {
+		const pack = source(), agent = place(), session = new StudioSession();
+		const ask = () => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "install", version: pack.version, id: pack.id,
+		} });
+		const propose = () => session.request(agent, { action: "propose_plugin", changes: pack });
+		session.request(agent, { action: "propose", changes: { layout: { radius: 5 } } });
+		propose();
+		assert.throws(ask, /isolated plugin/);
+		session.discard(session.proposal!.sequence);
+		propose();
+		const changed = ask();
+		propose();
+		await assert.rejects(session.decide(agent, 1, 0, "activate"), stale);
+		assert.deepEqual(await changed, { status: "superseded" });
+		assert.equal((await read(agent)).revision, 0);
+		const intervened = ask();
+		await save(agent, 0, compose(blankDesign(), { layout: { radius: 7 } }));
+		await assert.rejects(session.decide(agent, 2, 0, "activate"), stale);
+		assert.deepEqual(await intervened, { status: "superseded" });
+		assert.equal((await read(agent)).design.layout.radius, 7);
+		assert.equal((await read(agent)).design.plugins, undefined);
+	});
+	it("expires a Creator test without running any code or retaining the manifest", async context => {
+		const agent = place(), session = new StudioSession();
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Test", script: "return 1" }).widgets };
+		context.mock.timers.enable({ apis: ["setTimeout"] });
+		const result = session.exchange(agent, { action: "test_plugin", changes: item });
+		context.mock.timers.tick(89_999);
+		assert.ok(session.trial);
+		context.mock.timers.tick(1);
+		assert.deepEqual(await result, { status: "expired" });
+		assert.equal(session.trial, undefined);
+		assert.throws(() => session.answerTest(1, { status: "passed" }), stale);
+	});
+	it("keeps local grants out of proposals and files for sharing, revokes on update, and does not undo revocation", async () => {
+		const agent = place(), session = new StudioSession(), item = source();
+		const proposal = (changes: unknown) => session.exchange(agent, { action: "propose_plugin", changes });
+		const outline = JSON.stringify(proposal(item));
+		assert.ok(outline.includes("planner") && outline.includes("1.0.0"));
+		assert.doesNotMatch(outline, /assistant|paragraph|Topic|Plan |subject\}\}|grants/);
+		assert.throws(() => session.exchange(agent, { action: "grant", id: item.id, allow: true }));
+		assert.throws(() => proposal({ ...item, format: "other" }));
+		assert.equal((await read(agent)).revision, 0);
+		proposal({ ...item, name: "Revised" });
+		const saved = await save(agent, 0, session.proposal!.design);
+		assert.equal(saved.grants, undefined);
+		await assert.rejects(grant(agent, 0, true), stale);
+		await assert.rejects(studioRequest(agent, { action: "grant", revision: 1, allow: true, id: "absent" }), invalid);
+		assert.deepEqual((await grant(agent, 1, true)).grants, ["planner"]);
+		await change(agent, "brief.subject", null, "Private value", 2);
+		assert.doesNotMatch(JSON.stringify(pluginBundle((await read(agent)).design, item.id)), /Private value|grants/);
+		assert.throws(() => proposal(item));
+		proposal({ ...item, version: "1.1.0" });
+		const updated = await save(agent, 2, session.proposal!.design);
+		assert.deepEqual(updated.grants, []);
+		assert.equal(updated.values["brief.subject"], "Private value");
+		assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 3 })).grants, []);
+		assert.deepEqual((await grant(agent, 4, true)).grants, ["planner"]);
+		assert.deepEqual((await grant(agent, 5, false)).grants, []);
+		assert.deepEqual((await studioRequest(agent, { action: "redo", revision: 6 })).grants, []);
+	});
+	it("routes conditional plugin composers separately from activation and keeps the priority local", async () => {
+		const agent = place(), session = new StudioSession();
+		const other = { ...source(), id: "reader", name: "Reader", widgets: [], composer: { rows: [["editor", "send"]] } };
+		const layout = compose(blankDesign(), { composer: { rows: [["editor", "model"]] } });
+		const design = installPlugin(installPlugin(layout, source()), other);
+		await save(agent, 0, design);
+		const apply = (revision: number, id: string, mode: unknown, allow = true) =>
+			studioRequest(agent, { action: "grant", id, mode, revision, allow });
+		for (const mode of [null, true, [], {}, "widget", "active", ""]) await assert.rejects(apply(1, "planner", mode), invalid);
+		await assert.rejects(apply(1, "reader", "widgets"), invalid);
+		await assert.rejects(apply(1, "planner", "empty", false), invalid);
+		await apply(1, "reader", "default");
+		const installed = await apply(2, "planner", "empty");
+		assert.deepEqual(installed.grants, ["reader", "planner"]);
+		assert.deepEqual(installed.composerModes, { planner: "empty" });
+		const shown = (state: typeof installed) => displayedDesign(state.design, state.grants!, state.switches, state.composerModes);
+		assert.deepEqual(shown(installed).composer, other.composer);
+		assert.deepEqual(shown(installed).widgets, design.widgets);
+		assert.deepEqual((await read(agent)).composerModes, installed.composerModes);
+		assert.doesNotMatch(JSON.stringify(pluginBundle(installed.design, "planner")), /composerModes|empty/);
+		assert.doesNotMatch(JSON.stringify(session.request(agent, { action: "inspect" })), /composerModes|grants/);
+		const next = await apply(3, "reader", "running");
+		assert.deepEqual(shown(next).composer, layout.composer);
+		const order = (state: typeof installed) => composerChain(state.design, state.grants!, state.composerModes).map(p => p.id);
+		assert.deepEqual(order(next), ["reader", "planner"]);
+		await assert.rejects(apply(3, "planner", "empty"), stale);
+		const reordered = await apply(4, "planner", "empty");
+		assert.deepEqual(order(reordered), ["planner", "reader"]);
+		const only = await apply(5, "planner", "widgets");
+		assert.deepEqual(order(only), ["reader"]);
+		assert.deepEqual(shown(only).widgets, design.widgets);
+		await grant(agent, 6, false);
+		assert.deepEqual((await read(agent)).composerModes, { reader: "running" });
+		const updated = await save(agent, 7, installPlugin(design, { ...other, version: "2.0.0" }));
+		assert.equal(updated.composerModes, undefined);
+		assert.deepEqual(updated.grants, []);
+		assert.equal((await studioRequest(agent, { action: "undo", revision: 8 })).composerModes, undefined);
+	});
+	it("ties a requested composer condition to its approval and never silently broadens it", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const propose = () => session.request(agent, { action: "propose_plugin", changes: pack });
+		const ask = (operation: string, mode?: unknown) => session.exchange(agent, {
+			action: "manage_plugin", changes: { operation, id: pack.id, version: pack.version, ...(mode !== undefined ? { mode } : {}) },
+		});
+		const decide = (answer: string) => session.decide(agent, session.trial!.sequence, session.trial!.revision, answer);
+		propose();
+		assert.throws(() => ask("install", "any"));
+		const installing = ask("install", "questions");
+		assert.equal(session.trial?.mode, "questions");
+		const state = await decide("activate");
+		assert.deepEqual(state?.composerModes, { planner: "questions" });
+		assert.deepEqual(await installing, { status: "installed", id: pack.id, version: pack.version, mode: "questions", active: true });
+		for (const action of ["remove", "pause", "verify"]) assert.throws(() => ask(action, "running"));
+		const denial = ask("enable", "default");
+		await decide("decline");
+		assert.deepEqual(await denial, { status: "declined" });
+		const existing = ask("enable");
+		await decide("approve");
+		assert.deepEqual(await existing, { status: "enabled", id: pack.id, version: pack.version, active: true });
+		assert.deepEqual((await read(agent)).composerModes, { planner: "questions" });
+		const changed = ask("enable", "widgets");
+		await decide("approve");
+		assert.deepEqual(await changed, { status: "enabled", id: pack.id, version: pack.version, active: true, mode: "widgets" });
+		assert.deepEqual((await read(agent)).composerModes, { planner: "widgets" });
+		const raw = JSON.parse(readFileSync(file(agent), "utf8"));
+		for (const composerModes of [{ other: "empty" }, { planner: "unknown" }, [], null]) {
+			writeFileSync(file(agent), JSON.stringify({ ...raw, composerModes }));
+			await assert.rejects(read(agent));
+		}
+	});
+	it("activates only one default plugin composer, pauses its programs and rejects edits while paused", async () => {
+		const agent = place();
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Example", script: "return 1" }).widgets };
+		const other = { ...source(), id: "other", widgets: [], composer: { rows: [["editor", "send"]] } };
+		await save(agent, 0, installPlugin(installPlugin(blankDesign(), item), other));
+		const memory = { active: true, state: { n: 4 } };
+		await assert.rejects(change(agent, "brief.code", null, memory), invalid);
+		await grant(agent, 1, true);
+		await change(agent, "brief.code", null, memory, 2);
+		const switched = await studioRequest(agent, { action: "grant", id: "other", revision: 2, allow: true });
+		assert.deepEqual(switched.grants, ["other"]);
+		assert.deepEqual(switched.values["brief.code"], { ...memory, active: false });
+		assert.deepEqual((await grant(agent, 3, true)).grants, ["planner"]);
+		assert.deepEqual((await read(agent)).values["brief.code"], { ...memory, active: false });
+	});
+	it("drops a plugin field on a semantic change and never inherits a differently owned note", async () => {
+		const agent = place();
+		const installed = installPlugin(blankDesign(), source());
+		await save(agent, 0, installed);
+		await grant(agent, 1, true);
+		await change(agent, "brief.subject", null, "Private value", 2);
+		const edited = compose(installed, { edit: [{ id: "brief", path: [0], set: { label: "Another field" } }] });
+		const next = await save(agent, 2, edited);
+		assert.deepEqual(next.values, {});
+		assert.deepEqual(next.grants, []);
+		await studioRequest(agent, { action: "undo", revision: 3 });
+		assert.deepEqual((await save(agent, 4, design())).values, {});
+	});
+	it("lists local inputs checked without a template and the targets of buttons inside hidden branches", () => {
+		const widget = make({ kind: "stack", children: [
+			{ kind: "check", label: "Visible", key: "show" },
+			{ kind: "note", label: "Draft", key: "memo" },
+			{ kind: "counter", label: "Count", key: "count" },
+			{ kind: "check", label: "Ready", key: "ready" },
+			{ kind: "row", when: { key: "show", equals: true }, children: [
+				{ kind: "button", action: "clear", label: "Reset", target: "memo" },
+				{ kind: "button", action: "step", label: "Advance", target: "count", value: 1 },
+				{ kind: "button", action: "toggle", label: "Toggle", target: "ready" },
+				{ kind: "button", action: "native", label: "Pick", target: "level", when: { key: "{{words}}", atLeast: 2 } },
+			] },
+		] });
+		const access = pluginAccess(checkedPlugin({ ...source(), widgets: widget.widgets }));
+		assert.deepEqual(access.local, ["show", "memo", "count", "ready"]);
+		assert.deepEqual(access.actions, ["level"]);
+		assert.deepEqual(access.reads, ["words"]);
+		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
+	});
+	it("checks and discloses each Boolean context read by an outlet, block or component", () => {
+		const context = compose(design(), { widgets: [{ id: "host", slot: "workshop", title: "Host", body: {
+			kind: "stack", children: [
+				{ kind: "outlet", label: "Draft", entries: [{ widget: "brief", when: { key: "{{empty}}", differs: true } }] },
+				{ kind: "text", text: "Writing", when: { key: "{{running}}", equals: true } },
+				{ kind: "component", key: "crop", label: "Compact", inputs: ["narrow"], script: "return h('text',null,String(data.narrow))" },
+			],
+		} }] });
+		const { composer, ...base } = source();
+		assert.deepEqual(pluginAccess(checkedPlugin({ ...base, widgets: context.widgets })).reads.sort(), ["empty", "narrow", "running"]);
+		for (const key of ["{{narrow}}", "{{empty}}", "{{running}}"]) for (const bad of [{ below: 1 }, { atLeast: 1 }, { differs: "no" }, { equals: 0 }])
+			assert.throws(() => make({ ...text("Here"), when: { key, ...bad } }), /Boolean/);
+	});
+	it("resolves named extension slots without mutating manifests or transferring data or grants", () => {
+		const { composer, ...base } = source();
+		const room = { ...base, id: "room", widgets: [
+			{ id: "host", slot: "floating", title: "Tools", body: { kind: "outlet", label: "More", port: "extra", first: true, entries: [{ widget: "help" }] } },
+			{ id: "help", slot: "sidebar", title: "Help", body: text("Help") },
+		] };
+		const mount = { plugin: "room", port: "extra" };
+		const visitor = { ...base, widgets: [{ ...base.widgets[0], mount, publish: ["subject"] }] };
+		const guest = installPlugin(blankDesign(), visitor);
+		const joined = installPlugin(guest, room);
+		const grants = ["planner", "room"];
+		const entries = (d: Design, active = grants, switches?: Record<string, boolean>) =>
+			displayedDesign(d, active, switches).widgets.find(w => w.id === "host")?.body.entries?.map(e => e.widget);
+		assert.deepEqual(pluginAccess(checkedPlugin(room)).incoming, ["extra"]);
+		assert.deepEqual(pluginAccess(checkedPlugin(visitor)).outgoing, [{ widget: "brief", ...mount }]);
+		assert.deepEqual(entries(joined), ["brief", "help"]);
+		assert.deepEqual(entries(joined, ["room"]), ["help"]);
+		assert.deepEqual(entries(joined, grants, { brief: false }), ["help"]);
+		assert.deepEqual(entries(joined, grants, { host: false }), ["help"]);
+		assert.deepEqual(displayedDesign(joined, ["planner"]).widgets, guest.widgets);
+		assert.deepEqual(removePlugin(joined, "room"), guest);
+		assert.deepEqual(pluginBundle(joined, "room"), checkedPlugin(room));
+		assert.deepEqual(pluginBundle(joined, "planner"), checkedPlugin(visitor));
+		const detach = compose(joined, { widgets: [{ id: "brief", mount: null }] });
+		assert.deepEqual(entries(detach), ["help"]);
+		assert.equal(detach.widgets[0].mount, undefined);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", links: [{ key: "note", from: "brief", field: "subject" }] }] }), /different package/);
+		assert.throws(() => checkedPlugin({ ...visitor, composer }), /top-level/);
+		const personal = { id: "local", title: "Personal", slot: "header", order: -1, mount, body: text("Local") };
+		const group = compose(joined, { widgets: [personal] });
+		assert.deepEqual(entries(group), ["local", "brief", "help"]);
+		assert.deepEqual(entries(group, ["room"]), ["local", "help"]);
+		for (const bad of [false, "room", {}, { ...mount, plugin: "a.b" }, { ...mount, port: "?" }, { ...mount, extra: true }])
+			assert.throws(() => compose(joined, { widgets: [{ ...personal, mount: bad }] }));
+		for (const slot of ["view", "page"]) assert.throws(() => compose(joined, { widgets: [{ ...personal, slot }] }), /top-level/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", mount }] }), /top-level/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "host", mount }] }), /same plugin/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", body: { ...room.widgets[0].body, entries: [] } }] }), /unique within/);
+		const cycle = compose(joined, { widgets: [{ id: "brief", publish: [], body: { kind: "outlet", label: "Back", port: "back", entries: [] } }] });
+		assert.throws(() => compose(cycle, { widgets: [{ id: "host", mount: { plugin: "planner", port: "back" } }] }), /cycle/);
+		assert.throws(() => compose(joined, { widgets: Array.from({ length: 11 }, (_, i) => ({ ...personal, id: "note" + i })) }), /max 12 entries/);
+	});
+	const outlet = (id: string) => ({ kind: "outlet", label: "Body", entries: [{ widget: id }] });
+	it("rejects cyclic, repeated and foreign outlets and rewrites nested placements on paste", () => {
+		const pair = compose(design(), { widgets: [{ id: "host", title: "Host", slot: "floating", body: outlet("brief") }] });
+		const embed = (body: object) => compose(pair, { widgets: [{ id: "host", body }] });
+		const { format, composer, ...info } = source();
+		const pkg = checkedPlugin({ ...source(), composer: { rows: [["editor"]] }, widgets: pair.widgets });
+		assert.deepEqual(pluginAccess(pkg).placements, [{ child: "brief", host: "host" }]);
+		assert.throws(() => checkedDesign({ ...pair, plugins: [{ ...info, widgets: ["host"] }] }), /same package/);
+		assert.throws(() => compose(pair, { composer }), /composer control/);
+		assert.throws(() => compose(pair, { widgets: [{ id: "brief", slot: "page" }] }), /navigation page/);
+		assert.throws(() => compose(pair, { widgets: [{ id: "brief", body: outlet("host") }] }), /cycle/);
+		assert.throws(() => embed({ kind: "row", children: [outlet("brief"), outlet("brief")] }), /already placed/);
+		for (const change of [{ entries: null }, { label: "" }, { first: "true" }, { key: "key" },
+			{ entries: [{ widget: "brief", value: "private" }] }, { entries: [{ widget: "brief", when: { key: "missing", equals: 1 } }] },
+			{ entries: [{ widget: "brief", when: { key: "{{words}}", below: 1, equals: 0 } }] },
+			{ entries: Array(13).fill({ widget: "brief" }) }]) assert.throws(() => embed({ ...outlet("brief"), ...change }));
+		assert.throws(() => embed(outlet("absent")));
+		assert.throws(() => checkedComponentResult(JSON.stringify({ state: {}, view: outlet("brief") })));
+		const nested = compose(pair, { widgets: [
+			{ id: "middle", title: "Middle", slot: "sidebar", body: outlet("host") },
+			{ id: "outer", title: "Outer", slot: "view", body: outlet("middle") },
+		] });
+		assert.throws(() => compose(nested, { widgets: [
+			{ id: "outer", slot: "composer" }, { id: "fifth", title: "Deeper", slot: "chat", body: outlet("outer") },
+		] }), /four nested/);
+		const pasted = appendWidgets(nested, widgetBundle(nested, "outer"));
+		assert.deepEqual(pasted.widgets.slice(4).map(w => w.id), ["outer-2", "middle-2", "host-2", "brief-2"]);
+		assert.deepEqual(pasted.widgets.slice(4, 7).map(w => w.body.entries![0].widget), ["middle-2", "host-2", "brief-2"]);
+	});
+	const link = { from: "brief", field: "subject", key: "topic" };
+	const linked = () => compose(design(), { widgets: [
+		{ id: "brief", publish: ["subject"] },
+		{ id: "action", slot: "actions", title: "Tools", links: [link], body: { kind: "stack", children: [
+			{ kind: "button", label: "Draft", action: "insert", text: "On {{local.topic}}" },
+			{ kind: "component", key: "logic", script: "return {}", label: "Suggestions", inputs: ["local.topic"] },
+		] } },
+	] });
+	it("only links published direct fields within the same owner and input scope", () => {
+		const design = linked();
+		const modify = (id: string, patch: unknown) => compose(design, { widgets: [{ id, ...patch as object }] });
+		for (const publish of [null, [], ["subject", "subject"], ["memo"], ["missing"], ["subject", 1], "subject"])
+			assert.throws(() => modify("brief", { publish }));
+		for (const entry of [{ from: "action" }, { from: "unknown" }, { field: "memo" }, { key: "constructor" },
+			{ key: "logic" }, { write: true }, { field: 1 }])
+			assert.throws(() => modify("action", { links: [{ ...link, ...entry }] }));
+		for (const patch of [{ publish: ["topic"] }, { publish: ["logic"] }, { scope: "thread" }, { links: [link, link] },
+			{ links: [link, ...Array.from({ length: 12 }, (_, i) => ({ ...link, key: "n" + i }))] },
+			{ computed: [{ key: "topic", op: "sum", args: [1] }] },
+			{ computed: [{ key: "size", op: "total", args: ["{{local.topic}}"] }] }])
+			assert.throws(() => modify("action", patch));
+		for (const action of ["clear", "step", "toggle"])
+			assert.throws(() => modify("action", { body: { kind: "button", label: "Alter", action, target: "topic", ...(action === "step" ? { value: 1 } : {}) } }));
+		const { format, ...info } = source();
+		assert.throws(() => checkedDesign({ ...design, plugins: [{ ...info, widgets: ["brief"] }] }), /different package/);
+		assert.deepEqual(pluginAccess(checkedPlugin({ ...source(), widgets: design.widgets })).links, [{ ...link, to: "action" }]);
+		const both = compose(design, { widgets: [{ id: "action", scope: "thread" }, { id: "brief", scope: "thread" }] });
+		assert.equal(both.widgets[0].scope, "thread");
+	});
+	it("only dispatches explicit button adjustments to a published control with a matching gesture", () => {
+		const board = { id: "board", title: "Board", slot: "sidebar", publish: ["flag"], adjustable: ["flag"],
+			body: { kind: "check", label: "Ready", key: "flag" } };
+		const wire = { from: "board", field: "flag", key: "ready", adjust: true };
+		const button = { label: "Advance", kind: "button", action: "toggle", target: "ready" };
+		const tools = { id: "tools", title: "Actions", slot: "actions", links: [wire], body: button };
+		const design = compose(blankDesign(), { widgets: [tools, board] });
+		const change = (patch: object, next: object = {}) => compose(design, {
+			widgets: [{ id: "tools", ...patch }, { id: "board", ...next }],
+		});
+		const { composer, ...manifest } = source();
+		const installed = checkedPlugin({ ...manifest, widgets: design.widgets });
+		assert.deepEqual(pluginAccess(installed).links, [{ ...wire, to: "tools" }]);
+		for (const adjust of [false, null, 1, "true", undefined])
+			assert.throws(() => change({ links: [{ ...wire, adjust }] }));
+		assert.throws(() => change({ links: [{ from: "board", field: "flag", key: "ready" }] }));
+		for (const adjustable of [null, [], ["none"], ["flag", "flag"], 1, [1]]) assert.throws(() => change({}, { adjustable }));
+		for (const patch of [{ publish: null }, { scope: "thread" }, { body: { ...board.body, preference: "both" } },
+			{ body: { ...board.body, kind: "field" } }, { body: { ...board.body, kind: "counter" } }])
+			assert.throws(() => change({}, patch));
+		assert.throws(() => change({ body: { ...button, action: "clear" } }));
+		const step = { ...button, action: "step", value: -7 };
+		assert.throws(() => change({ body: step }));
+		const counter = change({ body: step }, { body: { ...board.body, kind: "counter" } });
+		const pasted = appendWidgets(counter, widgetBundle(counter, "tools"));
+		assert.equal(pasted.widgets[2].links?.[0].from, "board-2");
+		assert.equal(pasted.widgets[2].links?.[0].adjust, true);
+		assert.deepEqual(pasted.widgets[3].adjustable, ["flag"]);
+		const unlinked = change({ links: null, body: { kind: "button", label: "Focus", action: "focus" } },
+			{ adjustable: null, publish: null });
+		assert.equal(unlinked.widgets[1].adjustable, undefined);
+	});
+	it("relocates portable linked controls and binds component approval to the actual field", async () => {
+		const base = linked();
+		const bundle = widgetBundle(base, "action");
+		assert.deepEqual(bundle.widgets.map(w => w.id), ["action", "brief"]);
+		const pasted = appendWidgets(base, bundle);
+		assert.deepEqual(pasted.widgets[2].links, [{ ...link, from: "brief-2" }]);
+		assert.deepEqual(base.widgets[1].links, [link]);
+		const agent = place(), session = new StudioSession();
+		await save(agent, 0, pasted);
+		const approved = { active: true, state: {} };
+		await change(agent, "action.logic", null, approved);
+		await change(agent, "brief.subject", null, "Private topic");
+		await assert.rejects(() => change(agent, "action.topic", null, "Overwrite"), invalid);
+		const outline = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(outline, /"publish":\["subject"\]/);
+		assert.match(outline, /"from":"brief"/);
+		assert.doesNotMatch(outline, /Private topic|Suggestions|Plan /);
+		const moved = compose(pasted, { widgets: [{ id: "brief", slot: "floating" }] });
+		assert.deepEqual((await save(agent, 1, moved)).values["action.logic"], approved);
+		const redirected = compose(moved, { widgets: [{ id: "action", links: [{ ...link, from: "brief-2" }] }] });
+		assert.deepEqual((await save(agent, 2, redirected)).values, { "brief.subject": "Private topic" });
+		await change(agent, "action.logic", null, approved, 3);
+		const renamed = compose(redirected, { edit: [{ id: "brief-2", path: [0], set: { label: "Edited" } }] });
+		assert.deepEqual((await save(agent, 3, renamed)).values, { "brief.subject": "Private topic" });
+	});
+	it("derives permissions including hidden controls and admits only the requested native gestures", async () => {
+		const widget = make({ kind: "component", key: "code", label: "Usage", script: "return 1", inputs: ["words","selection"], actions: ["model"] });
+		const permissions = pluginAccess(checkedPlugin({ ...source(), widgets: widget.widgets }));
+		assert.deepEqual(permissions, { reads: ["words"], actions: ["model"], parts: ["editor", "create", "model", "send", "abort"], controls: [], scripts: 1, selection: true, drafting: true, local: [], composer: true });
+		const view = (target: string) => JSON.stringify({ view: { kind: "button", action: "native", target, label: "Choice" }, state: {} });
+		assert.throws(() => checkedComponentResult(view("model")));
+		assert.throws(() => checkedComponentResult(view("send"), false, ["send"]));
+		assert.equal(checkedComponentResult(view("model"), false, ["model"]).view.target, "model");
+		const agent = place();
+		await save(agent, 0, widget);
+		await change(agent, "brief.code", null, { active: true, state: {} });
+		const changed = compose(widget, { edit: [{ id: "brief", path: [], set: { actions: ["level"] } }] });
+		assert.deepEqual((await save(agent, 1, changed)).values, {});
+	});
+});
 
 describe("opt-in JavaScript components", () => {
 	const code = "return h('stat',{ label:'Total' }, data.words ?? 0);";
@@ -194,6 +975,23 @@ describe("isolated component interpreter", () => {
 			assert.equal(componentAsset(route), undefined);
 		}
 	});
+	it("keeps the portable writing plugin in the guide installable and tests both units in the real engine", async () => {
+		const guide = readFileSync(new URL("../docs/studio-plugins.md", import.meta.url), "utf8");
+		const raw = /```json\n([\s\S]+?)\n```/.exec(guide)![1];
+		const item = checkedPlugin(JSON.parse(raw));
+		const saved = installPlugin(blankDesign(), item);
+		assert.deepEqual(pluginBundle(saved, item.id), item);
+		assert.equal(displayedDesign(saved, []).widgets.length, 0);
+		assert.deepEqual(displayedDesign(saved, [item.id]).composer, item.composer);
+		const component = item.widgets[1].body.children![1];
+		for (const event of [null, "unit"]) {
+			const result = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes,
+				component.script!, { ...input, event, local: { objectif: 24 } });
+			const { view } = checkedComponentResult(result.json, false, component.actions);
+			assert.equal(view.children![0].text, event ? "25 %" : "6 / 24");
+			assert.equal(view.children![1].children![1].target, "model");
+		}
+	});
 	it("keeps the documented import and code examples executable", async () => {
 		const guide = readFileSync(new URL("../docs/studio-components.md", import.meta.url), "utf8");
 		const match = /```json\n([\s\S]+?)\n```/.exec(guide)!;
@@ -345,7 +1143,7 @@ describe("composable GUI data", () => {
 		let tree: unknown = text("OK");
 		for (let i = 0; i < 6; i++) tree = { kind: "stack", children: [tree] };
 		assert.throws(() => make(tree));
-		for (const layout of [{ fontSize: 24 }, { sessionWidth: 12.5 }, { placeholder: "\u001b[0m" }, { panels: ["todo", "todo"] },
+		for (const layout of [{ fontSize: 24 }, { codeFont: "url" }, { codeSize: 25 }, { sessionWidth: 12.5 }, { placeholder: "\u001b[0m" }, { panels: ["todo", "todo"] },
 			{ paper: "#f00" }, { accent: "url(file)" }, { theme: "bad" }, { messages: "hidden" }, { question: false },
 			JSON.parse('{"__proto__":{"bad":true}}')]) assert.throws(() => compose(blankDesign(), { layout }));
 		assert.throws(() => checkedDesign({ ...design(), permissions: {} }));
@@ -467,6 +1265,40 @@ describe("operator-owned GUI designs", () => {
 		await assert.rejects(studioRequest(agent, { action: "read", thread: "x" }), invalid);
 		await assert.rejects(save(agent, 0, blankDesign()), stale);
 		assert.deepEqual((await read(agent)).values, { "brief.memo": "saved", "brief.enabled": true });
+	});
+	it("stores the first pane percentage and rejects malformed split controls", async () => {
+		const agent = place(), children = [text("Left"), text("Right")];
+		const pair = { kind: "split", label: "Layout", key: "size", children };
+		for (const bad of [{ ...pair, children: children.slice(1) }, { ...pair, children: [...children, text("Third")] },
+			{ ...pair, key: "" }, { ...pair, label: "" }, ...[0, 19, 53.1, 81, "50"].map(initial => ({ ...pair, initial }))])
+			assert.throws(() => make(bad));
+		await save(agent, 0, make(pair));
+		await change(agent, "brief.size", null, 20);
+		await change(agent, "brief.size", 20, 80);
+		for (const value of ["50", 19, 55.5, 81]) await assert.rejects(change(agent, "brief.size", 80, value), invalid);
+		assert.deepEqual((await read(agent)).values, { "brief.size": 80 });
+	});
+	it("stores a Pomodoro at the current phase only and rejects impossible intervals", async () => {
+		const agent = place();
+		const cycle = { kind: "timer", label: "Focus", key: "time", minutes: 25, rest: 5, rounds: 4 };
+		const plain = { kind: "timer", label: "Focus", key: "time", minutes: 25 };
+		for (const bad of [{ ...plain, rest: 3 }, { ...plain, rounds: 3 }, ...[0, 241, 1.5].map(rest => ({ ...cycle, rest })),
+			...[1, 13, 2.5].map(rounds => ({ ...cycle, rounds }))]) assert.throws(() => make(bad));
+		await save(agent, 0, make(cycle));
+		const saved = { phase: 1, seconds: 300, until: 123000 };
+		await change(agent, "brief.time", null, saved);
+		for (const bad of [{ seconds: 1, until: 0 }, { ...saved, seconds: 301 }, { ...saved, until: -1 }, { ...saved, note: "stray" },
+			...[-1, 1.5, 7, "0"].map(phase => ({ ...saved, phase }))]) {
+			await assert.rejects(change(agent, "brief.time", saved, bad), invalid);
+		}
+		const final = { phase: 6, seconds: 1500, until: 0 };
+		await change(agent, "brief.time", saved, final);
+		assert.deepEqual((await read(agent)).values["brief.time"], final);
+		const moved = compose(make(cycle), { layout: { density: "compact" } });
+		assert.deepEqual((await save(agent, 1, moved)).values["brief.time"], final);
+		assert.deepEqual((await save(agent, 2, make({ ...cycle, minutes: 30 }))).values, {});
+		assert.deepEqual((await save(agent, 3, make(plain))).values, {});
+		await assert.rejects(change(agent, "brief.time", null, final, 4), invalid);
 	});
 	it("validates all persisted control types and limits the history", async () => {
 		const agent = place();

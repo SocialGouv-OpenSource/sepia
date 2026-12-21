@@ -157,6 +157,36 @@ function holding(folder: string, text: string): string[] {
 	return files(folder).filter(({ bytes }) => bytes.includes(Buffer.from(text, "utf8")) || bytes.includes(Buffer.from(text, "utf16le"))).map(({ file }) => path.relative(folder, file));
 }
 
+async function studioBrowser(sandbox: Sandbox) {
+	const env = childEnvironment(sandbox);
+	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: args => {
+		const pi = piStart([...args, "--model", "fake/main"]);
+		return { program: pi.program, args: pi.args };
+	} });
+	const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+	const element = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
+	const click = async (selector: string) => browser.evaluate(element(selector) + ".click(); true");
+	const named = async (root: string, label: string) => {
+		const button = "[...document.querySelectorAll(" + JSON.stringify(root + " button") + ")].find(b => b.textContent === " + JSON.stringify(label) + ")";
+		await browser.until("!!" + button + "?.getClientRects().length && !" + button + "?.disabled");
+		await browser.evaluate(button + ".click(); true");
+	};
+	const enter = async (selector: string, text: string) => browser.evaluate("(() => { const field = " + element(selector) +
+		"; field.value = " + JSON.stringify(text) + "; field.dispatchEvent(new Event('input',{bubbles:true})); })()");
+	const answer = async (text: string) => browser.until(element("#send-label") + ".textContent === 'Envoyer' && " +
+		element("#messages") + ".textContent.includes(" + JSON.stringify(text) + ")", 45_000);
+	const rect = async (selector: string) => browser.evaluate<{ x: number; y: number; width: number; height: number }>(
+		element(selector) + ".getBoundingClientRect().toJSON()");
+	const center = async (selector: string) => {
+		const { x, y, width, height } = await rect(selector);
+		return [x + width / 2, y + height / 2] as const;
+	};
+	const choose = async (selector: string, value: string) => browser.evaluate("(() => { const field = " + element(selector) +
+		"; field.value = " + JSON.stringify(value) + "; field.dispatchEvent(new Event('change', { bubbles: true })); })()");
+	const includes = (selector: string, value: string) => browser.until(element(selector) + "?.textContent.includes(" + JSON.stringify(value) + ")", 45_000);
+	return { gui, browser, element, enter, click, named, answer, rect, center, choose, includes };
+}
+
 describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 	it("Studio GUI previews a chat-built composer, retains placement on refinement and reviews execution separately", async () => {
 		const widget = {
@@ -371,6 +401,453 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await click("#send");
 			await browser.until(`document.getElementById("message").value.includes("compose_ui")`);
 			assert.match(await browser.evaluate<string>(`document.getElementById("message").value`), /^Modifier ici\n\n.*\(composer\)/);
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("Studio arranges the user's widgets without moving a plugin and links the writing desk to the draft", async () => {
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [
+				{ id: "p", slot: "sidebar", title: "Plan", body: { kind: "text", text: "Premier texte" } },
+				{ id: "q", slot: "header", title: "Notes", body: { kind: "text", text: "Second texte" } },
+			] } } },
+			{ text: "Deux widgets à placer." },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id: "sepia-desk", version: "1.0.0", language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id: "sepia-desk", version: "1.0.0" } } },
+			{ text: "Bureau installé." },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id: "sepia-brief", version: "1.0.0", language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id: "sepia-brief", version: "1.0.0", mode: "empty" } } },
+			{ text: "Formulaire activé pour les nouveaux brouillons." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
+		const bar = "#studio-bar", deck = "#studio-deck", view = "#studio-view";
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Propose deux widgets.");
+			await click("#send");
+			await answer("Deux widgets à placer.");
+			await named(bar, "Aperçu");
+			await named(bar, "Appliquer");
+			await includes(bar, "Interface enregistrée");
+			await enter("#message", "Installe aussi le bureau de rédaction.");
+			await click("#send");
+			await includes("#studio-test", "Bureau de rédaction · 1.0.0");
+			await named("#studio-test", "Installer, autoriser et répondre");
+			await answer("Bureau installé.");
+			await includes(deck, "Cadrer le texte");
+			await click("#studio-compose");
+			await named(bar, "Organiser les widgets");
+			assert.equal(await browser.evaluate("document.querySelectorAll('.sa-chip').length"), 2);
+			const source = ".sa-chip[aria-label='Plan · p']", other = ".sa-chip[aria-label='Notes · q']";
+			await browser.drag(...await center(source), ...await center(other));
+			await browser.until(element(source) + ".nextElementSibling === " + element(other));
+			await named(bar, "Annuler");
+			await browser.until(element(source) + ".parentElement !== " + element(other) + ".parentElement");
+			await choose(".sa-board select", "tabs");
+			await browser.drag(...await center(other), ...await center(source));
+			await includes(".sa-zones", "Plan · Notes");
+			await browser.evaluate(element(".sa-group") + ".scrollIntoView({block:'center'})");
+			await browser.drag(...await center(other), ...await center(source));
+			await browser.until(element(other) + ".nextElementSibling === " + element(source));
+			await named(bar, "Annuler");
+			await browser.until(element(source) + ".nextElementSibling === " + element(other));
+			await named(bar, "Aperçu");
+			await named("#studio-sidebar .sw-tabs", "Notes");
+			await named(bar, "Appliquer");
+			await includes(bar, "Interface enregistrée");
+			await named(deck, "Cadrer le texte");
+			await enter(view + " [aria-label='Sujet']", "Le retour des martinets");
+			await enter(view + " [aria-label='Pour qui écris-tu ?']", "Les voisins");
+			await enter(view + " [aria-label='Notes personnelles']", "Note de travail privée");
+			await choose(view + " select[aria-label='Format']", "Lettre");
+			await includes(view, "Public · Les voisins");
+			await named(deck, "Préparer le plan");
+			const message = element("#message") + ".value";
+			const draft = await browser.evaluate<string>(message);
+			assert.match(draft, /^Prépare un plan[\s\S]*Le retour des martinets[\s\S]*Les voisins[\s\S]*Lettre$/);
+			assert.doesNotMatch(draft, /Note de travail privée/);
+			await browser.viewport(390, 844);
+			await includes("#studio-switch", "Écran étroit");
+			assert.equal(await browser.evaluate(element(deck + " .studio-widget")), null);
+			assert.equal(await browser.evaluate(message), draft);
+			assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= 390"), true);
+			await browser.viewport(1440, 960);
+			await includes(deck, "Cadrer le texte");
+			await enter("#message", "Active le formulaire pour les brouillons vides.");
+			await click("#send");
+			await includes("#studio-test", "Composeur à l’activation · Brouillon vide");
+			await named("#studio-test", "Installer, autoriser et répondre");
+			await answer("Formulaire activé pour les nouveaux brouillons.");
+			await includes("#studio-switch", "Préparer une demande · Brouillon vide");
+			await enter(deck + " [aria-label='Sujet de la demande']", "Les martinets");
+			await named(deck, "En bref");
+			await includes(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(message), "En bref · Les martinets");
+			assert.equal(await browser.evaluate("document.activeElement === " + element("#message")), true);
+			await named(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(element(view + " [aria-label='Notes personnelles']") + ".value"), "Note de travail privée");
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("Studio guided Creator installs the public Pomodoro and its guest, checks the live window and preserves private inputs", async () => {
+		const samples = (id: string, version: string) => [
+			{ tool: "compose_ui", args: { action: "plugin_examples", changes: { language: "fr", id } } },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id, version, language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id, version } } },
+		];
+		const sandbox = createSandbox({ script: { lead: [
+			...samples("sepia-focus", "1.1.0"),
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "verify", id: "sepia-focus", version: "1.1.0" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: {
+				operation: "configure", id: "sepia-focus", version: "1.1.0", settings: [{ key: "focus-timer.show-words", value: false }],
+			} } },
+			{ text: "Minuteur vérifié." }, ...samples("sepia-intent", "1.0.0"),
+			{ tool: "compose_ui", args: { action: "suggest_ui", changes: { idea: "Comparer les séances.", slot: "view" } } },
+			{ text: "Objectif intégré." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
+		const bar = "#studio-bar", panel = "#panel-studio", timer = "#studio-floating", area = "#studio-test";
+		const goal = " input[aria-label='Quel est votre objectif pour cette séance ?']";
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Installe un Pomodoro.");
+			await click("#studio-compose");
+			await named(bar, "Ajuster les dimensions");
+			const [x, y] = await center(".ss-sessions");
+			await browser.drag(x, y, x + 36, y);
+			await browser.until(element("#fils") + ".getBoundingClientRect().width === 340");
+			await named(bar, "Annuler les réglages");
+			await browser.until(element("#fils") + ".getBoundingClientRect().width === 304 && !" + element(".ss-sessions"));
+			await click("#studio-compose");
+			await named(bar, "Création guidée");
+			await choose(".sg-choices select[aria-label='Point de départ']", "timer");
+			await choose(".sg-choices select[aria-label='Résultat attendu']", "install");
+			await enter(".sg-creator textarea", "Utilise la version intégrée puis masque le nombre de mots.");
+			await click(".sg-creator summary");
+			const reviewed = await browser.evaluate<string>(element(".sg-creator details p") + ".textContent");
+			assert.match(reviewed, /25 minutes/);
+			assert.match(reviewed, /manage_plugin.*verify/);
+			await named(bar, "Ajouter au brouillon");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "Installe un Pomodoro.\n\n" + reviewed);
+			await click("#send");
+			await includes(area, "Concentration · 1.1.0");
+			assert.equal(await browser.evaluate(element(".sf-panel")), null);
+			await named(area, "Installer, autoriser et répondre");
+			await includes(timer, "Concentration · 1/4");
+			await includes(timer, "25:00");
+			await named(area, "Relever l’état");
+			await includes(area, "Widgets montés 1/1");
+			await named(area, "Partager ce bilan");
+			await includes(area, "L’IA propose de régler Concentration · 1.1.0");
+			await includes(area, "Mots du brouillon");
+			const wordCount = element("#studio-floating .sw-text") + "?.getClientRects().length";
+			await browser.until(wordCount + " > 0");
+			await named(area, "Appliquer ces préférences et répondre");
+			await answer("Minuteur vérifié.");
+			await browser.until(wordCount + " === 0");
+			await named(timer, "Démarrer");
+			await named(timer, "Pause");
+			await named(timer, "Passer à la pause");
+			await includes(timer, "Pause · 1/3");
+			await includes(timer, "05:00");
+			await named(timer, "Passer la pause");
+			await includes(timer, "Concentration · 2/4");
+			await enter("#message", "Ajoute un objectif par fil et suggère un widget pour comparer mes séances.");
+			await click("#send");
+			await includes(area, "Cap de la séance · 1.0.0");
+			await named(area, "Installer, autoriser et répondre");
+			await answer("Objectif intégré.");
+			await includes("#messages .sg-offer", "Comparer les séances.");
+			await choose("#messages .sg-offer select", "page");
+			await named("#messages .sg-offer", "Personnaliser cette idée");
+			await browser.until(element(".sg-creator textarea") + "?.value === 'Comparer les séances.'");
+			assert.equal(await browser.evaluate(element(".sg-creator select[aria-label='Où l’afficher']") + ".value"), "page");
+			await named(bar, "Fermer");
+			await named("#messages .sg-offer", "Ignorer cette suggestion");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "");
+			await browser.until("!!" + element(timer + goal));
+			await enter(timer + goal, "Essai privé");
+			assert.equal(await browser.evaluate(element("#studio-workshop" + goal)), null);
+			await click("#studio-home");
+			await named(panel, "Extensions");
+			await named(panel, "Bilan local");
+			await includes(".sp-runtime", "Widgets montés 1/1");
+			assert.doesNotMatch(await browser.evaluate<string>(element(panel) + ".textContent"), /Essai privé/);
+			await click(".sp-preferences > summary");
+			await choose(".sp-preferences select", "on");
+			await named(panel, "Enregistrer mes préférences");
+			await includes(panel, "Préférences enregistrées");
+			await browser.until(wordCount + " > 0");
+			await named(panel, "Mettre en pause");
+			await browser.until(element("#studio-workshop" + goal) + "?.value === 'Essai privé'");
+			assert.equal(await browser.evaluate(element(".sf-panel")), null);
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("Studio Creator installs, verifies, adapts and restores a linked workspace with separate decisions", async () => {
+		const id = "atelier";
+		const pack = (version: string, prefix: string) => ({
+			format: "sepia.plugin/1", id, name: "Atelier", version, description: "Écrire sur un sujet.",
+			composer: { rows: [["@extras"], ["editor"], ["create", "model", "send", "abort"]],
+				variants: [{ when: "narrow", rows: [["editor"], ["create", "send", "abort"]] }] },
+			widgets: [
+				{ id: "notes", title: "Carnet", slot: "floating", scope: "thread", publish: ["topic"],
+					body: { kind: "stack", children: [
+						{ kind: "field", label: "Sujet", key: "topic", initial: "Mars" },
+						{ kind: "badge", text: "Mode étroit", when: { key: "{{narrow}}", equals: true } },
+					] } },
+				{ id: "extras", title: "Repères", slot: "actions", scope: "thread",
+					body: { kind: "split", key: "size", label: "Sujet et conseils", children: [
+						{ kind: "outlet", label: "Accueil", entries: [{ widget: "summary" }] },
+						{ kind: "text", text: "Utilise un titre bref." },
+					] } },
+				{ id: "summary", title: "Résumé", slot: "sidebar", scope: "thread", links: [{ from: "notes", field: "topic", key: "theme" }],
+					body: { kind: "text", text: prefix + " {{local.theme}}" } },
+			],
+		});
+		const first = pack("1.0.0", "Sur"), second = pack("1.1.0", "Avec");
+		const manage = (operation: string, version = first.version) =>
+			({ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation, id, version } } });
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: first } },
+			manage("install"), manage("verify"), { text: "Atelier prêt." },
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: second } },
+			manage("install", second.version), { tool: "compose_ui", args: { action: "plugin_versions" } },
+			{ tool: "compose_ui", args: { action: "propose_version", changes: { source: "history", id, version: first.version } } },
+			manage("install"), { text: "Atelier restauré." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, includes, center } = await studioBrowser(sandbox);
+		const area = "#studio-test", field = "#studio-floating input[aria-label='Sujet']";
+		const install = () => named(area, "Installer, autoriser et répondre");
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Installe un atelier et vérifie-le.");
+			await click("#send");
+			await includes(area, "Atelier · 1.0.0");
+			assert.equal(await browser.evaluate(element(field)), null);
+			await install();
+			await includes("#studio-deck", "Sur Mars");
+			await named(area, "Relever l’état");
+			await includes(area, "Widgets montés 3/3");
+			await includes(area, "Composeur de l’extension utilisé");
+			await named(area, "Partager ce bilan");
+			await answer("Atelier prêt.");
+			const handle = "#studio-deck .sw-handle";
+			const [left, top] = await center(handle);
+			await browser.drag(left, top, left + 55, top);
+			await browser.until("Number(" + element(handle) + ".getAttribute('aria-valuenow')) > 50");
+			await enter(field, "Orion");
+			await includes("#studio-deck", "Sur Orion");
+			await enter("#message", "Change de version puis reviens à la précédente.");
+			await browser.evaluate("(() => {const draft = document.getElementById('message'); draft.focus(); draft.setSelectionRange(2, 8, 'backward')})()");
+			await browser.viewport(420, 900);
+			await includes("#studio-switch", "Écran étroit");
+			await browser.until("!!" + element("#studio-floating .sw-badge") + "?.getClientRects().length");
+			assert.equal(await browser.evaluate("!!document.querySelector('#studio-deck .studio-widget, #studio-actions .studio-widget')"), false);
+			assert.equal(await browser.evaluate("['#message','#send','#abort'].every(s => document.querySelectorAll(s).length === 1 && document.querySelector('#studio-deck '+s))"), true);
+			assert.equal(await browser.evaluate("document.getElementById('studio-deck').scrollWidth <= 420"), true);
+			await browser.viewport(1440, 960);
+			await includes("#studio-deck", "Sur Orion");
+			await browser.until("!" + element("#studio-floating .sw-badge") + ".getClientRects().length");
+			assert.deepEqual(await browser.evaluate("(() => { const f=document.getElementById('message'); return [f === document.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection] })()"),
+				[true, 2, 8, "backward"]);
+			await click("#studio-deck #send");
+			await includes(area, "Atelier · 1.1.0");
+			await install();
+			await includes("#studio-deck", "Avec Orion");
+			await includes(area, "Retour de 1.1.0 à 1.0.0");
+			await install();
+			await answer("Atelier restauré.");
+			await includes("#studio-deck", "Sur Orion");
+			assert.equal(await browser.evaluate(element(field) + ".value"), "Orion");
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("Studio Creator tests and repairs a plugin, moves real controls and docks a floating widget with a pointer", async () => {
+		const manifest = (script: string) => ({
+			format: "sepia.plugin/1", id: "writer", name: "Rédaction", version: "1.0.0", description: "Écrire avec un compteur de mots.",
+			composer: { rows: [["@instructions", "model", "level"], ["attachments"], ["editor"], ["create", "send"]] },
+			widgets: [
+				{ id: "instructions", title: "Style", slot: "actions", chrome: "quiet", body: { kind: "button", label: "Concis", action: "insert", text: "Réponds en bref." } },
+				{ id: "measures", title: "Repères", slot: "floating", frame: { x: 52, y: 38, width: 280, height: 230 },
+					body: { kind: "component", key: "size", label: "Mesure", inputs: ["words"], actions: ["details"], script } },
+			],
+		});
+		const broken = manifest("if(event==='watch') throw Error('private-detail'); return h('button',{event:'watch'},'Watch')");
+		const fixed = manifest("return h('stack',null,h('text',null,'Mots · ',data.words??0),h('button',{action:'native',target:'details'},'Ouvrir'))");
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "plugin_help" } },
+			{ tool: "compose_ui", args: { action: "check_plugin", changes: broken } },
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: broken } },
+			{ text: "Premier module prêt." },
+			{ tool: "compose_ui", args: { action: "test_plugin", changes: broken } },
+			{ tool: "compose_ui", args: { action: "check_plugin", changes: fixed } },
+			{ tool: "compose_ui", args: { action: "test_plugin", changes: fixed } },
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: fixed } },
+			{ text: "Module corrigé." },
+			{ text: "Message envoyé depuis le composeur personnalisé." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, rect, center } = await studioBrowser(sandbox);
+		const floating = "#studio-floating .sf-panel", bar = "#studio-bar", panel = "#panel-studio";
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Fais-moi un atelier d’écriture.");
+			await click("#studio-compose");
+			await named(bar, "Créer une extension avec l’IA");
+			await browser.until(element("#message") + ".value.includes('check_plugin')");
+			await click("#send");
+			await answer("Premier module prêt.");
+			await named(bar, "Aperçu");
+			await click(".sp-review > summary");
+			await named(".sp-review", "Tester en isolation");
+			await browser.until(element(".sp-review .sp-error") + "?.textContent.includes('erreur')");
+			assert.doesNotMatch(await browser.evaluate<string>(element(".sp-error") + ".textContent"), /private-detail/);
+			assert.equal(await browser.evaluate(element(floating)), null);
+			await named(".sp-review", "Joindre la source et le diagnostic");
+			await browser.until(element("#message") + ".value.includes('propose_plugin')");
+			await click("#send");
+			const pending = element("#studio-test") + ".textContent.includes('private-detail')";
+			await browser.until(pending, 45_000);
+			// Returning to the GUI after a disconnect selects the waiting thread.
+			await browser.reload();
+			await browser.until(`document.getElementById("connection").textContent.startsWith(${JSON.stringify(NO_KEY)})`);
+			// A snapshot can carry a proposal and a trial before the Studio store is loaded.
+			const delayed = await browser.holdResource(gui.origin + "/api/studio");
+			try {
+				await browser.navigate(gui.url);
+				await browser.until(OPENED);
+				await browser.until(pending, 10_000);
+				assert.equal(delayed.requested(), true, "the store request was held");
+				assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+			} finally { await delayed.release(); }
+			await browser.until(element("#studio-bar .primary") + "?.disabled === false");
+			await named("#studio-test", "Tester et répondre à l’IA");
+			await browser.until(element("#studio-test") + ".textContent.includes('Mots ·')", 45_000);
+			await named("#studio-test", "Tester et répondre à l’IA");
+			await answer("Module corrigé.");
+			assert.equal(await browser.evaluate(element("#studio-test") + ".hidden"), true);
+			await named(bar, "Aperçu");
+			await click(".sp-review > summary");
+			await named(".sp-review", "Tester en isolation");
+			await browser.until(element(".sp-review .se-success") + "?.textContent.includes('Vérification réussie')");
+			await named(".sp-review", "Autoriser dans l’aperçu");
+			await browser.until("!!" + element("#studio-deck #send"));
+			assert.equal(await browser.evaluate(element(".sc-output") + ".textContent"), "");
+			await named(floating, "Essayer le code");
+			await browser.until(element(".sc-output") + ".textContent.includes('Mots · 0')");
+			await named(bar, "Installer en pause");
+			await browser.until("!" + element(floating) + " && !!" + element("#studio-standard #send"));
+			await named(bar, "Gérer les extensions");
+			await named(panel, "Autoriser et activer");
+			await browser.until("!!" + element("#studio-deck #send"));
+			await named(panel, "Modifier le composeur");
+			await browser.until("!!" + element(".sd-strip .sd-custom"));
+			await browser.evaluate(element(".sd-outline") + ".scrollIntoView({block:'center'}); true");
+			await browser.drag(...await center(".sd-strip .sd-custom"), ...await center(".sd-strip .sd-part"));
+			await browser.until(element(".sd-strip button") + ".textContent === 'Modèle'");
+			assert.equal(await browser.evaluate("document.activeElement.textContent"), "Style");
+			await closeTheSettings(browser);
+			assert.equal(await browser.evaluate(element(".sc-output") + ".textContent"), "");
+			assert.equal(await browser.evaluate(element("#send") + ".form === " + element("#composer")), true);
+			assert.equal(await browser.evaluate("document.querySelectorAll('#message, #send, #abort').length"), 3);
+			assert.ok((await rect("#studio-switch #abort")).height > 0);
+			await browser.evaluate(`(async () => {
+				const image = document.createElement('canvas');
+				image.width = image.height = 2;
+				const data = new DataTransfer();
+				data.items.add(new File([await new Promise(resolve => image.toBlob(resolve))], 'draft.png', {type: 'image/png'}));
+				document.getElementById('message').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+			})()`);
+			await browser.until("!!" + element("#studio-deck .sd-row > #images canvas"));
+			await named("#studio-switch", "Composeur d’origine");
+			await browser.until("!!" + element("#studio-entry #images canvas"));
+			await named("#studio-switch", "Retrouver ma composition");
+			await browser.until("!!" + element("#studio-deck .sd-row > #images canvas"));
+			await click("#images button");
+			await browser.until("!" + element("#images canvas"));
+			await named(floating, "Activer");
+			await named("#studio-deck", "Concis");
+			await browser.until(element(".sc-output") + "?.textContent.includes('Mots · 3')");
+			await named(floating, "Basculer les détails · Ouvrir");
+			await browser.until(element("#details") + ".getAttribute('aria-pressed') === 'true'");
+			assert.equal(await browser.evaluate(element("#studio-access") + ".hidden"), true);
+			const before = await rect(floating);
+			const [x, y] = await center(".sf-move");
+			await browser.drag(x, y, x + 65, y + 42);
+			const moved = await rect(floating);
+			assert.ok(moved.x > before.x + 55 && moved.y > before.y + 32);
+			await browser.drag(...await center(".sf-resize"), moved.x + moved.width + 37, moved.y + moved.height + 24);
+			assert.ok((await rect(floating)).width > before.width + 30);
+			await named(floating, "Garder");
+			await browser.until(element(bar) + ".textContent.includes('Interface enregistrée')");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "Réponds en bref.");
+			await click("#studio-deck #send");
+			await answer("Message envoyé depuis le composeur personnalisé.");
+			await browser.reload();
+			await browser.until(`document.getElementById("connection").textContent.startsWith(${JSON.stringify(NO_KEY)})`);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!!" + element(floating));
+			assert.ok((await rect(floating)).width > before.width + 30);
+			const canvas = await rect("#studio-floating");
+			await browser.drag(...await center(".sf-move"), canvas.x + canvas.width / 2, canvas.y + 15);
+			await browser.until("!!" + element("#studio-header .sc-bar") + " && !" + element(floating));
+			assert.equal(await browser.evaluate(element(".sf-guides")), null);
+			await browser.viewport(420, 900);
+			await browser.systemScheme("dark");
+			await browser.until(element("#main") + ".getBoundingClientRect().width <= 420");
+			assert.equal(await browser.evaluate("['#studio-deck', '#studio-header', '.dock'].every(s => {const a=document.querySelector(s); return a.scrollWidth <= a.clientWidth + 1;})"), true);
+			await enter("#message", "Déjà écrit");
+			await click("#studio-compose");
+			await named(bar, "Gérer les extensions");
+			await named(panel, "Exemples");
+			await named(".sp-catalog .sp-card:nth-of-type(2)", "Examiner l’installation");
+			await click(".sp-review > summary");
+			await named(".sp-review", "Autoriser dans l’aperçu");
+			await browser.until("!!" + element("#studio-deck input"));
+			assert.equal((await rect("#message")).height, 0);
+			assert.equal((await rect("#send")).height, 0);
+			assert.ok((await rect("#abort")).height > 0);
+			await enter("#studio-deck input", "Orion");
+			await named("#studio-deck", "En bref");
+			await browser.until(element("#message") + ".value.includes('Orion')");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "Déjà écrit\n\nEn bref · Orion");
+			assert.ok((await rect("#message")).height > 0);
+			await named(bar, "Écarter");
+			await browser.until("!!" + element("#studio-deck #send"));
+
+			// A full page hides the dock. Its one-shot approval still has to be
+			// visible. Only acceptance leaves the page and opens the real picker.
+			await click("#studio-compose");
+			await named(bar, "Gérer les extensions");
+			await named(panel, "Source");
+			await enter("#panel-studio textarea", JSON.stringify({ layout: {}, widgets: [{
+				id: "shortcuts", slot: "page", title: "Accueil", body: { kind: "button", action: "native", target: "profile", label: "Profil" },
+			}] }));
+			await named(panel, "Ajouter seulement les widgets");
+			await named(panel, "Aperçu");
+			await browser.until("!!" + element("#studio-view.studio-page .studio-widget"));
+			assert.equal((await rect(".dock")).height, 0);
+			await named("#studio-view", "Choisir un profil · Profil");
+			await named("#studio-access", "Refuser");
+			assert.equal((await rect(".dock")).height, 0);
+			assert.equal(await browser.evaluate(element("#picker") + ".hidden"), true);
+			await named("#studio-view", "Choisir un profil · Profil");
+			await named("#studio-access", "Autoriser une fois");
+			await named("#picker", "Fermer");
+			await named(bar, "Écarter");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "Déjà écrit\n\nEn bref · Orion");
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
 		} finally { await browser.close(); await gui.close(); }
 	});
 	it("displays a real pi text stream before replacing it with one final answer", async () => {

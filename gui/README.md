@@ -1597,8 +1597,9 @@ for editing the same data without a model.
 - The gallery’s `collect` and `uncollect` actions check a separate edition under
   the same lock. Keeping a template leaves pending design previews and notes
   intact. Each template bundles one widget and the transitive closure of its
-  linked views. Only the authenticated GUI sees this collection. Inserting a
-  copy or pasting widgets remaps view links when identifiers overlap and
+  linked views, embedded widgets and published input sources. Only the
+  authenticated GUI sees this collection. Inserting a copy or pasting widgets
+  remaps internal references when identifiers overlap and
   leaves the destination layout intact. Source can also read a user-selected
   JSON file locally (up to 256 KiB including whitespace). A validated design
   fills the editor only. A late read cannot overwrite a subsequent edit.
@@ -1642,7 +1643,7 @@ with the native region. Patching one colour preserves the other three.
 A null patch resets a colour. Optional block `look` fields select predefined
 classes for typography, emphasis, spacing, alignment and card style.
 
-The ten slots include a conversation tab (`view`) and a global dashboard
+The eleven slots include a conversation tab (`view`) and a global dashboard
 (`page`) with a sidebar entry. An insert button returns to the conversation and
 leaves the combined draft for review. Each widget may include up to twelve
 ordered `computed` fields such as
@@ -1661,6 +1662,103 @@ characters and attachments. They exclude the text and the images.
 The editor’s data picker lists names and references without displaying stored
 values. Formula arguments can refer to inputs and earlier calculations only.
 A control action lists targets of the correct type in the same widget.
+
+A `composer.rows` layout moves the real message form, native controls and
+eligible widgets into up to eight rows. Inputs from widgets stay outside the
+form. The switch back to the standard editor and the interrupt button remain
+available independently. Floating panels use a percentage of the free space in
+the conversation. Their handles support pointer capture, directional keys and
+docking. Saving or docking reuses the normal revision check and undo history.
+
+For a requested idea, `suggest_ui` returns a short plan or a reference to
+a bundled example in the tool result. The transcript rechecks it, keeps
+one per turn and waits until the final text answer before drawing it.
+The user chooses a slot and edits a separate brief, or previews an example.
+Dismissals are local to the draft identity, up to 64 per thread. No model
+request or plugin installation is triggered by rendering a card.
+
+The arrangement board edits independent personal widgets in a local
+history of up to 32 changes. Pointer drops, keyboard reordering and
+location buttons produce a validated design. Pairing uses the same
+two-outlet group as the widget editor. Plugin rows, outlets already in
+use and composer-reserved widgets stay outside this operation. Only
+previewing and explicitly applying a change can update the saved design.
+
+The guided Creator stores unfinished requests by opaque draft identity in
+this window. It prepares editable instructions from local choices. Reusing an
+open slot includes its plugin and port ids. Composer variants select the first
+matching condition and park unused controls until needed. Reparenting waits
+for IME composition to finish. Preview controls, keyboard moves and resizes
+all use the ordinary design path.
+
+An `outlet` hosts up to twelve widgets with an optional first-match policy.
+Internal children share an owner. External contributions target the declared
+port of another plugin, keep their own authorizations and return to their
+original slot if the host becomes unavailable. Placement resolution builds
+a temporary render tree, checks graph depth and rejects cycles or multiple
+parents. Stored manifests stay independent. A `split` retains both subtrees
+as its separator moves. Data links require the same owner and scope at both
+ends, an explicitly published field and a local alias. The runtime exposes
+only the declared fields to an approved component.
+
+Widget switches and preferences are local. `switch_widget` modifies the
+override for a single installed widget. `configure` checks the design revision
+and the previous value for each exposed preference before committing the
+whole form. For a conversational `manage_plugin` configuration request the
+server records the initial values privately, resolves 1-based choice indices
+and sends only the proposed settings for GUI review. It checks them again
+on approval. A changed baseline cancels the entire request. The tool gets
+a status, id, version and count on success.
+`catalog_add` and `catalog_forget` use a separate catalog edition.
+The local catalog holds at most 24 versions and 192 KiB of compact manifests.
+`plugin_versions` returns ids and versions from this catalog and recent
+history. `propose_version` previews a single package at a known version.
+An installation decision rechecks its source at commit time. A local status
+report shows placement and component results. The model receives only the
+approved aggregate report on a separate `verify` decision.
+
+The GUI and `plugin_examples` use the same bilingual examples. They come
+from `extensions/shared/studio-examples.ts`. Lookup always returns the
+bundled example, even when an installed plugin has the same id. A
+`propose_example` request checks the exact public id, version and language
+and uses the standard candidate validation before offering the preview.
+
+The [GUI customization comparison](../docs/studio-parity.md) maps the five
+operator workflows to examples and their checks.
+
+Plugins use [sepia.plugin/1](../docs/studio-plugins.md). `check_plugin` checks
+a candidate without changing the pending proposal. `test_plugin` offers one
+synthetic trial inside the thread. Approval runs the existing GUI worker. A
+bounded result returns the status, error category and position only. The
+request expires in 90 seconds and can be declined or interrupted. The attention
+stream marks that thread as waiting for input. Only its own snapshot and live
+stream carry the request, allowing the user to reconnect before expiry. During
+the wait the process still handles ordinary events. `propose_plugin` then
+offers that same manifest for review. For a requested install, `manage_plugin`
+uses a separate GUI decision, bound to the exact pending package, proposal
+sequence and active revision. Activation, pause, removal and runtime checks
+each require their own operator decision. A synthetic test may exercise
+one to four stateful, declared gestures with output checks or sample a
+set of independent gestures. A live check can share the counts of mounted
+widgets, widgets participating in layout, ready components and failures,
+the activation status and whether a plugin composer is in use, if supplied.
+A widget in the layout may be below the scroll position. The user sees the
+report before sharing and must measure again if it changed.
+A package owns its widgets, navigation
+links and optional composer. The page renders only approved packages. The
+authenticated GUI operation `grant` records approval separately from portable
+designs, library entries and undo history. Updates revoke access. One
+default composer plugin can be active alongside conditional composers or
+plugins whose widgets alone are enabled. The local `composerModes` table
+uses reverse grant order for conditional priority. A plugin manifest cannot
+set that order. The first matching plugin with a usable layout wins, then
+the default plugin or the personal layout. A new default pauses the old
+default owner. Reserved controls in an inactive layout are detached until
+needed again. Moving a floating widget preserves the approval. A trial runs in the existing worker
+with synthetic inputs and returns a bounded diagnosis. Actual code activation
+is separate from plugin approval. The page maps a `native` action to a closed
+set of picker and navigation gestures, with explicit component declarations
+and a visible action button.
 
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
 Wrapping requires a `suffix`. Only the host editor writes the draft.

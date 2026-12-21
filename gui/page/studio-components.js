@@ -4,7 +4,7 @@ import { focused, make, rootTheme, set } from "/dom.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { t, language } from "/i18n.js";
-import { checkedComponentResult, checkedReplacement } from "../../extensions/shared/studio-design.ts";
+import { checkedComponentResult, checkedReplacement, contextFlags, initialTimer } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 let worker, engine, epoch = 0, pending, sequence = Promise.resolve();
@@ -69,23 +69,136 @@ function evaluate(script, input, current) {
 	return task;
 }
 
-export function codeDetails(b, body) {
-	const details = make("details", { class: "sc-details" });
-	const labels = new Map();
-	function collect(block) {
-		if (block.key) labels.set("local." + block.key, block.label);
-		block.children?.forEach(collect);
+
+function diagnostic(b, result, field) {
+	const errors = { failed: "studio.jsError.failed", limit: "studio.jsError.limit", syntax: "studio.jsError.syntax", unavailable: "studio.jsError.unavailable" };
+	const line = Number.isSafeInteger(result?.line) && result.line >= 1 && result.line <= b.script.split("\n").length ?
+		t("studio.jsLine", { line: result.line }) : "";
+	// Report a location in the checked output grammar, never the returned
+	// data, thrown message, stack, selected text or component state.
+	const location = typeof field === "string" && /^result(?:\.[a-zA-Z]+(?:\[\d+\])?){1,12}$/.test(field) ?
+		t("studio.jsLocation", { field }) : "";
+	return t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line + location;
+}
+
+// Resolve the next gesture against the last checked view, just as a user
+// would. A scenario cannot synthesize a call to a hidden script operation.
+function scenarioInput(view, step) {
+	if (view.target === step.event && !("value" in step)) {
+		if (view.action === "event") return { event: step.event };
+		if (view.action === "transform") return { event: step.event, selection: "abc" };
 	}
-	if (body) collect(body);
+	if (view.key === step.event && "value" in step) {
+		const { event, value } = step;
+		const allowed = view.kind === "check" ? typeof value === "boolean" && value !== (view.initial ?? false) :
+			view.kind === "choice" ? view.items.includes(value) && value !== (view.initial ?? view.items[0]) :
+			view.kind === "slider" ? Number.isSafeInteger(value) && value >= view.min && value <= view.max :
+			view.kind === "counter" && Number.isSafeInteger(value) && Math.abs(value - (view.initial ?? 0)) === 1;
+		if (allowed) return { event, value };
+	}
+	for (const child of view.children ?? []) {
+		const found = scenarioInput(child, step);
+		if (found) return found;
+	}
+}
+function containsOutput(view, expected) {
+	return (["heading", "text", "badge", "stat", "code"].includes(view.kind) && view.text === expected) ||
+		view.children?.some(child => containsOutput(child, expected)) || false;
+}
+function stepFailure(gesture, problem) {
+	return { gesture, problem, reason: t(problem === "event" ? "studio.stepUnavailable" : "studio.stepUnexpected", { gesture }) };
+}
+
+// Test an explicit sequence or sample gestures independently in fresh VMs.
+// A trial receives no saved input, live facts, selection or host callbacks.
+export async function testComponent(b, fields, current) {
+	// Keep even the locale and theme independent of the operator's settings.
+	const input = { data: {}, local: {}, state: {}, locale: "fr", theme: "light", event: null };
+	function sample(field) {
+		switch (field?.kind) {
+			case "timer": return initialTimer(field);
+			case "checklist": return [{ text: "abc", done: false }];
+			case "check": return true;
+			case "counter": return 2;
+			case "slider": return field.min;
+			case "split": return field.initial ?? 50;
+			case "choice": return field.items[0];
+			default: return "abc";
+		}
+	}
+	for (const key of b.inputs ?? []) {
+		if (key.startsWith("local.")) input.local[key.slice(6)] = sample(fields.get(key.slice(6))?.control);
+		else if (contextFlags.includes(key)) input.data[key] = false;
+		else if (key !== "selection") input.data[key] = ["date", "time", "elapsed", "title", "model", "level", "mode", "status", "folder"].includes(key) ? "abc" : 10;
+	}
+	const cases = [input];
+	let view, state = {};
+	for (const [gesture, test] of cases.entries()) {
+		const result = await evaluate(b.script, test, current);
+		if (!current()) return;
+		if (!result?.json) {
+			const failure = result ?? { error: "unavailable" };
+			const line = Number.isSafeInteger(failure.line) && failure.line >= 1 && failure.line <= b.script.split("\n").length ? failure.line : undefined;
+			return { gesture, line, problem: failure.error, reason: diagnostic(b, failure) };
+		}
+		try {
+			let replacement;
+			if (test.selection) replacement = checkedReplacement(result.json);
+			else {
+				const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"), b.actions);
+				view = parsed.view;
+				// Rendering never commits state. Only a deliberate event does.
+				if (test.event !== null) state = parsed.state;
+			}
+			if (b.scenario) {
+				const expected = b.scenario[gesture - 1]?.expect;
+				if (expected && (test.selection ? replacement !== expected : !containsOutput(view, expected)))
+					return stepFailure(gesture, "expectation");
+				const step = b.scenario[gesture];
+				if (!step) return;
+				const action = scenarioInput(view, step);
+				if (!action) return stepFailure(gesture + 1, "event");
+				cases.push({ ...input, state, ...action });
+				continue;
+			}
+			if (test !== input) continue;
+			function gestures(block) {
+				if (cases.length >= 5) return;
+				if (block.action === "transform") cases.push({ ...input, event: block.target, selection: "abc" });
+				if (block.action === "event") cases.push({ ...input, event: block.target });
+				if (block.key) {
+					const value = block.kind === "check" ? !block.initial :
+						block.kind === "slider" ? (block.initial === block.max ? block.min : block.max) :
+						block.kind === "counter" ? (block.initial === 99999 ? 99998 : (block.initial ?? 0) + 1) :
+						block.items.find(v => v !== (block.initial ?? block.items[0]));
+					if (value !== undefined) cases.push({ ...input, event: block.key, value });
+				}
+				block.children?.forEach(gestures);
+			}
+			gestures(view);
+		} catch (error) { return { gesture, problem: "output", reason: diagnostic(b, undefined, error?.field) }; }
+	}
+}
+
+export function codeDetails(b, fields) {
+	const details = make("details", { class: "sc-details" });
 	const reads = (b.inputs ?? []).map(key => {
 		if (key === "selection") return t("studio.selectionRead");
-		if (key.startsWith("local.")) return labels.has(key) ? labels.get(key) + " (" + key + ")" : key;
+		if (key.startsWith("local.")) {
+			const match = fields?.get(key.slice(6));
+			if (!match) return key;
+			const { control, source } = match;
+			return control.label + " (" + key + ") · " + source.id + "." + control.key;
+		}
 		return t("studio.binding." + key);
 	});
 	details.append(make("summary", {}, t("studio.jsSource", { label: b.label })),
 		make("p", { class: "note" }, t("studio.jsScope")),
 		make("p", { class: "note" }, t("studio.jsReads", { keys: reads.join(", ") || t("studio.jsNone") })),
 		make("pre", { class: "sc-script" }, b.script));
+	if (b.scenario) details.append(make("strong", {}, t("studio.scenario")),
+		make("pre", { class: "sc-script" }, JSON.stringify(b.scenario, null, 2)));
+	if (b.actions?.length) details.append(make("p", { class: "note" }, t("studio.nativeReads", { actions: b.actions.map(key => t("studio.native." + key)).join(", ") })));
 	return details;
 }
 
@@ -96,7 +209,7 @@ function identity(control) {
 }
 
 export function component(parent, b, host) {
-	const details = codeDetails(b, host.body);
+	const details = codeDetails(b, host.fields);
 	if (host.sample) {
 		parent.append(details, make("span", { class: "note" }, t("studio.jsSample")));
 		return () => {};
@@ -152,14 +265,7 @@ export function component(parent, b, host) {
 		gestures.length = 0;
 		failed = true;
 		output.replaceChildren();
-		const errors = { failed: "studio.jsError.failed", limit: "studio.jsError.limit", syntax: "studio.jsError.syntax", unavailable: "studio.jsError.unavailable" };
-		const line = Number.isSafeInteger(result?.line) && result.line >= 1 && result.line <= b.script.split("\n").length ?
-			t("studio.jsLine", { line: result.line }) : "";
-		// Report a location in the checked output grammar, never the returned
-		// data, thrown message, stack, selected text or component state.
-		const location = typeof field === "string" && /^result(?:\.[a-zA-Z]+(?:\[\d+\])?){1,12}$/.test(field) ?
-			t("studio.jsLocation", { field }) : "";
-		const diagnosis = t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line + location;
+		const diagnosis = diagnostic(b, result, field);
 		putText(status, diagnosis);
 		const retry = button(t("studio.jsRetry"), () => change(true));
 		output.append(retry, button(t("studio.modify"), host.edit));
@@ -233,7 +339,7 @@ export function component(parent, b, host) {
 		busy = false;
 		if (!result?.json) { error(result); return; }
 		try {
-			const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"));
+			const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"), b.actions);
 			const next = new Map(), visible = new Map();
 			const element = host.draw(parsed.view, {
 				// Keep only the current tree. A removed group loses its open state.
@@ -244,6 +350,7 @@ export function component(parent, b, host) {
 				track: (control, node, suffix = "") => next.set(identity(control) + suffix, node),
 				event: (control, value, adjusting) => gesture(next, control, value, adjusting),
 				insert: (...args) => { if (current() && !busy) host.insert(...args); },
+				native: key => { if (current() && !busy && b.actions?.includes(key)) host.native(key); },
 				transform: name => { if (current()) void transform(name); },
 			});
 			// A render is read-only. Only a deliberate event may change memory.
@@ -267,6 +374,7 @@ export function component(parent, b, host) {
 			update();
 		} catch (cause) { error(undefined, cause?.field); }
 	}
+	host.observe?.(() => disposed || !active ? "paused" : failed ? "failed" : last === undefined ? "loading" : "ready");
 	mounted.add(() => { disposed = true; host.clearSelection(selectionOwner); clearTimeout(timer); });
 	set(status, "role", "status");
 	refresh();

@@ -4,11 +4,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { blankDesign, checkedDesign, compose, kinds, type Design } from "../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, checkedCatalog, checkedPlugin, installPlugin, compose, kinds, type Design } from "../extensions/shared/studio-design.ts";
 import * as quickjs from "quickjs-wasi";
 import { componentAsset } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
-import { listTransform, readingTime } from "../extensions/shared/studio-examples.ts";
+import { creationSuggestion, listTransform, readingTime } from "../extensions/shared/studio-examples.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
@@ -30,12 +30,15 @@ async function until(test: () => boolean) {
 }
 async function click(root: ElementDouble, label: string) { find(root, label).onclick!(); await wait(); }
 function enter(input: ElementDouble, text: string) { input.value = text; input.oninput?.(); input.onchange?.(); }
+// Match worker.js: compile the fixed engine on first delivery, then create
+// a fresh VM per evaluation. The Node test project excludes the DOM types.
+declare const WebAssembly: { compile(bytes: ArrayBuffer): Promise<quickjs.QuickJSOptions["wasm"]> };
 function componentBrowser() {
 	const calls: { script: string; input: unknown; error?: string }[] = [];
 	let stopped = 0, release: (() => void) | undefined, hold = false;
 	class Worker {
 		onmessage?: (message: { data: unknown }) => void;
-		wasm?: Uint8Array;
+		wasm?: quickjs.QuickJSOptions["wasm"];
 		constructor(path: string, options: unknown) {
 			assert.equal(path, "/studio-js/worker.js");
 			assert.deepEqual(options, { type: "module", credentials: "omit" });
@@ -44,7 +47,7 @@ function componentBrowser() {
 		async postMessage({ script, engine, input }: { script: string; engine?: ArrayBuffer; input: unknown }) {
 			const call: typeof calls[number] = { script, input };
 			calls.push(call);
-			if (engine) this.wasm = new Uint8Array(engine);
+			if (engine) this.wasm = await WebAssembly.compile(engine);
 			if (hold) await new Promise<void>(resolve => { release = resolve; });
 			const data = await evaluate(quickjs, this.wasm!, script, input);
 			if (data.error) call.error = data.error;
@@ -75,6 +78,14 @@ async function open(design = blankDesign(), desktop = false, components?: Return
 		if (url === "/api/command") return { status: 200, body: contract.answers.commanded };
 		if (url === "/api/studio") {
 			const data = body as Record<string, unknown>;
+			if (data.action === "plugin_decision") {
+				const result = await owner.decide(home, data.sequence, data.revision, data.decision);
+				return { status: 200, body: result ?? {} };
+			}
+			if (data.action === "test_result") {
+				owner.answerTest(data.sequence, data.report);
+				return { status: 200, body: {} };
+			}
 			if (data.action === "stage") {
 				if (data.thread !== contract.answers.made.id) return { status: 409, body: { error: "studio.conflict" } };
 				try {
@@ -135,6 +146,191 @@ for (const desktop of [false, true]) {
 		assert.deepEqual(commands(), []);
 	});
 }
+
+it("Studio only accepts bounded suggestion copy or a known example at its actual version", () => {
+	const sample = { example: "sepia-focus", version: "1.1.0" };
+	assert.deepEqual(creationSuggestion(sample), sample);
+	assert.deepEqual(creationSuggestion({ slot: "floating", idea: " " + "x".repeat(319) }), { slot: "floating", idea: "x".repeat(319) });
+	for (const input of [
+		null, [], { ...sample, version: "9.0.0" }, { ...sample, example: "unknown" },
+		{ ...sample, action: "install" }, { idea: "Text", slot: "unknown" }, { slot: "page", idea: "" },
+		{ slot: "view", idea: "x".repeat(321) }, { slot: "view", idea: "x\r\ny" },
+		{ slot: "view", idea: "ambiguous\u202e" }, { slot: "page", idea: "x", script: "never" },
+	]) assert.equal(creationSuggestion(input), undefined);
+});
+
+it("Studio offers a suggestion after a completed answer, preserves an independent brief and never auto-sends", async () => {
+	const { p, read, commands } = await open(blankDesign());
+	const transcript = await p.module("transcript.js") as { runStarts(): void; runEnds(): void; drawMessage(m: unknown): void };
+	const messages = p.element("messages"), bar = p.element("studio-bar"), message = p.element("message");
+	const offers = () => tree(messages).filter(e => e.getAttribute("class") === "sg-offer");
+	const idea = { slot: "workshop", idea: "Créer <b>un panneau</b>" };
+	const sample = { example: "sepia-focus", version: "1.1.0" };
+	const tool = (id: string, value: unknown, extra = {}) => transcript.drawMessage({
+		role: "toolResult", toolCallId: id, toolName: "compose_ui", details: { suggestion: value }, content: [{ type: "text", text: "OK" }], ...extra,
+	});
+	const reply = (stopReason = "stop") => {
+		transcript.drawMessage({ role: "assistant", content: [{ type: "text", text: "Here is an idea." }], stopReason });
+		transcript.runEnds();
+	};
+	const guide = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Création guidée");
+		return fieldFor(bar, "Votre idée ou vos précisions");
+	};
+	enter(message, "Keep");
+	enter(await guide(), "Separate personal project");
+	await click(bar, "Fermer");
+	transcript.runStarts();
+	tool("a", sample);
+	tool("b", idea);
+	assert.equal(offers().length, 0);
+	reply();
+	assert.equal(offers().length, 1);
+	const card = offers()[0];
+	assert.match(card.textContent, /Créer <b>un panneau<\/b>/);
+	assert.equal(byTag(card, "b").length, 0);
+	assert.equal(fieldFor(card, "Où l’afficher").value, "workshop");
+	enter(fieldFor(card, "Où l’afficher"), "page");
+	await click(card, "Personnaliser cette idée");
+	assert.equal(fieldFor(bar, "Où l’afficher").value, "page");
+	assert.equal(fieldFor(bar, "Votre idée ou vos précisions").value, idea.idea);
+	assert.equal(message.value, "Keep");
+	enter(fieldFor(bar, "Votre idée ou vos précisions"), "New plan");
+	await click(bar, "Ajouter au brouillon");
+	assert.match(message.value, /^Keep\n\n.*compose_ui[\s\S]*\(page\)[\s\S]*New plan$/);
+	assert.doesNotMatch(message.value, /<b>|Separate personal project/);
+	assert.equal((await guide()).value, "Separate personal project");
+	await click(bar, "Fermer");
+	await click(card, "Ignorer cette suggestion");
+	transcript.runStarts();
+	tool("b", idea);
+	reply();
+	assert.equal(offers().length, 0, "dismissal survives replay");
+	transcript.runStarts();
+	tool("c", idea, { isError: true });
+	tool("d", idea, { toolName: "other" });
+	tool("e", { ...idea, code: "foreign" });
+	reply();
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("f", idea);
+	reply("aborted");
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("not-final", sample);
+	reply("toolUse");
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("g", sample);
+	reply();
+	assert.equal(offers().length, 1);
+	assert.match(offers()[0].textContent, /Concentration.*sepia-focus/);
+	await click(offers()[0], "Ouvrir dans le Studio");
+	assert.match(bar.textContent, /Installer en pause/);
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
+
+for (const desktop of [false, true]) {
+	it("Studio prepares a guided editable request and leaves the decision to send to the user " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const design = installPlugin(blankDesign(), {
+			format: "sepia.plugin/1", id: "speech", version: "1.0.0", name: "Never quote this name", description: "Local plugin",
+			widgets: [{ id: "place", title: "Not part of the prompt", slot: "floating", body: { kind: "outlet", port: "notes", label: "Private", entries: [] } }],
+		});
+		const { p, read, commands } = await open(design, desktop);
+		const bar = p.element("studio-bar"), message = p.element("message");
+		const guide = async () => {
+			p.element("studio-compose").onclick!(); await wait();
+			await click(bar, "Création guidée");
+			return fieldFor(bar, "Point de départ");
+		};
+		const content = () => byTag(bar, "p")[0].textContent;
+		const idea = () => fieldFor(bar, "Votre idée ou vos précisions");
+		enter(message, "Confidential draft");
+		message.setSelectionRange(3, 10);
+		const recipe = await guide();
+		enter(recipe, "timer");
+		const target = fieldFor(bar, "Où l’afficher"), format = fieldFor(bar, "Résultat attendu");
+		assert.equal(target.value, "floating");
+		assert.match(content(), /25 minutes/);
+		assert.match(content(), /scope = thread/);
+		assert.doesNotMatch(content(), /Confidential|plugin_help|Never quote/);
+		enter(recipe, "deck");
+		assert.equal(target.disabled, true);
+		assert.match(content(), /composer.rows/);
+		assert.doesNotMatch(content(), /scope = /);
+		enter(recipe, "transform");
+		assert.match(content(), /component_help/);
+		enter(recipe, "metrics");
+		enter(format, "compare");
+		assert.match(content(), /changes.variants/);
+		enter(recipe, "writing");
+		assert.equal(target.disabled, false);
+		assert.equal(target.value, "page");
+		enter(target, "speech.notes");
+		enter(fieldFor(bar, "Saisies des widgets"), "shared");
+		enter(format, "package");
+		assert.match(content(), /propose_plugin/);
+		assert.doesNotMatch(content(), /manage_plugin/);
+		enter(format, "install");
+		enter(idea(), "Conserve le texte\navec un\tonglet");
+		const planned = content();
+		assert.match(planned, /mount = \{"plugin":"speech","port":"notes"\}/);
+		assert.match(planned, /scope = shared/);
+		assert.match(planned, /manage_plugin.*verify/);
+		assert.doesNotMatch(planned, /Confidential|Private|Never quote|Not part of/);
+		assert.equal(message.value, "Confidential draft");
+		const submit = find(bar, "Ajouter au brouillon");
+		submit.onclick!(); await wait();
+		assert.equal(message.value, "Confidential draft\n\n" + planned);
+		assert.match(message.value, /avec un\tonglet$/);
+		await guide();
+		assert.equal(idea().value, "");
+		enter(idea(), "Discard this plan");
+		bar.onkeydown!({ key: "Escape", isComposing: true });
+		assert.equal(idea().value, "Discard this plan");
+		bar.onkeydown!(keyOf("Escape"));
+		submit.onclick!(); await wait();
+		assert.equal(message.value, "Confidential draft\n\n" + planned);
+		assert.deepEqual(commands(), []);
+		assert.equal((await read()).revision, 1);
+	});
+}
+
+it("Studio keeps an unfinished guided request with its draft and blocks detached submit buttons", async () => {
+	const { p, commands, read } = await open();
+	const bar = p.element("studio-bar"), message = p.element("message");
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const launch = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Création guidée");
+		return fieldFor(bar, "Votre idée ou vos précisions");
+	};
+	enter(await launch(), "Private alpha");
+	const stale = find(bar, "Ajouter au brouillon");
+	composeFor("other");
+	assert.equal(bar.hidden, true);
+	enter(message, "Keep");
+	stale.onclick!(); await wait();
+	assert.equal(message.value, "Keep");
+	const second = await launch();
+	assert.equal(second.value, "");
+	enter(second, "Private beta");
+	composeFor("draft");
+	assert.equal((await launch()).value, "Private alpha");
+	await click(bar, "Effacer la demande");
+	assert.equal(fieldFor(bar, "Votre idée ou vos précisions").value, "");
+	composeFor("other");
+	assert.equal((await launch()).value, "Private beta");
+	await click(bar, "Ajouter au brouillon");
+	assert.match(message.value, /Private beta$/);
+	assert.doesNotMatch(message.value, /Private alpha/);
+	assert.equal((await launch()).value, "");
+	assert.deepEqual(commands(), []);
+	assert.doesNotMatch(JSON.stringify(await read()), /Private/);
+	assert.ok(!p.seen.some(event => /Private/.test(JSON.stringify(event.fetch?.body ?? {}))));
+});
 
 it("keeps the unsent draft and its image when asking for a page, tab or workshop tool from its region", async () => {
 	const design = compose(blankDesign(), { widgets: [{ id: "planner", slot: "page", title: "Plan", body: { kind: "text", text: "Agenda" } }] });
@@ -305,6 +501,1220 @@ it("retires the undo receipt when another window has applied a design", async ()
 });
 
 
+const pluginManifest = (version = "1.0.0") => ({
+	format: "sepia.plugin/1", id: "speech", version, name: "Speech", description: "A local speaking tool",
+	widgets: [{ id: "speech-panel", title: "Read", slot: "floating", body: { kind: "stack", children: [
+		{ kind: "field", label: "Topic", key: "subject" },
+		{ kind: "button", label: "Prepare", action: "insert", text: "Write {{local.subject}}" },
+		{ kind: "text", text: "Words {{words}}" },
+	] } }],
+});
+const fieldFor = (root: ElementDouble, label: string) => {
+	const node = tree(root).find(item => item.getAttribute("aria-label") === label);
+	assert.ok(node, label);
+	return node;
+};
+const keyOf = (key: string) => ({ key, preventDefault() {}, stopPropagation() {} });
+
+for (const desktop of [false, true]) {
+	it("Studio plugins can be tried, installed paused, activated, moved and removed " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const { p, commands, read, propose } = await open(blankDesign(), desktop);
+		const message = p.element("message"), bar = p.element("studio-bar"), panel = p.element("panel-studio"), floating = p.element("studio-floating");
+		enter(message, "Keep");
+		p.element("studio-compose").onclick!();
+		await wait();
+		await click(bar, "Créer une extension avec l’IA");
+		assert.match(message.value, /^Keep\n\n.*plugin_help.*propose_plugin/);
+		enter(message, "Keep");
+		propose(installPlugin(blankDesign(), pluginManifest()));
+		assert.equal(floating.children.length, 0);
+		await click(bar, "Aperçu");
+		assert.equal(floating.children.length, 0);
+		assert.match(bar.textContent, /Mots du brouillon/);
+		await click(bar, "Autoriser dans l’aperçu");
+		assert.equal(floating.children.length, 1);
+		enter(fieldFor(floating, "Topic"), "Preview only");
+		await click(bar, "Arrêter l’essai");
+		assert.equal(floating.children.length, 0);
+		await click(bar, "Installer en pause");
+		assert.equal(floating.children.length, 0);
+		assert.deepEqual((await read()).values, {});
+		await click(bar, "Gérer les extensions");
+		await click(panel, "Autoriser et activer");
+		await until(() => floating.children.length === 1);
+		assert.deepEqual((await read()).grants, ["speech"]);
+		const modal = await p.module("settings-modal.js") as { closeSettings(): void };
+		modal.closeSettings();
+		assert.equal(fieldFor(floating, "Topic").value, "");
+		enter(fieldFor(floating, "Topic"), "Real note");
+		const move = find(floating, "Déplacer Read"), resize = find(floating, "Redimensionner Read");
+		move.onkeydown!(keyOf("ArrowLeft"));
+		resize.onkeydown!(keyOf("ArrowDown"));
+		await click(floating, "Garder");
+		await until(() => byTag(floating, "button").every(item => item !== move));
+		const saved = await read();
+		assert.deepEqual(saved.design.widgets[0].frame, { x: 98, y: 0, width: 320, height: 270 });
+		assert.deepEqual(saved.grants, ["speech"]);
+		assert.equal(saved.values["speech-panel.subject"], "Real note");
+		await click(floating, "Prepare");
+		assert.equal(message.value, "Keep\n\nWrite Real note");
+		enter(fieldFor(floating, "Ancrer Read"), "workshop");
+		await until(() => floating.children.length === 0);
+		assert.equal((await read()).design.widgets[0].slot, "workshop");
+		assert.match(p.element("studio-workshop").textContent, /Words/);
+		await click(p.element("studio-workshop"), "Détacher Read");
+		await until(() => !!floating.children.length);
+		assert.equal(fieldFor(floating, "Topic").value, "Real note");
+		assert.deepEqual((await read()).design.widgets[0].frame, saved.design.widgets[0].frame);
+		enter(fieldFor(floating, "Ancrer Read"), "workshop");
+		await until(() => floating.children.length === 0);
+		p.element("studio-home").onclick!(); await wait();
+		await click(panel, "Extensions");
+		await click(panel, "Copier l’extension");
+		const shared = p.seen.find(entry => entry.copied)?.copied;
+		assert.ok(shared);
+		assert.doesNotMatch(shared, /Real note|Preview only|grants/);
+		assert.equal(checkedPlugin(JSON.parse(shared)).version, "1.0.0");
+		await click(panel, "Mettre en pause");
+		assert.deepEqual((await read()).grants, []);
+		assert.equal(p.element("studio-workshop").children.length, 0);
+		await click(panel, "Préparer la suppression");
+		assert.ok((await read()).design.plugins?.length);
+		await click(bar, "Appliquer");
+		assert.deepEqual((await read()).design, blankDesign());
+		assert.deepEqual(commands(), []);
+	});
+}
+
+it("Studio edits a paused plugin’s private preferences, then resets them without changing its manifest", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "speech-panel", title: "Read", slot: "composer", body: { kind: "stack", children: [
+		{ kind: "choice", key: "tone", label: "Tone", items: ["Brief", "Detailed"], preference: "panel" },
+		{ kind: "check", key: "visible", label: "Show", initial: true, preference: "both" },
+		{ kind: "slider", key: "count", label: "Count", min: 1, max: 5, initial: 3, preference: "panel" },
+		{ kind: "badge", text: "{{local.tone}} · {{local.count}}" },
+	] } }] };
+	const design = installPlugin(blankDesign(), pack);
+	const { p, read, commands } = await open(design);
+	const panel = p.element("panel-studio"), slot = p.element("studio-composer");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	assert.match(panel.textContent, /Préférence locale · speech-panel.tone/);
+	assert.equal(find(panel, "Enregistrer mes préférences").disabled, true);
+	enter(fieldFor(panel, "Tone"), "Detailed");
+	enter(fieldFor(panel, "Count"), "4");
+	enter(fieldFor(panel, "Show"), "off");
+	assert.deepEqual((await read()).values, {});
+	await click(panel, "Enregistrer mes préférences");
+	assert.match(panel.textContent, /Préférences enregistrées/);
+	assert.equal((await read()).grants, undefined);
+	assert.equal(slot.children.length, 0);
+	assert.equal(fieldFor(panel, "Tone").value, "Detailed");
+	await click(panel, "Autoriser et activer");
+	assert.match(slot.textContent, /Detailed · 4/);
+	assert.equal(byTag(slot, "input").length + byTag(slot, "select").length, 0);
+	assert.equal(find(slot, "Show").getAttribute("aria-pressed"), "false");
+	await click(panel, "Reprendre les valeurs par défaut");
+	assert.equal(fieldFor(panel, "Tone").value, "Brief");
+	assert.equal(fieldFor(panel, "Count").value, "3");
+	assert.equal(fieldFor(panel, "Show").value, "on");
+	assert.match(slot.textContent, /Detailed · 4/);
+	await click(panel, "Enregistrer mes préférences");
+	assert.match(slot.textContent, /Brief · 3/);
+	assert.equal(find(slot, "Show").getAttribute("aria-pressed"), "true");
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual((await read()).design, design);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio configures a personal widget using its own preference controls", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "personal", title: "Reader", slot: "composer", body: {
+		kind: "stack", children: [{ kind: "check", label: "Enabled", key: "show" }, { kind: "text", text: "Ready", when: { key: "show", equals: true } }],
+	} }] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio");
+	await click(slot, "Modifier le widget « Reader »");
+	enter(fieldFor(panel, "Où régler ce contrôle"), "both");
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Widgets");
+	enter(fieldFor(panel, "Enabled"), "on");
+	await click(panel, "Enregistrer mes préférences");
+	assert.deepEqual((await read()).values, { "personal.show": true });
+	assert.equal(find(slot, "Enabled").getAttribute("aria-pressed"), "true");
+	await click(slot, "Enabled");
+	assert.deepEqual((await read()).values, { "personal.show": false });
+});
+
+it("Studio plugins test isolated code with synthetic facts, import a versioned update and prepare repairs visibly", async () => {
+	const components = componentBrowser();
+	const { p, read, commands } = await open(installPlugin(blankDesign(), pluginManifest()), false, components);
+	const bar = p.element("studio-bar"), panel = p.element("panel-studio"), message = p.element("message");
+	enter(message, "Confidential words");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Exemples");
+	assert.match(panel.textContent, /Concentration/);
+	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const samples = featuredPlugins().map(checkedPlugin);
+	assert.equal(samples.length, 5);
+	await click(panel, "Importer ou mettre à jour");
+	const field = () => fieldFor(panel, "Manifeste de l’extension");
+	assert.equal(field().localName, "textarea");
+	enter(field(), JSON.stringify(samples[2], null, 2));
+	await click(panel, "Tester en isolation");
+	await until(() => panel.textContent.includes("Vérification réussie"));
+	assert.equal(components.calls.length, 1);
+	assert.doesNotMatch(JSON.stringify(components.calls[0].input), /Confidential/);
+	assert.equal((await read()).revision, 1);
+	const bad = samples[2];
+	bad.widgets[0].body.script = "throw Error('do not publish')";
+	enter(field(), JSON.stringify(bad));
+	await click(panel, "Tester en isolation");
+	await until(() => panel.textContent.includes("Joindre la source et le diagnostic"));
+	assert.equal(message.value, "Confidential words");
+	assert.doesNotMatch(panel.textContent, /do not publish/);
+	await click(panel, "Joindre la source et le diagnostic");
+	assert.match(message.value, /^Confidential words\n\n.*propose_plugin/);
+	assert.ok(message.value.includes("do not publish"));
+	enter(message, "Confidential words");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Importer ou mettre à jour");
+	enter(field(), JSON.stringify(pluginManifest()));
+	await click(panel, "Examiner l’installation");
+	assert.match(panel.textContent, /plugin.version/);
+	const picker = byTag(panel, "input").find(e => e.getAttribute("type") === "file")!;
+	const text = async () => JSON.stringify(pluginManifest("1.1.0"));
+	Object.assign(picker, { files: [{ size: 540, text }] });
+	await picker.onchange!();
+	assert.match(field().value, /1\.1\.0/);
+	await click(panel, "Examiner l’installation");
+	assert.equal((await read()).design.plugins![0].version, "1.0.0");
+	await click(bar, "Mettre à jour en pause");
+	assert.equal((await read()).design.plugins![0].version, "1.1.0");
+	assert.equal(message.value, "Confidential words");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio composer replaces the editor with a form and restores the unsent draft and its attachments", async () => {
+	const { p, commands, read } = await open();
+	const bar = p.element("studio-bar"), panel = p.element("panel-studio"), message = p.element("message");
+	const deck = p.element("studio-deck"), toggle = p.element("studio-switch");
+	enter(message, "Untouched");
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1);
+	const image = byTag(p.element("images"), "canvas")[0];
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Composeur");
+	await click(panel, "Formulaire guidé");
+	await click(panel, "Aperçu");
+	assert.equal(deck.children.length, 2);
+	assert.ok(tree(deck).includes(p.element("abort")));
+	assert.ok(!tree(deck).includes(p.element("send")));
+	enter(fieldFor(deck, "Sujet de la demande"), "Sirius");
+	await click(deck, "Relire le brouillon");
+	assert.equal(deck.children.length, 0);
+	assert.match(message.value, /^Untouched\n\n.*Sirius/);
+	assert.equal(byTag(p.element("images"), "canvas")[0], image);
+	await click(toggle, "Retrouver ma composition");
+	assert.equal(fieldFor(deck, "Sujet de la demande").value, "Sirius");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.composer?.rows[0][0], "@brief");
+	await click(toggle, "Revenir au message");
+	await click(bar, "Annuler");
+	assert.equal((await read()).design.composer, undefined);
+	assert.match(message.value, /Sirius/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio composer moves native controls and requires a separate click for each ungranted action", async () => {
+	const design = compose(blankDesign(), {
+		composer: { rows: [["model", "level", "profile", "classifier"], ["attachments", "editor"], ["@tools", "send"]] },
+		widgets: [{ slot: "actions", id: "tools", title: "Tools", body: { kind: "button", action: "native", target: "details", label: "Expand" } }],
+	});
+	const { p, commands } = await open(design);
+	const deck = p.element("studio-deck"), toggle = p.element("studio-switch"), access = p.element("studio-access");
+	assert.equal(deck.children.length, 3);
+	for (const key of ["model", "level", "profile", "classifier"]) assert.ok(deck.children[0].children.includes(p.element(key)));
+	assert.ok(deck.children[1].children.includes(p.element("images")));
+	assert.ok(tree(toggle).includes(p.element("abort")));
+	assert.ok(tree(deck).includes(p.element("composer")));
+	assert.ok(tree(deck).includes(p.element("send")));
+	p.element("studio-compose").onclick!(); await wait();
+	await click(p.element("studio-bar"), "Cibler un élément");
+	assert.equal(p.click(find(toggle, "Composeur d’origine")), false);
+	assert.equal(p.click(p.element("abort")), false);
+	assert.ok(p.click(p.element("model")));
+	await wait();
+	assert.match(p.element("message").value, /Zone de rédaction/);
+	let requested = 0;
+	p.element("details").onclick = () => { requested++; };
+	await click(deck, "Basculer les détails · Expand");
+	assert.equal(requested, 0);
+	const old = find(access, "Autoriser une fois");
+	await click(access, "Refuser");
+	old.onclick!(); await wait();
+	assert.equal(requested, 0);
+	await click(deck, "Basculer les détails · Expand");
+	await click(access, "Autoriser une fois");
+	assert.equal(requested, 1);
+	await click(deck, "Basculer les détails · Expand");
+	assert.equal(requested, 1);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio keeps two plugins active, orders their matching composers and returns to a personal layout", async () => {
+	const speaker = { ...pluginManifest(), composer: { rows: [["editor", "model"]] } };
+	const review = { ...pluginManifest(), id: "reader", name: "Reader", composer: { rows: [["@action"], ["editor", "level"]] },
+		widgets: [{ id: "action", title: "Next item", slot: "actions", body: { kind: "field", key: "next", label: "Item" } }] };
+	const layout = compose(blankDesign(), { composer: { rows: [["editor", "create", "send"]] } });
+	const { p, read, commands } = await open(installPlugin(installPlugin(layout, speaker), review));
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const panel = p.element("panel-studio"), deck = p.element("studio-deck"), toggle = p.element("studio-switch");
+	const card = (id: string) => tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes(id))!;
+	const show = async () => {
+		p.element("studio-home").onclick!();
+		await wait();
+		await click(panel, "Extensions");
+	};
+	await show();
+	enter(fieldFor(panel, "Utiliser le composeur de Speech"), "empty");
+	await click(card("speech-panel"), "Autoriser et activer");
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	enter(fieldFor(panel, "Utiliser le composeur de Reader"), "questions");
+	await click(card("Next item"), "Autoriser et activer");
+	await until(() => panel.textContent.includes("Donner la priorité à Speech"));
+	assert.deepEqual((await read()).grants, ["speech", "reader"]);
+	// The DOM double retains old child arrays after adoption. Follow the
+	// current parent chain, as the live receipt does in an actual window.
+	const { widgetRuntime } = await p.module("studio-widgets.js") as { widgetRuntime(id: string): { mounted: boolean } };
+	assert.equal(widgetRuntime("action").mounted, false);
+	assert.doesNotMatch(deck.textContent, /Next item/);
+	studioFacts({ questions: 1 });
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	const item = fieldFor(deck, "Item");
+	assert.equal(widgetRuntime("action").mounted, true);
+	assert.equal(p.element("studio-actions").contains(item), false);
+	assert.ok(deck.contains(item));
+	enter(item, "Keep during switching");
+	studioFacts({ questions: 0 });
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	assert.equal(item.isConnected, false);
+	assert.equal(widgetRuntime("action").mounted, false);
+	studioFacts({ questions: 1 });
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	assert.equal(fieldFor(deck, "Item"), item);
+	assert.equal(item.value, "Keep during switching");
+	await click(panel, "Donner la priorité à Speech");
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	assert.deepEqual((await read()).grants, ["reader", "speech"]);
+	enter(fieldFor(panel, "Utiliser le composeur de Speech"), "widgets");
+	await click(card("speech-panel"), "Appliquer ce choix");
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	assert.ok(fieldFor(p.element("studio-floating"), "Topic"));
+	assert.deepEqual((await read()).composerModes, { reader: "questions", speech: "widgets" });
+	studioFacts({ questions: 0 });
+	await until(() => tree(deck).includes(p.element("studio-compose")));
+	assert.doesNotMatch(toggle.textContent, /Speech|Reader/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio discloses a conversation's composer condition and keeps a focused native draft and its selection across fallback", async () => {
+	const pack = { ...pluginManifest(), composer: { rows: [["editor", "model"]] } };
+	const { p, read, owner, home, commands } = await open(installPlugin(blankDesign(), pack));
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	const card = p.element("studio-test"), field = p.element("message"), deck = p.element("studio-deck");
+	p.element("studio-entry").replaceChildren(field, p.element("images"));
+	const ask = () => owner.exchange(home, { action: "manage_plugin", changes: {
+		operation: "enable", id: pack.id, version: pack.version, mode: "running",
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	const no = ask();
+	assert.match(card.textContent, /Composeur à l’activation · Réponse en cours/);
+	await click(card, "Refuser la demande");
+	assert.deepEqual(await no, { status: "declined" });
+	assert.equal((await read()).grants, undefined);
+	const yes = ask();
+	await click(card, "Autoriser, activer et répondre");
+	assert.deepEqual(await yes, { status: "enabled", id: "speech", version: "1.0.0", active: true, mode: "running" });
+	assert.equal(deck.children.length, 0);
+	enter(field, "Long draft");
+	field.focus();
+	field.setSelectionRange(2, 6);
+	studioFacts({ since: 500 });
+	await until(() => tree(deck).includes(p.element("model")));
+	assert.equal(focused(), field);
+	studioFacts({ since: null });
+	await until(() => !deck.children.length);
+	assert.deepEqual([field.value, field.selectionStart, field.selectionEnd], ["Long draft", 2, 6]);
+	assert.equal(focused(), field);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio adapts composer controls in order without losing focus, selection, images or the user's fallback", async () => {
+	const design = compose(blankDesign(), { composer: { rows: [["editor"], ["create", "send"]], variants: [
+		{ when: "attachments", rows: [["attachments"], ["editor"], ["level", "send"]] },
+		{ when: "questions", rows: [["editor", "abort"]] },
+		{ when: "running", rows: [["editor"], ["queue", "model", "abort"]] },
+		{ when: "empty", rows: [["model", "editor"]] },
+	] } });
+	const { p, commands, propose } = await open();
+	// The HTML double initially attaches ids directly to the root. Recreate
+	// the native field and image host before the first layout captures it.
+	p.element("studio-entry").replaceChildren(p.element("message"), p.element("images"));
+	propose(design);
+	await click(p.element("studio-bar"), "Aperçu");
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const deck = p.element("studio-deck"), toggle = p.element("studio-switch"), field = p.element("message");
+	assert.match(toggle.textContent, /Brouillon vide/);
+	field.focus();
+	enter(field, "Long draft");
+	field.setSelectionRange(2, 6);
+	await wait();
+	assert.ok(tree(deck).includes(p.element("send")));
+	assert.equal(focused(), field);
+	p.window("compositionstart", { target: field });
+	studioFacts({ since: 500, questions: 0 });
+	await wait();
+	assert.ok(!tree(deck).includes(p.element("model")));
+	p.window("compositionend", { target: field });
+	await wait();
+	assert.match(toggle.textContent, /Réponse en cours/);
+	assert.ok(tree(deck).includes(p.element("model")));
+	studioFacts({ questions: 1 });
+	await wait();
+	assert.equal(deck.children.length, 1);
+	assert.match(toggle.textContent, /Question en attente/);
+	assert.ok(tree(deck).includes(p.element("abort")));
+	assert.deepEqual([field.selectionStart, field.selectionEnd], [2, 6]);
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1 && deck.children.length === 3);
+	const canvas = byTag(deck, "canvas")[0];
+	assert.match(toggle.textContent, /Pièce jointe présente/);
+	assert.ok(tree(toggle).includes(p.element("abort")));
+	assert.equal(focused(), field);
+	assert.equal(field.value, "Long draft");
+	await click(toggle, "Composeur d’origine");
+	assert.equal(deck.children.length, 0);
+	assert.ok(tree(p.element("studio-entry")).includes(canvas));
+	assert.equal(p.element("images").parentElement, p.element("studio-entry"));
+	byTag(p.element("images"), "button")[0].onclick!();
+	studioFacts({ questions: 0 });
+	await wait();
+	assert.equal(deck.children.length, 0);
+	await click(toggle, "Retrouver ma composition");
+	assert.match(toggle.textContent, /Réponse en cours/);
+	assert.ok(tree(deck).includes(p.element("queue-send")));
+	assert.equal(field.value, "Long draft");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio keeps the editor visible when a matching form would hide an active draft", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "reply", title: "Reply", slot: "actions", body: { kind: "field", label: "Quick", key: "subject" } },
+	], composer: { rows: [["editor"], ["send"]], variants: [{ when: "running", rows: [["@reply"], ["abort"]] }] } });
+	const { p, commands } = await open(design);
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const field = p.element("message"), toggle = p.element("studio-switch");
+	assert.equal(byTag(p.element("studio-deck"), "input").length, 0);
+	field.focus();
+	enter(field, "Pending");
+	studioFacts({ since: 10 });
+	await wait();
+	assert.equal(p.element("studio-deck").children.length, 0);
+	assert.equal(p.element("studio-standard").getAttribute("class"), "sd-home");
+	await click(toggle, "Retrouver ma composition");
+	const quick = fieldFor(p.element("studio-deck"), "Quick");
+	assert.equal(quick.isConnected, true);
+	enter(quick, "Partial text");
+	studioFacts({ since: undefined });
+	await wait();
+	assert.equal(quick.isConnected, false);
+	studioFacts({ since: 20 });
+	await wait();
+	assert.equal(fieldFor(p.element("studio-deck"), "Quick").value, "Partial text");
+	assert.equal(field.value, "Pending");
+	assert.deepEqual(commands(), []);
+	const { releasePart } = await p.module("studio-deck.js") as { releasePart(input: Design, widget: string): void };
+	releasePart(design, "reply");
+	assert.deepEqual(checkedDesign(design).composer?.variants?.[0].rows, [["editor"], ["create", "send", "abort"]]);
+});
+
+it("Studio edits context priority, defaults and removal from the composer settings", async () => {
+	const { p, commands, read } = await open();
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Composeur");
+	await click(panel, "Mode écriture");
+	const add = async (when: string) => {
+		enter(fieldFor(panel, "Nouvelle condition"), when);
+		await click(panel, "Ajouter une disposition");
+		assert.equal(fieldFor(panel, "Disposition à éditer").value, when);
+	};
+	await add("running");
+	await add("empty");
+	await click(panel, "Priorité plus haute");
+	await click(panel, "Copier la disposition par défaut");
+	await add("attachments");
+	await click(panel, "Retirer cette disposition");
+	await click(panel, "Aperçu");
+	assert.match(p.element("studio-switch").textContent, /Brouillon vide/);
+	await click(bar, "Appliquer");
+	const recipe = (await read()).design.composer!;
+	assert.deepEqual(recipe.variants?.map(v => v.when), ["empty", "running"]);
+	assert.deepEqual(recipe.variants?.[0].rows, recipe.rows);
+	assert.deepEqual(recipe.variants?.[1].rows[1], ["create", "context", "queue", "abort"]);
+	await click(p.element("studio-switch"), "Modifier le composeur");
+	assert.equal(fieldFor(panel, "Disposition à éditer").value, "empty");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio composer reorders controls and changes rows from the keyboard while keeping focus on the moved item", async () => {
+	const { p, commands, read } = await open();
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	const part = (row: number, position: number) => fieldFor(panel, "Déplacer Modèle · ligne " + row + ", position " + position);
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Composeur");
+	await click(panel, "Mode écriture");
+	const start = part(1, 1);
+	start.focus();
+	start.onkeydown!(keyOf("ArrowRight"));
+	assert.equal(focused(), part(1, 2));
+	start.onkeydown!(keyOf("ArrowDown")); // a retired diagram cannot edit the active draft
+	assert.equal(focused(), part(1, 2));
+	part(1, 2).onkeydown!(keyOf("ArrowDown"));
+	assert.equal(focused(), part(2, 2));
+	part(2, 2).onkeydown!(keyOf("ArrowLeft"));
+	assert.equal(focused(), part(2, 1));
+	await click(panel, "Aperçu");
+	const row = p.element("studio-deck").children[1];
+	assert.equal(row.children[0], p.element("model"));
+	assert.equal(row.children[1], p.element("composer"));
+	assert.equal((await read()).design.composer, undefined);
+	await click(bar, "Écarter");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio composer restores the drag markers on cancellation and accepts only the captured pointer", async () => {
+	const { p, commands } = await open();
+	const panel = p.element("panel-studio");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Composeur");
+	await click(panel, "Mode écriture");
+	const pointer = { pointerId: 7, button: 0, clientX: 125, clientY: 10, preventDefault() {} };
+	const source = fieldFor(panel, "Déplacer Modèle · ligne 1, position 1") as ElementDouble &
+		Record<"onpointerdown" | "onpointermove" | "onpointerup" | "onpointercancel" | "onlostpointercapture", (e: typeof pointer) => void>;
+	const sibling = source.parentElement!.children[1];
+	const captures: number[] = [];
+	Object.assign(source, { setPointerCapture: (id: number) => captures.push(id) });
+	Object.assign(sibling, { getBoundingClientRect: () => ({ top: 0, bottom: 30, left: 100, right: 150 }) });
+	for (const cancel of ["escape", "cancel", "lost", "release"]) {
+		source.onpointerdown(pointer);
+		source.onpointermove(pointer);
+		assert.equal(source.getAttribute("class"), "sd-part sd-moving");
+		assert.equal(sibling.getAttribute("class"), "sd-part sd-drop");
+		source.onpointerup({ ...pointer, pointerId: 8 });
+		assert.equal(sibling.getAttribute("class"), "sd-part sd-drop");
+		if (cancel === "escape") source.onkeydown!(keyOf("Escape"));
+		if (cancel === "cancel") source.onpointercancel(pointer);
+		if (cancel === "lost") source.onlostpointercapture(pointer);
+		source.onpointerup(pointer);
+		assert.equal(source.getAttribute("class"), "sd-part");
+		assert.equal(sibling.getAttribute("class"), "sd-part");
+		if (cancel !== "release") assert.equal(fieldFor(panel, "Déplacer Modèle · ligne 1, position 1"), source);
+	}
+	assert.deepEqual(captures, [7, 7, 7, 7]);
+	assert.equal(fieldFor(panel, "Déplacer Modèle · ligne 1, position 2").textContent, "Modèle");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio arranges independent widgets by pointer and keyboard, cancels cleanly and only changes the store on Apply", async () => {
+	const base = compose(blankDesign(), { widgets: [
+		{ id: "p", slot: "sidebar", order: 10, title: "Plan", body: { kind: "field", key: "subject", label: "Subject" } },
+		{ id: "q", slot: "sidebar", order: 10, title: "Notes", body: { kind: "text", text: "Notes" } },
+		{ id: "r", slot: "header", order: -10, title: "Review", body: { kind: "text", text: "Review" } },
+		{ id: "reserved", slot: "actions", title: "Deck", body: { kind: "text", text: "Tools" } },
+	], composer: { rows: [["@reserved"], ["editor", "send"]] } });
+	const design = installPlugin(base, pluginManifest());
+	const { p, commands, read } = await open(design);
+	const bar = p.element("studio-bar");
+	const show = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Organiser les widgets");
+	};
+	const method = () => fieldFor(bar, "Geste sur un widget");
+	const chip = (label: string) => fieldFor(bar, label);
+	const slots = () => tree(bar).filter(node => node.getAttribute("class") === "sa-lane");
+	const order = (i: number) => byTag(slots()[i], "button").slice(1).map(node => node.textContent);
+	await show();
+	assert.equal(slots().length, 11);
+	assert.deepEqual(order(0), ["Plan", "Notes"]);
+	assert.doesNotMatch(bar.textContent, /Deck|reserved/);
+	chip("Plan · p").onkeydown!(keyOf("ArrowDown"));
+	assert.deepEqual(order(0), ["Notes", "Plan"]);
+	await click(bar, "Annuler");
+	assert.deepEqual(order(0), ["Plan", "Notes"]);
+	await click(bar, "Rétablir");
+	assert.deepEqual(order(0), ["Notes", "Plan"]);
+	const pointer = { pointerId: 31, button: 0, clientX: 35, clientY: 10 };
+	const source = chip("Notes · q") as ElementDouble &
+		Record<"onpointerdown" | "onpointermove" | "onpointerup" | "onpointercancel" | "onlostpointercapture", (e: typeof pointer) => void>;
+	const anchor = chip("Review · r");
+	for (const node of byTag(bar, "button")) {
+		Object.assign(node, { getBoundingClientRect: () => ({ top: 0, bottom: 20, left: node === anchor ? 90 : 0, right: node === anchor ? 140 : 60 }) });
+	}
+	Object.assign(source, { setPointerCapture() {} });
+	const end = { ...pointer, clientX: 110 };
+	for (const event of ["escape", "cancel", "lost", "commit"]) {
+		source.onpointerdown(pointer);
+		source.onpointermove(end);
+		source.onpointerup({ ...end, pointerId: 7 });
+		assert.equal(anchor.getAttribute("class"), "sa-chip sa-drop");
+		if (event === "escape") source.onkeydown!(keyOf("Escape"));
+		if (event === "cancel") source.onpointercancel(end);
+		if (event === "lost") source.onlostpointercapture(end);
+		source.onpointerup(end);
+		assert.equal(anchor.getAttribute("class"), "sa-chip");
+		if (event !== "commit") assert.deepEqual(order(0), ["Notes", "Plan"]);
+	}
+	assert.deepEqual(order(0), ["Plan"]);
+	assert.deepEqual(order(1), ["Notes", "Review"]);
+	await click(bar, "Placer à la fin · Atelier");
+	assert.deepEqual(order(1), ["Review"]);
+	assert.deepEqual(order(7), ["Notes"]);
+	enter(method(), "tabs");
+	await click(bar, "Plan · p");
+	assert.deepEqual(order(0), ["Plan · Notes"]);
+	assert.deepEqual(order(7), []);
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Aperçu");
+	const sidebar = p.element("studio-sidebar");
+	assert.ok(fieldFor(sidebar, "Subject"));
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design;
+	assert.deepEqual(saved.widgets.find(w => w.id === "pair")?.body.items, ["Plan", "Notes"]);
+	assert.deepEqual(saved.composer, design.composer);
+	assert.deepEqual(saved.plugins, design.plugins);
+	assert.equal(saved.widgets.find(w => w.id === "q")?.slot, "workshop");
+	await click(bar, "Annuler");
+	assert.deepEqual((await read()).design, design);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio moves tabs between groups, preserves a split and its labels, and only ungroups on request", async () => {
+	const outlet = (widget: string) => ({ kind: "outlet", label: widget, entries: [{ widget }] });
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "tabs", title: "Carnet", slot: "sidebar", body: { kind: "tabs", items: ["A", "B"], children: [outlet("plan"), outlet("notes")] } },
+		{ id: "panes", title: "Édition", slot: "workshop", body: { kind: "split", label: "Taille", key: "width", initial: 42, children: [outlet("date"), outlet("review")] } },
+		...["plan", "notes", "date", "review"].map(id => ({
+			id, title: id.toUpperCase(), slot: "header", body: { kind: "field", key: "text", label: id },
+		})),
+	] });
+	const { p, read, commands } = await open(design);
+	const bar = p.element("studio-bar");
+	const notebook = "Placer dans le groupe · Carnet · tabs", panes = "Placer dans le groupe · Édition · panes";
+	const children = (label: string) => byTag(fieldFor(bar, label).parentElement!, "button")
+		.filter(node => node.getAttribute("class") === "sa-chip").map(node => node.textContent);
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	assert.deepEqual(children(notebook), ["PLAN", "NOTES"]);
+	fieldFor(bar, "NOTES · notes").onkeydown!(keyOf("ArrowUp"));
+	assert.deepEqual(children(notebook), ["NOTES", "PLAN"]);
+	await click(bar, "NOTES · notes");
+	await click(bar, panes);
+	assert.match(bar.textContent, /accueille déjà 2/);
+	assert.deepEqual(children(panes), ["DATE", "REVIEW"]);
+	await click(bar, "DATE · date");
+	await click(bar, notebook);
+	assert.deepEqual(children(notebook), ["NOTES", "PLAN", "DATE"]);
+	assert.deepEqual(children(panes), ["REVIEW"]);
+	await click(bar, "PLAN · plan");
+	await click(bar, panes);
+	assert.deepEqual(children(panes), ["PLAN", "REVIEW"]);
+	await click(bar, "Dissocier le groupe · Carnet · tabs");
+	assert.doesNotMatch(bar.textContent, /Carnet/);
+	const header = fieldFor(bar, "Placer à la fin · En-tête").parentElement!;
+	assert.deepEqual(byTag(header, "button").slice(1).map(node => node.textContent), ["NOTES", "DATE"]);
+	await click(bar, "Annuler");
+	assert.deepEqual(children(notebook), ["NOTES", "DATE"]);
+	await click(bar, "Aperçu");
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design.widgets;
+	assert.deepEqual(saved[0].body.items, ["B", "DATE"]);
+	assert.deepEqual(saved[1].body.children?.map(child => child.entries?.[0].widget), ["plan", "review"]);
+	assert.equal(saved[1].body.key, "width");
+	assert.equal(saved[1].body.initial, 42);
+	assert.deepEqual(saved.slice(2), design.widgets.slice(2));
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio nests a new group at a child, refuses a placement cycle and leaves conditional slots alone", async () => {
+	const outlet = (widget: string) => ({ kind: "outlet", label: widget, entries: [{ widget }] });
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "parent", title: "Group", slot: "sidebar", body: { kind: "row", children: [outlet("one"), outlet("two")] } },
+		{ id: "guard", title: "Priority", slot: "header", body: { kind: "stack", children: [{ ...outlet("fallback"), first: true }] } },
+		...["one", "two", "three", "fallback"].map(id => ({
+			id, title: id.toUpperCase(), slot: "header", body: { kind: "text", text: id },
+		})),
+	] });
+	const { p, read } = await open(design);
+	const bar = p.element("studio-bar");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	assert.doesNotMatch(bar.textContent, /FALLBACK/);
+	await click(bar, "THREE · three");
+	enter(fieldFor(bar, "Geste sur un widget"), "tabs");
+	await click(bar, "ONE · one");
+	const nested = "Placer dans le groupe · ONE · THREE · pair";
+	assert.ok(fieldFor(bar, nested));
+	await click(bar, "Group · parent");
+	await click(bar, nested);
+	assert.match(bar.textContent, /deux widgets distincts/);
+	assert.ok(fieldFor(bar, nested));
+	await click(bar, "Aperçu");
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design.widgets;
+	assert.deepEqual(saved[0].body.children?.map(child => child.entries?.[0].widget), ["pair", "two"]);
+	assert.deepEqual(saved.find(w => w.id === "pair")?.body.items, ["ONE", "THREE"]);
+	assert.deepEqual(saved[1], design.widgets[1]);
+});
+
+it("Studio keeps a referenced view intact on an impossible move and can discard a private layout", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "view", title: "Focus", slot: "view", body: { kind: "text", text: "Read" } },
+		{ id: "call", title: "Launcher", slot: "actions", body: { kind: "button", label: "Go", action: "view", target: "view" } },
+	] });
+	const { p, read } = await open(design);
+	const bar = p.element("studio-bar");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	await click(bar, "Focus · view");
+	await click(bar, "Placer à la fin · En-tête");
+	assert.equal(find(bar, "Aperçu").disabled, true);
+	assert.equal(find(bar, "Annuler").disabled, true);
+	enter(fieldFor(bar, "Geste sur un widget"), "split");
+	await click(bar, "Launcher · call");
+	assert.match(bar.textContent, /deux widgets distincts/);
+	enter(fieldFor(bar, "Geste sur un widget"), "move");
+	await click(bar, "Launcher · call");
+	await click(bar, "Placer à la fin · En-tête");
+	assert.equal(find(bar, "Aperçu").disabled, false);
+	await click(bar, "Fermer");
+	assert.deepEqual((await read()).design, design);
+	assert.equal(p.element("studio-header").children.length, 0);
+});
+
+it("Studio actions leave a global page intact on refusal and reveal the picker after consent", async () => {
+	const design = compose(blankDesign(), { widgets: [{
+		id: "launcher", title: "Dashboard", slot: "page",
+		body: { kind: "button", action: "native", target: "profile", label: "Profiles" },
+	}] });
+	const { p, commands } = await open(design);
+	const view = p.element("studio-view"), access = p.element("studio-access");
+	let picks = 0;
+	p.element("profile").onclick = () => { picks++; };
+	await click(p.element("studio-page"), "Dashboard");
+	await click(view, "Choisir un profil · Profiles");
+	assert.equal(access.hidden, false);
+	assert.equal(access.getAttribute("aria-label"), "Choisir un profil");
+	await click(access, "Refuser");
+	assert.equal(picks, 0);
+	assert.ok(view.children.length);
+	await click(view, "Choisir un profil · Profiles");
+	await click(access, "Autoriser une fois");
+	assert.equal(picks, 1);
+	assert.equal(view.children.length, 0);
+	assert.equal(access.hidden, true);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio searches a local catalog, reviews an update and restores one release from history", async () => {
+	const { p, read, commands } = await open(installPlugin(blankDesign(), pluginManifest()));
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	const manager = async () => { p.element("studio-home").onclick!(); await wait(); await click(panel, "Extensions"); };
+	await manager();
+	await click(panel, "Autoriser et activer");
+	const modal = await p.module("settings-modal.js") as { closeSettings(): void };
+	modal.closeSettings();
+	enter(fieldFor(p.element("studio-floating"), "Topic"), "Private value");
+	await manager();
+	await click(panel, "Catalogue local");
+	const text = () => fieldFor(panel, "Catalogue JSON");
+	const packages = [pluginManifest("2.0.0"), pluginManifest("1.10.0")];
+	const portable = JSON.stringify({ format: "sepia.catalog/1", packages });
+	enter(text(), portable);
+	await click(panel, "Examiner le catalogue");
+	assert.equal((await read()).catalog, undefined);
+	const stale = find(panel, "Conserver les versions · 2");
+	enter(text(), "{}");
+	stale.onclick!();
+	await wait();
+	assert.equal((await read()).catalog, undefined);
+	const file = byTag(panel, "input").find(field => field.getAttribute("type") === "file")!;
+	Object.assign(file, { files: [{ size: portable.length, text: async () => portable }] });
+	await file.onchange!();
+	assert.match(text().value, /sepia.catalog/);
+	await click(panel, "Examiner le catalogue");
+	await click(panel, "Conserver les versions · 2");
+	await until(() => panel.textContent.includes("Copier le catalogue"));
+	await click(panel, "Copier le catalogue");
+	const exported = p.seen.find(entry => entry.copied)?.copied!;
+	assert.doesNotMatch(exported, /Private value|grants|switches|active/);
+	assert.deepEqual(checkedCatalog(JSON.parse(exported)).packages.map(p => p.version), ["2.0.0", "1.10.0"]);
+	await click(panel, "Mes extensions");
+	await click(panel, "Mise à jour disponible");
+	const search = fieldFor(panel, "Rechercher un nom, un identifiant ou une version");
+	enter(search, "absent");
+	const cards = () => byTag(panel, "section").filter(s => s.parentElement?.getAttribute("class") === "sp-catalog" && !s.hidden);
+	assert.equal(cards().length, 1);
+	assert.match(cards()[0].textContent, /Aucune extension ne correspond/);
+	enter(search, "1.10.0");
+	assert.equal(cards().length, 1);
+	const stored = cards()[0];
+	assert.match(stored.textContent, /1\.10\.0/);
+	assert.doesNotMatch(stored.textContent, /2\.0\.0/);
+	await click(stored, "Examiner la version");
+	await click(stored, "Examiner l’installation");
+	assert.equal((await read()).design.plugins![0].version, "1.0.0");
+	await click(bar, "Mettre à jour en pause");
+	assert.equal((await read()).design.plugins![0].version, "1.10.0");
+	await manager();
+	await click(panel, "Catalogue local");
+	const history = cards().find(s => s.textContent.includes("Historique · Version antérieure"))!;
+	await click(history, "Examiner la version");
+	assert.match(history.textContent, /Retour de 1.10.0 à 1.0.0/);
+	await click(history, "Examiner le retour à cette version");
+	await click(bar, "Rétablir en pause");
+	const restored = await read();
+	assert.equal(restored.design.plugins![0].version, "1.0.0");
+	assert.deepEqual(restored.values, { "speech-panel.subject": "Private value" });
+	assert.deepEqual(restored.grants, []);
+	await manager();
+	await click(panel, "Conserver cette version");
+	assert.equal((await read()).catalog?.packages.length, 3);
+	await click(panel, "Retirer du catalogue");
+	assert.equal((await read()).catalog?.packages.length, 2);
+	await click(panel, "Importer ou mettre à jour");
+	enter(fieldFor(panel, "Manifeste de l’extension"), JSON.stringify(pluginManifest("3.0.0")));
+	await click(panel, "Conserver cette version");
+	assert.equal((await read()).catalog?.packages.at(-1)?.version, "3.0.0");
+	assert.equal((await read()).design.plugins![0].version, "1.0.0");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio reviews proposed settings in the conversation without sending the current preferences", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "speech-panel", title: "Read", slot: "floating", body: { kind: "stack", children: [
+		{ kind: "choice", label: "Tone", key: "tone", items: ["Private choice", "Serious"], preference: "panel" },
+		{ kind: "check", label: "Show", key: "on", initial: true, preference: "both" },
+		{ kind: "text", text: "Tone {{local.tone}}" },
+	] } }] };
+	const { p, owner, home, read, commands } = await open(installPlugin(blankDesign(), pack));
+	const message = p.element("message"), panel = p.element("panel-studio"), card = p.element("studio-test");
+	enter(message, "Keep");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	enter(fieldFor(panel, "Tone"), "Serious");
+	await click(panel, "Régler avec l’IA");
+	assert.match(panel.textContent, /Enregistre tes modifications/);
+	assert.equal(message.value, "Keep");
+	enter(fieldFor(panel, "Tone"), "Private choice");
+	await click(panel, "Enregistrer mes préférences");
+	await until(() => panel.textContent.includes("Préférences enregistrées"));
+	await click(panel, "Régler avec l’IA");
+	assert.match(message.value, /^Keep\n\n.*plugin_help.*inspect.*speech.*1\.0\.0.*manage_plugin.*configure/);
+	assert.doesNotMatch(message.value, /Private choice|Serious/);
+	const ask = (value: number | null) => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: pack.id, version: pack.version, operation: "configure", settings: [
+			{ key: "speech-panel.tone", value }, { key: "speech-panel.on", value: false },
+		],
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	const dismiss = ask(null);
+	assert.match(byTag(card, "ul")[0].textContent, /Par défaut · Private choice/);
+	await click(card, "Refuser la demande");
+	assert.deepEqual(await dismiss, { status: "declined" });
+	const accept = ask(2);
+	const summary = byTag(card, "ul")[0].textContent;
+	assert.match(summary, /Read · Tone.*Serious/);
+	assert.match(summary, /Read · Show.*Non/);
+	assert.doesNotMatch(summary, /Private choice/);
+	assert.deepEqual((await read()).values, { "speech-panel.tone": "Private choice" });
+	await click(card, "Appliquer ces préférences et répondre");
+	assert.deepEqual(await accept, { status: "configured", id: "speech", version: "1.0.0", count: 2 });
+	await until(() => card.hidden);
+	assert.deepEqual((await read()).values, { "speech-panel.tone": "Serious", "speech-panel.on": false });
+	assert.equal(p.element("studio-floating").children.length, 0);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio switches one extension widget from the GUI and from a separate reviewed request", async () => {
+	const pack = pluginManifest();
+	const { p, owner, home, read, commands } = await open(installPlugin(blankDesign(), pack));
+	const panel = p.element("panel-studio"), floating = p.element("studio-floating");
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Autoriser et activer");
+	await until(() => !!floating.children.length);
+	await click(panel, "Suspendre « Read · speech-panel »");
+	await until(() => !floating.children.length);
+	assert.deepEqual((await read()).grants, ["speech"]);
+	assert.deepEqual((await read()).switches, { "speech-panel": false });
+	await click(panel, "Bilan local");
+	assert.match(panel.textContent, /Widgets montés 0\/1/);
+	assert.match(panel.textContent, /Suspendu/);
+	await click(panel, "Activer « Read · speech-panel »");
+	await until(() => !!floating.children.length);
+	assert.equal((await read()).switches, undefined);
+	p.element("settings-close").onclick!();
+	await wait();
+	const bar = p.element("studio-test");
+	const ask = (operation: string, widget = "speech-panel") => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: pack.id, version: pack.version, operation, widget,
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	assert.throws(() => ask("pause_widget", "absent"));
+	assert.throws(() => ask("pause"));
+	const pause = ask("pause_widget");
+	assert.match(bar.textContent, /Read · speech-panel/);
+	assert.ok(floating.children.length);
+	await click(bar, "Suspendre ce widget et répondre");
+	assert.deepEqual(await pause, { status: "paused", widget: "speech-panel", id: pack.id, version: pack.version, active: true });
+	await until(() => !floating.children.length);
+	const resume = ask("enable_widget");
+	await click(bar, "Activer ce widget et répondre");
+	assert.deepEqual(await resume, { status: "enabled", widget: "speech-panel", id: pack.id, version: pack.version, active: true });
+	await until(() => !!floating.children.length);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio Creator can request a reviewed install and verify the actual window only after a separate click", async () => {
+	const components = componentBrowser();
+	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-test"), message = p.element("message");
+	const bundle = { ...pluginManifest(), widgets: [{ id: "stage", slot: "floating", title: "Stage", body: {
+		kind: "component", key: "demo", label: "Display", script: "return h('text',null,'ok')",
+	} }] };
+	const ask = (operation: string) => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: bundle.id, version: bundle.version, operation,
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	enter(message, "Confidential text");
+	owner.request(home, { action: "propose_plugin", changes: bundle });
+	p.event({ type: "studio", proposal: owner.proposal });
+	const installing = ask("install");
+	assert.equal((await read()).revision, 0);
+	await click(bar, "Voir cette proposition");
+	await click(bar, "Installer, autoriser et répondre");
+	assert.deepEqual(await installing, { status: "installed", id: bundle.id, version: bundle.version, active: true });
+	const floating = p.element("studio-floating");
+	await until(() => !!floating.children.length && bar.hidden);
+	assert.equal(components.calls.length, 0);
+	await click(floating, "Activer");
+	await until(() => tree(floating).some(node => node.getAttribute("class") === "sc-output" && node.textContent === "ok"));
+	const panel = p.element("panel-studio");
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Bilan local");
+	assert.match(panel.textContent, /Composants prêts 1\/1 · Échecs 0/);
+	assert.doesNotMatch(panel.textContent, /Confidential text/);
+	assert.equal(owner.trial, undefined);
+	p.element("settings-close").onclick!(); await wait();
+	const checking = ask("verify");
+	assert.ok(find(bar, "Partager ce bilan").disabled);
+	await click(bar, "Relever l’état");
+	assert.match(bar.textContent, /Widgets montés 1\/1 · Rendus réussis 1\/1 · Échecs 0/);
+	assert.ok(owner.trial);
+	const rendered = tree(floating).find(n => n.getAttribute("class")?.includes("studio-widget"))!;
+	Object.assign(rendered, { getClientRects: () => [] });
+	await click(bar, "Partager ce bilan");
+	assert.ok(owner.trial);
+	assert.match(bar.textContent, /L’affichage a changé/);
+	assert.ok(find(bar, "Partager ce bilan").disabled);
+	await click(bar, "Relever l’état");
+	assert.match(bar.textContent, /Affichés 0\/1/);
+	await click(bar, "Partager ce bilan");
+	assert.deepEqual(await checking, { status: "verified", id: bundle.id, version: bundle.version,
+		active: true, mounted: 1, visible: 0, ready: 1, failed: 0 });
+	const pausing = ask("pause");
+	await click(bar, "Suspendre et répondre");
+	await pausing;
+	await until(() => !floating.children.length);
+	const givingUp = ask("remove");
+	await click(bar, "Refuser la demande");
+	assert.deepEqual(await givingUp, { status: "declined" });
+	assert.equal((await read()).design.plugins?.length, 1);
+	assert.equal(message.value, "Confidential text");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio follows a synthetic scenario with memory and rejects actions absent from the last view", async () => {
+	const components = componentBrowser();
+	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-test");
+	const script =
+		"if(event===null) state.ignored=true; else if(state.ignored) throw Error('render memory');" +
+		"if(selection!==null) return selection.toUpperCase();" +
+		"if(event==='copies'||event==='double') state[event]=value;" +
+		"const n=state.copies??2; return h('stack',null," +
+		"h('slider',{key:'copies',label:'Copies',min:1,max:10,initial:n})," +
+		"h('check',{key:'double',label:'Double',initial:!!state.double})," +
+		"h('button',{transform:'upper'},'Upper')," +
+		"h('stat',{label:'Total'},state.double?n*2:n))";
+	const run = async (scenario: unknown[]) => {
+		const pending = owner.exchange(home, { action: "test_plugin", changes: {
+			...pluginManifest(), widgets: [{ id: "events", slot: "floating", title: "Events", body: {
+				kind: "component", key: "test", label: "Test", inputs: ["selection"], script, scenario,
+			} }],
+		} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+		assert.match(bar.textContent, /Scénario de test/);
+		await click(bar, "Tester et répondre à l’IA");
+		return pending;
+	};
+	const start = { event: "copies", value: 4, expect: "4" };
+	enter(p.element("message"), "Never use my text.");
+	assert.deepEqual(await run([start, { event: "double", value: true, expect: "8" }, { event: "upper", expect: "ABC" },
+		{ event: "copies", value: 5, expect: "10" }]), { status: "passed" });
+	assert.equal(components.calls.length, 5);
+	assert.doesNotMatch(JSON.stringify(components.calls.map(call => call.input)), /Never use/);
+	assert.deepEqual(await run([start, { event: "double", value: true, expect: "unexpected" }]),
+		{ status: "failed", component: 1, gesture: 2, problem: "expectation" });
+	for (const invalid of [{ event: "unknown" }, { event: "copies", value: 11 }, { event: "double", value: false }, { event: "upper", value: "private" }])
+		assert.deepEqual(await run([invalid]), { status: "failed", component: 1, gesture: 1, problem: "event" });
+	assert.equal(p.element("message").value, "Never use my text.");
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio lets a user author, run and fix a sequence in the widget editor", async () => {
+	const components = componentBrowser();
+	const script = "if(event==='next') state.n=(state.n??0)+1; return h('row',null,h('button',{event:'next'},'Next'),h('text',null,String(state.n??0)))";
+	const { p, read } = await open(compose(blankDesign(), { widgets: [{ id: "counter", title: "Count", slot: "composer", body: {
+		kind: "component", key: "number", label: "Clicks", script,
+	} }] }), false, components);
+	const panel = p.element("panel-studio");
+	await click(p.element("studio-composer"), "Modifier le widget « Count »");
+	await click(panel, "Ajouter une étape");
+	enter(fieldFor(panel, "Texte exact attendu 1 (facultatif)"), "1");
+	await click(panel, "Ajouter une étape");
+	enter(fieldFor(panel, "Texte exact attendu 2 (facultatif)"), "0");
+	assert.equal(components.calls.length, 0);
+	await click(panel, "Tester ce composant en isolation");
+	await until(() => panel.textContent.includes("Étape 2"));
+	assert.deepEqual((await read()).values, {});
+	enter(fieldFor(panel, "Texte exact attendu 2 (facultatif)"), "2");
+	assert.doesNotMatch(panel.textContent, /Étape 2/);
+	await click(panel, "Tester ce composant en isolation");
+	await until(() => panel.textContent.includes("Test réussi"));
+	assert.equal(components.calls.length, 6);
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	assert.deepEqual((await read()).design.widgets[0].body.scenario, [{ event: "next", expect: "1" }, { event: "next", expect: "2" }]);
+	assert.deepEqual((await read()).values, {});
+});
+
+it("Studio Creator asks before running a program and reports only a validated test receipt", async () => {
+	const components = componentBrowser();
+	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-test"), message = p.element("message");
+	const test = (script: string) => owner.exchange(home, { action: "test_plugin", changes: {
+		...pluginManifest(), widgets: [{ id: "events", slot: "floating", title: "Events", body: {
+			kind: "component", key: "test", label: "Test", inputs: ["words"], script,
+		} }],
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	enter(message, "Confidential text");
+	const script = "if(event==='watch') throw Error('private-detail');\nreturn h('button',{event:'watch'},'Watch')";
+	const first = test(script);
+	assert.equal(components.calls.length, 0);
+	assert.ok(!bar.hidden);
+	const cancelled = find(bar, "Tester et répondre à l’IA");
+	await click(bar, "Refuser le test");
+	assert.deepEqual(await first, { status: "declined" });
+	assert.ok(bar.hidden);
+	const broken = test(script);
+	cancelled.onclick!(); await wait();
+	assert.equal(components.calls.length, 0);
+	await click(bar, "Tester et répondre à l’IA");
+	const report = await broken as Record<string, unknown>;
+	assert.deepEqual({ ...report, line: undefined }, { status: "failed", component: 1, problem: "failed", gesture: 1, line: undefined });
+	assert.doesNotMatch(JSON.stringify(report), /Confidential|private-detail|Watch/);
+	assert.ok(bar.hidden);
+	const fixed = test("return h('text',null,data.words)");
+	await click(bar, "Tester et répondre à l’IA");
+	assert.deepEqual(await fixed, { status: "passed" });
+	assert.equal(components.calls.length, 3);
+	assert.equal(message.value, "Confidential text");
+	assert.equal(owner.proposal, undefined);
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio plugins test events and transforms before granting any live input or sending code", async () => {
+	const components = componentBrowser();
+	const { p, propose, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-bar"), message = p.element("message");
+	const proposal = (script: string) => installPlugin(blankDesign(), {
+		...pluginManifest(), widgets: [{ id: "events", slot: "floating", title: "Events", body: { kind: "stack", children: [
+			{ kind: "checklist", label: "Items", key: "items" },
+			{ kind: "slider", label: "Goal", key: "goal", min: 1, max: 10 },
+			{ kind: "component", key: "test", label: "Test", inputs: ["words", "local.items", "local.goal", "selection"], script },
+		] } }],
+	});
+	enter(message, "Confidential text");
+	const script = "if(!Array.isArray(local.items)||typeof local.goal!=='number') throw Error('bad types');\n" +
+		"if(selection!==null) return selection.toUpperCase();\n" +
+		"if(event==='watch') throw Error('private-detail');\n" +
+		"return h('row',null,h('button',{transform:'upper'},'Upper'),h('button',{event:'watch'},'Watch'))";
+	propose(proposal(script));
+	await click(bar, "Aperçu");
+	assert.equal(components.calls.length, 0);
+	await click(bar, "Tester en isolation");
+	await until(() => bar.textContent.includes("Joindre la source et le diagnostic"));
+	assert.equal(components.calls.length, 3);
+	assert.equal((components.calls[1].input as { selection: string }).selection, "abc");
+	assert.doesNotMatch(JSON.stringify(components.calls.map(c => c.input)), /Confidential/);
+	assert.doesNotMatch(tree(bar).find(e => e.className === "sp-error")!.textContent, /private-detail/);
+	assert.equal(message.value, "Confidential text");
+	assert.equal(p.element("studio-floating").children.length, 0);
+	await click(bar, "Joindre la source et le diagnostic");
+	assert.match(message.value, /^Confidential text\n\n.*propose_plugin.*erreur/);
+	assert.ok(message.value.includes("private-detail"));
+	propose(proposal(script.replace("throw Error('private-detail')", "state.visits=1")), 2);
+	await click(bar, "Aperçu");
+	await click(bar, "Tester en isolation");
+	await until(() => bar.textContent.includes("Vérification réussie"));
+	assert.equal(components.calls.length, 6);
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio plugins discard a late trial result if a different proposal arrives", async () => {
+	const components = componentBrowser();
+	const { p, propose, commands } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-bar");
+	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	propose(installPlugin(blankDesign(), featuredPlugins()[2]));
+	await click(bar, "Aperçu");
+	components.hold();
+	await click(bar, "Tester en isolation");
+	await until(() => components.held());
+	propose(installPlugin(blankDesign(), pluginManifest()), 2);
+	await click(bar, "Aperçu");
+	components.release();
+	await wait();
+	assert.match(bar.textContent, /Speech/);
+	assert.doesNotMatch(bar.textContent, /Vérification réussie|Joindre la source/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio plugins expose separate layout owners and flag new capabilities before an update", async () => {
+	const initial = compose(blankDesign(), { composer: { rows: [["editor"], ["send"]] } });
+	const first = installPlugin(initial, { ...pluginManifest(), composer: { rows: [["editor"], ["model", "send"]] } });
+	const second = installPlugin(first, { ...pluginManifest(), id: "another", name: "Other", widgets: [
+		{ id: "scope", slot: "workshop", title: "Test", body: { kind: "text", text: "Other" } },
+	] });
+	const { p, read, commands } = await open(second);
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	const search = fieldFor(panel, "Rechercher une extension ou un widget");
+	enter(search, "other");
+	const results = byTag(panel, "section").filter(section => section !== panel && !section.hidden);
+	assert.equal(results.length, 1);
+	assert.ok(results.some(section => section.textContent.includes("Other")));
+	assert.ok(results.every(section => !section.textContent.includes("Speech")));
+	enter(search, "");
+	await click(panel, "Autoriser et activer");
+	await until(() => panel.textContent.includes("Mettre en pause"));
+	await click(panel, "Modifier le composeur");
+	const owner = () => fieldFor(panel, "Disposition à modifier");
+	assert.equal(owner().value, "speech");
+	enter(owner(), "");
+	assert.match(panel.textContent, /Speech contrôle/);
+	enter(owner(), "speech");
+	await click(panel, "Mode écriture");
+	await click(panel, "Aperçu");
+	assert.match(bar.textContent, /Nouvel accès/);
+	await click(bar, "Autoriser dans l’aperçu");
+	assert.equal(p.element("studio-deck").children.length, 3);
+	await click(p.element("studio-switch"), "Modifier le composeur");
+	assert.equal(owner().value, "speech");
+	const modal = await p.module("settings-modal.js") as { closeSettings(): void };
+	modal.closeSettings();
+	await click(bar, "Mettre à jour en pause");
+	const after = await read();
+	assert.deepEqual(after.design.composer, initial.composer);
+	assert.equal(after.design.plugins![0].composer?.rows.length, 3);
+	assert.deepEqual(after.grants, []);
+	await click(bar, "Gérer les extensions");
+	await click(panel, "Préparer une nouvelle version");
+	const raw = fieldFor(panel, "Manifeste de l’extension");
+	const next = checkedPlugin(JSON.parse(raw.value));
+	assert.equal(next.version, "1.0.1");
+	next.widgets[0].body = { kind: "button", action: "native", target: "model", label: "Pick" };
+	enter(raw, JSON.stringify(next));
+	await click(panel, "Examiner l’installation");
+	assert.match(bar.textContent, /1\.0\.0 → 1\.0\.1/);
+	assert.match(bar.textContent, /Nouvel accès · Choisir le modèle/);
+	await click(bar, "Écarter");
+	assert.equal((await read()).design.plugins![0].version, "1.0.0");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio plugins limit navigation choices to their own views and duplicate linked views into a personal copy", async () => {
+	const base = compose(blankDesign(), { widgets: [{ title: "Personal", slot: "page", id: "personal", body: { kind: "text", text: "Hello" } }] });
+	const design = installPlugin(base, { ...pluginManifest(), widgets: [
+		{ title: "Navigator", slot: "composer", id: "nav", body: { kind: "button", label: "Open", action: "view", target: "notes" } },
+		{ title: "Linked", slot: "view", id: "notes", body: { kind: "note", key: "text", label: "Notes" } },
+	] });
+	const { p, read, commands } = await open(design);
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	const card = () => fieldFor(panel, "Widget « Navigator »");
+	const destinations = () => byTag(fieldFor(panel, "Destination"), "option").map(o => o.getAttribute("value"));
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Widgets");
+	await click(card(), "Modifier");
+	assert.deepEqual(destinations(), ["notes"]);
+	await click(panel, "Widgets");
+	await click(card(), "Dupliquer");
+	assert.deepEqual(destinations(), ["personal", "notes-2"]);
+	assert.equal(fieldFor(panel, "Destination").value, "notes-2");
+	await click(panel, "Aperçu");
+	await click(p.element("studio-composer"), "Open");
+	assert.ok(fieldFor(p.element("studio-view"), "Notes"));
+	await click(bar, "Écarter");
+	assert.deepEqual((await read()).design, design);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio plugins can package an existing widget and share a portable file without local notes", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "memo", title: "Memo", slot: "composer", body: { kind: "note", key: "notes", label: "Notes" } }] });
+	const { p, commands, read } = await open(design);
+	const bar = p.element("studio-bar"), panel = p.element("panel-studio");
+	enter(byTag(p.element("studio-composer"), "textarea")[0], "Private");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Créer avec mes widgets");
+	enter(fieldFor(panel, "Identifiant en minuscules"), "diary");
+	enter(fieldFor(panel, "Nom de l’extension"), "Journal");
+	enter(fieldFor(panel, "Description"), "Notes for today");
+	enter(fieldFor(panel, "Memo"), "on");
+	await click(panel, "Préparer le manifeste");
+	const json = fieldFor(panel, "Manifeste de l’extension").value;
+	assert.doesNotMatch(json, /Private/);
+	assert.equal(checkedPlugin(JSON.parse(json)).id, "diary");
+	await click(panel, "Examiner l’installation");
+	await click(bar, "Installer en pause");
+	assert.equal((await read()).design.plugins?.[0].id, "diary");
+	assert.deepEqual(commands(), []);
+});
+
 const jsWidget = (script: string) => compose(blankDesign(), { widgets: [{
 	id: "logic", slot: "composer", title: "Test", body: { kind: "stack", children: [
 		{ kind: "field", label: "Topic", key: "topic" }, { kind: "field", label: "Private", key: "private" },
@@ -319,6 +1729,563 @@ const clicker = [
 	" h('button',{event:'up'},'Up'),",
 	" h('button',{insert:'Add '+local.topic},'Append'));",
 ].join("\n");
+
+it("Studio switches live branches using Boolean context conditions without rebuilding controls", async () => {
+	const when = { key: "{{empty}}", equals: false };
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "host", title: "Context", slot: "composer", body: { kind: "outlet", label: "Alternatives", first: true, entries: [
+			{ widget: "state", when: { key: "{{running}}", equals: true } }, { widget: "notes", when }, { widget: "intro" },
+		] } },
+		{ id: "state", title: "Running", slot: "composer", body: { kind: "text", text: "In progress" } },
+		{ id: "intro", title: "Start", slot: "composer", body: { kind: "text", text: "Suggestions" } },
+		{ id: "notes", title: "Personal", slot: "composer", body: { kind: "field", label: "Memo", key: "memo" } },
+	] });
+	const { p, commands } = await open(design);
+	const { studioFacts, studioDraft } = await p.module("studio-data.js") as {
+		studioFacts(data: object): void; studioDraft(text: string, attachments: number): void;
+	};
+	const area = fieldFor(p.element("studio-composer"), "Alternatives");
+	const displayed = () => area.children.map(child => !child.hidden);
+	studioDraft("", 0); await wait();
+	assert.deepEqual(displayed(), [false, false, true]);
+	enter(p.element("message"), "Body"); await wait();
+	assert.deepEqual(displayed(), [false, true, false]);
+	const input = fieldFor(area, "Memo");
+	enter(input, "Saved");
+	studioFacts({ since: 500 }); await wait();
+	assert.deepEqual(displayed(), [true, false, false]);
+	studioFacts({ since: undefined }); studioDraft("", 1); await wait();
+	assert.deepEqual(displayed(), [false, true, false]);
+	assert.equal(fieldFor(area, "Memo"), input);
+	assert.equal(input.value, "Saved");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio sets, edits and removes a responsive display condition using only the GUI", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "helper", title: "Helper", slot: "sidebar", body: { kind: "text", text: "Here" } }] });
+	const { p, read } = await open(design);
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar"), side = p.element("studio-sidebar");
+	await click(side, "Modifier le widget « Helper »");
+	await click(panel, "Afficher sous condition");
+	const change = (key: string) => enter(fieldFor(panel, "Contexte d’affichage"), key);
+	change("wide");
+	assert.equal(fieldFor(panel, "Contexte d’affichage").value, "wide");
+	change("empty");
+	change("");
+	assert.equal(fieldFor(panel, "Valeur de référence").value, "1");
+	change("narrow");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.widgets[0].body.when, { key: "{{narrow}}", equals: true });
+	assert.equal(byTag(side, "section").some(s => s.hidden && s.textContent === "Here"), true);
+	await click(side, "Modifier le widget « Helper »");
+	await click(panel, "Retirer la condition");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[0].body.when, undefined);
+});
+
+it("Studio conditionally embeds live widgets once, keeps their inputs and filters hidden shortcuts", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "detail", title: "Details", slot: "floating", body: { kind: "stack", children: [
+			{ kind: "note", key: "memo", label: "Memo" },
+			{ kind: "button", action: "insert", shortcut: "term", text: "Details {{local.memo}}", label: "Detail" },
+		] } },
+		{ id: "tips", title: "Tips", slot: "sidebar", body: { kind: "button", action: "insert", shortcut: "term", text: "Intro", label: "Tip" } },
+		{ id: "host", title: "Host", slot: "composer", body: { kind: "stack", children: [
+			{ kind: "check", label: "More", key: "more" },
+			{ kind: "outlet", label: "Area", first: true, entries: [{ widget: "detail", when: { key: "more", equals: true } }, { widget: "tips" }] },
+		] } },
+	] });
+	const { p, commands } = await open(design);
+	const slot = p.element("studio-composer"), sidebar = p.element("studio-sidebar"), floating = p.element("studio-floating");
+	assert.equal(sidebar.children.length + floating.children.length, 0);
+	const area = fieldFor(slot, "Area"), [detail, tips] = area.children;
+	assert.equal(detail.hidden, true);
+	assert.equal(tips.hidden, false);
+	const message = p.element("message"), list = p.element("studio-shortcuts");
+	enter(message, "//term");
+	assert.equal(byTag(list, "button").length, 1);
+	assert.match(list.textContent, /Tip/);
+	await click(slot, "More");
+	assert.equal(detail.hidden, false);
+	assert.equal(tips.hidden, true);
+	// A choice opened before the switch cannot invoke the hidden fallback.
+	snippetKeys(message)("Tab");
+	assert.equal(message.value, "//term");
+	const memo = fieldFor(detail, "Memo");
+	enter(memo, "Keep");
+	await click(slot, "More");
+	await click(slot, "More");
+	assert.equal(fieldFor(detail, "Memo"), memo);
+	enter(message, "See //term");
+	assert.equal(byTag(list, "button").length, 1);
+	assert.equal(snippetKeys(message)("Tab"), true);
+	assert.equal(message.value, "See Details Keep");
+	assert.deepEqual(commands(), []);
+	const disabled = await open(compose(design, { widgets: [{ id: "host", enabled: false }] }));
+	for (const id of ["composer", "sidebar", "floating"]) assert.equal(disabled.p.element("studio-" + id).children.length, 0);
+	enter(disabled.p.element("message"), "//term");
+	assert.equal(byTag(disabled.p.element("studio-shortcuts"), "button").length, 0);
+});
+
+it("Studio counts focus and break intervals across suspension without automatically starting one", async ctx => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pomo", title: "Focus", slot: "floating",
+		body: { kind: "timer", label: "Pomodoro", key: "timer", minutes: 25, rest: 5, rounds: 2 } }] });
+	const { p, read, commands } = await open(design);
+	const { updateWidgets } = await p.module("studio-widgets.js") as { updateWidgets(): void };
+	const area = p.element("studio-floating");
+	let now = Date.now();
+	ctx.mock.method(Date, "now", () => now);
+	const tick = (seconds: number) => { now += seconds * 1000; updateWidgets(); };
+	assert.match(area.textContent, /Concentration · 1\/2.*25:00/);
+	await click(area, "Démarrer");
+	tick(60);
+	assert.match(area.textContent, /24:00/);
+	await click(area, "Pause");
+	tick(3600);
+	assert.match(area.textContent, /24:00/);
+	await click(area, "Reprendre");
+	tick(-300);
+	assert.match(area.textContent, /24:00/);
+	tick(3600);
+	assert.match(area.textContent, /Concentration · 1\/2.*00:00/);
+	await click(area, "Démarrer la pause");
+	assert.match(area.textContent, /Pause · 1\/1.*05:00/);
+	tick(300);
+	await click(area, "Démarrer la séance");
+	assert.match(area.textContent, /Concentration · 2\/2.*25:00/);
+	tick(1501);
+	assert.match(area.textContent, /Série terminée.*00:00/);
+	await click(area, "Nouvelle série");
+	tick(31);
+	assert.match(area.textContent, /24:29/);
+	await click(area, "Passer à la pause");
+	tick(60);
+	assert.match(area.textContent, /05:00/);
+	await click(area, "Passer la pause");
+	assert.match(area.textContent, /Concentration · 2\/2.*25:00/);
+	await click(area, "Réinitialiser");
+	assert.match(area.textContent, /Concentration · 1\/2.*25:00/);
+	assert.deepEqual((await read()).values["pomo.timer"], { phase: 0, seconds: 1500, until: 0 });
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio edits a simple timer into a custom series and back with native settings", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pomo", title: "Focus", slot: "composer",
+		body: { kind: "timer", label: "Pomodoro", key: "timer", minutes: 25 } }] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	await click(slot, "Démarrer");
+	await click(slot, "Pause");
+	await click(slot, "Modifier le widget « Focus »");
+	enter(fieldFor(panel, "Alterner travail et pauses"), "on");
+	enter(fieldFor(panel, "Nombre de séances (2 à 12)"), "3");
+	enter(fieldFor(panel, "Pause en minutes (1 à 240)"), "8");
+	await click(panel, "Aperçu");
+	await click(slot, "Passer à la pause");
+	assert.match(slot.textContent, /Pause · 1\/2.*08:00/);
+	await click(bar, "Appliquer");
+	const body = (await read()).design.widgets[0].body;
+	assert.equal(body.rest, 8);
+	assert.equal(body.rounds, 3);
+	assert.equal((await read()).values["pomo.timer"], undefined);
+	await click(slot, "Modifier le widget « Focus »");
+	enter(fieldFor(panel, "Alterner travail et pauses"), "off");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[0].body.rest, undefined);
+	assert.equal((await read()).design.widgets[0].body.rounds, undefined);
+	assert.doesNotMatch(slot.textContent, /Passer à la pause/);
+});
+
+it("Studio commits a pane resize on release, supports the keyboard and leaves both inputs in place", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pair", title: "Work", slot: "composer", body: {
+		kind: "split", label: "Panels", key: "ratio", initial: 55, children: [
+			{ kind: "field", label: "Left", key: "text" }, { kind: "text", text: "Width {{local.ratio}}" },
+		],
+	} }] });
+	const { p, read, commands } = await open(design);
+	const slot = p.element("studio-composer");
+	const pointer = { pointerId: 7, button: 0, clientX: 550, preventDefault() {} };
+	const separator = byTag(slot, "div").find(n => n.getAttribute("role") === "separator")! as ElementDouble &
+		Record<"onpointerdown" | "onpointermove" | "onpointerup" | "onpointercancel" | "onlostpointercapture", (e: typeof pointer) => void>;
+	const field = fieldFor(slot, "Left");
+	enter(field, "Keep");
+	const width = () => separator.getAttribute("aria-valuenow");
+	assert.equal(width(), "55");
+	const captured: number[] = [];
+	Object.assign(separator, { setPointerCapture: (id: number) => captured.push(id) });
+	Object.assign(separator.parentElement!, { getBoundingClientRect: () => ({ width: 1000 }) });
+	for (const end of ["escape", "cancel", "lost", "release"]) {
+		separator.onpointerdown(pointer);
+		separator.onpointermove({ ...pointer, clientX: 720 });
+		assert.equal(width(), "72");
+		assert.match(slot.textContent, /Width 55/);
+		separator.onpointerup({ ...pointer, pointerId: 9 });
+		if (end === "escape") separator.onkeydown!(keyOf("Escape"));
+		if (end === "cancel") separator.onpointercancel(pointer);
+		if (end === "lost") separator.onlostpointercapture(pointer);
+		separator.onpointerup(pointer);
+		await wait();
+		const expected = end === "release" ? 72 : undefined;
+		assert.equal(width(), String(expected ?? 55));
+		assert.equal((await read()).values["pair.ratio"], expected);
+	}
+	assert.deepEqual(captured, [7, 7, 7, 7]);
+	for (const [key, expected] of [["ArrowRight", 73], ["End", 80], ["ArrowRight", 80], ["ArrowLeft", 79], ["Home", 20], ["Enter", 55]] as const) {
+		separator.onkeydown!(keyOf(key));
+		await wait();
+		assert.equal((await read()).values["pair.ratio"], expected);
+		assert.match(slot.textContent, new RegExp("Width " + expected));
+	}
+	assert.equal(fieldFor(slot, "Left"), field);
+	assert.equal(field.value, "Keep");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio groups existing personal widgets into a split or tabs and restores their original slots", async () => {
+	for (const kind of ["split", "tabs"]) {
+		const design = compose(blankDesign(), { widgets: [
+			{ id: "first", title: "Notes", slot: "composer", body: { kind: "field", label: "Memo", key: "memo" } },
+			{ id: "second", title: "Tasks", slot: "sidebar", body: { kind: "counter", key: "done", label: "Done" } },
+			{ id: "board", title: "Board", slot: "view", body: { kind: "text", text: "Board" } },
+		] });
+		const { p, read } = await open(design);
+		const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+		const openList = async () => { p.element("studio-home").onclick!(); await wait(); await click(panel, "Widgets"); };
+		enter(fieldFor(slot, "Memo"), "Keep both widgets");
+		await openList();
+		assert.doesNotMatch(fieldFor(panel, "Premier widget").textContent, /Board/);
+		enter(fieldFor(panel, "Deuxième widget"), "first");
+		await click(panel, "Créer le groupe");
+		assert.match(panel.textContent, /deux widgets différents/);
+		enter(fieldFor(panel, "Deuxième widget"), "second");
+		enter(fieldFor(panel, "Destination du groupe"), "composer");
+		enter(fieldFor(panel, "Disposition du groupe"), kind);
+		await click(panel, "Créer le groupe");
+		if (kind === "split") enter(fieldFor(panel, "Largeur du premier volet en % (20 à 80)"), "60");
+		await click(panel, "Aperçu");
+		await click(bar, "Appliquer");
+		assert.equal((await read()).design.widgets.find(w => w.id === "pair")!.body.kind, kind);
+		assert.equal(fieldFor(slot, "Memo").value, "Keep both widgets");
+		assert.equal(byTag(slot, "input").length, 1);
+		if (kind === "split") assert.equal(byTag(slot, "div").find(e => e.getAttribute("role") === "separator")!.getAttribute("aria-valuenow"), "60");
+		else { await click(slot, "Tasks"); await click(slot, "Notes"); }
+		await openList();
+		const group = byTag(panel, "section").find(n => n.getAttribute("aria-label")?.includes("Notes · Tasks"))!;
+		await click(group, "Retirer");
+		await click(panel, "Aperçu");
+		await click(bar, "Appliquer");
+		assert.equal(fieldFor(slot, "Memo").value, "Keep both widgets");
+		assert.match(p.element("studio-sidebar").textContent, /Done/);
+		assert.equal((await read()).design.widgets.length, 3);
+	}
+});
+
+it("Studio adapts a public example from the gallery using only its public identifiers", async () => {
+	const { p, owner, home, read, commands } = await open();
+	const message = p.element("message"), panel = p.element("panel-studio");
+	enter(message, "Keep this.");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Exemples");
+	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const samples = featuredPlugins().map(checkedPlugin);
+	for (const item of samples) {
+		const found = owner.exchange(home, { action: "plugin_examples", changes: { language: "fr", id: item.id } }) as { example: unknown };
+		assert.deepEqual(found.example, item);
+	}
+	const card = tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes("sepia-cockpit"))!;
+	await click(card, "Adapter avec l’IA");
+	assert.match(message.value, /^Keep this\.\n\n.*plugin_examples.*sepia-cockpit.*language = fr.*propose_plugin/);
+	assert.doesNotMatch(message.value, /return h\(|script:|data.words|sepia.plugin\/1/);
+	assert.equal((await read()).revision, 0);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio writing desk sends no notes to its live brief, snippets, saved values or other threads", async () => {
+	const { p: examples } = await open();
+	const { featuredPlugins } = await examples.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const desk = featuredPlugins().map(checkedPlugin).find(bundle => bundle.id === "sepia-desk")!;
+	const { p, commands, read } = await open(installPlugin(blankDesign(), desk));
+	const bar = p.element("studio-deck"), panel = p.element("panel-studio"), view = p.element("studio-view"), message = p.element("message");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Autoriser et activer");
+	await until(() => bar.textContent.includes("Cadrer le texte"));
+	p.element("settings-close").onclick!(); await wait();
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	composeFor("writing-one");
+	await click(bar, "Cadrer le texte");
+	enter(fieldFor(view, "Sujet"), "Le retour des martinets");
+	enter(fieldFor(view, "Pour qui écris-tu ?"), "Nos voisins");
+	enter(fieldFor(view, "Format"), "Lettre");
+	enter(fieldFor(view, "Notes personnelles"), "Rendez-vous privé");
+	assert.match(view.textContent, /Sujet · Le retour des martinets\nPublic · Nos voisins\nFormat · Lettre/);
+	await click(view, "Relecture");
+	assert.match(view.textContent, /Vérifier les faits/);
+	await click(bar, "Préparer le plan");
+	assert.match(message.value, /^Prépare un plan[\s\S]*Le retour des martinets[\s\S]*Nos voisins[\s\S]*Lettre$/);
+	assert.doesNotMatch(message.value, /Rendez-vous privé/);
+	enter(message, "//texte");
+	assert.equal(snippetKeys(message)("Tab"), true);
+	assert.match(message.value, /^Rédige une première version[\s\S]*Le retour des martinets/);
+	assert.doesNotMatch(message.value, /Rendez-vous privé/);
+	composeFor("writing-two");
+	await click(bar, "Cadrer le texte");
+	assert.equal(fieldFor(view, "Notes personnelles").value, "");
+	assert.equal(fieldFor(view, "Sujet").value, "");
+	assert.doesNotMatch(view.textContent, /martinets|Nos voisins|Rendez-vous privé/);
+	composeFor("writing-one");
+	await click(bar, "Cadrer le texte");
+	assert.equal(fieldFor(view, "Notes personnelles").value, "Rendez-vous privé");
+	assert.doesNotMatch(JSON.stringify(await read()), /martinets|Nos voisins|Rendez-vous privé/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio moves an extension into a named slot and back without sharing inputs or pausing its guest", async () => {
+	const { p: examples } = await open();
+	const { featuredPlugins } = await examples.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const [host, , , guest] = featuredPlugins();
+	const { p, read, commands } = await open(installPlugin(installPlugin(blankDesign(), guest), host));
+	const panel = p.element("panel-studio"), floating = p.element("studio-floating"), fallback = p.element("studio-workshop");
+	const label = "Quel est votre objectif pour cette séance ?";
+	const card = (id: string) => tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes(id))!;
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	assert.match(card("sepia-intent").textContent, /intent-field rejoint sepia-focus.notes/);
+	assert.match(card("Emplacement ouvert").textContent, /Emplacement ouvert · notes/);
+	await click(card("sepia-intent"), "Autoriser et activer");
+	await until(() => !!fallback.children.length);
+	enter(fieldFor(fallback, label), "Stay local");
+	await wait();
+	await click(card("Emplacement ouvert"), "Autoriser et activer");
+	await until(() => !!floating.children.length);
+	assert.equal(fallback.children.length, 0);
+	assert.equal(fieldFor(floating, label).value, "Stay local");
+	await click(card("sepia-intent"), "Bilan local");
+	assert.match(panel.textContent, /Cap de la séance intégré à Concentration/);
+	assert.doesNotMatch(panel.textContent, /Stay local/);
+	assert.equal(tree(floating).filter(n => n.getAttribute("aria-label") === label).length, 1);
+	await click(card("Emplacement ouvert"), "Mettre en pause");
+	await until(() => !floating.children.length);
+	assert.equal(fieldFor(fallback, label).value, "Stay local");
+	assert.deepEqual((await read()).grants, ["sepia-intent"]);
+	assert.doesNotMatch(JSON.stringify((await read()).design), /Stay local/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio lets a personal widget choose an installed or a future host from the GUI", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "stage", slot: "header", title: "Stage",
+		body: { kind: "outlet", port: "notes", label: "Notes", entries: [] } }] };
+	const { p, read } = await open(compose(installPlugin(blankDesign(), pack), { widgets: [
+		{ id: "memo", title: "Memo", slot: "sidebar", body: { kind: "field", label: "Draft", key: "text" } },
+	] }));
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar"), side = p.element("studio-sidebar");
+	await click(side, "Modifier le widget « Memo »");
+	const host = () => fieldFor(panel, "Emplacement d’accueil");
+	assert.match(host().textContent, /Stage · speech.notes/);
+	enter(host(), "*");
+	enter(fieldFor(panel, "Identifiant de l’extension d’accueil"), "later");
+	enter(fieldFor(panel, "Nom de l’emplacement"), "other");
+	assert.doesNotMatch(fieldFor(panel, "Emplacement de repli").textContent, /Page|Vue/);
+	enter(host(), "speech.notes");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.widgets[1].mount, { plugin: "speech", port: "notes" });
+	assert.ok(fieldFor(side, "Draft"));
+	await click(side, "Modifier le widget « Memo »");
+	enter(host(), "");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[1].mount, undefined);
+});
+
+it("Studio adds, edits and releases a widget slot in the graphical editor", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "shell", title: "Home", slot: "composer", body: { kind: "text", text: "Start" } },
+		{ id: "memo", title: "Notes", slot: "sidebar", body: { kind: "field", label: "Draft", key: "text" } },
+		{ id: "page", title: "Page", slot: "page", body: { kind: "text", text: "Global" } },
+	] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	enter(fieldFor(p.element("studio-sidebar"), "Draft"), "Keep me");
+	await click(slot, "Modifier le widget « Home »");
+	enter(fieldFor(panel, "Type de bloc"), "outlet");
+	await click(panel, "Ajouter un bloc");
+	assert.match(fieldFor(panel, "Widget à intégrer").textContent, /Notes/);
+	assert.doesNotMatch(fieldFor(panel, "Widget à intégrer").textContent, /Page|Home/);
+	await click(panel, "Intégrer le widget");
+	enter(fieldFor(panel, "Afficher seulement le premier résultat"), "on");
+	enter(fieldFor(panel, "Nom public de l’emplacement (facultatif)"), "more");
+	await click(panel, "Modifier le widget intégré");
+	assert.match(panel.textContent, /Notes intégré à Home/);
+	await click(panel, "Aperçu");
+	assert.equal(p.element("studio-sidebar").children.length, 0);
+	await click(bar, "Appliquer");
+	assert.equal(fieldFor(slot, "Draft").value, "Keep me");
+	assert.equal((await read()).design.widgets[0].body.children![1].first, true);
+	assert.equal((await read()).design.widgets[0].body.children![1].port, "more");
+	await click(slot, "Modifier le widget « Notes »");
+	await click(panel, "Rétablir l’emplacement initial");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal(fieldFor(p.element("studio-sidebar"), "Draft").value, "Keep me");
+	assert.doesNotMatch(slot.textContent, /Notes/);
+});
+
+it("Studio connects two widgets in the graphical editor and inserts the live field without sending", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "draft", title: "Shortcut", slot: "composer", body: { kind: "button", action: "insert", label: "Use", text: "Write ???" } },
+		{ id: "form", title: "Notes", slot: "floating", body: { kind: "field", label: "Subject", key: "topic" } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), note = p.element("studio-floating");
+	enter(fieldFor(note, "Subject"), "Before preview");
+	await click(slot, "Modifier le widget « Shortcut »");
+	assert.match(fieldFor(panel, "Champ source").textContent, /Notes.*Subject.*form\.topic/);
+	await click(panel, "Partager et relier le champ");
+	assert.equal(fieldFor(panel, "Nom local de form.topic").value, "topic");
+	assert.doesNotMatch(panel.textContent, /Before preview/);
+	const text = byTag(panel, "textarea").find(field => field.value === "Write ???")!;
+	text.setSelectionRange(6, 9);
+	const choices = fieldFor(panel, "Donnée à insérer dans « Texte »");
+	assert.match(choices.textContent, /Notes.*Subject.*\{\{local.topic\}\}/);
+	enter(choices, "{{local.topic}}");
+	await click(choices.parentElement!, "Insérer");
+	await click(panel, "Aperçu");
+	assert.equal(fieldFor(note, "Subject").value, "");
+	enter(fieldFor(note, "Subject"), "Preview");
+	await click(slot, "Use");
+	assert.equal(p.element("message").value, "Write Preview");
+	await click(p.element("studio-bar"), "Appliquer");
+	const saved = await read();
+	assert.deepEqual(saved.design.widgets[0].links, [{ from: "form", field: "topic", key: "topic" }]);
+	assert.deepEqual(saved.design.widgets[1].publish, ["topic"]);
+	assert.deepEqual(saved.values, { "form.topic": "Before preview" });
+	enter(p.element("message"), "");
+	enter(fieldFor(note, "Subject"), "Mars {{words}}");
+	await click(slot, "Use");
+	assert.equal(p.element("message").value, "Write Mars {{words}}");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio grants a linked button in the editor, updates the owner in preview and suspends the button with its source", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "tools", title: "Shortcut", slot: "composer", body: { kind: "button", action: "focus", label: "Advance" } },
+		{ id: "board", title: "Board", slot: "sidebar", body: { kind: "check", label: "Done", key: "ready" } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), board = p.element("studio-sidebar");
+	await click(slot, "Modifier le widget « Shortcut »");
+	await click(panel, "Partager et relier le champ");
+	enter(fieldFor(panel, "Action"), "toggle");
+	const options = () => fieldFor(panel, "Donnée à insérer dans « Identifiant du champ »");
+	const permit = () => fieldFor(panel, "Autoriser les boutons de ce widget à modifier board.ready");
+	assert.doesNotMatch(options().textContent, /Board/);
+	enter(permit(), "on");
+	assert.match(options().textContent, /Board.*Done.*ready/);
+	enter(permit(), "off");
+	assert.doesNotMatch(options().textContent, /Board/);
+	enter(permit(), "on");
+	enter(options(), "ready");
+	await click(options().parentElement!, "Insérer");
+	await click(panel, "Aperçu");
+	await click(slot, "Advance → Done");
+	assert.equal(find(board, "Done").getAttribute("aria-pressed"), "true");
+	assert.deepEqual((await read()).values, {});
+	await click(p.element("studio-bar"), "Appliquer");
+	const saved = await read();
+	assert.deepEqual(saved.design.widgets[0].links, [{ from: "board", field: "ready", key: "ready", adjust: true }]);
+	assert.deepEqual(saved.design.widgets[1].adjustable, ["ready"]);
+	assert.equal(find(board, "Done").getAttribute("aria-pressed"), "false");
+	await click(slot, "Advance → Done");
+	assert.deepEqual((await read()).values, { "board.ready": true });
+	assert.deepEqual(commands(), []);
+	const second = await open(compose(saved.design, { widgets: [{ id: "board", enabled: false }] }));
+	const paused = find(second.p.element("studio-composer"), "Advance · source en pause");
+	assert.equal(paused.disabled, true);
+	paused.onclick!();
+	assert.deepEqual((await second.read()).values, {});
+});
+
+it("Studio clamps linked slider changes at the source and updates all readers inside one draft", async () => {
+	const link = { from: "meter", field: "value", key: "level" };
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "buttons", title: "Actions", scope: "thread", slot: "composer", links: [{ ...link, adjust: true }],
+			body: { kind: "row", children: [
+				{ kind: "button", label: "Up", action: "step", target: "level", value: 4 },
+				{ kind: "button", label: "Down", action: "step", target: "level", value: -3 },
+			] } },
+		{ id: "summary", title: "Summary", scope: "thread", slot: "sidebar", links: [link],
+			body: { kind: "text", text: "Result {{local.level}}" } },
+		{ id: "meter", title: "Meter", scope: "thread", slot: "floating", publish: ["value"], adjustable: ["value"],
+			body: { kind: "slider", label: "Score", key: "value", min: 2, max: 8 } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), summary = p.element("studio-sidebar"), meter = p.element("studio-floating");
+	const score = () => fieldFor(meter, "Score");
+	await click(slot, "Down → Score");
+	assert.equal(score().value, "2");
+	enter(score(), "7");
+	await click(slot, "Up → Score");
+	assert.equal(score().value, "8");
+	await click(slot, "Down → Score");
+	assert.equal(score().value, "5");
+	assert.match(summary.textContent, /Result 5/);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	composeFor("next");
+	assert.equal(score().value, "2");
+	assert.match(summary.textContent, /Result 2/);
+	composeFor("draft");
+	assert.equal(score().value, "5");
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio delivers linked measurements before activation and never carries them across threads", async () => {
+	const browser = componentBrowser();
+	const base = compose(blankDesign(), { widgets: [
+		{ id: "readout", title: "Reader", scope: "thread", slot: "composer", links: [
+			{ from: "board", field: "task", key: "subject" }, { from: "board", field: "list", key: "items" },
+		], computed: [{ key: "done", op: "checked", args: ["{{local.items}}"] }, { key: "total", op: "total", args: ["{{local.items}}"] }],
+		body: { kind: "stack", children: [
+			{ kind: "text", text: "{{local.done}} of {{local.total}} · {{local.subject}}" },
+			{ kind: "component", key: "logic", label: "Summary", inputs: ["local.subject"], script: "return h('text',null,'Got '+local.subject)" },
+		] } },
+		{ id: "board", title: "Board", scope: "thread", slot: "sidebar", publish: ["task", "list"], body: { kind: "stack", children: [
+			{ kind: "field", key: "task", label: "Task", initial: "Start" }, { kind: "checklist", key: "list", label: "Todo", items: ["One", "Two"] },
+			{ kind: "field", key: "private", label: "Private" },
+		] } },
+	] });
+	const { p, read } = await open(base, true, browser);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const slot = p.element("studio-composer"), board = p.element("studio-sidebar");
+	assert.match(slot.textContent, /0 of 2 · Start/);
+	enter(fieldFor(board, "Private"), "never-shared");
+	const old = fieldFor(board, "Task");
+	enter(old, "alpha-local");
+	assert.match(slot.textContent, /0 of 2 · alpha-local/);
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Got alpha-local"));
+	enter(old, "beta-local");
+	await until(() => slot.textContent.includes("Got beta-local"));
+	assert.doesNotMatch(JSON.stringify(browser.calls), /never-shared|One|Two/);
+	composeFor("next");
+	enter(old, "stale-input");
+	assert.match(slot.textContent, /0 of 2 · Start/);
+	assert.doesNotMatch(slot.textContent, /beta-local|stale-input/);
+	assert.ok(find(slot, "Activer"));
+	composeFor("draft");
+	await until(() => slot.textContent.includes("Got beta-local"));
+	assert.deepEqual((await read()).values, {});
+	assert.ok(!p.seen.some(event => /never-shared|alpha-local|beta-local|stale-input/.test(JSON.stringify(event.fetch?.body ?? {}))));
+	const disabled = compose(base, { widgets: [{ id: "board", enabled: false }] });
+	const second = await open(disabled);
+	assert.match(second.p.element("studio-composer").textContent, /— of — · —/);
+});
 
 it("keeps inputs and component approval per conversation and out of requests, including on draft promotion", async () => {
 	const browser = componentBrowser();
@@ -449,6 +2416,8 @@ for (const desktop of [false, true]) {
 		const bar = p.element("studio-bar"), slot = p.element("studio-composer"), message = p.element("message");
 		const expectText = (part: string) => until(() => {
 			assert.equal(browser.calls.at(-1)?.error, undefined, "render " + browser.calls.length + " while waiting for " + part);
+			assert.ok(!byTag(slot, "button").some(b => b.textContent === "Réessayer"),
+				"component entered its error state at render " + browser.calls.length + " while waiting for " + part);
 			return slot.textContent.includes(part);
 		});
 		enter(message, "never reveal this");
@@ -1481,6 +3450,77 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 	await click(panel, "Aperçu");
 	await click(p.element("studio-bar"), "Appliquer");
 	assert.deepEqual((await read()).design, design);
+});
+
+it("Studio previews native dimensions without saving them, resizes mirrored columns and resets only the requested sizes", async () => {
+	const design = compose(blankDesign(), { layout: { sessions: "right", codeFont: "serif", radius: 11 },
+		widgets: [{ id: "scratch", title: "Scratch", slot: "composer", body: { kind: "field", label: "Keep", key: "text" } }] });
+	const { p, commands, read } = await open(design);
+	const marker = p.element("studio-layout"), bar = p.element("studio-bar"), message = p.element("message");
+	const dimensions = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Ajuster les dimensions");
+	};
+	const pane = () => fieldFor(bar, "Largeur des sessions");
+	const memo = fieldFor(p.element("studio-composer"), "Keep");
+	enter(memo, "Note");
+	enter(message, "Keep my draft");
+	await dimensions();
+	assert.equal(find(bar, "Prévisualiser ces dimensions").disabled, true);
+	assert.equal(marker.children.length, 2);
+	const [sessions, workshop] = marker.children;
+	assert.equal(sessions.getAttribute("aria-valuenow"), "304");
+	sessions.onkeydown!(keyOf("ArrowLeft"));
+	assert.equal(pane().value, "305");
+	workshop.onkeydown!({ ...keyOf("ArrowRight"), shiftKey: true });
+	assert.equal(fieldFor(bar, "Largeur de l’atelier").value, "350");
+	enter(fieldFor(bar, "Taille du code"), "18");
+	assert.match(marker.className, /ui-codeSize/);
+	assert.equal(fieldFor(p.element("studio-composer"), "Keep"), memo);
+	await click(bar, "Annuler les réglages");
+	assert.equal(marker.children.length, 0);
+	assert.doesNotMatch(marker.className, /ui-codeSize/);
+	assert.deepEqual((await read()).design, design);
+	await dimensions();
+	sessions.onkeydown!(keyOf("ArrowLeft"));
+	assert.equal(pane().value, "304");
+	enter(pane(), "360");
+	assert.equal(marker.children[0].getAttribute("aria-valuenow"), "360");
+	enter(fieldFor(bar, "Taille du code"), "18");
+	await click(bar, "Prévisualiser ces dimensions");
+	assert.equal(marker.children.length, 0);
+	assert.match(marker.className, /ui-codeSize/);
+	assert.equal((await read()).revision, 1);
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { ...design.layout, sessionWidth: 360, codeSize: 18 });
+	assert.equal(fieldFor(p.element("studio-composer"), "Keep").value, "Note");
+	await dimensions();
+	await click(bar, "Dimensions par défaut");
+	assert.equal(pane().value, "304");
+	await click(bar, "Prévisualiser ces dimensions");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { sessions: "right", codeFont: "serif" });
+	assert.equal(message.value, "Keep my draft");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio adjusts a chat preview in place, keeping its trial inputs and existing proposal", async () => {
+	const { p, read, propose } = await open();
+	const design = compose(blankDesign(), { layout: { fontSize: 15 }, widgets: [
+		{ id: "note", title: "Draft", slot: "sidebar", body: { kind: "field", key: "text", label: "Temporary" } },
+	] });
+	const bar = p.element("studio-bar");
+	propose(design);
+	await click(bar, "Aperçu");
+	enter(fieldFor(p.element("studio-sidebar"), "Temporary"), "Not persistent");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Ajuster les dimensions");
+	enter(fieldFor(bar, "Taille du texte"), "20");
+	await click(bar, "Prévisualiser ces dimensions");
+	assert.equal(fieldFor(p.element("studio-sidebar"), "Temporary").value, "Not persistent");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { fontSize: 20 });
+	assert.deepEqual((await read()).values, {});
 });
 
 it("previews and resets native area palettes independently and shows each change in review", async () => {
