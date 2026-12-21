@@ -24,6 +24,7 @@ const textOf = html => html.replace(/<[^>]*>/g, ' ').replaceAll('&#39;', "'").re
   .replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replace(/\s+/g,' ').trim()
 const path = (page, lang) => page === 'home' ? (lang === 'fr' ? 'index.html' : 'en.html') : page + (lang === 'fr' ? '.fr.html' : '.html')
 const reference = {fr: guide('GUIDE.fr.md'), en: guide('GUIDE.md')}
+if (reference.fr.length !== reference.en.length) throw Error('The two guides must have matching chapters')
 const quick = read('quickstart.json')
 
 for (const lang of ['fr','en']) {
@@ -34,19 +35,26 @@ for (const lang of ['fr','en']) {
   const pages = {home: t('Accueil', 'Home'), guides:'Guides', commands:t('Commandes','Commands'), reference:t('Référence','Reference')}
   const guides = quick[lang]
   const sections = reference[lang]
+  // Both guides keep the same chapter order. Resolve links by English heading ID
+  // so adding a translated chapter never shifts the targets of existing links.
+  function chapter(id) {
+    const index = reference.en.findIndex(section => section.id === id)
+    if (index < 0) throw Error('Missing reference chapter: ' + id)
+    return sections[index]
+  }
   const tagline = t('Sepia est un harness open source bâti sur pi. Choisis tes modèles et lance tes agents en parallèle. Tu peux même leur demander de redessiner ton interface.',
                     'Sepia is an open-source agent harness built on pi. Pick your models, run agents in parallel and even ask them to redesign your workspace.')
   const brand = `<a class="brand" href="${href('home')}"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a>`
   const topics = {
-    desktop: { art:3, section:19, title:t('Application de bureau','Desktop app'),
+    desktop: { art:3, section:'the-desktop-application', title:t('Application de bureau','Desktop app'),
       info:t('Installe Sepia sur Debian ou Ubuntu.', 'Install Sepia on Debian or Ubuntu.') },
-    browser: { art:4, section:18, title:t('Dans le navigateur','Web interface'),
+    browser: { art:4, section:'the-web-interface-first-version', title:t('Dans le navigateur','Web interface'),
       info:t('Essaie Sepia et personnalise ta fenêtre.', 'Try Sepia and customize your workspace.') },
-    team: { art:2, section:12, title:t('Sous-agents','Subagents'),
+    team: { art:2, section:'ultracode', title:t('Sous-agents','Subagents'),
       info:t('Lance deux recherches en parallèle avec Ultracode.', 'Run two parallel searches with Ultracode.') },
-    install: { art:0, section:1, title:t('Installation avec pi','Install with pi'),
+    install: { art:0, section:'getting-started', title:t('Installation avec pi','Install with pi'),
       info:t('Configure pi et ses extensions avec Devbox.', 'Configure pi and its extensions with Devbox.') },
-    session: { art:1, section:8 }
+    session: { art:1, section:'permission-modes' }
   }
   const search = t('Rechercher','Search')
   const entries = []
@@ -205,7 +213,7 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
           <p>${introText}</p>${str?code(str):''}`
       }).join('')}
       <p class="note">${icon('spark')}<span>${escape(note)}</span></p>
-      <a class="more" href="${href('reference')}#${sections[topics[id].section].id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
+      <a class="more" href="${href('reference')}#${chapter(topics[id].section).id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
     </section>`
   }).join('')
   page('guides',reader(quickToc,`<h1>${t('Guides pratiques','Hands-on guides')}</h1>${quickBody}`,pages.guides))
@@ -243,9 +251,10 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
 
   const examples = commands.map(([command,section,frText,enText], i) => {
     const info = t(frText,enText)
+    const target = chapter(section)
     entries.push([pages.commands,command,href('commands')+'#cmd-'+i,info])
     return `<section class="command" id="cmd-${i}" data-alt="cmd-${i}">${code(command)}
-      <div><p>${info}</p><a href="${href('reference')}#${sections[section].id}">${sections[section].title} ${icon('arrow')}</a></div></section>`
+      <div><p>${info}</p><a href="${href('reference')}#${target.id}">${target.title} ${icon('arrow')}</a></div></section>`
   }).join('')
   page('commands', `<div class="commands"><h1>${pages.commands}</h1>
     <p class="lead">${t('À saisir dans une session pi ouverte depuis le dépôt.','Type these commands in a pi session started from the checkout.')}</p>

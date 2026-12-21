@@ -15,7 +15,7 @@ The page head restores the theme and paints the document background before any e
 ## Edit
 
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.
-- Edit [quickstart.json](quickstart.json) for the walkthroughs and [commands.mjs](commands.mjs) for the command list.
+- Edit [quickstart.json](quickstart.json) for the walkthroughs and [commands.mjs](commands.mjs) for the command list. The walkthroughs in [build.mjs](build.mjs) and the commands link to chapters by their English heading IDs.
 - [build.mjs](build.mjs) renders both languages and builds the local search indexes. [assets/](assets/) contains the fonts, illustrations, stylesheet and browser code.
 
 ## Preview
