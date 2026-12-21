@@ -1,4 +1,5 @@
 import type { TaskService, TaskOperator } from "../supervisor/task-service.ts";
+import { SESSION_CHANNEL, SESSION_COMMAND, type SessionMail } from "../extensions/shared/session-messages.ts";
 import { STUDIO_CHANNEL, MAX_DESIGN } from "../extensions/shared/studio-design.ts";
 import { TASK_COMMAND, TASK_STATUS, TASK_OPERATOR, taskSelection, validTaskDefinition } from "../extensions/shared/task-workspace-protocol.ts";
 import type { TaskLaunchPlan } from "../supervisor/task-orders.ts";
@@ -110,6 +111,11 @@ export class ThreadChild {
  private language: "en"|"fr"="en";
  private admissionError?: GuiError;
 	private closed: Promise<void>;
+	private exchange?: (request: unknown) => Promise<unknown>;
+	private inboxCommand?: string;
+	private inboxFailed = false;
+	private receiving = false;
+	private exchanging = false;
 	private studio?: (request: unknown) => unknown;
 	private emit: (record: RecordData) => void;
 	private log?: (line: string) => void;
@@ -156,7 +162,8 @@ export class ThreadChild {
 	 * is given after THREAD_ARGS: the server's folder of sessions, and the file it resumes, which
 	 * `file` holds until pi says its own.
 	 */
-	constructor(options: { studio?: (request: unknown) => unknown; launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
+	constructor(options: { exchange?: (request: unknown) => Promise<unknown>; studio?: (request: unknown) => unknown; launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
+		this.exchange = options.exchange;
 		this.studio = options.studio;
 		this.emit = options.emit;this.language=processLanguage(options.env);
 		this.log = options.log;
@@ -258,10 +265,14 @@ export class ThreadChild {
 			this.refreshFailed = true;
 		} else if (record.type === "extension_error" && this.profileCommand !== undefined && record.extensionPath === `command:${this.profileCommand}`) {
 			this.profileFailed = true;
+		} else if (record.type === "extension_error" && this.inboxCommand && record.extensionPath === `command:${this.inboxCommand}`) {
+			this.inboxFailed = true;
 		} else if (record.type === "extension_error" && this.grantCommand !== undefined && record.extensionPath === `command:${this.grantCommand}`) {
 			this.grantFailure = typeof record.error === "string" && /\bgrants\.conflict\b/.test(record.error) ? "grants.conflict" : typeof record.error === "string" && /\bgrants\.invalid\b/.test(record.error) ? "grants.invalid" : "grants.unavailable";
 		} else if (typeof record.id === "string" && record.id.startsWith("sepia-host:")) {
    return;
+		} else if (record.type === "extension_ui_request" && record.method === "input" && record.title === SESSION_CHANNEL) {
+			void this.outgoing(record);
 		} else if (record.type === "extension_ui_request" && record.method === "input" && record.title === STUDIO_CHANNEL && typeof record.placeholder === "string") {
 			// This channel can propose data only. It never consumes or answers a human dialog.
 			if (typeof record.id !== "string") return;
@@ -330,7 +341,7 @@ export class ThreadChild {
 				if (!waiter) return;
 				// Choosing a mode can keep prompt() pending while the person reads its dialog.
 				// A refresh waits on no question: pi runs its command whatever the user reads.
-				if (this.ready && kind !== "refresh" && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, limit); return; }
+				if (this.ready && kind !== "refresh" && kind !== "inbox" && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, limit); return; }
 				this.pending.delete(id);
 				// Before its proof a silent child proved nothing, and goes. After it, pi may be at
 				// work before it answers (it compacts the conversation before a prompt runs): the
@@ -374,6 +385,7 @@ export class ThreadChild {
 			this.refreshCommand = refreshCommandOf(commands, packageRoot);
 			this.profileCommand = refreshCommandOf(commands, packageRoot, PROFILE_COMMAND);
 			this.grantCommand = refreshCommandOf(commands, packageRoot, GRANTS_COMMAND);
+			this.inboxCommand = this.ownedInbox(result);
    this.taskCommand=commands.find(c=>new RegExp(`^${TASK_COMMAND}(?::\\d+)?$`).test(c.name)&&c.path===join(packageRoot,"extensions/ultracode.ts"))?.name;
 			if (this.exited || this.stopping) throw this.admissionError??new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
@@ -398,7 +410,7 @@ export class ThreadChild {
 		// proving a name and dispatching it, or let a proof race the fork's preflight.
 		const requested = { ...value };
 		const memory = requested.type === "prompt";
-		if (this.checkingRuntime || this.awaitingRuntime !== undefined) {
+		if (this.checkingRuntime || this.awaitingRuntime !== undefined || this.receiving) {
 			throw new GuiError(409, memory ? "memory.unavailable" : "fork.already");
 		}
 		this.checkingRuntime = true;
@@ -433,6 +445,8 @@ export class ThreadChild {
 	private async forward(command: RecordData, delivery?: Delivery): Promise<unknown> {
   if(this.strictChanging&&command.type!=="abort")throw new GuiError(409,"profiles.unavailable");
 		if (!this.ready) throw new GuiError(409, "thread.unchecked");
+		// A private inbox command can start a turn before pi acknowledges it.
+		if (this.receiving && (command.type === "prompt" || command.type === "compact")) throw new GuiError(409, "links.unavailable");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
 		if (command.type === "compact" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);
 		if (command.type === "fork" && this.running()) throw new GuiError(409, FORK_DURING_A_RUN);
@@ -508,6 +522,57 @@ export class ThreadChild {
    });
   }catch(error){throw error;}finally{this.strictChanging=false;}
  }
+	/** A missing slash command would turn an incoming agent message into user input.
+	 * Require a unique command from the shipped extension, including after a fork. */
+	private ownedInbox(result: unknown): string | undefined {
+		if (this.native || !this.memoryRoot || !object(result) || !Array.isArray(result.commands)) return;
+		const commands = result.commands.filter(object);
+		const owned = commands.flatMap(entry => entry.source === "extension" && typeof entry.name === "string"
+			&& object(entry.sourceInfo) && typeof entry.sourceInfo.path === "string"
+			? [{ name: entry.name, path: entry.sourceInfo.path }] : []);
+		const name = refreshCommandOf(owned, this.memoryRoot, SESSION_COMMAND);
+		return name && commands.filter(entry => entry.name === name).length === 1 ? name : undefined;
+	}
+
+	get messaging(): boolean { return this.ready && !this.closing && !this.refreshing && !!this.inboxCommand && !!this.exchange; }
+
+	private async outgoing(record: RecordData): Promise<void> {
+		if (typeof record.id !== "string") return;
+		const answer = { type: "extension_ui_response", id: record.id };
+		if (!this.messaging || !this.exchange || this.exchanging || typeof record.placeholder !== "string" ||
+			Buffer.byteLength(record.placeholder) > 16_384) {
+			this.write({ ...answer, cancelled: true });
+			return;
+		}
+		this.exchanging = true;
+		try {
+			const reply = await this.exchange(JSON.parse(record.placeholder));
+			this.write({ ...answer, value: JSON.stringify(reply) });
+		} catch { this.write({ ...answer, cancelled: true }); }
+		finally { this.exchanging = false; }
+	}
+
+	/** A running turn can queue a follow-up. A prompt in preflight or a pending
+	 * compaction cannot safely race a command that might start a new turn. */
+	private canReceive(): boolean {
+		return this.messaging && !this.checkingRuntime && !this.awaitingRuntime && !this.dialogs.waiting
+			&& !this.promptUnanswered && !this.compacting() && ![...this.pending.values()].some(waiter => waiter.type === "compact");
+	}
+
+	/** Recheck the link after the asynchronous command lookup, right before dispatch. */
+	async receive(mail: SessionMail, allowed: () => boolean): Promise<void> {
+		if (this.receiving || !this.canReceive()) throw new GuiError(409, "links.unavailable");
+		this.receiving = true;
+		try {
+			const command = this.ownedInbox(await this.request({ type: "get_commands" }, 1500, "inbox"));
+			if (!command || command !== this.inboxCommand || !this.canReceive() || !allowed())
+				throw new GuiError(409, "links.unavailable");
+			this.inboxFailed = false;
+			const answer = await this.request({ type: "prompt", message: `/${command} ${JSON.stringify(mail)}` }, 2000, "inbox");
+			if (this.inboxFailed || !object(answer) || answer.disposition !== "handled") throw new GuiError(409, "links.unavailable");
+		} finally { this.receiving = false; }
+	}
+
 	/** Serialize profile choices and resolve quick overrides only after the previous choice answered. */
 	applyProfile(selection: () => Selection): Promise<void> {
 		const run = this.profiling.then(async () => {

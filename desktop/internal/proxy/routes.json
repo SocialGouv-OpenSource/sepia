@@ -1,6 +1,8 @@
 {
 	"page": [
 		"/app.js",
+		"/conversation-tabs.js",
+		"/session-links.js",
 		"/api.js",
 		"/atelier.js",
 		"/attention.js",
@@ -112,6 +114,7 @@
 		"/api/profiles/remove",
 		"/api/profiles/default",
 		"/api/profile",
+		"/api/session-links",
 		"/api/grants/list",
 		"/api/grants/change",
 		"/api/tasks",

@@ -10,9 +10,11 @@ import { StudioSession, studioRequest } from "./studio.ts";
 import { componentAsset } from "./studio-assets.ts";
 import { harnessView, saveHarness } from "../extensions/shared/harness.ts";
 import { Profiles } from "./profiles.ts";
+import { PROFILE_STATUS } from "../extensions/shared/session-profile.ts";
+import { SessionLinks, type LinkEndpoint } from "./session-links.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
@@ -59,6 +61,8 @@ export const BEING_DELETED = "session.beingDeleted";
  */
 export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }> = new Map<string, { file: URL; type: string; strip?: true }>([
 	["/", { file: new URL("./page/index.html", import.meta.url), type: "text/html; charset=utf-8" }],
+	["/conversation-tabs.js", { file: new URL("./page/conversation-tabs.js", import.meta.url), type: SCRIPT }],
+	["/session-links.js", { file: new URL("./page/session-links.js", import.meta.url), type: SCRIPT }],
 	["/app.js", { file: new URL("./page/app.js", import.meta.url), type: SCRIPT }],
 	["/api.js", { file: new URL("./page/api.js", import.meta.url), type: SCRIPT }],
 	["/atelier.js", { file: new URL("./page/atelier.js", import.meta.url), type: SCRIPT }],
@@ -145,7 +149,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
-	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
+	"/api/session-links", "/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
 	"/api/studio", "/api/harness", "/api/harness/save",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
@@ -200,6 +204,8 @@ interface Thread {
 	name: string;
 	/** The number of its name, which the page draws. */
 	number: number;
+	/** Public routing label for the current conversation, renewed on a successful fork. */
+	address: string;
 	/** The folder the thread works in, which its child is started in and told, and the folder of its sessions. */
 	folder: ThreadFolder;
 	/** The thread's child, once the thread holds its session file. */
@@ -544,7 +550,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const noticed = (thread: Thread): void => {
 		if (threads.get(thread.id) !== thread) return;
-		const entry = attentionOf(thread);
+		const entry = attentionWithLinks(thread);
 		const text = JSON.stringify(entry);
 		if (text === thread.attention) return;
 		thread.attention = text;
@@ -559,6 +565,34 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const pending = new Set<Thread>();
 	/** The threads whose child was sent a fork, until the server knows the file pi then holds. */
 	const forking = new Set<Thread>();
+	// Links are symmetric. A change can affect several tabs, including in other
+	// pages. The ordinary attention comparison only publishes changed entries.
+	const links = new SessionLinks(() => { for (const thread of threads.values()) noticed(thread); });
+	// Restored model context can contain addresses from another server. Start each
+	// instance in a fresh range and never reuse a label, even after a thread ends.
+	let nextAddress = randomInt(1_000_000_000_000, 2 ** 48);
+	const newAddress = () => `session-${nextAddress++}`;
+	const attentionWithLinks = (thread: Thread): RecordData => {
+		const entry = attentionOf(thread);
+		if (links.active(thread.id)) entry.linked = true;
+		return entry;
+	};
+	const endpoint = (thread: Thread): LinkEndpoint | undefined => {
+		if (options.controller || ending || threads.get(thread.id) !== thread || forking.has(thread) || !thread.child.messaging) return;
+		const state = thread.state.profile();
+		if (!state?.ready || state.pending || state.problem || !state.effective.model) return;
+		return { id: thread.id, address: thread.address, model: state.effective.model, title: titleOf(thread), folder: thread.folder.path };
+	};
+	const endpoints = () => [...threads.values()].flatMap(thread => endpoint(thread) ?? []);
+	const exchange = async (thread: Thread, request: unknown) => {
+		const source = endpoint(thread);
+		if (!source) return { error: "unavailable" };
+		return links.exchange(source, endpoints(), request, (id, mail, allowed) => {
+			const peer = threads.get(id);
+			if (!peer) throw new GuiError(409, "links.unavailable");
+			return peer.child.receive(mail, () => allowed() && !!endpoint(thread) && !!endpoint(peer));
+		});
+	};
 	/** The session files this server deletes now (`/api/sessions/delete`). */
 	const deleting = new Set<string>();
 	/** The threads whose folder is being chosen, which count as threads already. */
@@ -609,6 +643,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		}
 		const before = thread.child.file;
 		if (held.file === before) return;
+		links.forget(thread.id);
+		thread.address = newAddress();
 		const { sessions, path: folderPath } = thread.folder;
 		if (held.file === undefined || !sessions.holds(held.file) || !sessions.ofTheFolder(held.file, folderPath) || (before !== undefined && !sessions.ofTheFolder(before, folderPath))) {
 			await thread.child.stop();
@@ -644,6 +680,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const refreshThreads = async (): Promise<{ refreshed: number; unrefreshed: { id: string; name: Said; why: Said }[] }> => {
 		const live = [...threads.values()].filter((thread) => !thread.child.closing);
+		for (const thread of live) links.forget(thread.id);
   if(options.controller)return {refreshed:0,unrefreshed:live.map(thread=>({id:thread.id,name:nameOf(thread),why:said("sandbox.operation")}))};
 		const answers = await Promise.all(live.map(async (thread) => ({ thread, why: await thread.child.refreshModels(options.refreshMs) })));
 		for (const { thread, why } of answers) if (why === undefined) refresh(thread, () => noticed(thread));
@@ -1058,7 +1095,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, address: newAddress(), name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -1080,6 +1117,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
      if(ending)throw new GuiError(503,STOPPING);
      let used=false;
      thread.child = new ThreadChild({
+				exchange: request => exchange(thread, request),
 				studio: request => {
 					const previous = thread.studio.proposal;
 					const before = thread.studio.execution.suggestion;
@@ -1094,6 +1132,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				},
 				launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
      if(options.controller&&record.type==="extension_ui_request"&&record.method==="setStatus"&&record.statusKey===GRANTS_STATUS)return;
+					if (record.type === "child_exit" || (record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === PROFILE_STATUS)) {
+						links.forget(thread.id);
+					}
 					thread.state.take(record);
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {
@@ -1178,7 +1219,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (attention.size >= MAX_PAGES) throw new GuiError(429, "pages.tooMany");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				attention.add(response);
-				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folderView(), atWork: atWorkOf(threads.values(), pending) });
+				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionWithLinks), folders: folderView(), atWork: atWorkOf(threads.values(), pending) });
 				lookAtFolders();
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); attention.delete(response); });
@@ -1230,6 +1271,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
     json(response,200,await tasks.manage(binding,data.action as "inspect"|"stop"|"release"|"delete-archive",data.revision as string|undefined));return;
    }
 
+			if (route === "/api/session-links") {
+				if (options.controller) throw new GuiError(409, "sandbox.operation");
+				const current = endpoint(thread);
+				if (!current) throw new GuiError(409, "links.unavailable");
+				json(response, 200, links.view(current, endpoints(), data));
+				return;
+			}
 			if (route === "/api/grants/list" || route === "/api/grants/change") {
 				if (route === "/api/grants/list") exactly(data, "thread");
 				else {

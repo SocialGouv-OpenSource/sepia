@@ -24,6 +24,7 @@ import { tr } from "./shared/words.ts";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { harnessCommand } from "./shared/harness-command.ts";
 import { sessionProfiles } from "./shared/session-profile-extension.ts";
+import { registerSessionMessages } from "./shared/session-messages.ts";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
 import { APIS, isPlainEndpoint, modelsFileOf, type ModelsRead, type Refusal, readModels, removeProvider as removeStored, saveProvider, VARIABLE_NAME } from "./shared/provider-store.ts";
 import { DISCOVERY_BYTES, DISCOVERY_MS, type DiscoveryFailure, discoverModels } from "./shared/discovery.ts";
@@ -115,6 +116,7 @@ function failureSaid(found: DiscoveryFailure, keyVariable: string | undefined): 
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
 	sessionProfiles(pi);
+	registerSessionMessages(pi);
 	harnessCommand(pi);
 	/**
 	 * The models the session can use, read from models.json as it is on disk now. pi re-reads

@@ -200,6 +200,22 @@ Agents cannot read the entire supported configuration files that may contain pla
 including their nonsecret settings. Sepia's `models.json` is also protected because its headers
 can contain credentials. Explicit import through this settings panel remains available.
 
+## Conversation tabs and linked sessions
+
+On desktop and in the browser, the top row shows active conversations. Use **+** to open a draft, choose a provider and model, and send the first message. Each tab keeps its unsent text. Use the left and right arrows to move focus and Enter or Space to open the focused tab.
+
+**×** hides the selected tab. Delete hides the focused tab. The agent and its links stay active. Reopen the thread from the sidebar. Use **Session → End** to stop it.
+
+To let two lead agents collaborate in the same GUI in ordinary mode, start two sessions and follow these steps.
+
+1. Open **Session → Linked sessions** in the first conversation and choose the second.
+2. Check both folders and models, then select **Allow two-way messages**. **↔** marks tabs that can exchange messages.
+3. Use the address shown in the menu. For example, ask “Use session_message to send your findings to the only linked agent and ask it to reply with any objections.” Addresses change when reopening or forking a conversation.
+
+The other agent receives the text sent and the sending session’s address. It can respond even when its tab is hidden. Messages can send information to another provider and start paid turns. Linking does not automatically share either history or permissions. Each link allows 12 messages total in both directions, up to 4,096 UTF-8 bytes per message.
+
+Choose **Disconnect** in **Linked sessions** to stop further messages. Approve a new link to reset the allowance. Previously sent messages stay in the conversations. Changing profile settings, refreshing providers, forking or ending a session removes affected links. Links expire when the server stops. Strict mode and Ultracode-managed teams remain isolated. Agents within a single team still use `send_message`.
+
 ## Profiles and the action classifier
 
 In **Settings → Providers & models**, create a named profile with a provider and optional model, thinking level and action classifier. You can set a default for new chats.

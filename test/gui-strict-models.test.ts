@@ -27,6 +27,8 @@ else{const send=v=>process.stdout.write(JSON.stringify(v)+'\\n');require('node:r
   const made=await api("new",{path:project,profileId:saved.body.id,override});assert.equal(made.status,201,JSON.stringify(made.body));
   assert.equal(selected.profile.id,saved.body.id);assert.equal(selected.profile.model,"selected");assert.deepEqual(selected.overrides,override);
   const thread=made.body.id,view=await api("grants/list",{thread});assert.equal(view.status,200);assert.equal(view.body.revision,1);assert.equal(hostCalls,1);
+  const links=await api("session-links",{thread});assert.equal(links.status,409);assert.equal(links.body.error,"sandbox.operation");
+  assert.equal((await api("session-links",{thread,peer:"another-project",revision:0,linked:true,confirm:true})).status,409);
   const changed=await api("grants/change",{thread,id:"a".repeat(36),active:false,revision:0});assert.equal(changed.status,409);assert.equal(changed.body.error,"grants.conflict");
   await api("command",{thread,command:{type:"get_state"}});
   const stream=await fetch(gui.origin+"/api/events",{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify({thread}),signal:AbortSignal.timeout(3000)});
