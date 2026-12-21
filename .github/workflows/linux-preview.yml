@@ -1,0 +1,83 @@
+name: Verify the Linux desktop preview
+on:
+  push:
+    branches: [codex/build-linux-preview]
+    paths: [.github/workflows/linux-preview.yml]
+
+# Public inputs only. No deployment, publishing or repository write access.
+permissions: {}
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the signed public source revision
+        run: |
+          set -euo pipefail
+          revision=b47fb0fd1ec851be9b8759975b2313d7c0212717
+          git init -q
+          git fetch --no-tags --depth=1 https://github.com/SocialGouv-OpenSource/sepia.git "$revision"
+          test "$(git rev-parse FETCH_HEAD)" = "$revision"
+          git checkout -q --detach FETCH_HEAD
+
+      - name: Install host libraries and packaging tools
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends build-essential pkg-config dpkg-dev desktop-file-utils librsvg2-bin libwebkit2gtk-4.1-dev libgtk-3-dev
+
+      - name: Verify and prepare pinned build tools
+        run: |
+          set -euo pipefail
+          fetch() {
+            curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"
+            printf '%s  %s\n' "$3" "$2" | sha256sum --check
+          }
+          mkdir -p .scratch/payload/node .devbox/nix/profile/default/bin
+          tools="$PWD/.devbox/nix/profile/default/bin"
+          cd "$RUNNER_TEMP"
+          fetch https://go.dev/dl/go1.26.12.linux-amd64.tar.gz go.tar.gz 625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f
+          fetch https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz node.tar.xz fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+          fetch https://github.com/go-task/task/releases/download/v3.53.1/task_linux_amd64.tar.gz task.tar.gz a54a408f6861ff921f6e87774180db31bacd8c1e7c944ca696db9fea49a82fc7
+          fetch https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-unknown-linux-musl.tar.gz rg.tar.gz 253ad0fd5fef0d64cba56c70dccdacc1916d4ed70ad057cc525fcdb0c3bbd2a7
+          fetch https://github.com/sharkdp/fd/releases/download/v10.4.2/fd-v10.4.2-x86_64-unknown-linux-musl.tar.gz fd.tar.gz e3257d48e29a6be965187dbd24ce9af564e0fe67b3e73c9bdcd180f4ec11bdde
+          tar -xf go.tar.gz
+          if test -e /usr/local/go || test -L /usr/local/go; then sudo mv /usr/local/go "$RUNNER_TEMP/runner-go"; fi
+          sudo mv go /usr/local/go
+          tar -xf node.tar.xz --strip-components=1 -C "$GITHUB_WORKSPACE/.scratch/payload/node"
+          tar -xf task.tar.gz -C "$tools" task
+          tar -xf rg.tar.gz --strip-components=1 -C "$tools" ripgrep-15.0.0-x86_64-unknown-linux-musl/rg
+          tar -xf fd.tar.gz --strip-components=1 -C "$tools" fd-v10.4.2-x86_64-unknown-linux-musl/fd
+          for tool in task rg fd; do "$tools/$tool" --version; done
+          printf '%s\n' "$tools" "$GITHUB_WORKSPACE/.scratch/payload/node/bin" /usr/local/go/bin >> "$GITHUB_PATH"
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          set -euo pipefail
+          node --version
+          go version
+          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 task setup
+          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 go -C desktop mod verify
+
+      - name: Build Sepia and verify the desktop binaries
+        run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off task deb
+
+      - name: Test the package including reproducibility and both launchers
+        run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off task test:deb
+
+      - name: Select only the verified Debian package
+        run: |
+          set -euo pipefail
+          file=sepia-code_0.1.0-5_amd64.deb
+          cp ".scratch/deb/$file" "$file"
+          test "$(dpkg-deb -f "$file" Package)" = sepia-code
+          test "$(dpkg-deb -f "$file" Version)" = 0.1.0-5
+          test "$(dpkg-deb -f "$file" Architecture)" = amd64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sepia-linux-preview
+          path: sepia-code_0.1.0-5_amd64.deb
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
