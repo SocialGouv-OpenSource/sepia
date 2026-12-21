@@ -18,8 +18,10 @@ const preview = 'v0.1.0-preview.1'
 const deb = 'sepia-code_0.1.0-5_amd64.deb'
 const linuxPackage = `${github}/releases/download/${preview}/${deb}`
 const fonts = ['bricolage-grotesque', 'dm-sans', 'ibm-plex-mono']
+const sessionImages = ['tabs','tabs-bar','links-choose','links-confirm','links-reply','links-active']
 const assets = ['interface-fr.webp', 'interface-en.webp', 'logo.svg', 'sepia.webp', 'style.css', 'site.js',
   'providers-fr.webp', 'providers-en.webp', 'draft-fr.webp', 'draft-en.webp',
+  ...sessionImages.flatMap(name => [name + '-fr.webp', name + '-en.webp']),
   'highlight.css', 'paper.svg', 'studio.css', 'studio.js', ...studioImages,
   'sepia-night.webp', 'sepia-reading.webp', 'sepia-empty.webp', 'sepia-sleep.webp',
   ...fonts.flatMap(name => [name + '.woff2', name + '-LICENSE.txt'])]
@@ -49,6 +51,13 @@ for (const lang of ['fr','en']) {
   const pages = {home: t('Accueil', 'Home'), guides:'Guides', examples:t('Exemples','Examples'), reference:t('Référence','Reference'), commands:t('Commandes','Commands')}
   const guides = quick[lang]
   const sections = reference[lang]
+  const sessionsChapter = 'conversation-tabs-and-linked-sessions'
+  const sessions = chapter(sessionsChapter)
+  const sessionsIndex = sections.indexOf(sessions)
+  const development = `<p class="development">${t(
+    'Aperçu de la version en développement. Les onglets et la messagerie entre sessions ne sont pas inclus dans le .deb ' + preview + '.',
+    'Development preview. Tabs and messages between sessions are not included in the ' + preview + ' .deb.'
+  )}</p>`
   // Both guides keep the same chapter order. Resolve links by English heading ID
   // so adding a translated chapter never shifts the targets of existing links.
   function chapter(id) {
@@ -65,9 +74,11 @@ for (const lang of ['fr','en']) {
     models: { art:4, section:'providers-and-imports-in-settings', title:t('Modèles','Models') },
     first: { art:5, section:'the-web-interface-first-version', title:t('Premier message','First message'),
       info:t('Transforme trois lignes de notes en invitation.', 'Turn three lines of notes into an invitation.') },
+    tabs: { art:3, section:sessionsChapter, title:t('Onglets','Tabs') },
+    linked: { art:2, section:sessionsChapter, title:t('Sessions liées','Linked sessions'),
+      info:t('Un agent rédige, l’autre relit. Fais-les dialoguer.', 'One agent writes, another reviews. Let them talk.') },
     projects: { art:0, section:'the-web-interface-first-version', title:t('Projets','Projects') },
-    team: { art:2, section:'subagents', title:t('Deux agents','Two agents'),
-      info:t('Confie le fond et la forme à deux relecteurs.', 'Have one reviewer check facts and another check tone.') },
+    team: { art:2, section:'subagents', title:t('Atelier','Workshop') },
     review: { art:5, section:'permission-modes', title:t('Modifications','Changes') },
     memory: { art:0, section:'session-memory', title:t('Mémoire','Memory') },
     studio: { art:4, section:'compose-the-interface-with-ai', title:'Studio',
@@ -82,13 +93,20 @@ for (const lang of ['fr','en']) {
   const search = t('Rechercher','Search')
   const action = t('Sepia en action','Sepia in action')
   const expand = t('Agrandir la capture','Expand the screenshot')
-  const screenshot = `<img width="1536" height="1050" draggable="false" src="assets/interface-${lang}.webp" alt="${t('Sepia affiche les projets à gauche, une modification CSS à approuver au centre et deux agents dans l’Atelier à droite.','Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.')}">`
+  const screenshot = `<img width="1536" height="1050" draggable="false" src="assets/interface-${lang}.webp" alt="${t('Trois onglets ouverts dans Sepia, dont deux liés par ↔. Les projets sont à gauche, une modification CSS à approuver au centre et deux agents dans l’Atelier à droite.','Three open tabs in Sepia, two linked with ↔. Projects are on the left, a CSS change awaits approval in the middle and two agents are in the Workshop on the right.')}">`
+  const tour = [
+    [3,t('Onglets','Tabs'),t('Passe d’un fil à l’autre','Switch conversations'),t('Chaque onglet garde son brouillon. Le signe ↔ indique les agents qui peuvent s’écrire.', 'Each tab keeps its draft. The ↔ symbol marks agents that can message each other.')],
+    [0,t('Projets','Projects'),t('Retrouve tes projets','Pick up any project'),t('La liste « À traiter » réunit les sessions qui attendent ta réponse.', 'The To handle list shows which sessions need your attention.')],
+    [1,t('Atelier','Workshop'),t('Suis tes agents','Follow your agents'),t('Dans l’Atelier, un agent vérifie le contraste et l’autre la version mobile.', 'In the Workshop, one agent checks contrast while another reviews the mobile layout.')],
+    [2,t('Modifications','Changes'),t('Décide des changements','Review the changes'),t('Relis les lignes de CSS. Autorise la modification ou explique ton refus.', 'Inspect the proposed CSS. Approve the edit or explain why you chose to decline it.')]
+  ]
+  const detail = `<dialog class="detail" aria-label="${expand}"><form method="dialog"><button aria-label="${t('Fermer','Close')}">${icon('close')}</button></form></dialog>`
   const viewer = `<dialog class="viewer" aria-labelledby="viewer-title">
     <div class="viewer-bar">
       <h2 id="viewer-title">${icon('ink')}${action}</h2>
       <div class="viewer-areas" role="group" aria-label="${t('Agrandir une zone', 'Zoom to an area')}">
-        ${t(['Projets','Atelier','Modifications'],['Projects','Workshop','Changes']).map((name,i) =>
-          `<button type="button" data-area="${i}"><span>${i+1}</span>${name}</button>`).join('')}
+        ${tour.map(([area,name],i) =>
+          `<button type="button" data-area="${area}"><span>${i+1}</span>${name}</button>`).join('')}
       </div>
       <button type="button" data-zoom aria-pressed="false" aria-label="Zoom" title="${expand}">${icon('zoom')}${icon('fit')}</button>
       <button type="button" class="viewer-close" aria-label="${t('Fermer','Close')}" title="${t('Fermer','Close')}" autofocus>${icon('close')}</button>
@@ -184,7 +202,7 @@ for (const lang of ['fr','en']) {
   <img class="sleepy" loading="lazy" src="assets/sepia-sleep.webp" alt="">
   <a href="#top" class="up">${t('Haut de page','Back to top')} ${icon('up')}</a></div></footer>
   ${palette(t,pages)}
-  ${platformPicker}${key === 'home' || key === 'guides' ? '\n  ' + viewer : ''}
+  ${platformPicker}${key === 'home' || key === 'guides' ? '\n  ' + viewer + detail : ''}
   <div role="status" class="feedback"></div>
 </body></html>`))
   }
@@ -220,12 +238,25 @@ for (const lang of ['fr','en']) {
         <figcaption>${t('Session de démonstration','Demo session')} · <a href="assets/interface-${lang}.webp">${t('Agrandir','Enlarge')} ${icon('expand')}</a></figcaption>
       </figure>
       <div class="stops">
-        ${[
-          [t('Retrouve tes projets','Pick up any project'),t('Passe d’un dossier à l’autre. La liste « À traiter » réunit les sessions qui attendent ta réponse.', 'Switch between folders. The To handle list shows which sessions need your attention.')],
-          [t('Suis tes agents','Follow your agents'),t('Dans l’Atelier, un agent vérifie le contraste pendant qu’un autre examine la version mobile.', 'In the Workshop, one agent checks contrast while another reviews the mobile layout.')],
-          [t('Décide des changements','Review the changes'),t('Relis les lignes de CSS proposées. Autorise la modification une fois ou explique pourquoi tu la refuses.', 'Inspect the proposed CSS. Approve the edit once or explain why you want to decline it.')]
-        ].map(([title,info],i)=>`<button type="button" aria-pressed="false" data-spot="${i}"><span class="number">${i+1}</span><span><b>${title}</b>${info}</span></button>`).join('')}
+        ${tour.map(([area,,title,info],i)=>`<button type="button" aria-pressed="false" data-spot="${area}"><span class="number">${i+1}</span><span><b>${title}</b>${info}</span></button>`).join('')}
       </div>
+    </div>
+    ${development}
+  </section>
+  <section class="exchange" id="sessions">
+    <div class="section-title"><h2>${icon('ink')}${t('L’un rédige. L’autre relit.', 'One writes. One reviews.')}</h2>
+      ${more(href('guides')+'#tabs',t('Ouvrir deux onglets','Open two tabs'))}
+    </div>
+    <div class="exchange-grid">
+      <div>
+        <p>${t('Une invitation à préparer ? Ouvre un onglet par agent. Dans <strong>Session → Sessions liées</strong>, vérifie les modèles et les dossiers, puis autorise les échanges.', 'Writing an invitation? Open a tab for each agent. In <strong>Session → Linked sessions</strong>, check both models and folders, then allow two-way messages.')}</p>
+        <div class="sample-exchange" role="group" aria-label="${t('Exemple d’échange','Example exchange')}">
+          <p><b>${t('Invitation → Relecture','Invitation → Review')}</b>${t('Atelier de dessin jeudi à 14 h. Lina apporte le matériel. Qui vient ?', 'Drawing workshop on Thursday at 2 pm. Lina will bring supplies. Who’s in?')}</p>
+          <p><b>${t('Relecture → Invitation','Review → Invitation')}</b>${t('Où se retrouve-t-on ? Si la salle reste à confirmer, précise comment tu préviendras les inscrits.', 'Where do we meet? If the room is still undecided, say how you’ll let people know.')}</p>
+        </div>
+        ${more(href('guides')+'#linked',t('Faire dialoguer mes agents','Let my agents talk'))}
+      </div>
+      ${stepMedia({image:'links-confirm'})}
     </div>
   </section>
   ${studio(lang,href('guides')+'#studio')}
@@ -259,18 +290,26 @@ for (const lang of ['fr','en']) {
   }
   function stepMedia({area,image,link}) {
     if (image) {
-      const [asset,width,height,alt] = image === 'profiles'
-        ? ['providers',968,t(694,654),t('L’onglet Profils et le bouton Ajouter un fournisseur dans les réglages.','The Profiles tab and Add a provider button in Settings.')]
-        : ['draft',1000,t(440,386),t('Le choix du dossier et le bouton Envoyer au-dessus de Profil et Modèle.','The folder picker and Send button above Profile and Model.')]
+      const asset = image === 'profiles' ? 'providers' : image
+      const [width,height,alt] = {
+        profiles: [968,t(694,654),t('L’onglet Profils et le bouton Ajouter un fournisseur dans les réglages.','The Profiles tab and Add a provider button in Settings.')],
+        draft: [1000,t(440,386),t('Le choix du dossier et le bouton Envoyer au-dessus de Profil et Modèle.','The folder picker and Send button above Profile and Model.')],
+        tabs: [1216,90,t('Les onglets Invitation et Relecture, avant toute liaison.', 'The Invitation and Review tabs before linking.')],
+        'tabs-bar': [1216,194,t('Le signe ↔ sur chaque onglet indique que les deux agents peuvent s’écrire.', 'The ↔ on both tabs shows that the agents can exchange messages.')],
+        'links-choose': [1176,434,t('Dans Sessions liées, la ligne Lier à indique l’adresse, le nom et le modèle du destinataire.', 'In Linked sessions, Link with shows the recipient’s address, name and model.')],
+        'links-confirm': [1176,518,t('Sepia te demande de confirmer les deux sessions avant d’autoriser les échanges.', 'Sepia asks you to confirm both sessions before enabling messages.')],
+        'links-reply': [1176,526,t('Dans Invitation, le message de l’agent session-2 et la proposition du rédacteur.', 'In Invitation, a message from agent session-2 and the writer’s suggestion.')],
+        'links-active': [1176,518,t('Après un aller-retour, il reste 10 messages à partager entre les deux agents.', 'After one message each way, the agents have 10 messages left to share.')]
+      }[image]
       return `<figure class="walkthrough">
         <button type="button" class="view-detail" aria-label="${expand}" aria-haspopup="dialog">
-          <img loading="lazy" src="assets/${asset}-${lang}.webp" width="${width}" height="${height}" alt="${alt}"><span>${icon('expand')}</span>
+          <img loading="lazy" src="assets/${asset}-${lang}.webp" width="${width}" height="${height}" alt="${alt}">${sessionImages.includes(image) ? '' : `<span>${icon('expand')}</span>`}
         </button>
-        <figcaption>${alt}</figcaption>
+        <figcaption>${sessionImages.includes(image) ? icon('expand') : ''}${alt}</figcaption>
       </figure>`
     }
     if (area != null) {
-      const name = t(['Repérer les sessions','Voir les agents dans l’Atelier','Voir une demande d’autorisation'],['Locate the sessions','See agents in the Workshop','See an approval request'])[area]
+      const name = t(['Repérer les sessions','Voir les agents dans l’Atelier','Voir une demande d’autorisation','Repérer la barre d’onglets'],['Locate the sessions','See agents in the Workshop','See an approval request','Find the tab bar'])[area]
       return `<a class="peek" data-view="${area}" href="assets/interface-${lang}.webp">${icon('expand')}${name}</a>`
     }
     if (link === 'examples') return more(href('examples'),t('Essayer d’autres exemples','Try other examples'))
@@ -289,6 +328,9 @@ for (const lang of ['fr','en']) {
     const group = technical && !guides[index-1].technical ? `<div class="technical-start">${t('Depuis les sources et le terminal','From source and the terminal')} ${commandLink}</div>` : ''
     return `${group}<section${technical?' class="technical"':''}>
       <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}${permalink(id)}</h2><p class="lead">${escape(intro)}</p>
+${topics[id].section === sessionsChapter ? development : ''}
+${id === 'tabs' ? more('#first',t('Préparer l’invitation','Draft the invitation')) : ''}
+${id === 'linked' ? more('#tabs',t('Préparer les deux onglets','Set up both tabs')) : ''}
 ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-picker href="${install}">${t('Autres systèmes','Other platforms')} ${icon('down')}</a></div>` : ''}
       ${steps.map((s,j) => {
         const anchor = s.anchor || id+'-'+(j+1)
@@ -299,22 +341,24 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
           ${s.warning ? callout(t,'warning',para) : para}${stepMedia(s)}${s.prompt ? draft(s.prompt) : s.code ? code(s.code) : ''}`
       }).join('')}
       ${callout(t,warning?'warning':'tip',`<p>${prose(note)}</p>`)}
+${id === 'linked' ? more(href('examples')+'#exchange',t('Vérifier une traduction à deux','Cross-check a translation')) : ''}
       ${more(href('reference')+'#'+chapter(topics[id].section).id, t('Dans la référence', 'In the reference'))}
       ${neighbors(t,guides,index)}
     </section>`
   }).join('')
-  const detail = `<dialog class="detail" aria-label="${expand}"><form method="dialog"><button aria-label="${t('Fermer','Close')}">${icon('close')}</button></form></dialog>`
-  page('guides',reader(quickToc,`<div class="guide-head"><h1>${t('Guides pratiques','Hands-on guides')}</h1><img class="reader-mascot" src="assets/sepia-reading.webp" width="384" height="256" alt=""></div>${quickBody}`,pages.guides)+detail)
+  page('guides',reader(quickToc,`<div class="guide-head"><h1>${t('Guides pratiques','Hands-on guides')}</h1><img class="reader-mascot" src="assets/sepia-reading.webp" width="384" height="256" alt=""></div>${quickBody}`,pages.guides))
 
   const examplesToc = recipes[lang].map(({id,title}) => `<a href="#${id}">${escape(title)}</a>`).join('')
   const examplesBody = recipes[lang].map(({id,title,intro,prompt,result,followup,guide},i) => {
     const target = guides.find(g => g.id === guide)
+    const pair = guide === 'linked'
     entries.push([pages.examples,title,href('examples')+'#'+id,[textOf(prose(intro)),prompt,textOf(prose(result)),followup].join(' ')])
     return `<section>
       <h2 id="${id}" data-alt="${id}">${illustration(topics[guide].art)}${escape(title)}${permalink(id)}</h2>
-      <p>${prose(intro)}</p>${draft(prompt)}
-      <h3 id="${id}-check" data-alt="${id}-check">${t('À vérifier','What to check')}${permalink(id+'-check')}</h3>
-      <p>${prose(result)}</p>${draft(followup,t('Pour aller plus loin','Follow-up message'))}
+${pair ? development : ''}
+      <p>${prose(intro)}</p>${draft(prompt,pair ? t('Dans le deuxième onglet','In the second tab') : undefined)}
+      <h3 id="${id}-check" data-alt="${id}-check">${pair ? t('Lier les deux sessions','Link the two sessions') : t('À vérifier','What to check')}${permalink(id+'-check')}</h3>
+      <p>${prose(result)}</p>${draft(followup,pair ? t('Dans l’onglet Traduction','In the Translation tab') : t('Pour aller plus loin','Follow-up message'))}
       ${more(href('guides')+'#'+guide,target.title)}
       ${neighbors(t,recipes[lang],i)}
     </section>`
@@ -325,7 +369,7 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
 
 
   // Keep the source index for translated links and published paragraph anchors.
-  const app = ['providers-and-imports-in-settings','profiles-and-the-action-classifier',
+  const app = ['providers-and-imports-in-settings',sessionsChapter,'profiles-and-the-action-classifier',
     'compose-the-interface-with-ai','agent-settings','session-memory',
     'the-desktop-application','the-web-interface-first-version'].map(chapter)
   const ordered = [...app,...sections.filter(s => !app.includes(s))]
@@ -340,6 +384,8 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
     let {title, html, id, children} = section
     const i = sections.indexOf(section)
     const into = reference[other][i]
+    // The inserted chapter gets its own namespace. Preserve existing search and deep links.
+    const key = section === sessions ? 'sessions' : 's' + (i > sessionsIndex ? i - 1 : i)
     const link = href('reference')+'#'
     entries.push([pages.reference,title,link+id,''])
     let group = title
@@ -355,11 +401,12 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
             entries.push([title,group,link+anchor,''])
           }
           if (depth === '1') return `<h2 data-alt="${alt}" id="${anchor}">${t('Pi et le terminal','Pi and the terminal')}${permalink(anchor)}</h2>`
-          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${permalink(anchor)}</h${depth}>`
+          const label = section === sessions && depth === '2' ? development : ''
+          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${permalink(anchor)}</h${depth}>${label}`
         }
         const text = textOf(content)
         if (text.length < 10) return all
-        const part = `s${i}-p${++number}`
+        const part = `${key}-p${++number}`
         entries.push([pages.reference,group,link+part,text])
         const linked = all.replace(`<${tag}>`, `<${tag} id="${part}">`)
         if (tag === 'p' && (text.includes('Mets les sessions à droite') || text.includes('Move sessions to the right'))) {

@@ -15,9 +15,9 @@ dashboard or build your own tools with pi extensions.
 
 <br clear="right">
 
-[![The Sepia interface showing two parallel agents reviewing a dark theme and a proposed CSS edit](website/assets/interface-en.webp)](https://socialgouv-opensource.github.io/sepia/en.html#interface)
+[![Three conversation tabs in Sepia. Dark theme and Keyboard navigation are linked. The Workshop shows two agents and a CSS edit awaits approval.](website/assets/interface-en.webp)](https://socialgouv-opensource.github.io/sepia/en.html#interface)
 
-*Example session with simulated project data.*
+*Development build with fictional data. Conversation tabs and linked sessions are not included in the Linux package v0.1.0-preview.1.*
 
 ## Quick start
 
@@ -77,6 +77,25 @@ sepia-desktop
 ```
 
 </details>
+
+### Let two conversations work together
+
+In the development build, keep an invitation open in one tab and click **+** to
+start a reviewer in another. Send a message in each. Switch tabs as you write
+and each draft stays where you left it.
+
+[![Invitation and Review tabs with two-way messaging enabled](website/assets/tabs-bar-en.webp)](https://socialgouv-opensource.github.io/sepia/guides.html#tabs)
+
+In **Session → Linked sessions**, select the reviewer. Check both models and
+folders before choosing **Allow two-way messages**. The **↔** marks both tabs.
+Ask the writer to send just the invitation for review and bring back the reply.
+The agents can exchange text without automatically sharing history or permissions.
+
+Messages can reach another provider and incur charges. Hiding a tab with **×**
+keeps its agent and links active. To stop the exchange, choose **Disconnect**
+in **Linked sessions**.
+
+[Try the invitation walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#linked) · [Cross-check a translation](https://socialgouv-opensource.github.io/sepia/examples.html#exchange)
 
 ### Open the web interface
 

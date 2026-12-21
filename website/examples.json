@@ -10,6 +10,15 @@
       "guide": "first"
     },
     {
+      "id": "exchange",
+      "title": "Vérifier une traduction à deux",
+      "intro": "Dans un premier onglet, demande une traduction en anglais de « Entrée gratuite sur réservation, avant vendredi midi, dans la limite de 30 places ». Renomme le fil « Traduction ». Ouvre un deuxième onglet avec **+**, choisis **Sans dossier**, sélectionne un modèle et envoie ce message.",
+      "prompt": "Tu relis une annonce en anglais. Quand l’agent lié te l’enverra, vérifie ces quatre points. L’entrée est gratuite, la réservation obligatoire, la date limite vendredi à midi et la capacité 30 places. Avec session_message, réponds une seule fois à l’expéditeur. Cite tout écart et propose une correction. Pour le moment, réponds « Prêt ».",
+      "result": "Renomme le second fil « Contrôle ». Depuis « Traduction », ouvre **Session → Sessions liées** et choisis « Contrôle ». Vérifie les deux modèles et dossiers avant d’autoriser les échanges. Le texte peut parvenir à un autre fournisseur et entraîner des frais. Quand les deux onglets affichent **↔**, envoie le message ci-dessous. Compare la réponse aux quatre points du texte original.",
+      "followup": "Avec session_message, envoie seulement ta traduction à l’unique session liée. S’il y a plusieurs destinataires possibles, demande-moi lequel choisir. Après sa réponse, montre l’annonce corrigée et explique en une phrase ce que tu as changé.",
+      "guide": "linked"
+    },
+    {
       "id": "event",
       "title": "Repérer les imprévus avant la séance",
       "intro": "Dans une nouvelle session Sans dossier, fais examiner une projection en plein air par deux agents. Suis leur travail dans l’Atelier.",
@@ -55,6 +64,15 @@
       "result": "Time yourself reading the talk aloud. Check that the audience can tell the 120 loans apart from the 48 families and that you have time to ask for volunteers.",
       "followup": "Cut the talk to 150 words so I have room for two pauses. Mark each pause with a line break and keep the last sentence.",
       "guide": "first"
+    },
+    {
+      "id": "exchange",
+      "title": "Cross-check a translation",
+      "intro": "In a first tab, ask for a French translation of “Free admission. Book by noon on Friday. Limited to 30 seats.” Rename this conversation “Translation”. Open a second tab with **+**, choose **No folder**, pick a model and send the following message.",
+      "prompt": "You’re reviewing an announcement in French. When a linked agent sends it to you, check four details in the translation. Admission is free, booking is required, the deadline is noon on Friday and capacity is 30. Reply to the sender once using session_message. Quote any discrepancies and suggest corrections. For now, just say “Ready”.",
+      "result": "Rename the second conversation “Check”. In “Translation”, open **Session → Linked sessions** and select “Check”. Verify both models and folders before allowing messages. Text may reach another provider and incur charges. When both tabs show **↔**, send the message below. Compare the reply with the four facts in the original.",
+      "followup": "Using session_message, send just your translation to the only linked session. If there are multiple possible recipients, ask me to choose one. Once you get a reply, show the revised announcement and summarize any changes in one sentence.",
+      "guide": "linked"
     },
     {
       "id": "event",
