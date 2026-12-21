@@ -86,10 +86,13 @@ node desktop/native/build.mjs linux-x64 --engine
 resources=.scratch/desktop/linux-x64-XXXXXX/Sepia/resources
 "$resources/engine/node" carrier/cmd/desktop-project/smoke.mjs "$resources/engine/pkg"
 node carrier/cmd/desktop-store/smoke.mjs "$resources/engine/pkg/bin"
+node desktop/native/guardian-smoke.mjs "$resources"
 node desktop/native/smoke.mjs "$resources" --startup
 ```
 
 Remplacer `XXXXXX` par le suffixe affiché. Les 119 tests d’interface, de chemins et de permissions, les 25 tests de durabilité et 4 tests ciblés du contenu embarqué et de lecture des fichiers ont réussi. Les deux modules Go du moteur et les trois modules Go Linux ci-dessus ont réussi. Le contrôle direct des quatre outils avec la version de Node et les fichiers assemblés a réussi sur un projet temporaire (chemins accentués, cible liée à l’autorisation, refus des liens multiples et des sorties de projet).
+
+Le test de perte brutale du superviseur a aussi réussi sur Linux. Un processus témoin conserve le côté écriture d’un tube anonyme. Après arrêt forcé du superviseur isolé, le test exige la fin du tube en moins de cinq secondes. Le même test est inclus dans la qualification native.
 
 Le mode `--startup` vérifie le moteur, le projet, les origines, le code à usage unique et les réglages sans démarrer d’agent. Sans cette option, le scénario nécessite le créneau de qualification Pi. Ne pas confondre ce montage de test avec le binaire Wails Linux.
 

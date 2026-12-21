@@ -54,6 +54,8 @@ if (manifest(join(resources, "engine")) !== readFileSync(join(resources, "app/en
     throw new Error("Installed files differ");
 }
 console.log("PASS install, engine manifest and path with accents", name);
+run(process.execPath, ["desktop/native/guardian-smoke.mjs", resources]);
+console.log("PASS isolated worker shutdown on supervisor loss");
 const bin = join(resources, "engine/pkg/bin");
 run(join(resources, "engine", windows ? "node.exe" : "node"),
     ["carrier/cmd/desktop-project/smoke.mjs", join(resources, "engine/pkg")]);
