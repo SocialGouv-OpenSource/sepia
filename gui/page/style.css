@@ -651,6 +651,48 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .profile-editor input,.profile-editor select{min-width:0;width:100%;box-sizing:border-box}
 .profile-editor select { background: var(--bg); color: var(--fg); border: 1px solid var(--edge); }
 
+/* The file picker and the block picker share the dock. A page of a large
+   file scrolls in the picker. Keep its header, changes and actions in order. */
+.dock:has(.task-block-review) { max-height: 82dvh; overflow-y: auto; }
+#picker:has(.task-block-review) { max-height: min(56dvh, 720px); overscroll-behavior: contain; }
+#picker .block-options, #picker .block-bar, #picker .block-meta, #picker .block-tools, #picker .block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#picker .block-options { margin-top: 8px; font-family: system-ui, sans-serif; }
+#picker .block-options button { background: var(--bg-card); color: var(--accent); }
+#picker .block-options button:hover, #picker .block-tools button[aria-pressed="true"] { background: var(--accent-quiet); border-color: var(--accent); }
+#picker .block-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 13px; overflow-wrap: anywhere; }
+#picker .block-frame p, #picker .block-frame h3 { margin: 0; }
+#picker .block-frame .note { font-size: 13px; }
+#picker .block-bar { justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+#picker .block-meta { font-variant-numeric: tabular-nums; color: var(--fg-dim); }
+#picker .block-meta strong { margin-right: auto; color: var(--fg); }
+#picker .block-path, #picker .block-project { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#picker .block-project { color: var(--fg-dim); }
+#picker .block-card { border: 1px solid var(--line); border-radius: 8px; background: var(--bg-card); min-width: 0; }
+#picker .block-card:has(input:checked) { border-color: var(--accent); }
+#picker .block-head { padding: 8px 10px; border-radius: 8px 8px 0 0; background: var(--bg-side); }
+#picker label.block-head { cursor: pointer; }
+#picker label.block-head:has(input:checked) { background: var(--accent-quiet); }
+#picker label.block-head:has(input:disabled) { cursor: default; }
+#picker .block-head input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#picker .block-origin { font-weight: 600; color: var(--accent); }
+#picker .block-installed { color: var(--fg-dim); }
+#picker .block-counts { margin-left: auto; font-variant-numeric: tabular-nums; white-space: pre; }
+#picker .block-card .note { padding: 4px 10px; }
+#picker .block-card .diff { padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#picker .block-card .diff span { display: inline; }
+#picker .block-selection { margin-right: auto; color: var(--fg); font-variant-numeric: tabular-nums; }
+#picker .block-tools:last-child { padding-top: 8px; border-top: 1px solid var(--line); }
+#picker .block-tools .primary { margin-left: auto; }
+#picker .block-message, #picker .block-warning { border-left: 3px solid var(--accent); border-radius: 4px; background: var(--bg-card); padding: 10px 12px; }
+#picker .block-warning strong { color: var(--danger); }
+#picker .block-warning p { margin-top: 6px; }
+#picker .block-contributors { margin: 0; padding-left: 20px; font-variant-numeric: tabular-nums; }
+#picker .block-warning ul { margin: 8px 0; padding-left: 20px; }
+@media (min-height: 780px) and (min-width: 740px) {
+	#picker .block-tools:has(.block-selection) { position: sticky; top: -12px; padding: 12px 0 8px; background: var(--bg-raise); }
+	#picker .block-head { scroll-margin-block: 108px 4px; }
+}
+
 #picker .task-review { display: grid; gap: 12px; margin: 12px 0; min-width: 0; }
 #picker .task-change { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 #picker .task-select { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -1020,7 +1062,7 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-view.studio-page:not(:empty) { padding: clamp(8px, 2vw, 36px); }
 #studio-view.studio-page .studio-widget { font-size: 15px; }
 #studio-view.studio-page .sw-head strong { font-size: 18px; }
-#main:has(.studio-page:not(:empty)):has(#question[hidden]):has(#runline-end[hidden]):has(#aside[hidden]):has(#queue[hidden]) .dock { display: none; }
+#main:has(.studio-page:not(:empty)):has(#question[hidden]):has(#runline-end[hidden]):has(#aside[hidden]):has(#queue[hidden]):has(#picker[hidden]) .dock { display: none; }
 #main:has(.studio-page:not(:empty)):has(#question[hidden]) #studio-header { display: none; }
 @media (max-width: 719px) {
 	body:has(#sheet[aria-pressed="true"]) #atelier .panels { display: flex; }

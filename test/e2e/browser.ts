@@ -38,6 +38,8 @@ export interface Browser {
 	evaluate<T = unknown>(expression: string): Promise<T>;
 	/** Until an expression of the page is true. */
 	until(expression: string, ms?: number): Promise<void>;
+	/** Move focus with Chromium's own keyboard traversal. */
+	pressTab(): Promise<void>;
 	navigate(url: string): Promise<void>;
 	/** A script run in each document the page opens from now on, before any script of the document's own. */
 	beforeEachDocument(source: string): Promise<void>;
@@ -128,6 +130,11 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 	let closed = false;
 	return {
 		profile, evaluate, until,
+		async pressTab() {
+			const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...tab });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...tab });
+		},
 		async navigate(url) { await page.send("Page.navigate", { url }); await until(`location.href.startsWith(${JSON.stringify(new URL(url).origin)}) && document.readyState === "complete"`); },
 		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },

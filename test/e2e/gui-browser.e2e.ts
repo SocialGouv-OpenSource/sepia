@@ -323,6 +323,13 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await named("#panel-studio", "Aperçu");
 			await browser.until(`!!document.querySelector("#studio-workshop input[type=range]")`);
 			await browser.until(`document.querySelector("#studio-view .studio-widget") && !document.querySelector(".dock").getClientRects().length`);
+			// A full-page preview can hide the composer, but the session menu
+			// still opens its panels there. Closing one preserves the preview.
+			await click("#session-menu-label");
+			await click("#rename");
+			assert.equal(await browser.evaluate(`!!document.querySelector("#picker input")?.getClientRects().length`), true);
+			await named("#picker", "Annuler");
+			await browser.until(`document.querySelector("#studio-view .studio-widget") && !document.querySelector(".dock").getClientRects().length`);
 			await named("#studio-view", "Retour");
 			await browser.until(`document.activeElement.id === "message"`);
 			await named("#studio-bar", "Écarter");

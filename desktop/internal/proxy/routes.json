@@ -68,6 +68,8 @@
 		"/gui/page/en.js",
 		"/gui/page/fr.js",
 		"/task-workspaces.js",
+		"/task-blocks.js",
+		"/task-block-pages.js",
 		"/checkpoints.js",
 		"/budget-panel.js"
 	],

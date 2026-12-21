@@ -3818,10 +3818,11 @@ deux doivent déjà être prêtes. Chaque agent compte dans le budget commun et
 dispose de `read`, `edit` et `write` dans sa copie privée des fichiers configurés.
 La CLI renvoie les deux tentatives dans `records`, dans l’ordre choisi. Elle ne
 signale un succès que si les deux résultats sont confirmés. Si les propositions
-touchent le même chemin, comparez les deux versions avant d’en sélectionner une.
-La confirmation rappelle l’autre tâche. Sepia revérifie les deux aperçus avant
-de transmettre le choix au contrôleur natif. Pendant l’écriture, le contrôleur
-revérifie la proposition choisie. Les changements ultérieurs propres à l’autre
+touchent le même chemin, comparez-les. Pour appliquer un fichier entier,
+choisissez une version. La confirmation rappelle l’autre tâche. Sepia
+revérifie les deux aperçus avant de transmettre le choix au contrôleur natif.
+Lors de l’écriture du fichier entier, le contrôleur revérifie la proposition
+choisie. Les changements ultérieurs propres à l’autre
 proposition n’annulent pas l’écriture.
 
 Chaque agent reprend les interdictions
@@ -3843,7 +3844,7 @@ nécessitent chacun une révision native fraîche et une confirmation. La suppre
 conserve un historique empêchant le rejeu. Un résultat n’est terminé qu’après
 l’arrêt natif et la publication durable du workflow. Les tentatives incertaines
 restent visibles au redémarrage, sans reprise automatique. Sepia ne crée ni
-worktree Git ni fusion.
+worktree Git ni commit de fusion.
 
 Pour une tâche terminée et publiée, cliquez sur **Examiner les modifications**.
 Cochez les fichiers à appliquer ou à restaurer, puis confirmez le projet d’origine
@@ -3852,12 +3853,34 @@ dossiers pendant l’opération. Seul l’opérateur peut modifier le projet d�
 La copie privée de la session reste inchangée. Actualisez après chaque action,
 même partielle. Supprimer l’archive met fin à la possibilité d’annuler.
 
+Pour ne retenir qu’une partie d’un fichier, choisissez **Examiner les
+blocs**. Si vous avez lancé deux tâches ensemble, **Fusion avec t2**
+indique le nom de l’autre tâche et affiche l’origine de chaque bloc.
+En cas de conflit entre les propositions, examinez-les séparément.
+Sélectionnez les blocs au fil des pages, puis cliquez sur **Voir le plan
+d’application**. Vérifiez toutes les pages avant de confirmer. Le plan
+porte sur un seul fichier et préserve les modifications locales indépendantes.
+Sepia refuse un plan périmé ou en conflit. Actualisez la revue avant de
+réessayer.
+
+Pour annuler une partie des changements, rouvrez la même revue depuis
+la même tâche. Sélectionnez les blocs appliqués à retirer, puis choisissez
+**Voir le plan d’annulation**. Conservez les deux archives pour une fusion.
+La limite est de 128 blocs appliqués par fichier. La revue par blocs accepte
+les fichiers UTF-8 de 1 Mio et 65 536 lignes au maximum par version.
+L’index Git reste intact.
+
 Depuis le projet, `sepia-strict self tasks --session <session>.jsonl review
 <task-slot>` affiche les différences, la révision et les identifiants de fichiers.
 Utilisez `apply` ou `undo`, puis l’identifiant de la tentative, la révision de
-la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par des virgules. Voir [le contrat
-des tâches](docs/task-workspaces.md) pour les conflits, la récupération, les
-limites et le nettoyage. R1 reste désactivé.
+la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par des virgules.
+
+Pour préparer l’application des blocs 0 et 4, ajoutez `--blocks=<id>:0,4`
+à la commande de revue. Utilisez `--merged-blocks=<id>:0,4` pour deux tâches.
+Seule la dernière page du plan donne la révision à confirmer. Consultez
+[la procédure CLI](docs/task-workspaces.md#git2-e3--applying-and-undoing-selected-blocks)
+pour les commandes d’annulation, les limites et la récupération.
+R1 reste désactivé.
 
 ### Restaurer des fichiers dans l’espace privé strict
 

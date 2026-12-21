@@ -240,7 +240,7 @@ model. No worker tool, agent RPC or prompt can confirm these actions.
   as the same host user to leave its private staging directory alone. Descriptor and path checks
   cannot prevent a non-cooperating host process from moving an entire directory
   between system calls. A detected race stops the operation.
-- **Limits.** Up to 128 changes, 64 KiB of UTF-8 text per side, 256 KiB of
+- **Whole-file limits.** Up to 128 changes, 64 KiB of UTF-8 text per side, 256 KiB of
   rendered diffs in total (8,192 rendered lines per file) and 24 distinct file receipts per task, including
   undone files. Controls and backslashes are escaped. Hidden, sensitive,
   binary, linked and metadata-changing files, unsupported ownership, extended
@@ -299,3 +299,288 @@ at application time. A later change exclusive to the other proposal is outside
 this final check. After applying one version, refresh both previews. The other proposal cannot
 overwrite a changed base. Undo still requires a separate confirmation.
 This comparison is scoped to the same launch and operates on whole files.
+
+## GIT2-E1 · Reading individual changes
+
+Start with `review <task-slot>` as above. Pick a visible file `id` from
+`changes`. A row in state `preview` requires a separate block plan to write. Use the same command for
+a small file when you need exact block positions.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --file=<file-id>
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --file=<file-id> --cursor=<next>
+```
+
+The GUI's existing task action route accepts `action: "review"`, `thread`,
+`id`, `view: "file"`, `file` and an optional `cursor`. The inline review
+selects whole files. [Review blocks](#git2-e4--choosing-blocks-in-the-gui)
+opens the interactive review for a single file. These controls run without
+a provider call or a worker. Neither accepts a file path or a patch.
+
+- Each page has status `preview`, a `preview-v1-` revision and empty
+  `changes` and `completed` lists. Start with `preview.header` once. Append
+  the `text` of each item in `preview.blocks` in order. Continue with
+  `preview.next` until absent. Keep the revision fixed. Discard the partial
+  result and start over after a refusal or a revision change.
+- `total` counts change blocks, including those on other pages. `index`,
+  `baseStart` and `resultStart` are zero-based. `baseLines` and `resultLines`
+  count changed lines only. A zero count marks an insertion or deletion.
+  The rendered hunk includes up to three lines of nearby context. `offset`
+  and `bytes` are respectively the start and total size in **UTF-8 bytes**
+  of that rendered hunk, including its context. One hunk can span pages.
+  An empty file creation or deletion has a header and zero blocks.
+- Each side admits up to 1 MiB and 65,536 lines of UTF-8 without NUL.
+  One response carries up to 128 fragments and 64 KiB of hunk text.
+  The bounded shortest-edit search falls back to unique ordered line
+  anchors and then complete replacements for unresolved spans. `coarse`
+  signals the latter case. All text is retained. The listing escapes
+  controls and backslashes and marks a missing final newline.
+- The inline review reserves its existing whole-file budget first. When
+  extra headers would displace a complete diff, `singleHunk` identifies
+  the original single-hunk display. Individual blocks remain available
+  through `--file`. No page revision can authorize `apply` or `undo`.
+- Every continuation repeats the original permission, binding and receipt
+  checks. The versioned cursor binds the task snapshot, file, project,
+  permissions and position. It confers no authority. A change to the live
+  project alone does not rewrite a task's two captured versions.
+
+## GIT2-E2 · Comparing versions before integration
+
+Use the file ID from a fresh task review. The strict launcher supports two
+additional read-only views. Both accept the same optional `--cursor=<next>`.
+
+```sh
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --project=<file-id>
+sepia-strict self tasks --session <session>.jsonl review <task-slot> --merge=<file-id>
+```
+
+With `--project`, Sepia compares the seed, the task result and the selected
+original on disk. The page shows the task's forward changes. With `--merge`,
+Sepia first combines two task proposals against their common seed and then
+checks the combined result against the original on disk. The GUI action
+accepts the corresponding `view` value, `project` or `merge`, and the same
+`file` and optional `cursor` fields as an individual page.
+
+The supervisor derives the other attempt from the same owner and launch.
+Both attempts must have confirmed successful publications, be settled or
+archived and have an authorized change at exactly the same path. The path
+overlap warning in a whole-file review can also refer to an ancestor. That
+warning alone does not establish a common file. The controller checks both
+bindings, selections, receipt tables and permission sets under the vault lock.
+
+### Reading a paired result
+
+- A clean `preview.merge.status` is `clean`. Each rendered block has a
+  `source` of `primary`, `peer` or `both`. Read the ranges against the
+  common seed. Identical changes appear once. Equal-length replacements
+  and deletions can share a subrange without duplicating it. Adjacent
+  replacements can both survive. Unchanged text is copied verbatim, including line endings.
+- A `conflict` produces no merged text. Check `merge.reason` and inspect
+  both individual pages with `--file`. The top-level `peer` supplies the
+  other task, slot ID and file ID. For `overlap`, `conflictCount` counts
+  conflicting block pairs. `conflicts` lists the first 128 pairs by their
+  zero-based `primary` and `peer` indices, with the union of their seed
+  ranges of the conflicting portions. An insertion touches both neighbours. Different insertions at
+  the same boundary require a choice.
+- Whole-file reasons include `different-base`, `add-add`, `delete-modify`,
+  `ambiguous`, `coarse` and `capacity`. Sepia declines to guess when retained
+  lines have multiple optimal alignments, a bounded uniqueness check cannot
+  establish one alignment, an unresolved replacement would
+  have to be combined, or the merged text would exceed either file limit.
+  Identical outputs from the same seed need no alignment decision.
+
+### The original project
+
+`preview.projectState` is independent of task-to-task compatibility.
+`unchanged` means the file still matches the seed, `already-present` means
+the proposal is already reflected at a selected path, and `compatible`
+means a local edit can coexist with the proposed changes. `conflict`
+requires manual resolution. An occupied new path is always a conflict.
+`unavailable` means the controller could not verify the live input.
+`not-checked` follows a conflict between the two tasks.
+
+Only authorized task text enters a page. The controller keeps local edits
+private. A continuation revalidates the captured proposals, their rules
+and the observed project state. The compatibility check is advisory.
+Another writer can change the project afterwards. Neither view produces
+an application or undo revision, modifies the original, stages a Git
+change, writes an intent or starts an agent. The existing whole-file
+commands keep their separate confirmation and exact-version requirements.
+The [block workflow](#git2-e3--applying-and-undoing-selected-blocks) adds
+its own planning and confirmation steps. R1 and automatic replay stay disabled.
+
+## GIT2-E3 · Applying and undoing selected blocks
+
+Use the strict launcher from the configured project directory. Keep the
+original session filename, task slot and file ID from a fresh review. The
+operator changes the **original project**. The private worker and lead
+workspaces and the Git index stay untouched. Each confirmation covers a
+single file. No model or worker can submit a path, patch or confirmation.
+
+### Choose, inspect and confirm
+
+Read the individual `--file` view or the combined `--merge` view first.
+Block indices start at zero and belong to that view. In particular, a
+shared replacement can be split into several blocks in the merged view.
+Use the same primary task for every combined operation on the file.
+
+In this example, `$session` includes the `.jsonl` extension. Set `$slot`
+to the original task ID and `$file` to the opaque file ID. Begin by
+inspecting a plan that selects only blocks 0 and 4.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --blocks="$file:0,4"
+```
+
+Check the returned project, file, direction and every change. The plan
+has status `plan`. Read `preview.header` once and append the block fragments
+in order. Only changed lines appear. The line numbers describe the actual
+file before and after the operation. Unrelated local text stays private.
+
+Whenever `preview.next` is present, repeat the same review with that
+value as `$cursor`. The intermediate `block-page-v1-` revision cannot
+confirm a write. Discard all pages and start over on any refusal.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --blocks="$file:0,4" --cursor="$cursor"
+```
+
+After reviewing the **last page**, set `$revision` to its top-level
+`blocks-v1-` revision. Confirm the exact selection. Omitting the
+confirmation, changing its direction or changing the selected blocks fails.
+
+```sh
+sepia-strict self tasks --session "$session" apply "$slot" "$revision" --confirm-blocks="$file:0,4"
+```
+
+To remove only block 4, obtain a new inverse plan. Finish its pages and
+use **its** revision as `$undo_revision`. Block 0 remains installed.
+
+```sh
+sepia-strict self tasks --session "$session" review "$slot" --undo-blocks="$file:4"
+sepia-strict self tasks --session "$session" undo "$slot" "$undo_revision" --confirm-blocks="$file:4"
+```
+
+### Combine two tasks
+
+The same steps work with a clean merged proposal. Replace the flags using
+the table. The authenticated GUI endpoint `/api/tasks/action` accepts the
+corresponding `view` with `thread`, `id`, `file` and a numeric `blocks`
+array. A `review` can include `cursor`. An `apply` or `undo` requires
+`revision` and `confirm: true`. The supervisor resolves the partner from
+the same confirmed launch. No request names the partner.
+
+| Operation | Plan flag and review view | Confirmation flag | Write view |
+| --- | --- | --- | --- |
+| Apply one task | `--blocks` / `blocks` | `--confirm-blocks` | `blocks` |
+| Undo one task | `--undo-blocks` / `undo-blocks` | `--confirm-blocks` | `blocks` |
+| Apply a merge | `--merged-blocks` / `merged-blocks` | `--confirm-merged-blocks` | `merged-blocks` |
+| Undo a merge | `--undo-merged-blocks` / `undo-merged-blocks` | `--confirm-merged-blocks` | `merged-blocks` |
+
+The fragment `index` always identifies the original proposal block.
+`preview.total` counts the selected blocks. The opaque cursor follows
+the order of that selection. Merged fragments retain their `primary`,
+`peer` or `both` source. The GUI shows installed indices and pending
+selections in the file list. Its separate block review uses the same
+indices, receipt and confirmation protocol as the CLI.
+
+### Local edits and limits
+
+- Select 1–128 distinct indices in increasing order, with no spaces or
+  leading zeros in the CLI. At most 128 blocks can be active per file.
+  A nonempty creation or deletion has one indivisible block. Use whole-file
+  review for an empty creation or deletion.
+- Only a uniquely aligned local change can coexist with a selection. Sepia
+  preserves disjoint local edits byte for byte. It refuses overlaps with
+  the chosen blocks, including text already present, and insertions at a
+  touched boundary. An unselected local conflict can stay in place.
+  Ambiguous or coarse alignments cannot be combined with local drift.
+- Input and output must each fit 1 MiB and 65,536 lines. If an individual
+  expansion would exceed a limit, include the compensating deletion in the
+  same selection. Each response fits 64 KiB of escaped block text.
+- The controller recomputes the plan under the vault lock. Confirmation
+  binds the session attempt, task(s), permissions, exact original version,
+  selected blocks and proposed bytes. It acquires the same read leases and
+  uses the same durable publication steps as a whole-file operation.
+  Replacing a file with identical bytes invalidates confirmation.
+- The same vault prevents competing task installations across launches and
+  archives. A task with an active block receipt owns that directory entry.
+  Undo all of its blocks before switching views, changing the primary task
+  or applying a whole-file change. A later edit to an installed file, even
+  on a different line, invalidates undo and further block writes. Preserve
+  that file and reconcile it manually.
+
+### Receipts and recovery
+
+Refresh the original task review after every write. `state: "blocks"`
+lists `appliedBlocks`, `blockMode` (`file` or `merge`) and `lastAction`.
+A receipt stores coordinates and fingerprints. The original task seed
+supplies the inverse, so the journal never contains a backup of private
+project text. All receipts share the existing 3,584-byte, 24-file budget.
+The controller reserves space for the pending operation and future undo
+before writing. A large selection can reduce the remaining file count.
+
+A `partial` result or a lost response needs a new inspection. A pending
+record has state `uncertain`. Its `appliedBlocks` describe the prior set
+and `pendingBlocks` the unconfirmed selection. Preserve the journal and
+any surviving `old` or `new` file in the indicated recovery directory.
+Neither the pending indices nor the presence of a staged file proves
+publication. There is no automatic replay. If an archive operation is in
+progress on the partner or the final journal write left a temporary file,
+a plain review can still show the authorized recovery details with an empty
+revision. Preserve both journal files. Sepia trusts only the committed
+intent and never promotes a temporary receipt during review.
+
+An interrupted merge prevents
+deletion of its partner archive. Older whole-file intentions lack a target
+identifier, so the controller conservatively protects possible matching
+filenames on that filesystem while the incident remains unresolved.
+
+**Keep both task histories for combined undo.** Archiving preserves
+them. A fresh plan is required after archiving. Deleting either archive
+permanently forfeits combined undo without changing the original files.
+If the partner alone is deleted, the applying task still holds the file
+until its own archive is explicitly deleted. Undo the merge first if you
+want to retain that option.
+
+## GIT2-E4 · Choosing blocks in the GUI
+
+In the strict GUI, open **Session → Task workspaces**, choose a completed
+task and select **Review changes**. The first screen lists files. Its
+checkboxes still apply or restore whole files. For part of a file, use
+the buttons on that file. Opening a block review clears whole-file choices.
+
+1. Choose **Review blocks** for this task or **Compare with t2** to combine
+   the two proposals (the button names the other task). A path warning can
+   refer to a parent directory. Only a shared file qualifies for comparison.
+   A failed merge shows why and, for an overlap, up to 128 conflicting
+   pairs with their ranges in the common starting file.
+2. Select blocks by their zero-based numbers. A merged block identifies its
+   task or says **Both tasks**. The compatibility note concerns the whole
+   proposal. If a local edit overlaps only part of it, select independent
+   blocks and let the plan check them. Local text outside the change stays
+   private. Empty creations and deletions require whole-file review.
+3. Turn pages with **Previous page** and **Next page**. Your choices follow
+   you. A block can span pages. Checking either fragment selects that entire
+   block once. **Select page** adds all eligible blocks on the visible page
+   when they fit. The counter shows the selection and its limit. A file can
+   have at most 128 installed blocks across all confirmations.
+4. Choose **Review application plan**. Verify the original project, path,
+   task or pair, and every page of the change to be written. Plan pages show
+   actual line positions and only changed lines. **Edit selection** discards
+   this plan. Only the last page offers **Continue to confirmation**.
+5. Check the operation and block numbers. **Confirm application** writes to
+   the original project. **Back to plan** and **Close** do not write.
+   Once submitted, closing the panel does not cancel the operation.
+6. Use **Back to review** to reload receipts. For an installed change,
+   open the same view from the same primary task. Check the installed blocks
+   to remove, choose **Review undo plan**, review its inverse, then choose
+   **Continue to confirmation** and **Confirm undo**. To add other blocks
+   instead, switch to **Apply more blocks** when available. Switching
+   direction clears the current selection.
+
+After a refused page, refresh and check the new proposal. After a lost or
+partial write, check the original file and reload receipts before taking
+another action. An uncertain file has no block controls. Preserve the
+[recovery files and both histories](#receipts-and-recovery). No change is
+retried automatically.

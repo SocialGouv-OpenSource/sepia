@@ -94,6 +94,8 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
  ["/budget-panel.js", { file: new URL("page/budget-panel.js", import.meta.url), type: SCRIPT }],
  ["/checkpoints.js", { file: new URL("page/checkpoints.js", import.meta.url), type: SCRIPT }],
  ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
+ ["/task-blocks.js", { file: new URL("page/task-blocks.js", import.meta.url), type: SCRIPT }],
+ ["/task-block-pages.js", { file: new URL("page/task-block-pages.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/harness-panel.js", { file: new URL("./page/harness-panel.js", import.meta.url), type: SCRIPT }],

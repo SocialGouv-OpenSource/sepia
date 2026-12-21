@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { describe, it } from "node:test";
+import { ENV_GUI_HOST, ENV_GUI_NEW_SESSION, ENV_GUI_PROJECT } from "../../extensions/shared/env.ts";
 import { addProfile, readProfiles, removeProfile, updateProfile } from "../../extensions/shared/profiles.ts";
 import { createSandbox, Session } from "./harness.ts";
 import { REPO_ROOT } from "../pi-under-test.ts";
@@ -16,6 +17,23 @@ async function probe(session: Session): Promise<{ model: string; thinking: strin
 }
 
 describe("profiles in a real pi session", () => {
+	it("keeps the default profile in RPC children that inherit paging without a complete new GUI session", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const saved = await addProfile(sandbox.agentDir, { name: "Default", provider: "fake", model: "thinker", thinking: "high" });
+		assert.ok(saved.ok);
+		// An inherited display hint, even with either half of the session context,
+		// must not postpone selection for an RPC command that will never arrive.
+		for (const partial of [{}, { [ENV_GUI_NEW_SESSION]: "1" }, { [ENV_GUI_PROJECT]: sandbox.project }]) {
+			const env = { ...sandbox.env, [ENV_GUI_HOST]: "1", ...partial };
+			const session = new Session({ ...sandbox, env }, () => true, extensions);
+			try {
+				const result = await probe(session);
+				assert.equal(result.state.selection.profile?.id, saved.id);
+				assert.equal(result.model, "fake/thinker");
+				assert.equal(result.thinking, "high");
+			} finally { await session.close(); }
+		}
+	});
 	it("starts parallel CLI sessions with distinct named profiles without changing the default", async () => {
 		const sandbox = createSandbox({ script: { lead: [] } });
 		const first = await addProfile(sandbox.agentDir, { name: "Quick", provider: "fake", model: "main", thinking: "off" });

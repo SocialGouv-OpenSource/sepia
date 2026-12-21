@@ -331,9 +331,10 @@ ready. Two agents count against one team budget. Each agent can use `read`,
 `edit` and `write` inside its private projection of the configured files.
 The CLI returns the attempts in selection order in `records` and exits successfully
 only if both results are confirmed. If both proposals touch the same path,
-compare the reviews before selecting a version. The confirmation names the other
-task. Sepia rechecks both previews before handing the selection to the native
-controller. During the write, the controller rechecks the selected proposal.
+compare both proposals. For a whole file, choose a version. The confirmation
+names the other task. Sepia rechecks both previews before handing the
+selection to the native controller. During a whole-file write, the controller
+rechecks the selected proposal.
 Changes outside that proposal after handoff do not cancel the write.
 
 Each agent inherits the parent's current
@@ -352,7 +353,7 @@ Inspect an attempt before archiving its files. Archive and deletion each require
 fresh native revision and confirmation; deletion leaves a non-replayable history
 record. A result becomes completed only after native shutdown and durable workflow
 publication. Uncertain attempts remain visible after restart and never resume by
-themselves. No Git worktree or merge is created.
+themselves. Sepia creates no Git worktree or merge commit.
 
 For a completed, published task, choose **Review changes**. Check the files,
 choose Apply or Undo and confirm the original project and paths. Keep editors
@@ -360,11 +361,32 @@ and directories stable during the operation. Only the operator can write to
 the original project. The lead session retains its private copy. Refresh after
 each action, including a partial result. Deleting the archive ends undo.
 
+To take only part of a file, choose **Review blocks**. For two tasks
+launched together, **Compare with t2** names the other task and shows
+which task contributed each block. If the proposals conflict, review
+them individually. Select blocks across pages, choose **Review application
+plan** and check every page before confirming. The plan covers one
+file and preserves independent local edits. Sepia refuses a conflicting
+or outdated plan. Refresh before trying again.
+
+To undo a selection, reopen the same review from the same task. Choose
+the installed blocks to remove and check **Review undo plan**. Keep
+both task archives for a combined change. Each file can have at most
+128 applied blocks. Block review accepts UTF-8 files of up to 1 MiB and
+65,536 lines per version. The Git index stays unchanged.
+Only the operator may confirm writes to the original project. Never
+supply confirmation on the operator’s behalf.
+
 From the project directory, `sepia-strict self tasks --session <session>.jsonl
 review <task-slot>` prints the diff, revision and file IDs. Use `apply` or
 `undo` followed by the slot, current review revision and
-`--confirm=<file-id>,<file-id>` with the selected IDs separated by commas. See [the task contract](docs/task-workspaces.md) for conflicts,
-recovery, storage limits and cleanup. R1 remains off.
+`--confirm=<file-id>,<file-id>` with the selected IDs separated by commas.
+
+To plan blocks 0 and 4, add `--blocks=<file-id>:0,4` to the review
+command. Use `--merged-blocks=<file-id>:0,4` for a pair. Only the
+last plan page supplies the revision for confirmation. See
+[block selection and undo](docs/task-workspaces.md#git2-e3--applying-and-undoing-selected-blocks)
+for the full CLI sequence, limits and recovery. R1 remains off.
 
 ### Task directory observations
 

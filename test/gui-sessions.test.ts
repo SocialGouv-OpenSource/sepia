@@ -886,8 +886,12 @@ describe("the threads of the GUI and their sessions", () => {
 			for (const deadline = Date.now() + 5000; !existsSync(s.file("forked.jsonl"));) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			const written = (await s.listed()).sessions.find((session) => session.title === "avant le fork")!;
 			assert.equal(written.thread, undefined);
-			assert.deepEqual(await s.post("open", { handle: written.handle }), { status: 409, body: { error: OPEN_DURING_A_FORK, params: {} } });
-			assert.equal((await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } })).status, 409);
+			const open = () => s.post("open", { handle: written.handle });
+			const blocked = { status: 409, body: { error: OPEN_DURING_A_FORK, params: {} } };
+			assert.deepEqual(await open(), blocked);
+			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 409, body: { error: "fork.already", params: {}, delivery: "refused" } });
+			// The child also refuses a second fork. Its refusal must not clear the server's guard for the first.
+			assert.deepEqual(await open(), blocked);
 			assert.equal((await forking).status, 200);
 			assert.deepEqual((await s.listed()).sessions.find((session) => session.handle === written.handle)?.thread?.id, thread.id);
 		} finally { await s.gui.close(); }
