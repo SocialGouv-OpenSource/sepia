@@ -298,7 +298,7 @@ function showResults() {
       const at = Math.max(0,normalize(row.body).indexOf(words[0])-48)
       text.append(matchText('span',(at ? '…' : '')+row.body.slice(at,at+120)+(at+120 < row.body.length?'…':''),words[0]))
     }
-    a.append(glyph({guides:'book',commands:'terminal',reference:'pages'}[row.scope]),text,glyph('arrow'))
+    a.append(glyph({guides:'book',examples:'message',commands:'terminal',reference:'pages'}[row.scope]),text,glyph('arrow'))
     a.onpointermove = event => { if (event.pointerType === 'mouse' && selected !== i) selectResult(i) }
     a.onclick = () => dialog.close()
     hits.append(a)
@@ -320,7 +320,7 @@ async function search() {
       const rows = await response.json()
       index = rows.map(([group,title,url,body]) => {
         const scope = url.split('.')[0]
-        const section = scope === 'commands' || (scope === 'guides' ? !/-\d+$/.test(url) : !body)
+        const section = scope === 'commands' || scope === 'examples' || (scope === 'guides' ? !/-\d+$/.test(url) : !body)
         const excerpt = scope === 'reference' && body ? normalize(body) : ''
         return {group,title,url,body,scope,section,excerpt,name:normalize(title),lookup:normalize(title+' '+body)}
       })
@@ -358,6 +358,20 @@ addEventListener('keydown', event => {
   }
 })
 
+const detail = $('.detail')
+if (detail) {
+  for (const button of all('.view-detail')) {
+    button.onclick = () => {
+      const enlarged = button.querySelector('img').cloneNode()
+      enlarged.loading = 'eager'
+      detail.querySelector('img')?.remove()
+      detail.append(enlarged)
+      detail.showModal()
+      detail.scrollTo(0,0)
+    }
+  }
+  detail.onclick = event => { if (event.target === detail) detail.close() }
+}
 const viewer = $('.viewer')
 if (viewer?.showModal) {
   const frame = $('.viewer-frame')
@@ -375,7 +389,7 @@ if (viewer?.showModal) {
     frame.scrollTo(area?.dataset.area === '2' ? Math.min(left,frame.scrollWidth * .225) : left,
       frame.scrollHeight * y - frame.clientHeight / 2)
   }
-  for (const link of all('.shot, .tour figcaption a')) {
+  for (const link of all('.shot, .tour figcaption a, [data-view]')) {
     link.setAttribute('aria-haspopup','dialog')
     link.onclick = event => {
       if (modifiedClick(event)) return
@@ -383,7 +397,7 @@ if (viewer?.showModal) {
       closeMenus()
       link.focus({preventScroll:true})
       viewer.showModal()
-      const area = $('.shot').dataset.focus
+      const area = link.dataset.view ?? $('.shot')?.dataset.focus
       if (areas[area]) magnify(true,centers[area],areas[area])
       else magnify(false)
     }
