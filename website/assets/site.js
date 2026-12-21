@@ -377,17 +377,17 @@ if (viewer?.showModal) {
   const frame = $('.viewer-frame')
   const zoom = $('[data-zoom]')
   const areas = all('[data-area]')
-  // Centers of the three highlighted areas in the bilingual 1536 × 1050 screenshots.
-  const centers = [[.1,.34],[.89,.25],[.49,.67]]
+  // Projects, Workshop, approval and conversation tabs in the 1536 × 1050 screenshots.
+  const centers = [[.1,.34],[.89,.25],[.49,.67],[.36,.022]]
   function magnify(on, [x,y] = [.5,.5], area = null) {
     viewer.classList.toggle('magnified',on)
     zoom.setAttribute('aria-pressed',String(on))
     zoom.title = on ? t('Vue d’ensemble','Fit image') : t('Agrandir la capture','Expand the screenshot')
     for (const button of areas) button.setAttribute('aria-pressed',String(button === area))
     const left = frame.scrollWidth * x - frame.clientWidth / 2
-    // Keep the start of the diff visible even on narrow screens.
-    frame.scrollTo(area?.dataset.area === '2' ? Math.min(left,frame.scrollWidth * .225) : left,
-      frame.scrollHeight * y - frame.clientHeight / 2)
+    // Keep the first linked tab and the start of the diff in view on narrow screens.
+    const edge = area?.dataset.area === '3' ? .195 : area?.dataset.area === '2' ? .225 : 1
+    frame.scrollTo(Math.min(left,frame.scrollWidth * edge),frame.scrollHeight * y - frame.clientHeight / 2)
   }
   for (const link of all('.shot, .tour figcaption a, [data-view]')) {
     link.setAttribute('aria-haspopup','dialog')
@@ -398,7 +398,8 @@ if (viewer?.showModal) {
       link.focus({preventScroll:true})
       viewer.showModal()
       const area = link.dataset.view ?? $('.shot')?.dataset.focus
-      if (areas[area]) magnify(true,centers[area],areas[area])
+      const selected = areas.find(button => button.dataset.area === area)
+      if (selected) magnify(true,centers[area],selected)
       else magnify(false)
     }
   }

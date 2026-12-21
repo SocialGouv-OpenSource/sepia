@@ -69,11 +69,72 @@
         },
         {
           "title": "Récupérer le texte",
-          "text": "Sur la réponse qui te plaît, clique sur **Copier la réponse**. Colle-la dans ton courriel et relis-la avant de l’envoyer. Dans Sepia, ouvre **Session → Renommer…** et donne au fil le nom « Atelier de dessin ».",
+          "text": "Sur la réponse qui te plaît, clique sur **Copier la réponse**. Colle-la dans ton courriel et relis-la avant de l’envoyer. Dans Sepia, ouvre **Session → Renommer…** et donne au fil le nom « Invitation ».",
           "link": "examples"
         }
       ],
       "note": "Si tu veux corriger la consigne pendant que l’agent travaille, utilise **Orienter**. Pour lui donner la suite une fois sa réponse terminée, utilise **Mettre en file**."
+    },
+    {
+      "id": "tabs",
+      "title": "Garder deux fils ouverts",
+      "intro": "Ton invitation est prête pour une première relecture. Garde sa conversation ouverte et prépare un deuxième agent dans un autre onglet.",
+      "steps": [
+        {
+          "title": "Ouvrir un deuxième onglet",
+          "text": "Dans le fil « Invitation », clique sur **+** en haut de la fenêtre. Choisis un dossier ou **Sans dossier**, puis un **Modèle**. Tu peux utiliser le même modèle pour les deux fils."
+        },
+        {
+          "title": "Donner son rôle au relecteur",
+          "text": "Envoie ce premier message pour démarrer la deuxième session. Renomme-la « Relecture » dans le menu **Session**. À ce stade, chaque agent travaille de son côté.",
+          "prompt": "Tu es mon relecteur. Quand tu recevras une invitation d’un agent lié, vérifie le lieu et la façon de s’inscrire. Réponds-lui une seule fois avec session_message. Signale les informations manquantes sans les inventer. Pour le moment, réponds simplement « Prêt »."
+        },
+        {
+          "title": "Retrouver un brouillon",
+          "text": "Tape quelques mots dans « Relecture » sans les envoyer. Clique sur « Invitation », puis reviens dans « Relecture ». Ton texte est toujours là. Au clavier, place le focus sur un onglet, déplace-le avec les flèches gauche et droite, puis appuie sur **Entrée** ou **Espace**.",
+          "image": "tabs"
+        },
+        {
+          "title": "Masquer un fil et le retrouver",
+          "text": "Clique sur **×** à droite des onglets pour masquer le fil actif ou appuie sur **Suppr** quand il a le focus. Clique ensuite sur la conversation dans la barre latérale pour la rouvrir.",
+          "area": 3
+        }
+      ],
+      "note": "Masquer un onglet laisse l’agent travailler et ses liaisons actives. Pour arrêter la session, choisis **Session → Terminer**."
+    },
+    {
+      "id": "linked",
+      "title": "Faire dialoguer deux sessions",
+      "intro": "Une fois l’invitation rédigée et la consigne envoyée au relecteur dans le second onglet, laisse les deux agents s’écrire. Tu peux couper la liaison à tout moment.",
+      "steps": [
+        {
+          "title": "Choisir la session destinataire",
+          "text": "Dans l’onglet « Invitation », ouvre **Session → Sessions liées** et choisis la ligne **Lier à…** qui mentionne « Relecture ». Si la liste est vide, vérifie que les deux sessions ont démarré dans la même fenêtre. Choisis un modèle et envoie un premier message dans chacune, puis clique sur **Actualiser**.",
+          "image": "links-choose"
+        },
+        {
+          "title": "Vérifier les deux côtés",
+          "text": "Compare les noms, dossiers, modèles et adresses affichés. Un message peut transmettre du texte à un autre fournisseur et déclencher des appels payants, même dans un onglet masqué. Si la paire te convient, clique sur **Autoriser les échanges**.",
+          "image": "links-confirm"
+        },
+        {
+          "title": "Envoyer l’invitation pour relecture",
+          "text": "Le signe **↔** apparaît dans les deux onglets. La liaison permet aux agents de s’écrire sans partager automatiquement leur historique ni leurs permissions. Dans « Invitation », envoie cette consigne.",
+          "image": "tabs-bar",
+          "prompt": "Liste tes sessions liées avec session_message. S’il n’y en a pas exactement une, demande-moi laquelle choisir. Sinon, envoie-lui uniquement le texte de la dernière invitation. À réception de sa réponse, propose ici une version corrigée avec les informations manquantes entre crochets. Ne relance pas le relecteur."
+        },
+        {
+          "title": "Lire le retour",
+          "text": "Dans « Relecture », cherche le message **De l’agent** suivi de son adresse. Reviens dans « Invitation » pour lire la réponse du relecteur. Si tu vois seulement une mise en file d’attente, attends le retour de l’agent. Vérifie que la salle reste à confirmer et que le mode d’inscription manquant apparaît entre crochets.",
+          "image": "links-reply"
+        },
+        {
+          "title": "Mettre fin à l’échange",
+          "text": "Rouvre **Session → Sessions liées** pour voir le nombre de messages restants. Clique sur **Délier** pour la session concernée, puis confirme. Les deux fils gardent les messages déjà reçus.",
+          "image": "links-active"
+        }
+      ],
+      "note": "Les deux agents se partagent **12 messages** par liaison, de **4 096 octets UTF-8** chacun au maximum. Pour continuer une fois le quota épuisé, délie les sessions puis autorise une nouvelle liaison. Seules les sessions principales en mode ordinaire peuvent se lier."
     },
     {
       "id": "projects",
@@ -91,7 +152,7 @@
         },
         {
           "title": "Retrouver le bon fil",
-          "text": "Dans la colonne de gauche, ouvre **Rechercher partout** et tape « Atelier de dessin ». Sélectionne la session. Si une autre attend une réponse, tu la retrouveras dans **À traiter**, même si elle appartient à un autre dossier.",
+          "text": "Dans la colonne de gauche, ouvre **Rechercher partout** et tape « Invitation ». Sélectionne la session. Si une autre attend une réponse, tu la retrouveras dans **À traiter**, même si elle appartient à un autre dossier.",
           "area": 0
         },
         {
@@ -103,12 +164,12 @@
     },
     {
       "id": "team",
-      "title": "Faire travailler deux agents",
-      "intro": "Demande deux relectures de la même invitation et suis chaque agent dans l’Atelier.",
+      "title": "Déléguer dans l’Atelier",
+      "intro": "Un seul fil suffit pour obtenir deux avis. Demande à ton agent de confier deux relectures à des sous-agents et suis leur travail dans l’Atelier.",
       "steps": [
         {
           "title": "Donner un rôle à chacun",
-          "text": "Reprends le fil « Atelier de dessin » ou ouvre une nouvelle session. Cette demande contient tout le texte à relire.",
+          "text": "Reprends le fil « Invitation » ou ouvre une nouvelle session. Cette demande contient tout le texte à relire.",
           "prompt": "Lance deux agents en arrière-plan pour relire cette invitation. L’un vérifie les informations pratiques, l’autre le ton pour des débutants. Attends leurs deux retours et propose une version corrigée sans inventer le lieu.\n\nJeudi à 14 h, viens dessiner pendant 45 minutes. Lina apporte le matériel. Salle à confirmer. Tu viens ?"
         },
         {
@@ -161,7 +222,7 @@
       "steps": [
         {
           "title": "Conserver une citation",
-          "text": "Dans la session enregistrée « Atelier de dessin », attends la fin des réponses. Ouvre **Session → Mémoire → Ajouter**. Nomme le sujet « atelier.horaire » et choisis **Décision**."
+          "text": "Dans la session enregistrée « Invitation », attends la fin des réponses. Ouvre **Session → Mémoire → Ajouter**. Nomme le sujet « atelier.horaire » et choisis **Décision**."
         },
         {
           "title": "Choisir la source",
@@ -431,11 +492,72 @@
         },
         {
           "title": "Take the text with you",
-          "text": "Click **Copy the answer** on the version you like. Paste it into your email and review it before sending. In Sepia, choose **Session → Rename…** and name the conversation “Drawing workshop”.",
+          "text": "Click **Copy the answer** on the version you like. Paste it into your email and review it before sending. In Sepia, choose **Session → Rename…** and name the conversation “Invitation”.",
           "link": "examples"
         }
       ],
       "note": "While the agent is working, use **Steer** to change direction. Use **Queue** to give it a follow-up once it finishes the current answer."
+    },
+    {
+      "id": "tabs",
+      "title": "Keep two conversations open",
+      "intro": "Your invitation is ready for a second opinion. Keep the original conversation open while you set up a reviewer in another tab.",
+      "steps": [
+        {
+          "title": "Open a second tab",
+          "text": "In “Invitation”, click **+** at the top of the window. Choose a folder or **No folder**, then a **Model**. You can use the same model for both conversations."
+        },
+        {
+          "title": "Give the reviewer a role",
+          "text": "Send this first message to start the second session. Rename it “Review” in the **Session** menu. For now, the agents work independently.",
+          "prompt": "You’re my reviewer. When a linked agent sends you an invitation, check the venue and how to sign up. Reply to that agent once with session_message. Flag missing details without making them up. For now, just say “Ready”."
+        },
+        {
+          "title": "Return to a draft",
+          "text": "Type a few words in “Review” without sending them. Click “Invitation”, then switch back to “Review”. Your draft is still there. With the keyboard, focus a tab, move between tabs with the left and right arrows, then press **Enter** or **Space** to open one.",
+          "image": "tabs"
+        },
+        {
+          "title": "Hide and reopen a conversation",
+          "text": "Click **×** to the right of the tabs to hide the active conversation or press **Delete** with the tab focused. Select the conversation in the sidebar to bring it back.",
+          "area": 3
+        }
+      ],
+      "note": "Hiding a tab leaves the agent running and its links active. To stop the session, choose **Session → End**."
+    },
+    {
+      "id": "linked",
+      "title": "Let two sessions exchange messages",
+      "intro": "Once you have a draft invitation and have sent the reviewer instructions in the second tab, let the two agents exchange messages. You can disconnect them at any time.",
+      "steps": [
+        {
+          "title": "Choose the recipient",
+          "text": "In “Invitation”, open **Session → Linked sessions** and select the **Link with…** entry for “Review”. If the list is empty, check that both sessions have started in the same window. Choose a model and send a first message in each, then click **Refresh**.",
+          "image": "links-choose"
+        },
+        {
+          "title": "Check both sessions",
+          "text": "Compare the names, folders, models and addresses. A message can send text to another provider and trigger paid requests even in a hidden tab. If the pairing looks right, click **Allow two-way messages**.",
+          "image": "links-confirm"
+        },
+        {
+          "title": "Send the invitation for review",
+          "text": "Both tabs now show **↔**. Linking lets the agents exchange messages without automatically sharing conversation history or permissions. Send this request in “Invitation”.",
+          "image": "tabs-bar",
+          "prompt": "List your linked sessions with session_message. If there isn’t exactly one, ask me which one to use. Otherwise, send it only the text of the latest invitation. When the reply comes in, suggest a revised version here with missing details in square brackets. Don’t contact the reviewer again."
+        },
+        {
+          "title": "Read the reply",
+          "text": "In “Review”, look for **From agent** followed by its address. Switch to “Invitation” to see the reviewer’s reply. If you only see a queue confirmation, wait for the reply. Check that the room is still unconfirmed and the missing sign-up method is in square brackets.",
+          "image": "links-reply"
+        },
+        {
+          "title": "Disconnect the sessions",
+          "text": "Reopen **Session → Linked sessions** to see how many messages are left. Click **Disconnect** for the session you want and confirm. Both threads keep the messages already delivered.",
+          "image": "links-active"
+        }
+      ],
+      "note": "The agents share a limit of **12 messages** per link, each up to **4,096 UTF-8 bytes**. To continue after that, disconnect and authorize a new link. Only primary sessions in regular mode can be linked."
     },
     {
       "id": "projects",
@@ -453,7 +575,7 @@
         },
         {
           "title": "Find the right conversation",
-          "text": "On the left, open **Search everywhere** and type “Drawing workshop”. Select the session. If another conversation needs a reply, find it under **To handle**, even if it belongs to a different folder.",
+          "text": "On the left, open **Search everywhere** and type “Invitation”. Select the session. If another conversation needs a reply, find it under **To handle**, even if it belongs to a different folder.",
           "area": 0
         },
         {
@@ -465,12 +587,12 @@
     },
     {
       "id": "team",
-      "title": "Run two agents together",
-      "intro": "Ask for two independent reviews of the same invitation and follow each agent in the Workshop.",
+      "title": "Delegate in the Workshop",
+      "intro": "Get two opinions in a single conversation. Ask your agent to delegate two reviews to subagents and follow their work in the Workshop.",
       "steps": [
         {
           "title": "Give each agent a role",
-          "text": "Return to “Drawing workshop” or start a new session. This request includes everything the agents need.",
+          "text": "Return to “Invitation” or start a new session. This request includes everything the agents need.",
           "prompt": "Launch two background agents to review this invitation. Have one check the practical details and the other the tone for beginners. Wait for both reports and suggest a revised version without inventing a venue.\n\nJoin us on Thursday at 2 pm for 45 minutes of drawing. Lina will bring supplies. Room to be confirmed. Are you in?"
         },
         {
@@ -523,7 +645,7 @@
       "steps": [
         {
           "title": "Save a quote",
-          "text": "In the saved “Drawing workshop” conversation, wait for the responses to finish. Choose **Session → Memory → Add**. Name the topic “workshop.time” and choose **Decision**."
+          "text": "In the saved “Invitation” conversation, wait for the responses to finish. Choose **Session → Memory → Add**. Name the topic “workshop.time” and choose **Decision**."
         },
         {
           "title": "Select the source",

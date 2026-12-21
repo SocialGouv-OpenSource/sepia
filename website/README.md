@@ -14,7 +14,11 @@ The page head restores the theme and paints the document background before any e
 
 ## Screenshots and navigation
 
-The home page screenshot and its caption open a native dialog. Both links point to the original WebP when JavaScript is unavailable. The app screenshots share a 1536 × 1050 layout. If that layout changes, update the highlighted regions in [style.css](assets/style.css) and the corresponding zoom centers in [site.js](assets/site.js). Test the three focus areas in each language.
+The home page screenshot and its caption open a native dialog. Both links point to the original WebP when JavaScript is unavailable. The app screenshots share a 1536 × 1050 layout. If that layout changes, update the highlighted regions in [style.css](assets/style.css) and the corresponding zoom centers in [site.js](assets/site.js). Test all four areas in each language. The tour starts at the conversation tabs, followed by projects, the Workshop and the proposed change.
+
+Use fictional sessions for all captures. For the main image, link Dark theme with Keyboard navigation and keep Quick search independent. For the detailed walkthrough, start Invitation and Review, capture the tabs before linking, then open **Session → Linked sessions**. Capture the recipient list, the consent prompt, the linked tabs, a received message and the remaining allowance. Switch the app language for the French set. Use the same WebP dimensions in the markup and verify the images in the zoom dialog.
+
+The development preview notice applies to both the tabs and message walkthroughs. Update it along with the main README once a published desktop package includes both features.
 
 Guide and reference headings include links to individual sections. Keep their IDs stable when editing titles so that shared links keep working.
 
@@ -27,7 +31,7 @@ The [search palette and theme selector](tools.mjs) use local assets. The automat
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.
 - Edit [quickstart.json](quickstart.json) for the walkthroughs. Keep the desktop app first, followed by workflows you can complete in the GUI. Set `technical` on the source and terminal guides. Use `**label**` for visible controls, `prompt` for a copyable message and `code` for shell commands. Preserve old steps with an explicit `anchor` if you move them.
 - [examples.json](examples.json) pairs each request with a way to check the answer, a follow-up message and a related guide. Keep the same IDs in both languages. The [terminal commands](commands.mjs) remain available from the technical guides, the reference and the search palette.
-- The reference displays GUI chapters first. Its translated IDs and paragraph numbers still follow the source order. The walkthroughs in [build.mjs](build.mjs) and the commands link to chapters by their English heading IDs.
+- The reference displays GUI chapters first. Translated IDs follow the source order. The inserted sessions chapter uses its own paragraph IDs to preserve links to older chapters. The walkthroughs in [build.mjs](build.mjs) and the commands link to chapters by their English heading IDs.
 - [build.mjs](build.mjs) renders both languages and builds the local search indexes. [assets/](assets/) contains the fonts, illustrations, stylesheet and browser code.
 
 ## Preview

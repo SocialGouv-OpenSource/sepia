@@ -21,6 +21,8 @@ async function checkSearch(tab, file, fail) {
   await examples.first().waitFor();
   if (await hits.count() !== await examples.count()) fail('example filter returned unrelated results');
   await tab.locator('[data-scope="all"]').click();
+  await input.fill('session_message');
+  await tab.locator('.hits a[href*="guides' + suffix + '#linked"]').first().waitFor();
   // Both languages teach /login in a guide as well as listing it in Commands.
   await input.fill('/login');
   await command.waitFor();
@@ -162,15 +164,18 @@ async function checkViewer(tab, fail) {
     await viewer.waitFor({ state: 'detached' });
     if (!await link.evaluate(a => document.activeElement === a)) fail('viewer did not restore focus to ' + selector);
   }
-  await tab.locator('[data-spot="0"]').click();
+  await tab.locator('[data-spot="3"]').click();
   await tab.locator('.shot').click();
   if (!await viewer.isVisible()) return fail('highlighted screenshot did not open');
-  if (await viewer.locator('[data-area="0"]').getAttribute('aria-pressed') !== 'true') fail('lost the highlighted area');
+  if (await viewer.locator('[data-area="3"]').getAttribute('aria-pressed') !== 'true') fail('lost the highlighted tabs');
+  if (!await viewer.locator('.viewer-frame').evaluate(el => el.scrollTop === 0)) fail('tabs zoom missed the top edge');
+  if (!await viewer.locator('.viewer-bar').evaluate(el => el.scrollWidth <= el.clientWidth + 1)) fail('viewer controls overflow');
   await viewer.locator('[data-area="1"]').click();
   const frame = viewer.locator('.viewer-frame');
   if (!await frame.evaluate(el => el.scrollLeft > 0)) fail('workshop zoom did not pan');
   await tab.mouse.click(1, 1);
   await viewer.waitFor({ state: 'detached' });
+  await checkDetails(tab, fail);
   // Confirm the shortcut still works once the viewer is closed.
   await tab.keyboard.press('/');
   if (!await search.isVisible()) return fail('search shortcut unavailable after closing the viewer');
@@ -179,7 +184,7 @@ async function checkViewer(tab, fail) {
   await search.waitFor({ state: 'detached' });
 }
 
-async function checkAppGuide(tab, fail) {
+async function checkDetails(tab, fail) {
   for (const shot of await tab.locator('.view-detail').all()) {
     await shot.click();
     const modal = tab.locator('.detail[open]');
@@ -189,7 +194,11 @@ async function checkAppGuide(tab, fail) {
     await modal.waitFor({state:'detached'});
     if (!await shot.evaluate(el => document.activeElement === el)) fail('detail lost keyboard focus');
   }
-  for (const area of ['0','1','2']) {
+}
+
+async function checkAppGuide(tab, fail) {
+  await checkDetails(tab, fail);
+  for (const area of ['0','1','2','3']) {
     await tab.locator('[data-view="' + area + '"]').first().click();
     const viewer = tab.locator('.viewer[open]');
     await viewer.waitFor();
@@ -297,12 +306,17 @@ async function check(base) {
               if (!guided.length || guided.some(s => s.querySelector('pre'))) issues.push('shell code in app walkthrough');
               if (document.querySelector('.technical ~ section:not(.technical)')) issues.push('app guide after terminal guides');
               if (!document.querySelector('#first') || !document.querySelector('#models')) issues.push('first session missing');
+              for (const section of ['tabs','linked']) {
+                const chapter = document.getElementById(section)?.closest('section');
+                if (!chapter?.querySelector('.development') || !chapter.querySelector('.view-detail')) issues.push('incomplete guide ' + section);
+              }
               const first = document.querySelector('article h2');
               if (first?.id !== 'desktop' || document.querySelector('.contents nav a')?.hash !== '#desktop') {
                 issues.push('desktop setup is not the first guide');
               }
             }
             if (document.body.dataset.page === 'examples') {
+              if (!document.querySelector('#exchange')) issues.push('missing two-tab example');
               for (const example of document.querySelectorAll('article section')) {
                 if (example.querySelectorAll('.message-sample code').length !== 2) issues.push('missing prompt or follow-up');
               }
@@ -315,6 +329,8 @@ async function check(base) {
               img.loading = 'eager';
               try { await img.decode(); } catch { issues.push('image decode failed'); }
               if (!img.naturalWidth) issues.push('image has no intrinsic width');
+              if (img.closest('.view-detail') && (Number(img.getAttribute('width')) !== img.naturalWidth ||
+                  Number(img.getAttribute('height')) !== img.naturalHeight)) issues.push('incorrect guide image dimensions');
             }));
             await Promise.all([...document.fonts].map(async font => {
               try { await font.load(); } catch { issues.push('font load failed'); }
