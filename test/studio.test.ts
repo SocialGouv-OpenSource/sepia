@@ -34,6 +34,23 @@ describe("Studio extensions and composable message controls", () => {
 		widgets: design().widgets, composer: { rows: [["@brief"], ["editor"], ["create", "model", "send", "abort"]] },
 	});
 	const grant = (agent: string, revision: number, allow: boolean) => studioRequest(agent, { action: "grant", id: "planner", revision, allow });
+	it("checks every adaptive composer branch, including ownership and hidden submission buttons", () => {
+		const rows = [["editor"], ["create", "send"]];
+		const choice = { when: "narrow", rows: [["@brief"], ["abort"]] };
+		const withModes = (variants: unknown) => compose(design(), { composer: { rows, variants } });
+		for (const bad of [null, {}, [choice, choice], [{ ...choice, when: "other" }], [{ ...choice, when: "running", extra: true }],
+			[{ ...choice, rows: [["send", "@brief"]] }], [{ ...choice, rows: [["queue"]] }], [{ ...choice, rows: [["@missing"]] }],
+			[{ ...choice, rows: [["editor", "editor"]] }], [{ ...choice, variants: [] }]])
+			assert.throws(() => withModes(bad));
+		const active = withModes([choice, { when: "attachments", rows: [["attachments"], ["editor", "send"]] }]);
+		assert.throws(() => compose(active, { widgets: [{ id: "brief", slot: "floating" }] }));
+		const plugin = checkedPlugin({ ...source(), composer: active.composer });
+		assert.deepEqual(pluginAccess(plugin).parts, ["editor", "create", "send", "abort", "attachments"]);
+		assert.deepEqual(pluginAccess(plugin).contexts, ["narrow", "attachments"]);
+		const installed = installPlugin(blankDesign(), plugin);
+		assert.throws(() => compose(installed, { composer: active.composer }));
+		assert.deepEqual(displayedDesign(installed, ["planner"]).composer, active.composer);
+	});
 	it("rejects duplicated controls, unknown references, hidden sends, and out-of-bounds floating windows", () => {
 		const base = design();
 		const arrange = (rows: unknown) => compose(base, { composer: { rows } });

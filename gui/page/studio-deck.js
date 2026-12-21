@@ -4,7 +4,8 @@
 import { $, focused, make, set } from "/dom.js";
 import { button } from "/controls.js";
 import { t } from "/i18n.js";
-import { composerParts, widgetParents } from "../../extensions/shared/studio-design.ts";
+import { facts } from "/studio-data.js";
+import { composerParts, deckKeys, widgetParents, composerContexts } from "../../extensions/shared/studio-design.ts";
 
 const partIds = {
 	editor: "composer", hints: "keys", create: "studio-compose", queue: "queue-send",
@@ -20,20 +21,42 @@ export function revealEditor() {
 	if (mounted?.replaced()) mounted.switchTo(false);
 }
 
+export function updateDeck() { mounted?.update(); }
+
+// A context change may move the native field. Let an input method finish
+// its composition first. These listeners live as long as the native field.
+let composing = false;
+addEventListener("compositionstart", event => {
+	if (event.target === $("message")) composing = true;
+}, true);
+addEventListener("compositionend", event => {
+	if (event.target !== $("message")) return;
+	composing = false;
+	queueMicrotask(updateDeck);
+}, true);
+
 export function mountDeck(recipe, widgets, edit) {
 	if (!recipe) return;
 	const home = $("studio-standard"), deck = $("studio-deck"), tools = $("studio-switch");
 	const nodes = new Map(Object.entries(partIds).map(([name, id]) => [name, $(id)]));
 	for (const [id, element] of widgets) nodes.set("@" + id, element);
-	const keys = recipe.rows.flat().filter(name => nodes.has(name));
-	const form = !keys.includes("editor");
-	if (form && !keys.some(key => key.startsWith("@"))) return;
 	const hosts = [home, $("studio-tools"), $("settings"), $("studio-composer"), $("studio-actions")];
-	if (keys.includes("attachments")) hosts.push($("studio-entry"));
+	const all = deckKeys(recipe);
+	const adaptive = !!recipe.variants?.length;
+	const reserved = adaptive ? all.filter(key => key.startsWith("@") && nodes.has(key)) : [];
+	const inactive = make("section", { hidden: true });
+	if (all.includes("attachments")) hosts.push($("studio-entry"));
 	const original = hosts.map(host => [host, [...host.children]]);
-	let custom = false;
+	const field = $("message");
+	const media = recipe.variants?.some(v => v.when === "narrow") && typeof matchMedia === "function" ?
+		matchMedia("(max-width: 719px)") : undefined;
+	const contexts = [...(recipe.variants ?? []), recipe].map(part => {
+		const keys = part.rows.flat().filter(name => nodes.has(name));
+		return { ...part, form: !keys.includes("editor"), keys };
+	}).filter(part => !part.form || part.keys.some(key => key.startsWith("@")));
+	let custom = false, standard = false, selected;
 	function restore() {
-		if (custom) for (const [host, children] of original) host.replaceChildren(...children);
+		if (custom || inactive.children.length) for (const [host, children] of original) host.replaceChildren(...children);
 		custom = false;
 		set(home, "class", "sd-home");
 		deck.replaceChildren();
@@ -41,44 +64,79 @@ export function mountDeck(recipe, widgets, edit) {
 	}
 	function switchTo(active) {
 		const previous = focused();
+		const selection = previous === field ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : undefined;
+		const scroll = field.scrollTop;
 		restore();
+		if (!selected) return;
+		const { form, keys, rows, when } = selected;
+		standard = !active;
 		custom = active;
 		const flip = button(t(!custom ? "studio.customEditor" : form ? "studio.standardEditor" : "studio.deckReset"), () => {
 			if (!flip.isConnected) return;
 			switchTo(!custom);
-			if (custom && form) tools.children[0]?.focus(); else $("message").focus();
+			if (custom && form) tools.children[0]?.focus(); else field.focus();
 		});
-		const change = button(t("studio.editDeck"), () => { if (change.isConnected) edit(); });
+		const change = button(t("studio.editDeck"), () => { if (change.isConnected) edit(when); });
 		set(change, "class", "sd-edit");
 		tools.append(flip, change);
+		// Inactive context widgets are kept intact outside the live tree.
+		// They must not leak into their original slot or register a shortcut.
+		inactive.replaceChildren(...reserved.filter(key => !custom || !keys.includes(key)).map(key => nodes.get(key)));
 		if (custom) {
+			if (when) tools.append(make("span", { class: "note sd-context" }, t("studio.deckWhen." + when)));
 			set(home, "class", form ? "sd-home sd-taken" : "sd-home");
-			for (const parts of recipe.rows) {
+			for (const parts of rows) {
 				const row = make("div", { class: "sd-row" });
-				deck.append(row);
 				for (const key of parts) {
 					const node = nodes.get(key);
 					if (node) row.append(node);
 				}
+				if (row.children.length) deck.append(row);
 			}
 			// A layout may omit the button, never the ability to interrupt.
 			if (!keys.includes("abort")) tools.append(nodes.get("abort"));
-			if (form && $("message").value) tools.append(make("span", { class: "note" }, t("studio.draftKept")));
+			if (form && (field.value || facts.attachments)) tools.append(make("span", { class: "note" }, t("studio.draftKept")));
 		}
-		if (previous && previous.isConnected && (!form || previous !== $("message"))) previous.focus?.({ preventScroll: true });
+		if (previous?.isConnected && (!custom || !form || previous !== field)) previous.focus?.({ preventScroll: true });
+		if (selection && (!custom || !form)) {
+			field.setSelectionRange(...selection);
+			field.scrollTop = scroll;
+		}
 	}
-	mounted = { restore, switchTo, replaced: () => custom && form };
-	switchTo(true);
+	function update() {
+		if (composing || mounted?.update !== update) return;
+		const matches = {
+			narrow: !!media?.matches, attachments: facts.attachments > 0, questions: facts.questions > 0,
+			running: facts.since != null, empty: !field.value && !facts.attachments,
+		};
+		const next = contexts.find(part => !part.when || matches[part.when]);
+		if (next === selected) return;
+		// Never hide the editor while someone is writing in it. Their explicit
+		// return to the standard editor also wins over later context changes.
+		if (selected && !selected.form && next?.form && focused() === field) standard = true;
+		selected = next;
+		switchTo(!standard);
+	}
+	media?.addEventListener?.("change", update);
+	mounted = { restore() { media?.removeEventListener?.("change", update); restore(); },
+		switchTo, update, replaced: () => custom && selected?.form };
+	update();
 }
 
-// Moving a widget out of the editor also releases its reserved place.
-// Removing the last control of a form restores the built-in editor.
+function baseRows() { return [["editor"], ["create", "send", "abort"]]; }
+
+// Release every reservation, including inactive variants. A form without
+// a remaining field falls back to the native editor.
 export function releasePart(design, id) {
 	for (const owner of [design, ...(design.plugins ?? [])]) {
-		if (!owner.composer?.rows.some(row => row.includes("@" + id))) continue;
-		const rows = owner.composer.rows.map(row => row.filter(part => part !== "@" + id)).filter(row => row.length);
-		if (rows.some(row => row.some(key => key === "editor" || key.startsWith("@")))) owner.composer = { rows };
-		else delete owner.composer;
+		const recipe = owner.composer;
+		if (!deckKeys(recipe).includes("@" + id)) continue;
+		for (const part of [recipe, ...(recipe.variants ?? [])]) {
+			const rows = part.rows.map(row => row.filter(key => key !== "@" + id)).filter(row => row.length);
+			if (rows.some(row => row.some(key => key === "editor" || key.startsWith("@")))) part.rows = rows;
+			else if (part !== recipe || recipe.variants?.length) part.rows = baseRows();
+			else delete owner.composer;
+		}
 	}
 }
 
@@ -165,6 +223,44 @@ function arrangement(rows, title, ui) {
 	return diagram;
 }
 
+function initialRows(context) {
+	if (context === "attachments") return [["attachments"], ["editor"], ["create", "model", "send", "abort"]];
+	if (context === "running") return [["editor"], ["create", "context", "queue", "abort"]];
+	if (context === "empty") return [["model", "level", "create"], ["editor"], ["send", "abort"]];
+	return baseRows();
+}
+
+function variantEditor(owner, selected, ui) {
+	const { group, row, click, select, draw, hint, chooseContext } = ui;
+	const variants = owner.composer?.variants ?? [];
+	const available = composerContexts.filter(when => !variants.some(item => item.when === when));
+	const name = when => when ? t("studio.deckWhen." + when) : t("studio.default");
+	const panel = group("se-card");
+	panel.append(make("strong", {}, t("studio.deckAuto")), hint(t("studio.autoHint")));
+	if (variants.length) {
+		const edit = row(select(t("studio.editContext"), ["", ...variants.map(item => item.when)], selected?.when ?? "", chooseContext, name));
+		if (selected) {
+			const index = variants.indexOf(selected);
+			const shift = by => { variants.splice(index, 1); variants.splice(index + by, 0, selected); draw(); };
+			if (index > 0) edit.append(click(t("studio.earlier"), () => shift(-1)));
+			if (index + 1 < variants.length) edit.append(click(t("studio.later"), () => shift(1)));
+			edit.append(click(t("studio.copyDefault"), () => { selected.rows = structuredClone(owner.composer.rows); draw(); }));
+		}
+		panel.append(edit, hint(variants.map((item, index) => (index + 1) + ". " + name(item.when)).join(" · ")));
+	}
+	if (available.length) {
+		let choice = available[0];
+		panel.append(row(select(t("studio.contextChoice"), available, choice, value => { choice = value; }, name),
+			click(t("studio.addContext"), () => {
+				owner.composer ??= { rows: baseRows() };
+				variants.push({ when: choice, rows: initialRows(choice) });
+				owner.composer.variants = variants;
+				chooseContext(choice);
+			})));
+	}
+	return panel;
+}
+
 export function deckEditor(draft, ui) {
 	const { group, row, hint, click, select, draw, ask, plugin } = ui;
 	const owner = plugin ?? draft;
@@ -172,13 +268,23 @@ export function deckEditor(draft, ui) {
 	const embedded = widgetParents(draft.widgets);
 	const eligible = draft.widgets.filter(w => !embedded.has(w.id) && (plugin ? plugin.widgets.includes(w.id) : !extra.has(w.id)) && ["composer", "actions"].includes(w.slot));
 	const title = key => key.startsWith("@") ? eligible.find(w => "@" + w.id === key)?.title ?? key : t("studio.part." + key);
-	const choose = rows => {
-		if (rows) owner.composer = { rows };
-		else if (plugin?.widgets.length === 0) owner.composer = { rows: [["editor"], ["create", "send", "abort"]] };
+	const variant = owner.composer?.variants?.find(item => item.when === ui.context);
+	const clear = () => {
+		if (variant) {
+			owner.composer.variants = owner.composer.variants.filter(item => item !== variant);
+			if (!owner.composer.variants.length) delete owner.composer.variants;
+		} else if (plugin?.widgets.length === 0 || owner.composer?.variants?.length) owner.composer.rows = baseRows();
 		else delete owner.composer;
+	};
+	const choose = rows => {
+		if (!rows) { clear(); ui.chooseContext(""); return; }
+		if (variant) variant.rows = rows;
+		else owner.composer = { ...owner.composer, rows };
 		draw();
 	};
 	const controls = [make("h3", {}, t("studio.composeTab")), hint(t("studio.deckHint"))];
+	controls.push(variantEditor(owner, variant, ui));
+	controls.push(make("strong", {}, variant ? t("studio.adapted", { context: t("studio.deckWhen." + variant.when) }) : t("studio.baseDeck")));
 	controls.push(row(click(t("studio.deckCompact"), () => choose([["editor"], ["create", "model", "level", "queue", "send", "abort"]])),
 		click(t("studio.deckWriting"), () => choose([["model", "level", "usage"], ["editor"], ["create", "hints", "send", "abort"]])),
 		click(t("studio.deckForm"), () => {
@@ -194,8 +300,8 @@ export function deckEditor(draft, ui) {
 			});
 			plugin?.widgets.push(id);
 			choose([["@" + id], ["create", "model", "abort"]]);
-		}), click(t("studio.deckReset"), () => choose()), click(t("studio.deckAsk"), ask)));
-	const rows = owner.composer?.rows;
+		}), click(t(variant ? "studio.removeContext" : "studio.deckReset"), () => choose()), click(t("studio.deckAsk"), ask)));
+	const rows = (variant ?? owner.composer)?.rows;
 	if (!rows) return [...controls, hint(t("studio.deckDefault"))];
 	controls.push(hint(t("studio.deckDrag")), arrangement(rows, title, ui));
 	const flat = rows.flat();
@@ -222,10 +328,7 @@ export function deckEditor(draft, ui) {
 			const take = () => {
 				parts.splice(i, 1);
 				if (!parts.length) rows.splice(index, 1);
-				if (!rows.length) {
-					if (plugin?.widgets.length === 0) rows.push(["editor"]);
-					else delete owner.composer;
-				}
+				if (!rows.length) clear();
 			};
 			if (rows.length > 1) controls.append(select(t("studio.partTo"), rows.map((_, n) => String(n)), String(index), value => {
 				const to = rows[Number(value)];

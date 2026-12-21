@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { inputSources, widgetParents, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { inputSources, widgetParents, deckKeys, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
@@ -172,7 +172,7 @@ export function editWidget(widget, widgets, ui) {
 	function outletEditor(block) {
 		const panel = group("se-card");
 		const parents = widgetParents(widgets);
-		const deck = new Set(ui.recipe?.rows.flat());
+		const deck = new Set(deckKeys(ui.recipe));
 		const ancestors = new Set();
 		for (let item = widget; item && !ancestors.has(item.id); item = parents.get(item.id)?.host) ancestors.add(item.id);
 		const height = root => {

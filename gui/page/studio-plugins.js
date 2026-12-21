@@ -1,6 +1,6 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedCatalog, checkedDesign, checkedPlugin, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
 import { dashboard } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
@@ -67,6 +67,7 @@ function accessLabels(bundle) {
 	const uses = [];
 	if (access.composer) uses.push(t("studio.composeTab") + " · " + (access.parts.length ?
 		access.parts.map(key => t("studio.part." + key)).join(", ") : t("studio.deckForm")));
+	for (const key of access.contexts ?? []) uses.push(t("studio.adapted", { context: t("studio.deckWhen." + key) }));
 	for (const key of access.controls) uses.push(t("studio.action." + key));
 	if (access.scripts) uses.push(t("studio.pluginScripts", { n: access.scripts }));
 	if (access.drafting) uses.push(t("studio.pluginDraft"));
@@ -483,7 +484,7 @@ export function manager(draft, ui) {
 	if (draft.composer) options.append(onOff(t("studio.includeDeck"), false, v => { include = v; }));
 	builder.append(options, click(t("studio.makePackage"), () => {
 		const keys = new Set(ids);
-		if (include) for (const key of draft.composer.rows.flat()) if (key.startsWith("@")) keys.add(key.slice(1));
+		if (include) for (const key of deckKeys(draft.composer)) if (key.startsWith("@")) keys.add(key.slice(1));
 		for (const id of keys) for (const w of widgetBundle(draft, id).widgets) keys.add(w.id);
 		inspect(checkedPlugin({ format: "sepia.plugin/1", ...fields, ...(include ? { composer: draft.composer } : {}),
 			widgets: draft.widgets.filter(w => keys.has(w.id)) }), true);

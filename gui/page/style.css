@@ -1059,6 +1059,7 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-switch:empty, #studio-deck:empty, .sd-row:empty { display: none; }
 #studio-switch { justify-content: flex-end; color: var(--fg-dim); }
 #studio-switch .sd-edit { background: var(--bg-card); }
+#studio-switch .sd-context { order: -1; margin: 0 auto 0 0; overflow-wrap: anywhere; }
 #studio-switch .sd-edit:hover { background: var(--accent-quiet); }
 #studio-switch button, .sd-row > button, .sf-panel > section button { padding: 5px 9px; font-size: 13px; overflow-wrap: anywhere; }
 #studio-deck { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }

@@ -147,6 +147,35 @@ ou importer un manifeste local. Tout le parcours est disponible dans la GUI.
   ouverte. Seul l’utilisateur peut y répondre. Un composant déclare les cibles
   dans `actions`. Un bouton autonome demande un accord pour chaque clic.
 
+## Adapter le composeur au contexte
+
+Dans **Créer → Composeur**, ajoute une disposition automatique. Choisis ses
+commandes comme pour la disposition par défaut, puis règle sa priorité. La
+première condition remplie l’emporte. Le bouton **Modifier le composeur**
+ouvre directement la disposition visible.
+
+```json
+{
+  "rows": [["editor"], ["create", "model", "send", "abort"]],
+  "variants": [
+    { "when": "attachments", "rows": [["attachments"], ["editor"], ["send", "abort"]] },
+    { "when": "narrow", "rows": [["editor"], ["create", "send", "abort"]] },
+    { "when": "running", "rows": [["editor"], ["queue", "abort"]] }
+  ]
+}
+```
+
+Le champ `when` accepte `narrow` (719 pixels ou moins), `attachments`
+(pièce jointe), `questions` (question en attente), `running` (réponse en
+cours) et `empty` (brouillon sans texte ni image). Chaque condition peut
+apparaître une fois. Lorsque rien ne correspond, `rows` s’applique.
+
+Un widget réservé à une variante apparaît avec elle et conserve sa saisie
+quand elle disparaît. Pour le garder visible dans plusieurs dispositions,
+ajoute son identifiant `@widget` à chacune. Si un formulaire devait masquer
+le champ pendant ta saisie, Sepia garde le composeur d’origine jusqu’à ton
+choix explicite. L’interruption reste accessible dans tous les cas.
+
 ## Relier deux widgets
 
 Demande à Sepia « Mets un champ Sujet dans une fenêtre flottante. Ajoute au

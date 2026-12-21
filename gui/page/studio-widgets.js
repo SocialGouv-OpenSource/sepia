@@ -3,7 +3,7 @@
 import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
-import { mountDeck, unmountDeck } from "/studio-deck.js";
+import { mountDeck, unmountDeck, updateDeck } from "/studio-deck.js";
 import { defaultFrame, floating } from "/studio-floating.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
@@ -12,7 +12,7 @@ import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { facts } from "/studio-data.js";
-import { slots, bindings, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
+import { slots, bindings, deckKeys, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
@@ -578,7 +578,7 @@ export function pluginHealth(bundle) {
 }
 let updates = [], timer, activeView, showChat;
 export function showConversation() { if (activeView) showChat?.(); }
-export function updateWidgets() { for (const fn of updates) fn(); }
+export function updateWidgets() { for (const fn of updates) fn(); updateDeck(); }
 export function renderWidgets(design, saved, callbacks) {
 	unmountDeck();
 	mountedWidgets.clear();
@@ -600,14 +600,15 @@ export function renderWidgets(design, saved, callbacks) {
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
-	const reserved = new Set(design.composer?.rows.flat());
+	const reserved = new Set(deckKeys(design.composer));
 	for (const w of widgets) {
-		const fixed = reserved.has("@" + w.id) || ["page", "view", "floating"].includes(w.slot);
+		const embedded = reserved.has("@" + w.id);
+		const fixed = embedded || ["page", "view", "floating"].includes(w.slot);
 		const detach = fixed ? undefined : () => {
 			callbacks.closeSheet();
 			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
 		};
-		const element = tree.mount(w, slotColors(design.layout, w.slot), undefined, detach);
+		const element = tree.mount(w, slotColors(design.layout, w.slot), embedded ? () => element.isConnected : undefined, detach);
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else if (w.slot === "floating") floating(w, element, callbacks.place, windows++);
@@ -617,7 +618,7 @@ export function renderWidgets(design, saved, callbacks) {
 		}
 	}
 	const deck = design.plugins?.find(p => p.composer && p.composer === design.composer);
-	mountDeck(design.composer, movable, () => callbacks.edit({ deck: deck?.id ?? "" }));
+	mountDeck(design.composer, movable, context => callbacks.edit({ deck: deck?.id ?? "", context }));
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;
 	if (tree.active.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {

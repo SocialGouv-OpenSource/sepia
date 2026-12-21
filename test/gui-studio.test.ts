@@ -519,6 +519,125 @@ it("Studio composer moves native controls and requires a separate click for each
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio adapts composer controls in order without losing focus, selection, images or the user's fallback", async () => {
+	const design = compose(blankDesign(), { composer: { rows: [["editor"], ["create", "send"]], variants: [
+		{ when: "attachments", rows: [["attachments"], ["editor"], ["level", "send"]] },
+		{ when: "questions", rows: [["editor", "abort"]] },
+		{ when: "running", rows: [["editor"], ["queue", "model", "abort"]] },
+		{ when: "empty", rows: [["model", "editor"]] },
+	] } });
+	const { p, commands, propose } = await open();
+	// The HTML double initially attaches ids directly to the root. Recreate
+	// the native field and image host before the first layout captures it.
+	p.element("studio-entry").replaceChildren(p.element("message"), p.element("images"));
+	propose(design);
+	await click(p.element("studio-bar"), "Aperçu");
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const deck = p.element("studio-deck"), toggle = p.element("studio-switch"), field = p.element("message");
+	assert.match(toggle.textContent, /Brouillon vide/);
+	field.focus();
+	enter(field, "Long draft");
+	field.setSelectionRange(2, 6);
+	await wait();
+	assert.ok(tree(deck).includes(p.element("send")));
+	assert.equal(focused(), field);
+	p.window("compositionstart", { target: field });
+	studioFacts({ since: 500, questions: 0 });
+	await wait();
+	assert.ok(!tree(deck).includes(p.element("model")));
+	p.window("compositionend", { target: field });
+	await wait();
+	assert.match(toggle.textContent, /Réponse en cours/);
+	assert.ok(tree(deck).includes(p.element("model")));
+	studioFacts({ questions: 1 });
+	await wait();
+	assert.equal(deck.children.length, 1);
+	assert.match(toggle.textContent, /Question en attente/);
+	assert.ok(tree(deck).includes(p.element("abort")));
+	assert.deepEqual([field.selectionStart, field.selectionEnd], [2, 6]);
+	p.element("composer").onpaste!({ clipboardData: { files: [{ name: "test.png", type: "image/png", size: 10, width: 2, height: 2 }] }, preventDefault() {} });
+	await until(() => byTag(p.element("images"), "canvas").length === 1 && deck.children.length === 3);
+	const canvas = byTag(deck, "canvas")[0];
+	assert.match(toggle.textContent, /Pièce jointe présente/);
+	assert.ok(tree(toggle).includes(p.element("abort")));
+	assert.equal(focused(), field);
+	assert.equal(field.value, "Long draft");
+	await click(toggle, "Composeur d’origine");
+	assert.equal(deck.children.length, 0);
+	assert.ok(tree(p.element("studio-entry")).includes(canvas));
+	assert.equal(p.element("images").parentElement, p.element("studio-entry"));
+	byTag(p.element("images"), "button")[0].onclick!();
+	studioFacts({ questions: 0 });
+	await wait();
+	assert.equal(deck.children.length, 0);
+	await click(toggle, "Retrouver ma composition");
+	assert.match(toggle.textContent, /Réponse en cours/);
+	assert.ok(tree(deck).includes(p.element("queue-send")));
+	assert.equal(field.value, "Long draft");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio keeps the editor visible when a matching form would hide an active draft", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "reply", title: "Reply", slot: "actions", body: { kind: "field", label: "Quick", key: "subject" } },
+	], composer: { rows: [["editor"], ["send"]], variants: [{ when: "running", rows: [["@reply"], ["abort"]] }] } });
+	const { p, commands } = await open(design);
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const field = p.element("message"), toggle = p.element("studio-switch");
+	assert.equal(byTag(p.element("studio-deck"), "input").length, 0);
+	field.focus();
+	enter(field, "Pending");
+	studioFacts({ since: 10 });
+	await wait();
+	assert.equal(p.element("studio-deck").children.length, 0);
+	assert.equal(p.element("studio-standard").getAttribute("class"), "sd-home");
+	await click(toggle, "Retrouver ma composition");
+	const quick = fieldFor(p.element("studio-deck"), "Quick");
+	assert.equal(quick.isConnected, true);
+	enter(quick, "Partial text");
+	studioFacts({ since: undefined });
+	await wait();
+	assert.equal(quick.isConnected, false);
+	studioFacts({ since: 20 });
+	await wait();
+	assert.equal(fieldFor(p.element("studio-deck"), "Quick").value, "Partial text");
+	assert.equal(field.value, "Pending");
+	assert.deepEqual(commands(), []);
+	const { releasePart } = await p.module("studio-deck.js") as { releasePart(input: Design, widget: string): void };
+	releasePart(design, "reply");
+	assert.deepEqual(checkedDesign(design).composer?.variants?.[0].rows, [["editor"], ["create", "send", "abort"]]);
+});
+
+it("Studio edits context priority, defaults and removal from the composer settings", async () => {
+	const { p, commands, read } = await open();
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Composeur");
+	await click(panel, "Mode écriture");
+	const add = async (when: string) => {
+		enter(fieldFor(panel, "Nouvelle condition"), when);
+		await click(panel, "Ajouter une disposition");
+		assert.equal(fieldFor(panel, "Disposition à éditer").value, when);
+	};
+	await add("running");
+	await add("empty");
+	await click(panel, "Priorité plus haute");
+	await click(panel, "Copier la disposition par défaut");
+	await add("attachments");
+	await click(panel, "Retirer cette disposition");
+	await click(panel, "Aperçu");
+	assert.match(p.element("studio-switch").textContent, /Brouillon vide/);
+	await click(bar, "Appliquer");
+	const recipe = (await read()).design.composer!;
+	assert.deepEqual(recipe.variants?.map(v => v.when), ["empty", "running"]);
+	assert.deepEqual(recipe.variants?.[0].rows, recipe.rows);
+	assert.deepEqual(recipe.variants?.[1].rows[1], ["create", "context", "queue", "abort"]);
+	await click(p.element("studio-switch"), "Modifier le composeur");
+	assert.equal(fieldFor(panel, "Disposition à éditer").value, "empty");
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio composer reorders controls and changes rows from the keyboard while keeping focus on the moved item", async () => {
 	const { p, commands, read } = await open();
 	const panel = p.element("panel-studio"), bar = p.element("studio-bar");

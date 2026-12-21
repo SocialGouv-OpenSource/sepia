@@ -15,7 +15,7 @@ import { manager, permissions } from "/studio-plugins.js";
 import { deckEditor, releasePart } from "/studio-deck.js";
 import { frameEditor } from "/studio-floating.js";
 
-let packageEditor, deckOwner;
+let packageEditor, deckOwner, deckContext;
 const deckChips = new Map();
 let host, draft, target, active, status, sample, controls = [], page = "gallery", source, revision, owner, locked = false;
 export function connectStudio(service) { host = service; }
@@ -162,6 +162,7 @@ function loadDraft() {
 	filterText = filterSlot = filterKind = "";
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
+	deckContext = target?.context;
 	deckOwner = target?.deck ?? draft.plugins?.find(p => p.composer && state?.grants?.includes(p.id))?.id ?? "";
 	revision = state?.revision;
 	owner = host.owner();
@@ -241,8 +242,10 @@ function review() {
 	const base = host.state().design;
 	const list = [make("h3", {}, t("studio.diff"))];
 	if (JSON.stringify(draft.composer) !== JSON.stringify(base.composer)) {
-		list.push(make("strong", {}, t("studio.deckReview")), hint(draft.composer ? draft.composer.rows.map(parts =>
-			parts.map(key => key.startsWith("@") ? key : t("studio.part." + key)).join(" · ")).join(" / ") : t("studio.deckDefault")));
+		const describeRows = rows => rows.map(parts => parts.map(key => key.startsWith("@") ? key : t("studio.part." + key)).join(" · ")).join(" / ");
+		list.push(make("strong", {}, t("studio.deckReview")), hint(draft.composer ? describeRows(draft.composer.rows) : t("studio.deckDefault")));
+		for (const part of draft.composer?.variants ?? [])
+			list.push(hint(t("studio.deckWhen." + part.when) + " · " + describeRows(part.rows)));
 	}
 	for (const p of draft.plugins ?? []) if (!samePlugin(base, draft, p.id)) {
 		list.push(make("strong", {}, p.name + " · " + p.version), hint(p.description), permissions(pluginBundle(draft, p.id), false));
@@ -468,7 +471,7 @@ function deck() {
 	const current = plugins.find(p => p.composer && state.grants?.includes(p.id) && samePlugin(state.design, draft, p.id));
 	const choose = [];
 	if (plugins.length) choose.push(select(t("studio.deckOwner"), ["", ...plugins.map(p => p.id)], plugin?.id ?? "",
-		id => { deckOwner = id; draw(); }, id => {
+		id => { deckOwner = id; deckContext = undefined; draw(); }, id => {
 			const p = plugins.find(item => item.id === id);
 			return p ? p.name + " · " + p.id : t("studio.localDeck");
 		}));
@@ -476,6 +479,7 @@ function deck() {
 	if (current && current !== plugin) choose.push(row(hint(t("studio.activeDeck", { name: current.name })),
 		click(t("studio.pluginOpen"), () => goTo("plugins"))));
 	return [...choose, ...deckEditor(draft, { group, row, hint, click, select, draw, plugin, chips: deckChips,
+		context: deckContext, chooseContext: value => { deckContext = value; draw(); },
 		ask: () => plugin ? askForChanges("composer", undefined, { plugin }, "pluginDeck") : askForChanges("composer", undefined, undefined, "deck") })];
 }
 function layoutPalette(values) {
@@ -590,7 +594,7 @@ function plugins() {
 	return manager(draft, {
 		row, click, input, onOff, host, note, valid, source: packageEditor,
 		importFile: () => importFile(true),
-		editDeck: id => { deckOwner = id; goTo("deck"); },
+		editDeck: id => { deckOwner = id; deckContext = undefined; goTo("deck"); },
 		editWidget: id => goTo("edit", id),
 		async switchWidget(id, widget, enabled) {
 			await host.change("switch_widget", { id, widget, enabled });

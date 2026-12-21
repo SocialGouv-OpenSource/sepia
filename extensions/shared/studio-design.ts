@@ -71,7 +71,11 @@ export type Widget = {
 };
 export const nativeActions = ["model", "level", "profile", "workspaces", "details", "workshop", "latest", "question"] as const;
 export const composerParts = ["editor", "hints", "create", "queue", "send", "abort", "model", "level", "usage", "context", "attachments", "profile", "classifier"] as const;
-export type ComposerDeck = { rows: string[][] };
+export const composerContexts = ["narrow", "attachments", "questions", "running", "empty"] as const;
+export type ComposerDeck = { rows: string[][]; variants?: { when: typeof composerContexts[number]; rows: string[][] }[] };
+export function deckKeys(recipe?: ComposerDeck) {
+	return recipe ? [...new Set([recipe, ...(recipe.variants ?? [])].flatMap(part => part.rows.flat()))] : [];
+}
 export type Frame = { x: number; y: number; width: number; height: number };
 export type PluginInfo = {
 	id: string; name: string; version: string; description: string;
@@ -422,7 +426,22 @@ function blockContext(views: Set<string>, output = false): Context {
  * composer and interrupt command are always recoverable outside the recipe. */
 function deck(value: unknown, widgets: Widget[], own: Set<string>, at: string): asserts value is ComposerDeck {
 	check(isRecord(value), at);
-	only(value, ["rows"], at);
+	only(value, ["rows", "variants"], at);
+	deckRows(value, widgets, own, at);
+	if ("variants" in value) {
+		const contexts = new Set<string>();
+		check(Array.isArray(value.variants) && value.variants.length <= composerContexts.length, at + ".variants");
+		for (const [i, variant] of value.variants.entries()) {
+			const path = at + ".variants[" + i + "]";
+			check(isRecord(variant) && typeof variant.when === "string" && oneOf(variant.when, composerContexts) &&
+				!contexts.has(variant.when), path + ".when (choose a unique context)");
+			only(variant, ["when", "rows"], path);
+			contexts.add(variant.when);
+			deckRows(variant, widgets, own, path);
+		}
+	}
+}
+function deckRows(value: Record<string, unknown>, widgets: Widget[], own: Set<string>, at: string) {
 	check(Array.isArray(value.rows) && value.rows.length && value.rows.length <= 8, at + ".rows");
 	const seen = new Set<string>();
 	for (const row of value.rows) {
@@ -519,7 +538,7 @@ function composition(data: Record<string, unknown>, design: Design) {
 		design.composer = data.composer;
 	}
 	const parents = widgetParents(design.widgets);
-	const reserved = new Set([design, ...(design.plugins ?? [])].flatMap(owner => owner.composer?.rows.flat() ?? []));
+	const reserved = new Set([design, ...(design.plugins ?? [])].flatMap(owner => deckKeys(owner.composer)));
 	for (const [id, { host }] of parents) {
 		const child = design.widgets.find(w => w.id === id);
 		check(child && owners.get(id) === owners.get(host.id), "outlet.entries (choose a widget in the same package)");
@@ -921,7 +940,8 @@ export function displayedDesign(design: Design, grants: readonly string[], switc
  * Include invisible branches as well as currently rendered content. */
 export function pluginAccess(bundle: PluginBundle) {
 	const reads = new Set<string>(), actions = new Set<string>(), local = new Set<string>(), controls = new Set<string>();
-	const parts = bundle.composer?.rows.flat().filter(key => !key.startsWith("@")) ?? [];
+	const parts = deckKeys(bundle.composer).filter(key => !key.startsWith("@"));
+	const contexts = bundle.composer?.variants?.map(variant => variant.when);
 	let scripts = 0, selection = false, drafting = false;
 	function scan(value: unknown) {
 		if (typeof value === "string") {
@@ -959,5 +979,5 @@ export function pluginAccess(bundle: PluginBundle) {
 	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
 	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
 	const placements = [...widgetParents(bundle.widgets)].map(([child, { host }]) => ({ child, host: host.id }));
-	return { ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
+	return { ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

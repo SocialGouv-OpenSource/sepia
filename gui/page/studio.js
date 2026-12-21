@@ -16,7 +16,7 @@ import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
-import { blankDesign, checkedDesign, compose, compareVersions, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
@@ -502,7 +502,7 @@ function offer() {
 		if (same(w, widgetIn(current.design, w.id))) continue;
 		const row = make("label", { class: "studio-location" }, w.title);
 		const pick = make("select", { "aria-label": t("studio.locationOf", { title: w.title }) });
-		const inDeck = [variant().design, ...(variant().design.plugins ?? [])].some(p => p.composer?.rows.flat().includes("@" + w.id));
+		const inDeck = [variant().design, ...(variant().design.plugins ?? [])].some(p => deckKeys(p.composer).includes("@" + w.id));
 		for (const slot of inDeck ? ["composer", "actions"] : slots) pick.append(make("option", { value: slot }, t("studio.slot." + slot)));
 		pick.value = placements.get(w.id) ?? w.slot;
 		pick.onchange = () => {
