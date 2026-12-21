@@ -2037,7 +2037,7 @@ export const FR = Object.freeze({
 	"studio.deckOwner": "Disposition à modifier",
 	"studio.localDeck": "Mon composeur personnel",
 	"studio.pluginDeck": "Tu modifies le composeur de l’extension « {name} ». Active-la à nouveau pour utiliser les changements.",
-	"studio.activeDeck": "Le composeur de {name} est affiché. Tu peux modifier son utilisation dans Mes extensions.",
+	"studio.activeDeck": "L’extension {name} contrôle actuellement le composeur. Tu peux choisir quand l’utiliser dans Mes extensions.",
 	"studio.pluginDeckPrompt": "Avec compose_ui, consulte plugin_help et inspect pour modifier composer.rows de l’extension {id}. Garde ses autres widgets et demande le manifeste s’il te manque. Vérifie la mise à jour avec check_plugin puis propose-la avec propose_plugin. Je voudrais…",
 	"studio.editDeck": "Modifier le composeur",
 	"studio.extraAccess": "Nouvel accès · {access}",

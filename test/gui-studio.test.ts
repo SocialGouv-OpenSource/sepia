@@ -786,16 +786,26 @@ it("Studio keeps two plugins active, orders their matching composers and returns
 	await click(card("Next item"), "Autoriser et activer");
 	await until(() => panel.textContent.includes("Donner la priorité à Speech"));
 	assert.deepEqual((await read()).grants, ["speech", "reader"]);
-	assert.doesNotMatch(p.element("studio-actions").textContent, /Next item/);
+	// The DOM double retains old child arrays after adoption. Follow the
+	// current parent chain, as the live receipt does in an actual window.
+	const { widgetRuntime } = await p.module("studio-widgets.js") as { widgetRuntime(id: string): { mounted: boolean } };
+	assert.equal(widgetRuntime("action").mounted, false);
 	assert.doesNotMatch(deck.textContent, /Next item/);
 	studioFacts({ questions: 1 });
 	await until(() => toggle.textContent.includes("Reader · Question en attente"));
-	enter(fieldFor(deck, "Item"), "Keep during switching");
+	const item = fieldFor(deck, "Item");
+	assert.equal(widgetRuntime("action").mounted, true);
+	assert.equal(p.element("studio-actions").contains(item), false);
+	assert.ok(deck.contains(item));
+	enter(item, "Keep during switching");
 	studioFacts({ questions: 0 });
 	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	assert.equal(item.isConnected, false);
+	assert.equal(widgetRuntime("action").mounted, false);
 	studioFacts({ questions: 1 });
 	await until(() => toggle.textContent.includes("Reader · Question en attente"));
-	assert.equal(fieldFor(deck, "Item").value, "Keep during switching");
+	assert.equal(fieldFor(deck, "Item"), item);
+	assert.equal(item.value, "Keep during switching");
 	await click(panel, "Donner la priorité à Speech");
 	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
 	assert.deepEqual((await read()).grants, ["reader", "speech"]);

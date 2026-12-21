@@ -52,8 +52,9 @@ function changePanes(host, edit) {
 	edit(panes);
 	host.body.children = panes.map(p => p.child);
 	if (items) host.body.items = panes.map(p => p.tab);
-	if (host.title === old) host.title = groupName(host.body.children);
-	if (host.body.label === old) host.body.label = groupName(host.body.children);
+	const next = groupName(host.body.children);
+	if (host.title === old) Object.assign(host, { title: next });
+	if (host.body.label === old) host.body.label = next;
 }
 const holds = id => p => p.child.entries[0]?.widget === id;
 const vacant = p => !p.child.entries.length;

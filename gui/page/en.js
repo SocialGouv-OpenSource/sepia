@@ -2038,7 +2038,7 @@ export const EN = Object.freeze({
 	"studio.deckOwner": "Layout to edit",
 	"studio.localDeck": "My personal composer",
 	"studio.pluginDeck": "You are editing the composer in {name}. After saving, enable the plugin again to use the changes.",
-	"studio.activeDeck": "The composer from {name} is shown. Change when it appears under My plugins.",
+	"studio.activeDeck": "The {name} plugin currently controls the composer. Change when it appears under My plugins.",
 	"studio.pluginDeckPrompt": "Use compose_ui, plugin_help and inspect to edit composer.rows in plugin {id}. Keep the other widgets and ask for the manifest if needed. Validate the update with check_plugin and offer it with propose_plugin. I want…",
 	"studio.editDeck": "Edit composer",
 	"studio.extraAccess": "New access · {access}",

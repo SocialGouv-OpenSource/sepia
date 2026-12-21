@@ -709,7 +709,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 .sa-group { border-inline-start: 3px solid var(--accent); }
 #studio-bar .sa-group .sa-area { border-style: solid; }
 #studio-bar .sa-lane button { white-space: normal; overflow-wrap: anywhere; }
-#studio-bar .sa-drag { opacity: .6; cursor: grabbing; }
+#studio-bar .sa-drag { outline: 2px dashed var(--accent); outline-offset: -3px; cursor: grabbing; }
 #studio-bar .sa-drop { outline: 2px solid var(--accent); outline-offset: -2px; }
 #studio-bar:has(.sg-creator) { max-height: 46dvh; }
 .sg-creator { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); flex: 1 1 100%; min-width: 0; }
