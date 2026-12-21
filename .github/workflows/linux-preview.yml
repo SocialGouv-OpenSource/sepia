@@ -51,13 +51,24 @@ jobs:
           for tool in task rg fd; do "$tools/$tool" --version; done
           printf '%s\n' "$tools" "$GITHUB_WORKSPACE/.scratch/payload/node/bin" /usr/local/go/bin >> "$GITHUB_PATH"
 
-      - name: Install locked dependencies without lifecycle scripts
+      - name: Install the locked npm packages without lifecycle scripts
+        run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 npm ci --ignore-scripts --no-fund --no-audit --fetch-retries=3
+
+      - name: Download Go dependencies against the committed checksums
         run: |
           set -euo pipefail
-          node --version
-          go version
-          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 task setup
-          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 go -C desktop mod verify
+          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 go -C desktop mod download
+          git diff --quiet HEAD -- desktop/go.sum desktop/go.mod carrier/go.mod package-lock.json
+
+      - name: Check the local carrier and the module cache
+        run: |
+          set -euo pipefail
+          # The in-tree ../carrier replacement has no downloaded zip or ziphash.
+          test "$(go -C desktop list -m -f '{{.Replace.Dir}}' sepia/carrier)" = "$PWD/carrier"
+          git diff --quiet HEAD -- carrier
+          if ! result=$(env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off go -C desktop mod verify 2>&1); then
+            test "$result" = 'sepia/carrier v0.0.0: missing ziphash: open hash: no such file or directory'
+          fi
 
       - name: Build Sepia and verify the desktop binaries
         run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off task deb
