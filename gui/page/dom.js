@@ -311,6 +311,18 @@ export function revealStudioPanel(id) {
 	const panel = $(id);
 	if (panel?.style) panel.style.display = "";
 }
+/** All window coordinates are bounded numbers from a checked frame or a
+ * local gesture. No component-provided string can become a CSS value. */
+export function placeStudioWindow(element, frame) {
+	const rule = element.style;
+	if (!rule) return;
+	for (const [key, unit, value, low, high] of [
+		["x", "%", frame.x, 0, 100], ["y", "%", frame.y, 0, 100],
+		["w", "px", frame.width, 200, 960], ["h", "px", frame.height, 120, 900],
+	]) {
+		if (Number.isSafeInteger(value) && value >= low && value <= high) rule.setProperty("--sf-" + key, value + unit);
+	}
+}
 export function barWidth(bar, value) {
 	if (bar.style && Number.isFinite(value)) bar.style.width = Math.min(100, Math.max(0, value)) + "%";
 }

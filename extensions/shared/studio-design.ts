@@ -6,7 +6,8 @@
  */
 export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
 export const MAX_DESIGN = 48 * 1024;
-export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page"] as const;
+export const PLUGIN_TEST_MS = 90_000;
+export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page", "floating"] as const;
 export const widgetSettings = ["appearance", "language", "studio", "harness", "shortcuts"] as const;
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
 export const paletteKeys = ["accent", "paper", "darkAccent", "darkPaper"] as const;
@@ -41,7 +42,7 @@ export type Block = {
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
-	height?: number; marks?: Mark[]; script?: string; inputs?: string[];
+	height?: number; marks?: Mark[]; script?: string; inputs?: string[]; actions?: string[];
 	position?: typeof insertions[number]; suffix?: string; shortcut?: string;
 	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 };
@@ -60,11 +61,20 @@ export const acceptsLook = (kind: unknown, key: string) => {
 };
 export type Widget = {
 	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
-	computed?: Calculation[]; colors?: Palette;
+	computed?: Calculation[]; colors?: Palette; frame?: Frame;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
 };
-export interface Design { layout: Layout; widgets: Widget[] }
+export const nativeActions = ["model", "level", "profile", "workspaces", "details", "workshop", "latest", "question"] as const;
+export const composerParts = ["editor", "hints", "create", "queue", "send", "abort", "model", "level", "usage", "context", "attachments", "profile", "classifier"] as const;
+export type ComposerDeck = { rows: string[][] };
+export type Frame = { x: number; y: number; width: number; height: number };
+export type PluginInfo = {
+	id: string; name: string; version: string; description: string;
+	widgets: string[]; composer?: ComposerDeck;
+};
+export type PluginBundle = Omit<PluginInfo, "widgets"> & { format: "sepia.plugin/1"; widgets: Widget[] };
+export interface Design { layout: Layout; widgets: Widget[]; composer?: ComposerDeck; plugins?: PluginInfo[] }
 export const blankDesign = (): Design => ({ layout: {}, widgets: [] });
 export const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const oneOf = (x: unknown, values: readonly string[]) => typeof x === "string" && values.includes(x);
@@ -138,7 +148,8 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { output: boolean; selection?: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = {
+	actions?: readonly string[]; output: boolean; selection?: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
 const binding = /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/;
 function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	check(++ctx.drawings <= 6 && int(x.height, 32, 240), path + ".height / drawing limit");
@@ -256,7 +267,9 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 		case "component":
 			control();
-			allowed.push("script", "inputs");
+			allowed.push("script", "inputs", "actions");
+			if ("actions" in x) check(Array.isArray(x.actions) && x.actions.length <= nativeActions.length &&
+				new Set(x.actions).size === x.actions.length && x.actions.every(item => oneOf(item, nativeActions)), path + ".actions");
 			check(++ctx.components <= 6, path + " (max 6 components)");
 			check(string(x.script, 12000) && !!x.script.trim() && !/[\p{Cf}\u2028\u2029]/u.test(x.script), path + ".script");
 			if ("inputs" in x) {
@@ -273,6 +286,11 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			if (ctx.output && (x.action === "event" || ctx.selection && x.action === "transform")) {
 				allowed.push("target");
 				check(name(x.target), path + ".target (event)");
+				break;
+			}
+			if (x.action === "native") {
+				allowed.push("target");
+				check(oneOf(x.target, nativeActions) && (!ctx.output || ctx.actions?.includes(x.target as string)), path + ".target (permitted Sepia action)");
 				break;
 			}
 			if (ctx.output) check(x.action === "insert", path + ".action (event or insert)");
@@ -356,13 +374,14 @@ export function componentState(value: unknown): value is Record<string, unknown>
 /** Output has its own budget, and no authority over the outer widget. Event
  * buttons and discrete controls dispatch only to this component. Free text
  * requires an explicitly granted sibling field. Insert requires a user click. */
-export function checkedComponentResult(json: unknown, selection = false) {
+export function checkedComponentResult(json: unknown, selection = false, actions: readonly string[] = []) {
 	check(typeof json === "string" && json.length <= 24576, "result");
 	const value: unknown = JSON.parse(json);
 	check(isRecord(value) && componentState(value.state), "result.state");
 	only(value, ["view", "state"], "result");
 	const context = blockContext(new Set(), true);
 	context.selection = selection;
+	context.actions = actions;
 	block(value.view, context, "result.view");
 	return { view: value.view as Block, state: value.state };
 }
@@ -381,9 +400,74 @@ function blockContext(views: Set<string>, output = false): Context {
 		left: output ? 64 : 192, views, keys: new Map(), references: new Set() };
 }
 
+/** A recipe places real, unique controls, never selectors. A form without
+ * the native editor cannot contain a submission control. The standard
+ * composer and interrupt command are always recoverable outside the recipe. */
+function deck(value: unknown, widgets: Widget[], own: Set<string>, at: string): asserts value is ComposerDeck {
+	check(isRecord(value), at);
+	only(value, ["rows"], at);
+	check(Array.isArray(value.rows) && value.rows.length && value.rows.length <= 8, at + ".rows");
+	const seen = new Set<string>();
+	for (const row of value.rows) {
+		check(strings(row, 10, 41), at + ".rows (1..10 items)");
+		for (const key of row) {
+			check(!seen.has(key), at + ".rows (duplicate control)");
+			seen.add(key);
+			if (oneOf(key, composerParts)) continue;
+			const w = key.startsWith("@") && widgets.find(item => item.id === key.slice(1));
+			check(w && own.has(w.id) && (w.slot === "composer" || w.slot === "actions"), at + ".rows (native control or @composer widget)");
+		}
+	}
+	if (!seen.has("editor")) {
+		check([...seen].some(key => key.startsWith("@")) && !seen.has("send") && !seen.has("queue"), at + ".rows (forms need a widget and cannot send)");
+	}
+}
+
+function checkPlugin(info: unknown, at: string): asserts info is PluginInfo {
+	check(isRecord(info) && name(info.id), at + ".id");
+	only(info, ["id", "name", "version", "description", "widgets", "composer"], at);
+	check(label(info.name, 64) && label(info.description, 320), at + ".name / description");
+	check(typeof info.version === "string" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/.test(info.version), at + ".version (major.minor.patch)");
+	check(Array.isArray(info.widgets) && info.widgets.length <= 24 && info.widgets.every(name) &&
+		(info.widgets.length > 0 || info.composer !== undefined), at + ".widgets");
+}
+
+/** An extension owns its own widgets and navigation. Its data and activation
+ * are local to the operator. They are never part of a portable manifest. */
+function composition(data: Record<string, unknown>, design: Design) {
+	const remaining = new Set(design.widgets.map(w => w.id));
+	const owners = new Map<string, string>();
+	if ("plugins" in data) {
+		check(Array.isArray(data.plugins) && data.plugins.length <= 12, "plugins (max 12)");
+		const ids = new Set<string>();
+		for (const info of data.plugins) {
+			checkPlugin(info, "plugin");
+			check(!ids.has(info.id), "plugins.id (duplicate)");
+			ids.add(info.id);
+			for (const id of info.widgets) {
+				check(remaining.delete(id), "plugins.widgets (missing or already owned)");
+				owners.set(id, info.id);
+			}
+			if ("composer" in info) deck(info.composer, design.widgets, new Set(info.widgets), "plugin.composer");
+		}
+		if (data.plugins.length) design.plugins = data.plugins as PluginInfo[];
+	}
+	if ("composer" in data) {
+		deck(data.composer, design.widgets, remaining, "composer");
+		design.composer = data.composer;
+	}
+	for (const w of design.widgets) {
+		const visit = (b: Block) => {
+			if (b.action === "view") check(owners.get(w.id) === owners.get(b.target!), "plugin.widgets (linked view belongs to another package)");
+			b.children?.forEach(visit);
+		};
+		visit(w.body);
+	}
+}
+
 export function checkedDesign(data: unknown): Design {
 	check(isRecord(data) && Array.isArray(data.widgets) && data.widgets.length <= 24, "design.widgets (max 24)");
-	only(data, ["layout", "widgets"], "design");
+	only(data, ["layout", "widgets", "composer", "plugins"], "design");
 	const layout = layoutOf(data.layout);
 	const ids = new Set<string>(), views = new Set<string>();
 	for (const w of data.widgets) {
@@ -394,7 +478,13 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame"], at);
+		if ("frame" in w) {
+			const frame = w.frame;
+			check(isRecord(frame), at + ".frame");
+			only(frame, ["x", "y", "width", "height"], at + ".frame");
+			check(int(frame.x, 0, 100) && int(frame.y, 0, 100) && int(frame.width, 200, 960) && int(frame.height, 120, 900), at + ".frame (percent x/y and pixel width/height)");
+		}
 		check(!("scope" in w) || oneOf(w.scope, ["shared", "thread"]), at + ".scope (shared or thread)");
 		check(!("icon" in w) || oneOf(w.icon, widgetIcons), at + ".icon");
 		check(!("pinned" in w) || typeof w.pinned === "boolean", at + ".pinned");
@@ -435,7 +525,8 @@ export function checkedDesign(data: unknown): Design {
 		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
 		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");
 	}
-	const design = { layout, widgets: data.widgets as Widget[] };
+	const design: Design = { layout, widgets: data.widgets as Widget[] };
+	composition(data, design);
 	check(new TextEncoder().encode(JSON.stringify(design)).length <= MAX_DESIGN, "design (max 48 KiB)");
 	return design;
 }
@@ -514,7 +605,7 @@ function editAt(body: Block, path: number[], edit: Record<string, unknown>): Blo
 /** Incremental changes always start from the last preview of this conversation or the active design. */
 export function compose(base: Design, changes: unknown): Design {
 	check(isRecord(changes) && Object.keys(changes).length > 0, "changes");
-	only(changes, ["reset", "layout", "remove", "widgets", "edit"], "changes");
+	only(changes, ["reset", "layout", "remove", "widgets", "edit", "composer"], "changes");
 	check(!("reset" in changes) || changes.reset === true, "reset");
 	const current = changes.reset ? blankDesign() : base;
 	const layout: Record<string, unknown> = { ...current.layout };
@@ -540,6 +631,7 @@ export function compose(base: Design, changes: unknown): Design {
 			seen.add(item.id);
 			const before = map.get(item.id) as Widget | undefined;
 			const merged: Record<string, unknown> = { ...before, ...item };
+			if (item.frame === null) delete merged.frame;
 			if (item.icon === null) delete merged.icon;
 			if (item.pinned === null) delete merged.pinned;
 			if (item.scope === null) delete merged.scope;
@@ -561,7 +653,11 @@ export function compose(base: Design, changes: unknown): Design {
 			map.set(w.id, { ...w, body: editAt(w.body, edit.path, edit) });
 		}
 	}
-	return checkedDesign({ layout, widgets: [...map.values()] });
+	const extra: Record<string, unknown> = {};
+	if (current.plugins) extra.plugins = current.plugins;
+	const recipe = "composer" in changes ? changes.composer : current.composer;
+	if (recipe !== null && recipe !== undefined) extra.composer = recipe;
+	return checkedDesign({ layout, widgets: [...map.values()], ...extra });
 }
 
 /** A reusable widget carries its linked views, but never unrelated widgets,
@@ -600,5 +696,105 @@ export function appendWidgets(base: Design, source: Design): Design {
 		b.children?.forEach(rewrite);
 	}
 	for (const w of incoming) rewrite(w.body);
-	return checkedDesign({ layout: base.layout, widgets: [...base.widgets, ...incoming] });
+	return checkedDesign({ ...base, widgets: [...base.widgets, ...incoming] });
+}
+
+/** Validate bundles as standalone designs first. A coincident id never
+ * becomes an implicit permission to replace a different user's widget. */
+export function checkedPlugin(source: unknown): PluginBundle {
+	check(isRecord(source) && source.format === "sepia.plugin/1" && Array.isArray(source.widgets), "plugin.format");
+	const { format, widgets, ...fields } = source;
+	const info = { ...fields, widgets: widgets.map(w => isRecord(w) ? w.id : undefined) };
+	checkPlugin(info, "plugin");
+	const design = checkedDesign({ layout: {}, widgets, plugins: [info] });
+	return { ...fields, format, widgets: design.widgets } as PluginBundle;
+}
+export function pluginBundle(design: Design, id: string): PluginBundle {
+	const info = design.plugins?.find(p => p.id === id);
+	check(info, "plugin.id (not installed)");
+	return { ...info, format: "sepia.plugin/1", widgets: info.widgets.map(key => design.widgets.find(w => w.id === key)!) };
+}
+export function removePlugin(base: Design, id: string): Design {
+	const { widgets } = pluginBundle(base, id);
+	const ids = new Set(widgets.map(w => w.id));
+	return checkedDesign({ ...base, plugins: base.plugins!.filter(p => p.id !== id), widgets: base.widgets.filter(w => !ids.has(w.id)) });
+}
+export function installPlugin(base: Design, source: unknown, revising = false): Design {
+	const { format, widgets, ...info } = checkedPlugin(source);
+	const previous = base.plugins?.find(p => p.id === info.id);
+	if (previous) {
+		const parts = (s: string) => s.split(".").reduce((n, part) => n * 1000000n + BigInt(part), 0n);
+		check(parts(info.version) > parts(previous.version) || revising && info.version === previous.version,
+			"plugin.version (update needs a newer version)");
+	}
+	const clean = previous ? removePlugin(base, info.id) : base;
+	const free = new Set(clean.widgets.map(w => w.id));
+	check(!widgets.some(w => free.has(w.id)), "plugin.widgets (id already in use)");
+	const entry: PluginInfo = { ...info, widgets: widgets.map(w => w.id) };
+	const plugins = previous ? base.plugins!.map(p => p.id === info.id ? entry : p) : [...(base.plugins ?? []), entry];
+	return checkedDesign({ ...clean, plugins, widgets: [...clean.widgets, ...widgets] });
+}
+
+// Consent follows the exact package the operator reviewed. Moving a window
+// or docking it again does not grant new data, code or actions.
+export function samePlugin(before: Design, after: Design, id: string) {
+	function scope(design: Design) {
+		if (!design.plugins?.some(p => p.id === id)) return;
+		const bundle = pluginBundle(design, id);
+		return JSON.stringify({ ...bundle, widgets: bundle.widgets.map(({ slot, frame, order, ...body }) => body) });
+	}
+	const previous = scope(before);
+	return !!previous && previous === scope(after);
+}
+export function displayedDesign(design: Design, grants: readonly string[]): Design {
+	if (!design.plugins?.length) return design;
+	const hidden = new Set<string>();
+	let composer = design.composer;
+	for (const plugin of design.plugins) {
+		if (!grants.includes(plugin.id)) plugin.widgets.forEach(id => hidden.add(id));
+		else if (plugin.composer) composer = plugin.composer;
+	}
+	return { ...design, widgets: design.widgets.filter(w => !hidden.has(w.id)), ...(composer ? { composer } : {}) };
+}
+
+/** Permissions are derived from the validated tree, never a self-reported list.
+ * Include invisible branches as well as currently rendered content. */
+export function pluginAccess(bundle: PluginBundle) {
+	const reads = new Set<string>(), actions = new Set<string>(), local = new Set<string>(), controls = new Set<string>();
+	const parts = bundle.composer?.rows.flat().filter(key => !key.startsWith("@")) ?? [];
+	let scripts = 0, selection = false, drafting = false;
+	function scan(value: unknown) {
+		if (typeof value === "string") {
+			for (const [, field, key] of value.matchAll(/\{\{(local\.)?([a-z][a-z0-9_-]*)\}\}/g)) {
+				if (field) local.add(key);
+				else if (oneOf(key, bindings)) reads.add(key);
+			}
+		} else if (Array.isArray(value)) value.forEach(scan);
+		else if (isRecord(value)) Object.values(value).forEach(scan);
+	}
+	function visit(block: Block) {
+		const { script, children, ...fields } = block;
+		scan(fields);
+		// Conditions also accept a bare local key. Actions on a local control
+		// name their target directly instead of using a template binding.
+		if (block.when && !binding.test(block.when.key)) local.add(block.when.key);
+		if (block.target && (block.action === "step" || block.action === "toggle" || block.action === "clear"))
+			local.add(block.target);
+		if (block.source) reads.add("list." + block.source);
+		if (block.kind === "component") {
+			scripts++;
+			for (const key of block.inputs ?? []) {
+				if (key === "selection") selection = true;
+				else if (key.startsWith("local.")) local.add(key.slice(6));
+				else reads.add(key);
+			}
+			for (const op of block.actions ?? []) actions.add(op);
+		}
+		if (block.action === "native") actions.add(block.target!);
+		else if (block.action && block.action !== "insert") controls.add(block.action);
+		if (block.action === "insert" || block.kind === "component") drafting = true;
+		children?.forEach(visit);
+	}
+	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
+	return { reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

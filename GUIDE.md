@@ -217,7 +217,7 @@ The classifier uses the chat override, then the profile classifier, then the pro
 In the app or browser, ask in a normal conversation. For example, “Move sessions
 to the right, enlarge the text and add a Topic field above my message with buttons
 for drafting a plan and a review.” **Create** in the message composer offers
-ten locations. For direct access, use **+ Page** in the session sidebar, **Add**
+eleven locations. For direct access, use **+ Page** in the session sidebar, **Add**
 in the workshop or **Create a view with AI** in the session menu. **+ View**
 appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
@@ -246,6 +246,68 @@ copying it. Review the whole draft before sending, including existing text.
 4. **Apply** saves the design for all folders of this agent directory. **Undo**
    restores the previous version. **Redo** brings back the design you just
    undid. If another window applies a design, review the changes again.
+
+### Arrange the message composer
+
+Try “Move the model picker above the editor, keep Send on the right and add a
+button to draft a review.” Choose **Create → Build with AI** or open **Ctrl+, →
+Compose the interface → Composer**. Start with **Compact toolbar** or **Writing
+mode**. Drag a control onto another in the diagram or use the arrow keys
+to move it. Add or remove items by row. Widgets above the editor and in
+the action area are eligible. With a plugin installed,
+use **Layout to edit** to choose **My personal composer** or the plugin’s
+composer. Enable the plugin again to use its new layout. **Edit composer**
+above the draft opens the current layout directly. Choose **Standard
+composer** to switch back temporarily.
+
+**Guided form** replaces the editor with questions. Filling them out prepares
+a message for review. You decide when to send. **Use standard editor** restores
+the draft and images. **Use custom composer** returns to the form. You can
+still interrupt the run even if you leave that control out of every row.
+
+### Float and dock widgets
+
+Choose **Create → Floating window** or **↗** on a docked widget. Drag its title
+to move it and its lower right corner to resize it. You can also use the arrow
+keys, **Shift** to move faster and **Escape** to restore the initial placement.
+**Keep** saves the position and size. Drop the title onto any of the four
+targets or choose a destination under **Dock**. A preview keeps these changes
+temporary.
+
+### Create, test and share a plugin
+
+1. Choose **Create → Create a plugin with AI** and describe the widgets, data and
+   gestures you want. The model can validate the manifest and ask for a test
+   in the conversation. Review the code and choose **Test and reply to AI** or
+   **Decline test**. The request expires after 90 seconds. AI can use a failure
+   category and location to repair the code. To start without a model, open
+   **Create → Manage plugins → Examples** and try **Focus time**.
+2. Under **Preview → Review and test**, inspect access and source. **Test in
+   isolation** checks the first render and samples up to four gestures per
+   component with synthetic data. If a test fails, **Attach source and
+   diagnostic** prepares a repair request. Review the manifest and your entire
+   draft before sending it.
+3. **Allow in preview** grants the listed access for this trial. JavaScript
+   still waits for **Try code**. A model button opens the picker. You choose
+   the model. A standalone widget asks before each native gesture.
+4. **Install paused** saves the plugin. Open **Manage plugins → My plugins**
+   and choose **Allow and enable**. Start individual JavaScript components with
+   **Enable** on their widgets. Only one plugin can own the composer. Enabling
+   another pauses the previous one.
+5. Share with **Copy plugin** or **Save JSON file** if your browser offers it.
+   **Build from my widgets** creates a manifest from existing widgets. It
+   includes code, text and initial values. Local input, memory and approvals
+   stay on your machine. Under **Import or update**, pick a file or paste the
+   manifest. Updates keep the same id, increase the version and require fresh
+   approval. Search **My plugins** by plugin or widget name. **Prepare next
+   version** loads the manifest and increments the version. The preview
+   shows newly requested access. Use **Pause** or **Review removal** to
+   retire a plugin.
+
+The [plugin format guide](docs/studio-plugins.md) includes an importable
+example and the supported actions.
+
+### Variants and gallery
 
 Ask “Show me three composer options, one compact, one for writing and one
 for code.” **Create → Compare variants** prepares this request. Choose a

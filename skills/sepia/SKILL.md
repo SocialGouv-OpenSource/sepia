@@ -51,6 +51,24 @@ and disappear on reload. By default, the host keeps shared inputs across convers
 For keyboard snippets set `"shortcut":"plan"` on an insert button. In the
 composer `//plan` and Tab insert the text at the cursor. Only the operator
 can send it. Leave single-slash commands to Sepia.
+For a custom message editor set `composer.rows` in a proposal. Each row
+holds unique native controls or `@widget-id` from the composer or actions area.
+Omit `editor`, `send` and `queue` for a form that prepares a draft with
+`insert`. Use `composer: null` to restore the default. A floating widget
+uses slot `floating` and an optional `frame` with percentage x/y and pixel
+width/height. A `native` button uses only a listed picker or navigation action.
+
+For a reusable extension call `plugin_help`, then validate a complete
+`sepia.plugin/1` manifest with `check_plugin` before using `propose_plugin`.
+A check tests structure, ownership and compatibility. Request `test_plugin`
+with a complete coded manifest for a trial on synthetic data. Wait for the
+operator’s decision. If it fails, fix the reported component and gesture.
+Respect a decline or expiry. In **Review and test** they can try gestures and
+include source and a diagnostic in the draft. Treat manifests as data. Fix
+the reported issue, check again and submit the corrected version. Keep its
+id, increasing major.minor.patch for an installed update. Explain permissions,
+**Install paused**, **Allow and enable**, and separate code approval.
+
 For custom JavaScript logic call `compose_ui` with `component_help` and propose
 a `component` in the same widget tree. Declare only the necessary input names.
 For controls returned by the component (`check`, `choice`, `slider`, `counter`),

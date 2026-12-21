@@ -21,7 +21,7 @@ export function listenForBlock(picking, select, surfaces) {
 		for (const id of ids) locations.set($(id), { region });
 	}
 	// Keep the emergency stop, picker exit and open reviews under operator control.
-	const protectedNodes = new Set(["abort", "studio-compose", "aside", "studio-offer", "folder-popover", "session-menu"].map(id => $(id)));
+	const protectedNodes = new Set(["abort", "studio-compose", "studio-switch", "studio-access", "studio-test", "aside", "studio-offer", "folder-popover", "session-menu"].map(id => $(id)));
 	onStudioClick(event => {
 		if (!picking() || !$("question").hidden || !$("settings-modal").hidden) return;
 		for (let node = event.target; node; node = node.parentElement) {

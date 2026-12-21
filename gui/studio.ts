@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { blankDesign, checkedDesign, componentState, compose, isRecord, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, installPlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -15,6 +15,8 @@ type Workspace = { design: Design; values: Values };
 type Gallery = { edition: number; items: Design[] };
 type Store = {
 	gallery?: Gallery;
+	/** Application-local grants never travel with a design or an undo entry. */
+	grants?: string[];
 	version: 1; revision: number; active: Workspace; past: Workspace[]; future: Workspace[];
 	library: { name: string; design: Design }[];
 };
@@ -97,7 +99,7 @@ function read(agent: string): Store {
 		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
 			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
 			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
-		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []));
+		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []));
 		const gallery = "gallery" in x ? checkedGallery(x.gallery) : undefined;
 		const names = new Set<string>();
 		const library = x.library.map((entry: unknown) => {
@@ -106,11 +108,18 @@ function read(agent: string): Store {
 			names.add(entry.name);
 			return { name: entry.name, design: validated(entry.design) };
 		});
-		return { version: 1, revision: x.revision, active: workspace(x.active), past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
+		const active = workspace(x.active);
+		const grants = x.grants;
+		if ("grants" in x) {
+			if (!Array.isArray(grants) || new Set(grants).size !== grants.length ||
+				grants.some(id => !active.design.plugins?.some(p => p.id === id)) ||
+				(active.design.plugins ?? []).filter(p => p.composer && grants.includes(p.id)).length > 1) return unavailable();
+		}
+		return { version: 1, revision: x.revision, active, grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
 	} catch { return unavailable(); }
 }
 function view(state: Store) {
-	return { ...state.active, gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
+	return { ...state.active, ...(state.grants ? { grants: state.grants } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
 // A local input is a grant for the labelled control the user saw. Reusing
 // its key for another control must not silently inherit access to that data.
@@ -130,10 +139,16 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 	const values = { ...to.values };
 	for (const [k, value] of Object.entries(from.values)) {
 		const old = before.get(k), next = after.get(k);
+		const id = k.split(".")[0];
+		const owner = (design: Design) => design.plugins?.find(p => p.widgets.includes(id))?.id;
+		const plugin = owner(from.design);
+		if (plugin !== owner(to.design)) continue;
 		if (!next || old?.kind !== next.kind || !fits(next, value)) continue;
+		// Updated plugins may reuse an id for a field with a different meaning.
+		if (plugin && old.label !== next.label) continue;
 		// Activation is never portable. Editing code or the granted inputs
 		// creates a new component, even if it has the same control key.
-		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs) ||
+		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs) || !same(old.actions, next.actions) ||
 			!sameGrant(k, next.inputs, before, after))) continue;
 		values[k] = value;
 	}
@@ -142,7 +157,21 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 }
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
+	const previousDesign = state.active.design;
 	switch (data.action) {
+		case "grant": {
+			exact(data, "action", "revision", "id", "allow");
+			const plugin = previousDesign.plugins?.find(p => p.id === data.id);
+			if (!plugin || typeof data.allow !== "boolean") return invalid();
+			const grants = new Set(state.grants);
+			if (data.allow) {
+				// Only one package can take over the composer at a time.
+				if (plugin.composer) for (const p of previousDesign.plugins ?? []) if (p.composer) grants.delete(p.id);
+				grants.add(plugin.id);
+			} else grants.delete(plugin.id);
+			state.grants = [...grants];
+			break;
+		}
 		case "save": {
 			exact(data, "action", "revision", "design");
 			const design = validated(data.design);
@@ -197,6 +226,8 @@ function change(state: Store, data: Record<string, unknown>) {
 			exact(data, "action", "revision", "key", "before", "value");
 			const key = data.key, values = state.active.values;
 			if (typeof key !== "string" || !fits(fields(state.active.design).get(key), data.value)) return invalid();
+			const owner = previousDesign.plugins?.find(p => p.widgets.includes(key.split(".")[0]));
+			if (owner && !state.grants?.includes(owner.id)) return invalid();
 			if (!same(values[key] ?? null, data.before)) return conflict();
 			values[key] = data.value;
 			if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) invalid();
@@ -204,6 +235,17 @@ function change(state: Store, data: Record<string, unknown>) {
 			return;
 		}
 		default: return invalid();
+	}
+	if (state.grants && previousDesign !== state.active.design)
+		state.grants = state.grants.filter(id => samePlugin(previousDesign, state.active.design, id));
+	// Pausing also suspends each program. Undo and redo may restore its
+	// memory, but can never restore permission to run it behind a pause.
+	for (const plugin of state.active.design.plugins ?? []) {
+		if (state.grants?.includes(plugin.id)) continue;
+		for (const [key, value] of Object.entries(state.active.values)) {
+			if (plugin.widgets.includes(key.split(".")[0]) && isRecord(value) && value.active === true)
+				state.active.values[key] = { ...value, active: false };
+		}
 	}
 	if (!Number.isSafeInteger(++state.revision)) unavailable();
 }
@@ -318,12 +360,80 @@ function propose(base: Design, pending: Proposal | undefined, changes: unknown):
 	});
 	return { ...first, alternatives };
 }
+function candidate(saved: Store, pending: Proposal | undefined, changes: unknown) {
+	const base = pending?.design ?? saved.active.design;
+	const id = isRecord(changes) ? changes.id : undefined;
+	if (typeof id !== "string") return invalid();
+	const revising = !!pending && !samePlugin(saved.active.design, base, id);
+	const design = installPlugin(base, changes, revising);
+	// A pending edit cannot turn a published version into its own update.
+	if (revising && saved.active.design.plugins?.some(p => p.id === id)) installPlugin(saved.active.design, changes);
+	return { design, id };
+}
+
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
 	readonly execution = new HarnessSuggestions();
-	exchange(agent: string, request: unknown) {
+	// Tests initiated by a model wait for an explicit GUI decision. Only a
+	// bounded receipt goes back to the caller. Never echo a browser-provided
+	// message, stack, rendered view, sample, program source or input value.
+	private testSequence = 0;
+	private testing?: {
+		offer: { sequence: number; bundle: PluginBundle };
+		finish: (result: Record<string, unknown>) => void;
+	};
+	get trial() { return this.testing?.offer; }
+	cancelTrial() { this.testing?.finish({ status: "cancelled" }); }
+	private askTest(bundle: PluginBundle, changed: () => void) {
+		if (this.testing) return conflict();
+		if (!pluginAccess(bundle).scripts) return { status: "no-code", codeExecuted: false };
+		const sequence = ++this.testSequence;
+		return new Promise(resolve => {
+			const finish = (result: Record<string, unknown>) => {
+				if (this.testing?.offer.sequence !== sequence) return;
+				clearTimeout(timer);
+				this.testing = undefined;
+				resolve(result);
+				changed();
+			};
+			const timer = setTimeout(() => finish({ status: "expired" }), PLUGIN_TEST_MS);
+			timer.unref();
+			this.testing = { offer: { sequence, bundle }, finish };
+			changed();
+		});
+	}
+	answerTest(sequence: unknown, report: unknown) {
+		const pending = this.testing;
+		if (!pending || sequence !== pending.offer.sequence) return conflict();
+		if (!isRecord(report)) return invalid();
+		const { status, component, problem, gesture, line } = report;
+		if (status === "passed" || status === "declined") {
+			exact(report, "status");
+			return pending.finish({ status });
+		}
+		exact(report, "status", "component", "problem", "gesture", ...("line" in report ? ["line"] : []));
+		const bound = (x: unknown, min: number, max: number) => typeof x === "number" && Number.isInteger(x) && x >= min && x <= max;
+		if (status !== "failed" || typeof problem !== "string" ||
+			!["syntax", "failed", "limit", "output", "unavailable"].includes(problem) ||
+			!bound(component, 1, pluginAccess(pending.offer.bundle).scripts) || !bound(gesture, 0, 4) ||
+			("line" in report && !bound(line, 1, 12000))) return invalid();
+		pending.finish({ status, component, problem, gesture, ...(line ? { line } : {}) });
+	}
+	exchange(agent: string, request: unknown, trialChanged: () => void = () => {}) {
 		if (isRecord(request) && (request.action === "inspect_settings" || request.action === "propose_settings"))
 			return this.execution.request(agent, request);
+		if (isRecord(request) && (request.action === "check_plugin" || request.action === "test_plugin")) {
+			// A dry run of the same version, ownership and composition checks.
+			// It has no side effects and never evaluates guest JavaScript.
+			exact(request, "action", "changes");
+			const saved = read(agent);
+			const pending = this.proposal?.revision === saved.revision ? this.proposal : undefined;
+			const { design, id } = candidate(saved, pending, request.changes);
+			const bundle = pluginBundle(design, id);
+			if (request.action === "test_plugin") return this.askTest(bundle, trialChanged);
+			return { checked: true, id, version: bundle.version, widgets: bundle.widgets.length,
+				access: pluginAccess(bundle), codeExecuted: false, proposalCreated: false };
+		}
 		return this.request(agent, request);
 	}
 	private sequence = 0;
@@ -342,28 +452,33 @@ export class StudioSession {
 		return this.proposal;
 	}
 	request(agent: string, request: unknown) {
-		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose")) return invalid();
-		const proposing = request.action === "propose";
+		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose" || request.action === "propose_plugin")) return invalid();
+		const proposing = request.action !== "inspect";
 		exact(request, "action", ...(proposing ? ["changes"] : []));
 		const saved = read(agent);
 		const pending = this.proposal?.revision === saved.revision ? this.proposal : undefined;
 		const base = pending?.design ?? saved.active.design;
 		let next = pending;
 		if (proposing) {
-			const choices = propose(base, pending, request.changes);
+			let choices: ProposedDesign;
+			if (request.action === "propose_plugin") {
+				choices = { design: candidate(saved, pending, request.changes).design };
+			} else choices = propose(base, pending, request.changes);
 			this.proposal = next = { sequence: ++this.sequence, revision: saved.revision, ...choices };
 		}
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, inputs: b.inputs, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
+			kind: b.kind, key: b.key, inputs: b.inputs, actions: b.actions, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",
 			...(next?.alternatives ? { variants: [next, ...next.alternatives].map((v, i) => ({ number: i + 1, name: v.name })) } : {}),
 			layout, customPlaceholder: !!placeholder,
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, body, computed }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			...(design.composer ? { composer: design.composer } : {}),
+			...(design.plugins ? { plugins: design.plugins.map(({ id, version, widgets, composer }) => ({ id, version, widgets, composer })) } : {}),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

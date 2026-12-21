@@ -1,5 +1,13 @@
 /** Ordinary, editable component source shared by the gallery and the model's
  * component_help reference. No library or runtime access is required. */
+export const dashboard = String.raw`const words = data.words ?? 0;
+const minutes = Math.ceil(words / 180);
+return h("stack", null,
+  h("heading", null, data.model ?? "—"),
+  h("row", null, h("stat", {label: "min"}, minutes),
+    h("stat", {label: locale === "fr" ? "Jetons" : "Tokens"}, data.tokens ?? 0)),
+  h("button", {action: "native", target: "model"}, data.model ?? "…"));`;
+
 export const readingTime = String.raw`const fr = locale === "fr";
 const words = data.words ?? 0;
 if (event === "rate") state.rate = value;

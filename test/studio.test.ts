@@ -7,7 +7,7 @@ import * as quickjs from "quickjs-wasi";
 import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
 import { CSP } from "../gui/security.ts";
-import { appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { checkedPlugin, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -28,6 +28,191 @@ const design = () => make({ kind: "stack", children: [
 	{ kind: "grid", columns: 2, children: [{ kind: "check", label: "On", key: "enabled" }, { kind: "note", label: "Notes", key: "memo" }] },
 ] });
 
+describe("Studio extensions and composable message controls", () => {
+	const source = () => ({
+		format: "sepia.plugin/1", id: "planner", name: "Writing assistant", description: "Plan the next paragraph", version: "1.0.0",
+		widgets: design().widgets, composer: { rows: [["@brief"], ["editor"], ["create", "model", "send", "abort"]] },
+	});
+	const grant = (agent: string, revision: number, allow: boolean) => studioRequest(agent, { action: "grant", id: "planner", revision, allow });
+	it("rejects duplicated controls, unknown references, hidden sends, and out-of-bounds floating windows", () => {
+		const base = design();
+		const arrange = (rows: unknown) => compose(base, { composer: { rows } });
+		for (const rows of [[], [[]], [["send"]], [["@brief","queue"]], [["@brief","send"]], [["@nowhere"]], [["editor"], ["editor"]], [["#message"]], [["editor","permissions"]]])
+			assert.throws(() => arrange(rows));
+		assert.deepEqual(compose(arrange([["@brief"]]), { composer: null }), base);
+		const frame = { x: 25, y: 80, width: 400, height: 200 };
+		const move = (props: object) => compose(base, { widgets: [{ id: "brief", slot: "floating", frame: { ...frame, ...props } }] });
+		assert.deepEqual(move({}).widgets[0].frame, frame);
+		for (const patch of [{ x: -1 }, { y: 101 }, { width: 2 }, { height: Infinity }, { x: 1.5 }, { html: "x" }]) assert.throws(() => move(patch));
+	});
+	it("round trips versioned packages with independent identity, strict ownership and immutable inputs", () => {
+		const item = source(), installed = installPlugin(blankDesign(), item);
+		assert.deepEqual(pluginBundle(installed, item.id), item);
+		assert.deepEqual(removePlugin(installed, item.id), blankDesign());
+		assert.deepEqual(displayedDesign(installed, []).widgets, []);
+		assert.equal(displayedDesign(installed, []).composer, undefined);
+		assert.deepEqual(displayedDesign(installed, [item.id]).composer, item.composer);
+		assert.throws(() => installPlugin(design(), item));
+		for (const patch of [{ version: "1" }, { id: "constructor" }, { values: {} }, { grants: ["planner"] }, { activated: true }, { format: "npm" }, { source: "remote" }])
+			assert.throws(() => checkedPlugin({ ...item, ...patch }));
+		assert.throws(() => installPlugin(installed, item));
+		assert.throws(() => installPlugin(installed, { ...item, version: "0.9.9" }));
+		const update = installPlugin(installed, { ...item, version: "1.10.0" });
+		assert.throws(() => installPlugin(update, { ...item, version: "1.9.9" }));
+		assert.throws(() => compose(installed, { remove: ["brief"] }));
+		assert.throws(() => compose(installed, { composer: { rows: [["@brief"]] } }));
+		assert.throws(() => checkedDesign({ ...installed, plugins: [...installed.plugins!, { ...installed.plugins![0], id: "second" }] }));
+		assert.throws(() => checkedPlugin({ ...item, widgets: make({ kind: "button", action: "view", target: "another", label: "Go" }).widgets }));
+	});
+	it("lets Creator validate a manifest without changing the workspace, executing code or overwriting another proposal", async () => {
+		const agent = place(), session = new StudioSession();
+		const check = (changes: unknown) => session.exchange(agent, { action: "check_plugin", changes });
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Example", script: "throw Error('private source')",
+			inputs: ["words"], actions: ["model"] }).widgets };
+		const report = JSON.stringify(check(item));
+		assert.match(report, /"checked":true.*"reads":\["words"\].*"actions":\["model"\].*"codeExecuted":false/);
+		assert.doesNotMatch(report, /private source|Example|assistant|grants/);
+		assert.equal(session.proposal, undefined);
+		assert.throws(() => check({ ...item, version: "latest" }));
+		const saved = await save(agent, 0, installPlugin(blankDesign(), item));
+		assert.throws(() => check(item));
+		session.exchange(agent, { action: "propose", changes: { layout: { density: "compact" } } });
+		const pending = session.proposal;
+		check({ ...item, version: "1.1.0" });
+		assert.equal(session.proposal, pending);
+		assert.deepEqual(await read(agent), saved);
+	});
+	it("requires an exact Creator test receipt, scoped to the current request, with no free text or access to saved values", async () => {
+		const agent = place(), session = new StudioSession();
+		let shown = 0;
+		const bundle = { ...source(), widgets: make({ kind: "component", key: "code", label: "Test", script: "throw Error('private')" }).widgets };
+		const begin = () => session.exchange(agent, { action: "test_plugin", changes: bundle }, () => { shown++; });
+		assert.deepEqual(await session.exchange(agent, { action: "test_plugin", changes: source() }), { status: "no-code", codeExecuted: false });
+		assert.throws(() => session.exchange(agent, { action: "test_plugin", changes: { ...bundle, grants: ["planner"] } }));
+		const first = begin();
+		assert.equal(shown, 1);
+		assert.equal(session.trial?.sequence, 1);
+		assert.throws(begin, stale);
+		const report = { status: "failed", component: 1, gesture: 2, problem: "failed", line: 1 };
+		for (const change of [{ component: 2 }, { gesture: 5 }, { gesture: -1 }, { line: "private" }, { problem: "private" }, { stack: "private" }])
+			assert.throws(() => session.answerTest(1, { ...report, ...change }), invalid);
+		assert.throws(() => session.answerTest(1, { status: "passed", source: "private" }), invalid);
+		assert.throws(() => session.answerTest(2, report), stale);
+		session.answerTest(1, report);
+		assert.deepEqual(await first, report);
+		assert.equal(session.trial, undefined);
+		assert.equal(shown, 2);
+		const second = begin();
+		assert.throws(() => session.answerTest(1, report), stale);
+		session.answerTest(2, { status: "declined" });
+		assert.deepEqual(await second, { status: "declined" });
+		const third = begin();
+		session.cancelTrial();
+		assert.deepEqual(await third, { status: "cancelled" });
+		assert.equal(session.proposal, undefined);
+		assert.equal((await read(agent)).revision, 0);
+	});
+	it("expires a Creator test without running any code or retaining the manifest", async context => {
+		const agent = place(), session = new StudioSession();
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Test", script: "return 1" }).widgets };
+		context.mock.timers.enable({ apis: ["setTimeout"] });
+		const result = session.exchange(agent, { action: "test_plugin", changes: item });
+		context.mock.timers.tick(89_999);
+		assert.ok(session.trial);
+		context.mock.timers.tick(1);
+		assert.deepEqual(await result, { status: "expired" });
+		assert.equal(session.trial, undefined);
+		assert.throws(() => session.answerTest(1, { status: "passed" }), stale);
+	});
+	it("keeps local grants out of proposals and files for sharing, revokes on update, and does not undo revocation", async () => {
+		const agent = place(), session = new StudioSession(), item = source();
+		const proposal = (changes: unknown) => session.exchange(agent, { action: "propose_plugin", changes });
+		const outline = JSON.stringify(proposal(item));
+		assert.ok(outline.includes("planner") && outline.includes("1.0.0"));
+		assert.doesNotMatch(outline, /assistant|paragraph|Topic|Plan |subject\}\}|grants/);
+		assert.throws(() => session.exchange(agent, { action: "grant", id: item.id, allow: true }));
+		assert.throws(() => proposal({ ...item, format: "other" }));
+		assert.equal((await read(agent)).revision, 0);
+		proposal({ ...item, name: "Revised" });
+		const saved = await save(agent, 0, session.proposal!.design);
+		assert.equal(saved.grants, undefined);
+		await assert.rejects(grant(agent, 0, true), stale);
+		await assert.rejects(studioRequest(agent, { action: "grant", revision: 1, allow: true, id: "absent" }), invalid);
+		assert.deepEqual((await grant(agent, 1, true)).grants, ["planner"]);
+		await change(agent, "brief.subject", null, "Private value", 2);
+		assert.doesNotMatch(JSON.stringify(pluginBundle((await read(agent)).design, item.id)), /Private value|grants/);
+		assert.throws(() => proposal(item));
+		proposal({ ...item, version: "1.1.0" });
+		const updated = await save(agent, 2, session.proposal!.design);
+		assert.deepEqual(updated.grants, []);
+		assert.equal(updated.values["brief.subject"], "Private value");
+		assert.deepEqual((await studioRequest(agent, { action: "undo", revision: 3 })).grants, []);
+		assert.deepEqual((await grant(agent, 4, true)).grants, ["planner"]);
+		assert.deepEqual((await grant(agent, 5, false)).grants, []);
+		assert.deepEqual((await studioRequest(agent, { action: "redo", revision: 6 })).grants, []);
+	});
+	it("activates only one plugin composer, pauses its programs and rejects edits while paused", async () => {
+		const agent = place();
+		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Example", script: "return 1" }).widgets };
+		const other = { ...source(), id: "other", widgets: [], composer: { rows: [["editor", "send"]] } };
+		await save(agent, 0, installPlugin(installPlugin(blankDesign(), item), other));
+		const memory = { active: true, state: { n: 4 } };
+		await assert.rejects(change(agent, "brief.code", null, memory), invalid);
+		await grant(agent, 1, true);
+		await change(agent, "brief.code", null, memory, 2);
+		const switched = await studioRequest(agent, { action: "grant", id: "other", revision: 2, allow: true });
+		assert.deepEqual(switched.grants, ["other"]);
+		assert.deepEqual(switched.values["brief.code"], { ...memory, active: false });
+		assert.deepEqual((await grant(agent, 3, true)).grants, ["planner"]);
+		assert.deepEqual((await read(agent)).values["brief.code"], { ...memory, active: false });
+	});
+	it("drops a plugin field on a semantic change and never inherits a differently owned note", async () => {
+		const agent = place();
+		const installed = installPlugin(blankDesign(), source());
+		await save(agent, 0, installed);
+		await grant(agent, 1, true);
+		await change(agent, "brief.subject", null, "Private value", 2);
+		const edited = compose(installed, { edit: [{ id: "brief", path: [0], set: { label: "Another field" } }] });
+		const next = await save(agent, 2, edited);
+		assert.deepEqual(next.values, {});
+		assert.deepEqual(next.grants, []);
+		await studioRequest(agent, { action: "undo", revision: 3 });
+		assert.deepEqual((await save(agent, 4, design())).values, {});
+	});
+	it("lists local inputs checked without a template and the targets of buttons inside hidden branches", () => {
+		const widget = make({ kind: "stack", children: [
+			{ kind: "check", label: "Visible", key: "show" },
+			{ kind: "note", label: "Draft", key: "memo" },
+			{ kind: "counter", label: "Count", key: "count" },
+			{ kind: "check", label: "Ready", key: "ready" },
+			{ kind: "row", when: { key: "show", equals: true }, children: [
+				{ kind: "button", action: "clear", label: "Reset", target: "memo" },
+				{ kind: "button", action: "step", label: "Advance", target: "count", value: 1 },
+				{ kind: "button", action: "toggle", label: "Toggle", target: "ready" },
+				{ kind: "button", action: "native", label: "Pick", target: "level", when: { key: "{{words}}", atLeast: 2 } },
+			] },
+		] });
+		const access = pluginAccess(checkedPlugin({ ...source(), widgets: widget.widgets }));
+		assert.deepEqual(access.local, ["show", "memo", "count", "ready"]);
+		assert.deepEqual(access.actions, ["level"]);
+		assert.deepEqual(access.reads, ["words"]);
+		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
+	});
+	it("derives permissions including hidden controls and admits only the requested native gestures", async () => {
+		const widget = make({ kind: "component", key: "code", label: "Usage", script: "return 1", inputs: ["words","selection"], actions: ["model"] });
+		const permissions = pluginAccess(checkedPlugin({ ...source(), widgets: widget.widgets }));
+		assert.deepEqual(permissions, { reads: ["words"], actions: ["model"], parts: ["editor", "create", "model", "send", "abort"], controls: [], scripts: 1, selection: true, drafting: true, local: [], composer: true });
+		const view = (target: string) => JSON.stringify({ view: { kind: "button", action: "native", target, label: "Choice" }, state: {} });
+		assert.throws(() => checkedComponentResult(view("model")));
+		assert.throws(() => checkedComponentResult(view("send"), false, ["send"]));
+		assert.equal(checkedComponentResult(view("model"), false, ["model"]).view.target, "model");
+		const agent = place();
+		await save(agent, 0, widget);
+		await change(agent, "brief.code", null, { active: true, state: {} });
+		const changed = compose(widget, { edit: [{ id: "brief", path: [], set: { actions: ["level"] } }] });
+		assert.deepEqual((await save(agent, 1, changed)).values, {});
+	});
+});
 
 describe("opt-in JavaScript components", () => {
 	const code = "return h('stat',{ label:'Total' }, data.words ?? 0);";
@@ -192,6 +377,23 @@ describe("isolated component interpreter", () => {
 		for (const route of ["/studio-js/", "/studio-js/engine.js", "/studio-js/index.js", "/studio-js/package.json",
 			"/studio-js/worker.js?", "/studio-js/../server.ts", "/studio-js/index.js.map"]) {
 			assert.equal(componentAsset(route), undefined);
+		}
+	});
+	it("keeps the portable writing plugin in the guide installable and tests both units in the real engine", async () => {
+		const guide = readFileSync(new URL("../docs/studio-plugins.md", import.meta.url), "utf8");
+		const raw = /```json\n([\s\S]+?)\n```/.exec(guide)![1];
+		const item = checkedPlugin(JSON.parse(raw));
+		const saved = installPlugin(blankDesign(), item);
+		assert.deepEqual(pluginBundle(saved, item.id), item);
+		assert.equal(displayedDesign(saved, []).widgets.length, 0);
+		assert.deepEqual(displayedDesign(saved, [item.id]).composer, item.composer);
+		const component = item.widgets[1].body.children![1];
+		for (const event of [null, "unit"]) {
+			const result = await evaluate(quickjs, componentAsset("/studio-js/quickjs.wasm")!.bytes,
+				component.script!, { ...input, event, local: { objectif: 24 } });
+			const { view } = checkedComponentResult(result.json, false, component.actions);
+			assert.equal(view.children![0].text, event ? "25 %" : "6 / 24");
+			assert.equal(view.children![1].children![1].target, "model");
 		}
 	});
 	it("keeps the documented import and code examples executable", async () => {

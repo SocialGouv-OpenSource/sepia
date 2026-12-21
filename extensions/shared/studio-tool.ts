@@ -5,11 +5,24 @@ import { studioExchange } from "./dialogs.ts";
 import { readingTime, topicWheel, listTransform } from "./studio-examples.ts";
 import { guiProject, isSubagent } from "./env.ts";
 import { strictTask, strictWorker } from "./strict-control.ts";
-import { MAX_DESIGN, operations, bindings, lookChoices, colorRegions, layoutChoices, layoutRanges, panels, slots, widgetIcons, widgetSettings } from "./studio-design.ts";
+import { composerParts, nativeActions, MAX_DESIGN, operations, bindings, lookChoices, colorRegions, layoutChoices, layoutRanges, panels, slots, widgetIcons, widgetSettings } from "./studio-design.ts";
+
+const PLUGINS = [
+	"Creator mode: inspect before authoring. To create or update a local Sepia plugin use action=propose_plugin with changes containing ONE complete bundle, not a design patch.",
+	"Exact bundle: {format:'sepia.plugin/1',id:'reading',name:'Reading',version:'1.0.0',description:'Time and progress',widgets:[{id:'reading-time',title:'Reading time',slot:'floating',body:{kind:'stat',label:'Words',text:'{{words}}'}}]}. Use unique widget ids and only links within the bundle. No dependencies, network, external code or auto-send.",
+	"Optional composer:{rows:[['@reading-time'],['editor'],['model','create','send','abort']]} requires reading-time in composer or actions instead. Widgets can include isolated components. For the API call component_help. Ordinary button actions include native with a fixed target: " + nativeActions.join(", ") + ". Components must also declare actions. Use the minimum inputs and actions.",
+	"Inspect returns only ids, structure and versions, not source, content, private values or grants. Ask before replacing unknown content. Use a higher major.minor.patch for updates. Revise a new pending version in place. To retouch a single block without repackaging, use propose with edit.",
+	"Use check_plugin with the complete bundle to dry-run validation against this workspace before propose_plugin. Inspect the derived capabilities, repair field errors and check again. It creates no proposal and never executes JavaScript.",
+	"To test your code before proposing, call test_plugin with the complete bundle. It waits up to 90 seconds for user approval in the GUI. No code runs on refusal. On a failed test, component is one-based in depth-first order, gesture 0 is the first render, 1..4 are sampled interactions, line is optional. Only a passed status means the tests ran successfully. Respect declined, expired and cancelled results, never auto-retry a declined test.",
+	"After propose_plugin the user can run an isolated trial in the preview with synthetic data. It tests the initial render and samples up to four gestures per component. If a diagnosis is shared, fix that manifest, check it again and propose the correction. Only the user may run a trial, install, allow access, start JavaScript or remove the plugin.",
+].join("\n");
 
 const GUIDE = [
 	"To customize Sepia's GUI call compose_ui with action=propose and changes, a JSON object. Changes merge into this chat's last proposal or the saved design. Preview only. The user can compare, apply, undo, or ask for refinements in chat.",
-	"changes = {layout?:object, widgets?:Widget[], remove?:id[], edit?:Edit[], reset?:true}. Omit everything unchanged. Null resets a single layout key. Only use reset on request.",
+	"Optional changes.composer = {rows:[['editor'],['model','level','create','queue','send','abort']]} places live native controls once each. Parts: " + composerParts.join(", ") + ". Mix @widget-id (slot composer/actions) into any row. Without editor, include an @widget with an insert button and omit send/queue to replace the composer with a form. Null restores the standard composer. At most 8 rows of 10 elements.",
+	"For a floating window choose slot:'floating' and optional frame:{x:80,y:10,width:320,height:280}. Coordinates 0..100 are percentages of available travel. Width 200..960, height 120..900 pixels. Users can drag, resize and dock it.",
+	"To create a versioned plugin, use action=plugin_help and check_plugin. For code, request a GUI trial with test_plugin before propose_plugin. Ordinary buttons can request action:'native' with target " + nativeActions.join(", ") + ". Opening a picker never commits a choice.",
+	"changes = {layout?:object, composer?:object, widgets?:Widget[], remove?:id[], edit?:Edit[], reset?:true}. Omit everything unchanged. Null resets a single layout key. Only use reset on request.",
 	"For a choice between versions, propose changes.variants as 2 to 4 objects with distinct name (up to 64 characters) and changes. Each starts from the same design after any common changes. Never nest variants. Example: {variants:[{name:'Compact',changes:{layout:{density:'compact'}}},{name:'Reading',changes:{layout:{font:'serif',fontSize:18}}}]}. The user can preview, compare, refine or apply one. Inspect lists variant numbers and names with the first outline. To continue from another pending variant include fromVariant:2 in changes. A user-staged design already represents their chosen variant.",
 	"layout accepts " + JSON.stringify(layoutChoices) + ". Integer ranges in px " + JSON.stringify(layoutRanges) + ". Also accent and paper (#rrggbb, legibility auto-adjusted), darkAccent and darkPaper to override those colours only in dark mode, placeholder (plain text), panels (ordered visible subset of " + panels.join(", ") + ").",
 	"To recolour a native part of the GUI use layout.regions. Keys are " + colorRegions.join(", ") + ". Each accepts the four palette keys, inherits global colours and applies to its widgets too. Example: layout:{regions:{composer:{paper:'#183338',accent:'#ace6da'}}}. Partial changes merge by key, null restores one colour, a region or all regions.",
@@ -32,12 +45,13 @@ const GUIDE = [
 ].join("\n");
 
 const COMPONENTS = [
+	"For a native picker or display action declare actions:[\"model\"] on the component. Return h('button',{action:'native',target:'model'},'Model'). Only these action targets exist: " + nativeActions.join(", ") + ". They require an actual operator click.",
 	"First inspect the design. To add or edit a component call compose_ui with action=propose and changes as usual.",
 	"Block: {kind:'component',key:'logic',label:'Name',inputs:['words','local.topic'],script:'...'} with a unique control key. At most 6 components, 12000 chars each. No automatic execution. The user can try it during preview, then explicitly enable, pause or reset it after applying. Editing script or inputs requires reactivation.",
 	"script is a synchronous JavaScript function body executed in a fresh QuickJS VM per render. No imports, packages, JSX, DOM, host functions, network, timers or direct access to the transcript or draft. Do not rely on global variables. Return a display Block or call h(kind, props, ...children). h also accepts a pure function taking a props object. No HTML.",
 	"Declare only the inputs needed (0..12, no braces). data.words etc are live measurements from the inspector. local.topic etc are named controls of the same widget, never another component or computed item. Put free text, checklist and timer controls next to the component and declare local.key if needed. Absent data is null. locale is 'fr' or 'en', theme is system/light/dark.",
 	"event is null on render or a lowercase event id on button click or control change. Mutate state (initially {}) only for a deliberate event. State is private JSON with simple identifier keys, arrays, numbers, booleans, null and strings up to 2000 chars, 4 KiB total. Neither state nor inputs are returned to the assistant. Inspect returns input names only. Ask the user to include source in the draft to edit code that you do not know.",
-	"Output: up to 64 display blocks, depth 6, 24 KiB including state. Containers, drawing (literal coordinates), heading, text, badge, code, divider, stat, progress, table, list (items), chart. No when, data sources, free text fields, timers, checklists, other components or binding substitution. Button only for a local event, a selection transform or a literal draft insert on user click, e.g. h('button',{event:'more'},'More') or h('button',{insert:'Draft me a plan'},'Plan'). Never send a message or invoke a command.",
+	"Output: up to 64 display blocks, depth 6, 24 KiB including state. Containers, drawing (literal coordinates), heading, text, badge, code, divider, stat, progress, table, list (items), chart. No when, data sources, free text fields, timers, checklists, other components or binding substitution. For a built-in picker declare e.g. actions:['model'] on the component and return h('button',{action:'native',target:'model'},'Choose'). Other buttons trigger a local event, selection transform or literal draft insert on user click, e.g. h('button',{event:'more'},'More') or h('button',{insert:'Draft me a plan'},'Plan'). Never send a message or invoke a command.",
 	"Return check, choice, counter or slider blocks with a unique key, label and current initial. For a control change, event is the key and value is the new boolean, choice string or integer. Otherwise value is null. Save a change with if(event==='qty') state.qty=value and render h('counter',{key:'qty',label:'Copies',initial:state.qty??1}). These controls are private to the component and not local.* inputs. Use look and colors as in inspect.",
 	"Only if the user wants a selection transform, declare the special input 'selection'. A button h('button',{transform:'sort'},'Sort') passes just the highlighted text (1..4000 chars) as selection on an explicit click. For that invocation return only replacement text (1..8192 chars). The host shows before and after, requires confirmation, offers undo and drops all state changes. On any other call selection is null. Never request the whole draft.",
 	"Example selected lines: " + JSON.stringify({ kind: "component", key: "lines", label: "Lists", inputs: ["selection"], script: listTransform }),
@@ -64,7 +78,7 @@ export function registerStudioTool(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "compose_ui",
 		label: "Compose Sepia",
-		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, custom views and message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. For custom JavaScript logic use component_help. For execution preferences use inspect_settings and propose_settings. Proposals never install anything.",
+		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, floating panels, versioned plugins, custom views and replaceable message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. Use plugin_help, check_plugin, test_plugin and propose_plugin in Creator mode. For custom JavaScript logic use component_help. For execution preferences use inspect_settings and propose_settings. Proposals never install anything.",
 		promptSnippet: "Create and refine custom Sepia widgets, views, themes, layouts, composer actions and execution preferences by conversation",
 		promptGuidelines: [
 			"Only when the user explicitly wants to change Sepia execution settings, call compose_ui with inspect_settings then propose_settings. This is separate from changing the interface and requires the operator to save.",
@@ -73,23 +87,27 @@ export function registerStudioTool(pi: ExtensionAPI) {
 		exposure: "model-only",
 		executionMode: "sequential",
 		parameters: Type.Object({
-			action: Type.String({ description: "inspect or propose for interface designs, component_help for custom JavaScript logic. inspect_settings or propose_settings for execution preferences." }),
-			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For propose. A JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset, variants or fromVariant. Get the complete schema with inspect. For propose_settings, supply a flat patch using the fields of inspect_settings." })),
+			action: Type.String({ description: "inspect or propose for interface designs, component_help for custom JavaScript logic, plugin_help, check_plugin, test_plugin and propose_plugin for versioned plugins. inspect_settings or propose_settings for execution preferences." }),
+			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For check_plugin, test_plugin or propose_plugin provide the complete plugin manifest. For propose, a JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset, variants or fromVariant. Get the complete schema with inspect. For propose_settings, supply a flat patch using the fields of inspect_settings." })),
 		}),
 		async execute(_id, input, signal, _update, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "rpc" || isSubagent()) throw new Error("compose_ui requires a Sepia GUI thread.");
+			if (input.action === "plugin_help") {
+				if (input.changes !== undefined) throw new Error("plugin_help takes no changes.");
+				return { content: [{ type: "text", text: PLUGINS }], details: { proposal: false } };
+			}
 			if (input.action === "component_help") {
 				if (input.changes !== undefined) throw new Error("component_help takes no changes.");
 				return { content: [{ type: "text", text: COMPONENTS }], details: { proposal: false } };
 			}
-			if (!["inspect", "propose", "inspect_settings", "propose_settings"].includes(input.action)) throw new Error("Unknown compose_ui operation.");
+			if (!["inspect", "propose", "check_plugin", "test_plugin", "propose_plugin", "inspect_settings", "propose_settings"].includes(input.action)) throw new Error("Unknown compose_ui operation.");
 			const answer = await studioExchange(ctx, input, signal);
 			if (!answer || Buffer.byteLength(answer) > MAX_DESIGN + 8192) throw new Error("The Sepia GUI could not receive this design.");
 			const result = JSON.parse(answer);
 			if (result.error) throw new Error(result.error);
 			const guide = input.action === "inspect" ? GUIDE : input.action === "inspect_settings" ? EXECUTION : "";
 			const text = (guide ? guide + "\n" : "") + JSON.stringify(result);
-			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" || input.action === "propose_settings" } };
+			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" || input.action === "propose_plugin" || input.action === "propose_settings" } };
 		},
 	});
 }

@@ -1,0 +1,382 @@
+// Portable local extensions use exactly the same renderer as other widgets.
+// Catalogs, the manifest editor and Creator all go through the same review.
+import { checkedDesign, checkedPlugin, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { dashboard } from "../../extensions/shared/studio-examples.ts";
+import { copy, button } from "/controls.js";
+import { make, set } from "/dom.js";
+import { putText } from "/text.js";
+import { t } from "/i18n.js";
+import { codeDetails, testComponent } from "/studio-components.js";
+
+const hint = value => make("p", { class: "note" }, value);
+const box = name => make("div", { class: name });
+const pack = bundle => JSON.stringify(checkedPlugin(bundle), null, 2);
+const active = (state, draft, id) => state.grants?.includes(id) && samePlugin(state.design, draft, id);
+
+export function featuredPlugins() {
+	const basis = { format: "sepia.plugin/1", version: "1.0.0" };
+	return [
+		{ ...basis, id: "sepia-focus", name: t("studio.focusTitle"), description: t("studio.focusIntro"), widgets: [
+			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 310, height: 258 },
+				body: { kind: "stack", children: [
+					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25 },
+					{ kind: "text", text: t("studio.focusWords") + " {{words}}" },
+					{ kind: "button", label: t("studio.focusLog"), action: "insert", text: t("studio.focusText") },
+				] } },
+		] },
+		{ ...basis, id: "sepia-brief", name: t("studio.briefTitle"), description: t("studio.briefIntro"),
+			composer: { rows: [["@brief-form"], ["model", "level", "create", "abort"]] }, widgets: [
+				{ id: "brief-form", title: t("studio.briefTitle"), slot: "composer", scope: "thread", body: { kind: "stack", children: [
+					{ kind: "field", label: t("studio.briefSubject"), key: "subject" },
+					{ kind: "row", children: [
+						{ kind: "button", label: t("studio.briefShort"), action: "insert", text: t("studio.briefShort") + " · {{local.subject}}" },
+						{ kind: "button", label: t("studio.briefDetailed"), action: "insert", text: t("studio.briefDetailed") + " · {{local.subject}}" },
+					] },
+				] } },
+			] },
+		{ ...basis, id: "sepia-cockpit", name: t("studio.cockpitTitle"), description: t("studio.cockpitIntro"), widgets: [
+			{ id: "cockpit-stats", title: t("studio.cockpitTitle"), slot: "workshop", body: {
+				kind: "component", key: "stats", label: t("studio.cockpitTitle"), inputs: ["words", "tokens", "model"], actions: ["model"],
+				script: dashboard,
+			} },
+		] },
+	].map(checkedPlugin);
+}
+
+function programs(bundle) {
+	const all = [];
+	for (const w of bundle.widgets) {
+		const visit = b => {
+			if (b.kind === "component") all.push([b, w.body]);
+			b.children?.forEach(visit);
+		};
+		visit(w.body);
+	}
+	return all;
+}
+
+// Derive the disclosure from every branch, including collapsed panels. Only
+// catalog-supplied names are displayed for the actions an extension can ask for.
+function accessLabels(bundle) {
+	const access = pluginAccess(bundle);
+	const uses = [];
+	if (access.composer) uses.push(t("studio.composeTab") + " · " + (access.parts.length ?
+		access.parts.map(key => t("studio.part." + key)).join(", ") : t("studio.deckForm")));
+	for (const key of access.controls) uses.push(t("studio.action." + key));
+	if (access.scripts) uses.push(t("studio.pluginScripts", { n: access.scripts }));
+	if (access.drafting) uses.push(t("studio.pluginDraft"));
+	if (access.selection) uses.push(t("studio.selectionRead"));
+	for (const read of access.reads) uses.push(read.startsWith("list.") ? t("studio.source." + read.slice(5)) : t("studio.binding." + read));
+	for (const name of access.local) uses.push(t("studio.pluginLocal", { name }));
+	for (const key of access.actions) uses.push(t("studio.native." + key));
+	return uses;
+}
+export function permissions(bundle, scripts = true, previous) {
+	const info = box("sp-permissions");
+	const uses = accessLabels(bundle);
+	const old = previous && new Set(accessLabels(previous));
+	info.append(make("strong", {}, t("studio.pluginAccess")));
+	if (!uses.length) info.append(hint(t("studio.pluginNone")));
+	for (const use of uses) {
+		const fresh = old && !old.has(use);
+		info.append(make("span", { class: fresh ? "sp-cap sp-new" : "sp-cap" }, fresh ? t("studio.extraAccess", { access: use }) : use));
+	}
+	if (scripts) for (const [b, body] of programs(bundle)) info.append(codeDetails(b, body));
+	return info;
+}
+
+export function previewPlugins(current, preview, refresh, ask) {
+	const result = [];
+	for (const plugin of preview.design.plugins ?? []) {
+		if (active(current, preview.design, plugin.id)) continue;
+		const bundle = pluginBundle(preview.design, plugin.id);
+		const trial = preview.grants?.has(plugin.id);
+		const review = make("details", { class: "sp-review" });
+		const previous = current.design.plugins?.some(p => p.id === plugin.id) ? pluginBundle(current.design, plugin.id) : undefined;
+		const version = versionLabel(plugin, previous);
+		review.append(make("summary", {}, (trial ? "✓ " : "") + t("studio.inspectPlugin") + " · " + plugin.name + " · " + version),
+			hint(plugin.description), permissions(bundle, true, previous), hint(t("studio.trialScope")));
+		if (plugin.composer && current.design.plugins?.some(p => p.id !== plugin.id && p.composer && current.grants?.includes(p.id)))
+			review.append(hint(t("studio.switchPlugin")));
+		const run = button(t(trial ? "studio.stopTrial" : "studio.tryPlugin"), () => {
+			if (!run.isConnected) return;
+			preview.grants ??= new Set();
+			const stop = item => {
+				preview.grants.delete(item.id);
+				for (const key of Object.keys(preview.values)) {
+					if (item.widgets.includes(key.split(".")[0]) && preview.values[key]?.active) preview.values[key].active = false;
+				}
+			};
+			if (trial) stop(plugin);
+			else {
+				if (plugin.composer) for (const other of preview.design.plugins) if (other.composer && other !== plugin) stop(other);
+				preview.grants.add(plugin.id);
+			}
+			refresh(plugin.widgets.find(id => preview.design.widgets.some(w => w.id === id && ["view", "page"].includes(w.slot))));
+		});
+		const report = make("p", { class: "note" });
+		const actions = box("se-row");
+		actions.append(tryBundle(() => bundle, report, { click: button, ask }), run);
+		review.append(actions, report);
+		result.push(review);
+	}
+	return result;
+}
+
+// Packaging existing widgets is an explicit, local conversion. Imports
+// cannot claim an existing id. A changed widget must first be edited in Studio.
+export function wrapWidgets(draft, item) {
+	const { format, widgets, ...fields } = checkedPlugin(item);
+	const ids = widgets.map(w => w.id);
+	for (const w of widgets) {
+		if (JSON.stringify(w) !== JSON.stringify(draft.widgets.find(entry => entry.id === w.id)))
+			throw Object.assign(new Error(t("studio.packageChanged")), { code: "changed" });
+	}
+	const next = { ...draft, plugins: [...(draft.plugins ?? []), { ...fields, widgets: ids }] };
+	if (fields.composer && JSON.stringify(fields.composer) === JSON.stringify(draft.composer)) delete next.composer;
+	return checkedDesign(next);
+}
+
+function versionLabel(bundle, previous) {
+	return (previous && previous.version !== bundle.version ? previous.version + " → " : "") + bundle.version;
+}
+function identify(bundle, previous) {
+	const head = box("sp-heading");
+	const version = versionLabel(bundle, previous);
+	head.append(make("strong", {}, bundle.name), make("code", {}, bundle.id + " · " + version));
+	return head;
+}
+
+// The operator grants a single synthetic test. Only the closed receipt can
+// go back to the model. The manifest never becomes a preview or a live widget.
+export function testCard(item, respond) {
+	const bundle = checkedPlugin(item.bundle);
+	const card = box("sp-trial");
+	const code = make("details", { class: "sp-review" });
+	code.append(make("summary", {}, t("studio.inspectTrial")), hint(bundle.description), permissions(bundle));
+	const output = make("p", { class: "note" });
+	const actions = box("se-row");
+	const current = () => card.isConnected;
+	let running = false;
+	async function settle(allow) {
+		if (!current() || running) return;
+		running = true;
+		set(accept, "disabled", true);
+		set(refuse, "disabled", true);
+		try {
+			let receipt = { status: "declined" };
+			if (allow) {
+				putText(output, t("studio.jsLoading"));
+				const result = await trial(bundle, output, current);
+				if (!current() || !result) return;
+				receipt = result.receipt;
+			}
+			await respond(receipt);
+		} finally {
+			running = false;
+			set(accept, "disabled", false);
+			set(refuse, "disabled", false);
+		}
+	}
+	const accept = button(t("studio.allowTest"), () => settle(true));
+	const refuse = button(t("studio.refuseTest"), () => settle(false));
+	actions.append(accept, refuse);
+	card.append(make("strong", {}, t("studio.testRequest", { name: bundle.name, version: bundle.version })),
+		hint(t("studio.testScope")), code, actions, output);
+	return card;
+}
+
+async function trial(bundle, report, current) {
+	const scripts = programs(bundle);
+	for (const [index, [b, body]] of scripts.entries()) {
+		const error = await testComponent(b, body, current);
+		if (!current()) return;
+		if (error) {
+			const { reason, problem, gesture, line } = error;
+			putText(report, t("studio.pluginIssue", { name: b.label, reason }));
+			set(report, "class", "sp-error");
+			return { reason, receipt: { status: "failed", component: index + 1, problem, gesture, ...(line ? { line } : {}) } };
+		}
+	}
+	if (!current()) return;
+	set(report, "class", "se-success");
+	putText(report, t("studio.pluginPassed", { count: bundle.widgets.length, n: scripts.length }));
+	return { receipt: { status: "passed" } };
+}
+
+function tryBundle(read, result, { click, ask, check, source, valid }) {
+	const test = click(t("studio.pluginCheck"), async () => {
+		check?.();
+		const text = source?.text;
+		const current = () => result.isConnected && (!valid || valid()) && source?.text === text;
+		if (!current() || test.disabled) return;
+		const item = read();
+		set(test, "disabled", true);
+		set(result, "class", "note");
+		putText(result, t("studio.jsLoading"));
+		try {
+			const reason = (await trial(item, result, current))?.reason;
+			if (reason && current()) result.append(click(t("studio.pluginRepair"), () => {
+				if (current()) ask(item, pack(item), reason);
+			}));
+		} finally { set(test, "disabled", false); }
+	});
+	return test;
+}
+
+function share(read, { row, click, note }) {
+	const actions = row(click(t("studio.copyPlugin"), async () => {
+		await copy(pack(read()));
+		note(t("controls.copied"), true);
+	}));
+	// When the browser offers a save dialog, write only a reviewed portable
+	// manifest into the user-picked file. The clipboard works on desktop too.
+	if (typeof showSaveFilePicker === "function") actions.append(click(t("studio.savePlugin"), async () => {
+		try {
+			const bundle = read();
+			const text = pack(bundle);
+			const destination = await showSaveFilePicker({ suggestedName: bundle.id + "-" + bundle.version + ".sepia.json" });
+			await new Blob([text], { type: "application/json" }).stream().pipeTo(await destination.createWritable());
+			note(t("studio.savedPlugin"), true);
+		} catch (error) { if (error?.name !== "AbortError") throw error; }
+	}));
+	return actions;
+}
+
+export function manager(draft, ui) {
+	const { row, click, input, onOff, host, source, update, importFile, preview, valid, authorize, ask, note } = ui;
+	const state = host.state();
+	const clean = () => valid() && JSON.stringify(state.design) === JSON.stringify(draft);
+	const installed = draft.plugins ?? [];
+	const check = () => { if (!valid()) throw Object.assign(new Error(t("said.studio.conflict")), { code: "stale" }); };
+	const report = make("p", { class: "note" });
+	const header = box("sp-intro");
+	header.append(make("h3", {}, t("studio.plugins")), hint(t("studio.pluginHint")),
+		row(click(t("studio.creator"), () => { check(); ask(); }, true)));
+	const tab = source.tab;
+	const menu = row();
+	for (const [key, name] of [["installed", "studio.installedPlugins"], ["discover", "studio.discover"], ["import", "studio.importPlugin"], ["build", "studio.fromWidgets"]]) {
+		const select = click(t(name), () => update(key));
+		set(select, "aria-pressed", String(key === tab));
+		menu.append(select);
+	}
+	const list = [header, menu];
+	const tryItem = (read, result) => tryBundle(read, result, { click, ask, check, source, valid });
+	function inspect(bundle, fromDraft = false) {
+		check();
+		update("import", pack(bundle), fromDraft);
+	}
+	if (tab === "installed") {
+		const entries = new Map(), empty = make("section", { hidden: true });
+		empty.append(hint(t("studio.noMatch")));
+		if (installed.length > 1) list.push(input(t("studio.findPlugin"), "", text => {
+			let found = false;
+			const query = text.trim().toLowerCase();
+			for (const [section, words] of entries) {
+				const show = words.includes(query);
+				set(section, "hidden", !show);
+				if (show) found = true;
+			}
+			set(empty, "hidden", found);
+		}), empty);
+		for (const p of installed) {
+			const card = box("se-card sp-card");
+			const bundle = pluginBundle(draft, p.id);
+			const enabled = active(state, draft, p.id);
+			const result = make("p", { class: "note" });
+			const previous = state.design.plugins?.find(item => item.id === p.id);
+			const current = clean();
+			card.append(identify(bundle, previous), hint(p.description),
+				make("strong", {}, t(enabled ? "studio.pluginOn" : !current ? "studio.pluginPending" : "studio.pluginOff")),
+				permissions(bundle));
+			if (p.composer && !enabled && state.design.plugins?.some(item => item.composer && state.grants?.includes(item.id))) {
+				card.append(hint(t("studio.switchPlugin")));
+			}
+			const actions = row(tryItem(() => bundle, result));
+			if (current) actions.append(click(t(enabled ? "studio.disablePlugin" : "studio.enablePlugin"), async () => {
+				check();
+				if (!clean()) return note(t("said.studio.conflict"));
+				await authorize(p.id, !enabled);
+			}, !enabled));
+			else actions.append(click(t("studio.preview"), () => { check(); preview(draft); }, true));
+			if (p.composer) actions.append(click(t("studio.editDeck"), () => { check(); ui.editDeck(p.id); }));
+			actions.append(click(t("studio.pluginUpdateAI"), () => { check(); ask(p); }),
+				click(t("studio.pluginSource"), () => { check(); ask(p, pack(bundle)); }),
+				click(t("studio.editPackage"), () => inspect(bundle)),
+				click(t("studio.uninstallPlugin"), () => { check(); preview(removePlugin(draft, p.id)); }));
+			const versions = share(() => bundle, ui);
+			const parts = p.version.split(".").map(Number);
+			if (parts[2] < 999999) versions.append(click(t("studio.nextVersion"), () =>
+				inspect({ ...bundle, version: [parts[0], parts[1], parts[2] + 1].join(".") })));
+			card.append(actions, result, versions);
+			const section = make("section");
+			section.append(card);
+			entries.set(section, [p.name, p.id, p.description, p.version, ...bundle.widgets.map(w => w.title)].join(" ").toLowerCase());
+			list.push(section);
+		}
+		if (!installed.length) list.push(hint(t("studio.noPlugins")));
+		return list;
+	}
+
+	if (tab === "import") {
+		const section = box("sp-import");
+		section.append(make("h3", {}, t("studio.importPlugin")), hint(t("studio.importHint")));
+		if (source.fromDraft) section.append(hint(t("studio.packageLocal")),
+			click(t("studio.plainImport"), () => update("import", "", false)));
+		const inputArea = input(t("studio.manifest"), source.text, value => {
+			source.text = value;
+			putText(report, "");
+		}, true);
+		const read = () => {
+			if (source.text.length > 256 * 1024 || new TextEncoder().encode(source.text).length > 256 * 1024)
+				throw Object.assign(new Error(t("studio.fileSize")), { code: "size" });
+			return checkedPlugin(JSON.parse(source.text));
+		};
+		const install = click(t("studio.previewInstall"), () => {
+			check();
+			const item = read();
+			const next = source.fromDraft ? wrapWidgets(draft, item) : installPlugin(draft, item);
+			preview(next);
+		}, true);
+		section.append(importFile(), inputArea, row(tryItem(read, report), install), report, share(read, ui));
+		return [header, menu, section];
+	}
+
+	if (tab === "discover") {
+		const catalog = box("sp-catalog");
+		catalog.append(make("h3", {}, t("studio.discover")));
+		for (const bundle of featuredPlugins()) {
+			const card = box("se-card sp-card");
+			card.append(identify(bundle), hint(bundle.description));
+			const actions = row(click(t("studio.editPackage"), () => inspect(bundle)));
+			if (!installed.some(p => p.id === bundle.id)) {
+				actions.append(click(t("studio.previewInstall"), () => { check(); preview(installPlugin(draft, bundle)); }, true));
+			}
+			card.append(actions);
+			catalog.append(card);
+		}
+		return [header, menu, catalog];
+	}
+
+	const builder = box("sp-build");
+	const unavailable = new Set(installed.flatMap(p => p.widgets));
+	const ids = new Set();
+	const fields = { id: "", name: "", version: "1.0.0", description: "" };
+	let include = false;
+	builder.append(make("h3", {}, t("studio.fromWidgets")), hint(t("studio.buildHint")),
+		row(...Object.entries(fields).map(([key, value]) => input(t("studio.metadata." + key), value, text => { fields[key] = text.trim(); }))));
+	const options = box("se-row");
+	for (const widget of draft.widgets.filter(w => !unavailable.has(w.id))) {
+		options.append(onOff(widget.title, false, chosen => { if (chosen) ids.add(widget.id); else ids.delete(widget.id); }));
+	}
+	if (draft.composer) options.append(onOff(t("studio.includeDeck"), false, v => { include = v; }));
+	builder.append(options, click(t("studio.makePackage"), () => {
+		const keys = new Set(ids);
+		if (include) for (const key of draft.composer.rows.flat()) if (key.startsWith("@")) keys.add(key.slice(1));
+		for (const id of keys) for (const w of widgetBundle(draft, id).widgets) keys.add(w.id);
+		inspect(checkedPlugin({ format: "sepia.plugin/1", ...fields, ...(include ? { composer: draft.composer } : {}),
+			widgets: draft.widgets.filter(w => keys.has(w.id)) }), true);
+	}));
+
+	return [header, menu, builder];
+}

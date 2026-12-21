@@ -51,10 +51,14 @@
  <div id="chips" class="chips"></div>
  <div id="studio-layout"></div>
  <section id="execution-offer" aria-live="polite" hidden></section>
+ <section id="studio-access" role="group" hidden></section>
+ <section id="studio-test" aria-live="polite" hidden></section>
  <section id="studio-bar" aria-live="polite" hidden></section>
  <div id="studio-header" class="studio-slot"></div>
  <div id="studio-tabs"></div>
  <div class="thread">
+  <div class="studio-stage">
+  <div id="studio-floating"></div>
   <div id="studio-view" class="studio-slot"></div>
   <div id="scroll" class="scroll"><div class="wrap">
    <p id="connection" role="status"></p>
@@ -69,13 +73,18 @@
    <section id="runline-end" class="runline" hidden></section>
    <button id="backto" type="button" class="backto" hidden><span id="backto-text"></span></button>
   </div></div>
+  </div>
   <div class="dock"><div class="dock-inner">
    <section id="question" hidden></section>
    <section id="queue" hidden></section>
    <div id="studio-selection"></div>
    <div id="studio-context" aria-live="polite"></div>
    <div id="studio-composer" class="studio-slot"></div>
-   <form id="composer" class="composer"><section id="aside" hidden></section><label id="message-label" for="message" class="visually-hidden"></label><div class="ta"><textarea id="message" rows="2" disabled></textarea><div id="images" class="images"></div></div><p id="send-state" class="note" role="status"></p><section id="mentions" hidden></section><section id="studio-shortcuts" hidden></section><div class="toolsrow"><button id="folder-control" type="button" class="fbtn" aria-expanded="false" hidden><span id="folder-control-label" class="fl"></span><span id="folder-chosen" class="fv"></span></button><section id="folder-popover" hidden></section><p id="keys" class="keys"></p><button id="studio-compose" type="button" class="studio-magic"><span id="studio-compose-label"></span></button><button id="queue-send" type="button" disabled><span id="queue-send-label"></span></button><button id="send" class="primary" disabled><span id="send-label"></span></button><button id="abort" type="button" class="dang" disabled><span id="abort-label"></span></button></div></form>
+   <div id="studio-switch"></div>
+   <div id="studio-deck"></div>
+   <div id="studio-standard" class="sd-home">
+   <form id="composer" class="composer"><section id="aside" hidden></section><label id="message-label" for="message" class="visually-hidden"></label><div id="studio-entry" class="ta"><textarea id="message" rows="2" disabled></textarea><div id="images" class="images"></div></div><p id="send-state" class="note" role="status"></p><section id="mentions" hidden></section><section id="studio-shortcuts" hidden></section><div id="studio-tools" class="toolsrow"><button id="folder-control" type="button" class="fbtn" aria-expanded="false" hidden><span id="folder-control-label" class="fl"></span><span id="folder-chosen" class="fv"></span></button><section id="folder-popover" hidden></section><p id="keys" class="keys"></p><button id="studio-compose" type="button" class="studio-magic"><span id="studio-compose-label"></span></button><button id="queue-send" type="button" disabled><span id="queue-send-label"></span></button><button id="send" form="composer" class="primary" disabled><span id="send-label"></span></button><button id="abort" type="button" class="dang" disabled><span id="abort-label"></span></button></div></form>
+   </div>
    <div id="studio-actions" class="studio-slot"></div>
    <section id="settings" class="staterow"><button id="more" type="button" class="sbtn more" aria-pressed="false">…</button><button id="profile" type="button" class="sbtn"></button><button id="classifier" type="button" class="sbtn" disabled></button><span id="profile-state" class="usage" role="status"></span><button id="permissions" type="button" class="sbtn" disabled></button><button id="model" type="button" class="sbtn" disabled></button><button id="level" type="button" class="sbtn" disabled></button><span id="context" class="sbtn"></span><span id="usage" class="usage"></span><span id="compacting" class="usage"></span></section>
    <section id="picker" hidden></section>

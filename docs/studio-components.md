@@ -127,6 +127,19 @@ place du texte dans le brouillon visible, au clic de l’utilisateur. Les positi
 `append`, `prepend`, `caret` et `wrap` fonctionnent aussi. Ajoute `suffix` pour
 `wrap`. La sélection reste dans le composeur.
 
+### Actions intégrées à Sepia
+
+Pour proposer un choix de modèle, ajoute `"actions":["model"]` à la déclaration
+du composant et renvoie `h("button",{action:"native",target:"model"},"Choisir")`.
+Le bouton ouvre le sélecteur au clic. L’utilisateur garde le choix du modèle.
+Une action absente de la déclaration invalide ce rendu.
+
+Les [extensions du Studio](studio-plugins.md) peuvent réunir ce composant,
+un formulaire et des fenêtres flottantes. Dans **Examiner et tester**, le test
+isolé simule le premier affichage et jusqu’à quatre interactions. Il emploie
+des valeurs fictives, y compris pour une éventuelle sélection. Il ne lance
+aucune commande de l’interface et ne touche pas à la mémoire enregistrée.
+
 ## Transformer une sélection
 
 Pour entourer un mot, une insertion avec la position `wrap` suffit. Pour un

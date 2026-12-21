@@ -1627,7 +1627,7 @@ with the native region. Patching one colour preserves the other three.
 A null patch resets a colour. Optional block `look` fields select predefined
 classes for typography, emphasis, spacing, alignment and card style.
 
-The ten slots include a conversation tab (`view`) and a global dashboard
+The eleven slots include a conversation tab (`view`) and a global dashboard
 (`page`) with a sidebar entry. An insert button returns to the conversation and
 leaves the combined draft for review. Each widget may include up to twelve
 ordered `computed` fields such as
@@ -1646,6 +1646,32 @@ characters and attachments. They exclude the text and the images.
 The editor’s data picker lists names and references without displaying stored
 values. Formula arguments can refer to inputs and earlier calculations only.
 A control action lists targets of the correct type in the same widget.
+
+A `composer.rows` layout moves the real message form, native controls and
+eligible widgets into up to eight rows. Inputs from widgets stay outside the
+form. The switch back to the standard editor and the interrupt button remain
+available independently. Floating panels use a percentage of the free space in
+the conversation. Their handles support pointer capture, directional keys and
+docking. Saving or docking reuses the normal revision check and undo history.
+
+Plugins use [sepia.plugin/1](../docs/studio-plugins.md). `check_plugin` checks
+a candidate without changing the pending proposal. `test_plugin` offers one
+synthetic trial inside the thread. Approval runs the existing GUI worker. A
+bounded result returns the status, error category and position only. The
+request expires in 90 seconds and can be declined or interrupted. The attention
+stream marks that thread as waiting for input. Only its own snapshot and live
+stream carry the request, allowing the user to reconnect before expiry. During
+the wait the process still handles ordinary events. `propose_plugin` then
+offers that same manifest for review. A package owns its widgets, navigation
+links and optional composer. The page renders only approved packages. The
+authenticated GUI operation `grant` records approval separately from portable
+designs, library entries and undo history. Updates revoke access. Activating
+another composer pauses the previously active composer plugin. Moving a
+floating widget preserves the approval. A trial runs in the existing worker
+with synthetic inputs and returns a bounded diagnosis. Actual code activation
+is separate from plugin approval. The page maps a `native` action to a closed
+set of picker and navigation gestures, with explicit component declarations
+and a visible action button.
 
 An `insert` button takes `position` (`append`, `prepend`, `caret` or `wrap`).
 Wrapping requires a `suffix`. Only the host editor writes the draft.

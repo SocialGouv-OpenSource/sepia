@@ -4,19 +4,24 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
 import { codeDetails } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
+import { manager, permissions } from "/studio-plugins.js";
+import { deckEditor, releasePart } from "/studio-deck.js";
+import { frameEditor } from "/studio-floating.js";
 
+let packageEditor, deckOwner;
+const deckChips = new Map();
 let host, draft, target, active, status, sample, controls = [], page = "gallery", source, revision, owner, locked = false;
 export function connectStudio(service) { host = service; }
 export function targetWidget(id) { target = id; }
 export function studioControls() { return controls; }
-export function closeStudio() { active = false; sample = undefined; controls = []; colorPickers = []; draft = undefined; source = undefined; target = undefined; }
+export function closeStudio() { deckChips.clear(); active = false; packageEditor = undefined; sample = undefined; controls = []; colorPickers = []; draft = undefined; source = undefined; target = undefined; }
 const group = name => make("div", { class: name });
 const row = (...items) => { const r = group("se-row"); r.append(...items); return r; };
 const panel = () => $("panel-studio");
@@ -153,9 +158,11 @@ function select(label, options, value, onEdit, text = v => v) {
 const onOff = (name, value, edit) => select(name, ["on", "off"], value ? "on" : "off", v => edit(v === "on"), option);
 function loadDraft() {
 	colorRegion = "";
+	packageEditor = { text: "", tab: "installed", fromDraft: false };
 	filterText = filterSlot = filterKind = "";
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
+	deckOwner = target?.deck ?? draft.plugins?.find(p => p.composer && state?.grants?.includes(p.id))?.id ?? "";
 	revision = state?.revision;
 	owner = host.owner();
 	source = undefined;
@@ -169,7 +176,8 @@ export function studioChanged() {
 export function showStudio() {
 	if (active) return;
 	active = true;
-	page = target === ":review" ? "review" : target ? "edit" : "gallery";
+	page = target === ":plugins" ? "plugins" : target === ":review" ? "review" :
+		target?.deck !== undefined ? "deck" : target ? "edit" : "gallery";
 	loadDraft();
 	draw();
 	if (!host.state()) void host.refresh().catch(() => { if (active) note(t("said.studio.unavailable")); });
@@ -190,12 +198,26 @@ function add(widget) {
 	draft.widgets.push(added);
 	goTo("edit", added.id);
 }
+function duplicate(widget) {
+	// A personal copy cannot continue to depend on a plugin that may be paused
+	// or removed. Copy the linked views and rewrite their local ids as well.
+	if (draft.plugins?.some(p => p.widgets.includes(widget.id)))
+		return paste(widgetBundle(checkedDesign(draft), widget.id));
+	add(widget);
+}
 function paste(source) {
 	const at = draft.widgets.length;
 	draft = appendWidgets(draft, source);
 	goTo("edit", draft.widgets[at].id);
 }
+function setPlacement(w, slot) {
+	if (slot !== "composer" && slot !== "actions") releasePart(draft, w.id);
+	w.slot = slot;
+}
 function remove(widget) {
+	const owner = draft.plugins?.find(p => p.widgets.includes(widget.id));
+	if (owner) return note(t("studio.pluginOwner", { name: owner.name }));
+	releasePart(draft, widget.id);
 	// References remain explicit. A deleted view is never silently retargeted.
 	draft.widgets = draft.widgets.filter(w => w !== widget);
 	goTo("widgets");
@@ -203,6 +225,14 @@ function remove(widget) {
 function review() {
 	const base = host.state().design;
 	const list = [make("h3", {}, t("studio.diff"))];
+	if (JSON.stringify(draft.composer) !== JSON.stringify(base.composer)) {
+		list.push(make("strong", {}, t("studio.deckReview")), hint(draft.composer ? draft.composer.rows.map(parts =>
+			parts.map(key => key.startsWith("@") ? key : t("studio.part." + key)).join(" · ")).join(" / ") : t("studio.deckDefault")));
+	}
+	for (const p of draft.plugins ?? []) if (!samePlugin(base, draft, p.id)) {
+		list.push(make("strong", {}, p.name + " · " + p.version), hint(p.description), permissions(pluginBundle(draft, p.id), false));
+	}
+	for (const p of base.plugins ?? []) if (!draft.plugins?.some(entry => entry.id === p.id)) list.push(make("strong", {}, "− " + p.name));
 	for (const k of new Set([...Object.keys(base.layout), ...Object.keys(draft.layout)])) {
 		const before = base.layout[k], after = draft.layout[k];
 		if (JSON.stringify(before) === JSON.stringify(after)) continue;
@@ -225,7 +255,7 @@ function review() {
 		if (JSON.stringify(w) === JSON.stringify(previous)) continue;
 		const item = group("se-card");
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
-			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
+			select(t("studio.place"), slots, w.slot, v => { setPlacement(w, v); }, v => t("studio.slot." + v)));
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		function describe(block) {
@@ -349,10 +379,10 @@ function widgets() {
 		const peers = sorted.filter(entry => entry.slot === w.slot);
 		const index = peers.indexOf(w);
 		const commands = row(click(t("studio.modify"), () => goTo("edit", w.id)),
-			click(t("studio.duplicate"), () => add(w)), click(t("studio.remove"), () => remove(w)));
+			click(t("studio.duplicate"), () => duplicate(w)), click(t("studio.remove"), () => remove(w)));
 		if (index > 0) commands.append(click(t("studio.up"), () => orderWidgets(w, -1)));
 		if (index + 1 < peers.length) commands.append(click(t("studio.down"), () => orderWidgets(w, 1)));
-		const fields = row(select(t("studio.place"), slots, w.slot, v => { w.slot = v; draw(); }, v => t("studio.slot." + v)),
+		const fields = row(select(t("studio.place"), slots, w.slot, v => { setPlacement(w, v); draw(); }, v => t("studio.slot." + v)),
 			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; update(); }));
 		if (["view", "page"].includes(w.slot)) fields.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		item.append(caption, fields, commands);
@@ -366,6 +396,8 @@ function widgets() {
 function edit() {
 	const w = draft.widgets.find(widget => widget.id === target);
 	if (!w) return widgets();
+	const ownerOf = widget => draft.plugins?.find(p => p.widgets.includes(widget.id));
+	const plugin = ownerOf(w);
 	const bundle = () => widgetBundle(checkedDesign(draft), w.id);
 	const change = click(t("studio.askEdit"), () => askForChanges(w.slot, w));
 	const back = click(t("studio.widgets"), () => goTo("widgets"));
@@ -385,7 +417,9 @@ function edit() {
 	sample = () => {
 		try {
 			checkedDesign(draft);
-			sampleBox.replaceChildren(widgetSample(w, draft.layout));
+			const state = host.state();
+			const paused = plugin && (!state.grants?.includes(plugin.id) || !samePlugin(state.design, draft, plugin.id));
+			sampleBox.replaceChildren(paused ? hint(t("studio.samplePaused")) : widgetSample(w, draft.layout));
 		} catch (error) {
 			sampleBox.replaceChildren(hint(error?.field ? t("studio.badField", { field: error.field }) : t("said.studio.invalid")));
 		}
@@ -393,9 +427,10 @@ function edit() {
 	sample();
 	return [row(change, back),
 		row(saved, copyWidget), hint(t("studio.collectHint")), container,
+		...(w.slot === "floating" ? frameEditor(w, { group, input, hint }) : []),
 		make("strong", {}, t("studio.widgetColors")), palette(w, () => slotColors(draft.layout, w.slot)),
-		editWidget(w, draft.widgets, {
-			row, group, input, select, click, refresh: draw, option, onOff,
+		editWidget(w, draft.widgets.filter(entry => ownerOf(entry) === plugin), {
+			row, group, input, select, click, refresh: draw, option, onOff, setPlacement,
 			blockPalette: (block, parents) => palette(block, () =>
 				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
@@ -406,6 +441,23 @@ function edit() {
 			},
 		}),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
+}
+function deck() {
+	const plugins = draft.plugins ?? [];
+	const plugin = plugins.find(p => p.id === deckOwner);
+	const state = host.state();
+	const current = plugins.find(p => p.composer && state.grants?.includes(p.id) && samePlugin(state.design, draft, p.id));
+	const choose = [];
+	if (plugins.length) choose.push(select(t("studio.deckOwner"), ["", ...plugins.map(p => p.id)], plugin?.id ?? "",
+		id => { deckOwner = id; draw(); }, id => {
+			const p = plugins.find(item => item.id === id);
+			return p ? p.name + " · " + p.id : t("studio.localDeck");
+		}));
+	if (plugin) choose.push(hint(t("studio.pluginDeck", { name: plugin.name })));
+	if (current && current !== plugin) choose.push(row(hint(t("studio.activeDeck", { name: current.name })),
+		click(t("studio.pluginOpen"), () => goTo("plugins"))));
+	return [...choose, ...deckEditor(draft, { group, row, hint, click, select, draw, plugin, chips: deckChips,
+		ask: () => plugin ? askForChanges("composer", undefined, { plugin }, "pluginDeck") : askForChanges("composer", undefined, undefined, "deck") })];
 }
 function layoutPalette(values) {
 	const region = colorRegion;
@@ -480,24 +532,25 @@ function library() {
 }
 // An explicit local choice fills Source only. Validate before showing
 // anything and ignore a late read after editing, choosing again or closing.
-function importFile() {
+function importFile(plugin = false) {
 	const label = make("label", { class: "se-label" }, t("studio.openFile"));
 	const file = make("input", { type: "file", accept: ".json,application/json", "aria-label": t("studio.openFile") });
 	const screen = status;
 	let generation = 0;
 	file.onchange = async () => {
-		const item = file.files?.[0], before = source, attempt = ++generation;
+		const item = file.files?.[0], before = plugin ? packageEditor.text : source, attempt = ++generation;
 		if (!item) return;
 		file.value = "";
 		if (!(item.size > 0 && item.size <= 256 * 1024)) return note(t("studio.fileSize"));
-		const pending = () => active && status === screen && source === before && attempt === generation;
+		const pending = () => active && status === screen && (plugin ? packageEditor.text : source) === before && attempt === generation;
 		try {
 			const text = await item.text();
 			if (!pending()) return;
-			const clean = checkedDesign(JSON.parse(text));
-			source = JSON.stringify(clean, null, 2);
+			const clean = (plugin ? checkedPlugin : checkedDesign)(JSON.parse(text));
+			const value = JSON.stringify(clean, null, 2);
+			if (plugin) packageEditor = { tab: "import", text: value, fromDraft: false }; else source = value;
 			draw();
-			note(t("studio.fileReady"), true);
+			note(t(plugin ? "studio.pluginReady" : "studio.fileReady"), true);
 		} catch (error) {
 			if (pending()) note(error instanceof SyntaxError ? t("studio.badJSON") : t("studio.badFile"));
 		}
@@ -505,6 +558,29 @@ function importFile() {
 	controls.push(file);
 	label.append(file);
 	return label;
+}
+function plugins() {
+	const screen = status;
+	const valid = () => active && screen === status && revision === host.state().revision && owner === host.owner();
+	return manager(draft, {
+		row, click, input, onOff, host, note, valid, source: packageEditor,
+		importFile: () => importFile(true),
+		editDeck: id => { deckOwner = id; goTo("deck"); },
+		update(tab, text, fromDraft = false) {
+			packageEditor.tab = tab;
+			if (typeof text === "string") {
+				packageEditor.text = text;
+				packageEditor.fromDraft = fromDraft;
+			}
+			draw();
+		},
+		ask: (plugin, manifest, reason) => askForChanges(undefined, undefined, { plugin, manifest, reason }, "plugin"),
+		preview(design) { host.preview(checkedDesign(design)); },
+		async authorize(id, allow) {
+			await host.change("grant", { id, allow });
+			if (active && status === screen) { loadDraft(); draw(); }
+		},
+	});
 }
 function inspect() {
 	source ??= JSON.stringify(draft, null, 2);
@@ -520,6 +596,7 @@ function inspect() {
 function draw() {
 	if (!active) return;
 	const before = controls.indexOf(focused());
+	deckChips.clear();
 	controls = [];
 	colorPickers = [];
 	sample = undefined;
@@ -533,7 +610,7 @@ function draw() {
 		return;
 	}
 	const nav = row();
-	for (const [id, label] of [["gallery", "studio.gallery"], ["widgets", "studio.widgets"], ["layout", "studio.layout"], ["library", "studio.library"], ["source", "studio.source"]]) {
+	for (const [id, label] of [["gallery", "studio.gallery"], ["widgets", "studio.widgets"], ["deck", "studio.composeTab"], ["plugins", "studio.plugins"], ["layout", "studio.layout"], ["library", "studio.library"], ["source", "studio.source"]]) {
 		const tab = click(t(label), () => goTo(id));
 		set(tab, "aria-pressed", String(page === id || (id === "widgets" && page === "edit")));
 		nav.append(tab);
@@ -550,7 +627,7 @@ function draw() {
 	top.append(nav, commands, status);
 	const content = group(page === "source" ? "se-content se-source" : "se-content");
 	if (page !== "source") source = undefined;
-	content.append(...({ gallery, widgets, layout, edit, library, review, source: inspect })[page]());
+	content.append(...({ gallery, widgets, deck, plugins, layout, edit, library, review, source: inspect })[page]());
 	panel().replaceChildren(top, content);
 	if (before >= 0) controls[before]?.focus();
 }

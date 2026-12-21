@@ -3,6 +3,8 @@
 import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
+import { mountDeck, unmountDeck } from "/studio-deck.js";
+import { defaultFrame, floating } from "/studio-floating.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
@@ -182,6 +184,7 @@ function widget(w, saved, actions, listeners) {
 	}
 	function click(b) {
 		switch (b.action) {
+			case "native": return actions.native?.(b.target, w.id);
 			case "event": return actions.event(b);
 			case "transform": return actions.transform(b.target);
 			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
@@ -359,6 +362,7 @@ function widget(w, saved, actions, listeners) {
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					repair: diagnostic => actions.targetChange({ ...blockAddress(w.id, b.kind, path), script: b.script, diagnostic }),
 					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
+					native: key => actions.native?.(key, w.id),
 					draw: (body, handlers) => widget({ body }, {}, { ...handlers, layout: colors }, []),
 				}));
 				break;
@@ -402,7 +406,8 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "button": {
-				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
+				const label = b.action === "native" ? t("studio.native." + b.target) + " · " + b.label :
+					b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = widgetTitle(button(label, () => { if (run.isConnected) return click(b); }), b.look ?? {});
 				if (b.action === "event") actions.track(b, run);
@@ -439,7 +444,16 @@ function widget(w, saved, actions, listeners) {
 	const edit = button("…", () => actions.edit(w.id));
 	set(edit, "aria-label", t("studio.edit", { title: w.title }));
 	set(edit, "title", t("studio.edit", { title: w.title }));
-	header.append(widgetTitle(make("strong", {}, w.title), w), edit);
+	header.append(widgetTitle(make("strong", {}, w.title), w));
+	const tools = box("sw-tools");
+	tools.append(edit);
+	if (actions.detach) {
+		const detach = button("↗", () => { if (detach.isConnected) return actions.detach(); });
+		set(detach, "title", t("studio.undockWidget", { title: w.title }));
+		set(detach, "aria-label", t("studio.undockWidget", { title: w.title }));
+		tools.append(detach);
+	}
+	header.append(tools);
 	const content = draw(w.body);
 	if (w.scope === "thread") {
 		const hint = make("span", { class: "sw-local-inputs" }, t("studio.temporary"));
@@ -448,7 +462,7 @@ function widget(w, saved, actions, listeners) {
 	if (w.collapsed) {
 		const details = make("details");
 		details.append(widgetTitle(make("summary", {}, w.title), w), content);
-		outer.append(details, edit);
+		outer.append(details, tools);
 	} else outer.append(header, content);
 	refresh();
 	listeners.push(refresh);
@@ -466,28 +480,42 @@ let updates = [], timer, activeView, showChat;
 export function showConversation() { if (activeView) showChat?.(); }
 export function updateWidgets() { for (const fn of updates) fn(); }
 export function renderWidgets(design, saved, callbacks) {
+	unmountDeck();
 	disposeComponents();
 	resetShortcuts();
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const views = new Map(), pages = new Set();
+	const views = new Map(), pages = new Set(), movable = new Map();
+	let windows = 0;
 	function view(id) {
 		activeView = views.has(id) ? id : undefined;
 		set($("studio-view"), "class", pages.has(activeView) ? "studio-slot studio-page" : "studio-slot");
 		$("studio-view").replaceChildren(...(activeView ? [views.get(activeView)] : []));
-		navigation(design, widgets, activeView, { ...callbacks, view });
+		navigation(callbacks.navOwner ?? design, widgets, activeView, { ...callbacks, view });
 	}
 	showChat = () => view();
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
+	const reserved = new Set(design.composer?.rows.flat());
 	for (const w of widgets) {
-		const element = widget(w, saved, { ...callbacks, layout: slotColors(design.layout, w.slot), view }, updates);
+		const fixed = reserved.has("@" + w.id) || ["page", "view", "floating"].includes(w.slot);
+		const detach = fixed ? undefined : () => {
+			callbacks.closeSheet();
+			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
+		};
+		const element = widget(w, saved, { ...callbacks, detach, layout: slotColors(design.layout, w.slot), view }, updates);
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
-		else $("studio-" + w.slot).append(element);
+		else if (w.slot === "floating") floating(w, element, callbacks.place, windows++);
+		else {
+			if (w.slot === "composer" || w.slot === "actions") movable.set(w.id, element);
+			$("studio-" + w.slot).append(element);
+		}
 	}
+	const deck = design.plugins?.find(p => p.composer && p.composer === design.composer);
+	mountDeck(design.composer, movable, () => callbacks.edit({ deck: deck?.id ?? "" }));
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;
 	if (widgets.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {

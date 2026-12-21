@@ -1,0 +1,177 @@
+# Créer une extension Sepia
+
+Une extension du Studio regroupe des widgets, des actions et, si tu le souhaites,
+une disposition du composeur. Tu peux demander à l’IA de la créer depuis le fil
+ou importer un manifeste local. Tout le parcours est disponible dans la GUI.
+
+## Essayer l’atelier de rédaction
+
+1. Copie le JSON ci-dessous. Ouvre **Créer → Gérer les extensions → Importer ou
+   mettre à jour** et colle-le dans **Manifeste de l’extension**.
+2. Choisis **Tester en isolation** puis **Examiner l’installation**. Ouvre
+   **Examiner et tester**, lis les accès et choisis **Autoriser dans l’aperçu**.
+3. Tape quelques mots. Dans la fenêtre flottante, choisis **Essayer le code**,
+   change l’objectif et bascule entre le total et le pourcentage. Le composant
+   reçoit le nombre de mots et la position du curseur d’objectif. Le texte du
+   message reste dans l’éditeur. Le bouton de modèle ouvre un sélecteur.
+4. Sélectionne un mot puis clique sur **Citer**. **Relire** ajoute une consigne
+   en tête du brouillon. Relis le message avant de l’envoyer.
+5. Pour le garder, clique sur **Installer en pause**, puis **Gérer les extensions
+   → Autoriser et activer**. Clique sur **Activer** dans la fenêtre flottante
+   pour le calcul JavaScript. Pour revenir à la disposition précédente, mets
+   l’extension en pause.
+
+```json
+{
+  "format": "sepia.plugin/1",
+  "id": "atelier-redaction",
+  "name": "Atelier de rédaction",
+  "version": "1.0.0",
+  "description": "Relire un texte, suivre sa longueur et ajuster son objectif.",
+  "composer": {
+    "rows": [
+      [
+        "model",
+        "level",
+        "context"
+      ],
+      [
+        "editor"
+      ],
+      [
+        "@redaction-actions",
+        "create",
+        "send",
+        "abort"
+      ]
+    ]
+  },
+  "widgets": [
+    {
+      "id": "redaction-actions",
+      "slot": "actions",
+      "title": "Relecture",
+      "chrome": "plain",
+      "body": {
+        "kind": "row",
+        "children": [
+          {
+            "kind": "button",
+            "label": "Relire",
+            "action": "insert",
+            "position": "prepend",
+            "text": "Relis ce texte et signale les passages ambigus."
+          },
+          {
+            "kind": "button",
+            "label": "Citer",
+            "action": "insert",
+            "position": "wrap",
+            "text": "« ",
+            "suffix": " »"
+          }
+        ]
+      }
+    },
+    {
+      "id": "redaction-objectif",
+      "title": "Objectif de rédaction",
+      "slot": "floating",
+      "frame": {
+        "x": 94,
+        "y": 8,
+        "width": 330,
+        "height": 326
+      },
+      "chrome": "quiet",
+      "body": {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "slider",
+            "key": "objectif",
+            "label": "Objectif de mots",
+            "min": 10,
+            "max": 500,
+            "initial": 120
+          },
+          {
+            "kind": "component",
+            "key": "compteur",
+            "label": "Progression",
+            "inputs": [
+              "words",
+              "local.objectif"
+            ],
+            "actions": [
+              "model"
+            ],
+            "script": "const n = data.words ?? 0, goal = local.objectif ?? 120;\nif (event === 'unit') state.percent = !state.percent;\nreturn h('stack', null,\n  h('stat', {label: 'Brouillon'}, state.percent ? Math.round(100*n/goal)+' %' : n+' / '+goal),\n  h('row', null, h('button', {event:'unit'}, state.percent ? 'Mots' : 'Pourcentage'),\n    h('button', {action:'native',target:'model'}, 'Changer')));"
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+## Format et limites
+
+- Le format est `sepia.plugin/1`. Utilise un identifiant unique commençant par
+  une lettre minuscule ASCII, puis des minuscules, chiffres, tirets ou traits
+  de soulignement, jusqu’à 40 caractères. Renseigne un nom, une description
+  et une version numérique à trois parties. Pour une mise à jour, conserve
+  l’identifiant et augmente la version, par exemple de `1.0.0` à `1.1.0`.
+- Chaque widget appartient à une seule extension. Les liens entre vues restent
+  à l’intérieur de l’extension. Les données saisies, la mémoire d’exécution
+  et les accords ne font pas partie du manifeste. Vérifie les libellés, les
+  valeurs initiales et la source avant de les partager.
+- L’interface complète accepte jusqu’à 12 extensions, 24 widgets, 192 blocs,
+  6 composants JavaScript et 48 Kio de composition JSON compacte. Un fichier
+  d’import peut peser jusqu’à 256 Kio avant la validation.
+- `composer.rows` accepte jusqu’à huit lignes de dix éléments. Chaque commande
+  apparaît au plus une fois. Les commandes disponibles sont `editor`, `hints`,
+  `create`, `queue`, `send`, `abort`, `model`, `level`, `usage`, `context`,
+  `attachments`, `profile` et `classifier`. Par défaut les images accompagnent
+  le champ de message. Ajoute `attachments` pour les placer séparément.
+  Un identifiant précédé de `@` désigne un widget de l’extension dans la zone
+  `composer` ou `actions`. Pour un formulaire, garde au moins un widget et
+  retire `editor`, `queue` et `send`. Un bouton `insert` remplit le brouillon.
+- Dans la zone `floating`, `frame.x` et `frame.y` sont des pourcentages entiers de
+  la place libre. La largeur va de 200 à 960 pixels et la hauteur de 120 à 900.
+  Sepia réduit la fenêtre si la conversation est plus étroite. Le placement
+  et l’ancrage sont modifiables sans redemander les mêmes accès.
+- Un bouton `native` peut ouvrir les sélecteurs `model`, `level`, `profile`,
+  les espaces de tâches `workspaces`, ou agir sur la navigation avec `details`,
+  `workshop`, `latest` et `question`. La dernière commande rejoint la question
+  ouverte. Seul l’utilisateur peut y répondre. Un composant déclare les cibles
+  dans `actions`. Un bouton autonome demande un accord pour chaque clic.
+
+## Créer et corriger avec l’IA
+
+**Créer → Créer une extension avec l’IA** prépare une demande. L’outil
+`compose_ui` expose `plugin_help`, `inspect`, `check_plugin`, `test_plugin` et
+`propose_plugin`.
+La vérification contrôle les versions, les identifiants, les liens, le composeur
+et les accès. Elle laisse intactes les propositions en cours.
+
+Avec `test_plugin`, l’IA peut demander l’essai d’un manifeste avant de
+proposer l’installation. La demande apparaît dans **À traiter**. Tu peux
+retrouver le fil en attente après une reconnexion. Dans le fil, choisis **Vérifier le code et les accès
+prévus**. **Tester et répondre à l’IA** lance cet essai sur données fictives.
+L’IA reçoit le statut et, en cas d’échec, la catégorie de l’erreur, le numéro
+du composant et du geste, et la ligne si elle est connue. Le geste 0 désigne
+le premier affichage. Chaque nouvelle demande nécessite un accord. **Refuser le
+test** termine la demande. Elle expire après 90 secondes sans réponse.
+
+**Tester en isolation** exécute les [composants JavaScript](studio-components.md)
+avec des valeurs fictives, dans le moteur du Studio. Le test vérifie le premier
+rendu et jusqu’à quatre interactions par composant, y compris les transformations
+d’une sélection fictive. Pour essayer les autres branches, ouvre l’aperçu.
+Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
+La demande reste modifiable avant envoi. Un correctif peut garder la version
+d’une proposition encore à l’essai. Une version déjà installée doit augmenter.
+
+Les extensions restent locales. Elles ne chargent ni paquets npm, ni code
+distant. Elles ne reçoivent aucun accès direct au DOM, au réseau, aux
+identifiants ou au terminal. Un envoi exige une action de l’utilisateur.

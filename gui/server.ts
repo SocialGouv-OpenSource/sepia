@@ -104,6 +104,9 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],
 	["/studio-components.js", { file: new URL("./page/studio-components.js", import.meta.url), type: SCRIPT }],
 	["/studio-nav.js", { file: new URL("./page/studio-nav.js", import.meta.url), type: SCRIPT }],
+	["/studio-plugins.js", { file: new URL("./page/studio-plugins.js", import.meta.url), type: SCRIPT }],
+	["/studio-deck.js", { file: new URL("./page/studio-deck.js", import.meta.url), type: SCRIPT }],
+	["/studio-floating.js", { file: new URL("./page/studio-floating.js", import.meta.url), type: SCRIPT }],
 	["/studio-targets.js", { file: new URL("./page/studio-targets.js", import.meta.url), type: SCRIPT }],
 	["/studio-widgets.js", { file: new URL("./page/studio-widgets.js", import.meta.url), type: SCRIPT }],
 	["/studio-panel.js", { file: new URL("./page/studio-panel.js", import.meta.url), type: SCRIPT }],
@@ -335,7 +338,7 @@ function historyRecords(file: string): RecordData[] {
 
 /** A thread as a page that joins it is sent it first. */
 function snapshotOf(thread: Thread, folder: FolderShown, language: Language = processLanguage()): RecordData {
-	const snapshot = { type: "snapshot", studio: thread.studio.proposal, execution: thread.studio.execution.suggestion, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+	const snapshot = { type: "snapshot", studio: thread.studio.proposal, studioTest: thread.studio.trial, execution: thread.studio.execution.suggestion, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
 	let first = thread.events.length;
@@ -397,13 +400,17 @@ function sessionOf(thread: Thread): string | null {
 
 /**
  * What a thread asks of the user's attention, from the server's own state of it and never from
- * what a model writes: a question waits (`input`), a run goes (`working`), a run ended while no
+ * what a model writes: a question or a Studio test awaits the user (`input`),
+ * a run goes (`working`), a run ended while no
  * page showed the thread (`done`, and when), its process ended (`exited`, with its status or its
  * signal, and whether a page showed it since). Its name is the server's own (`Fil N`), its title
  * the server's (MAX_TITLE characters at most), its folder an id and its session a handle: no path.
  */
 function attentionOf(thread: Thread): RecordData {
-	return { id: thread.id, name: nameOf(thread), folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
+	const entry = { id: thread.id, name: nameOf(thread), folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
+	// Other pages need the pending decision, never the manifest or its code.
+	if (thread.studio.trial) entry.input = true;
+	return entry;
 }
 
 /**
@@ -757,6 +764,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
 			if (route === "/api/studio") {
+				if (data.action === "test_result") {
+					exactly(data, "action", "thread", "sequence", "report");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread || thread.child.exited) throw new GuiError(409, "studio.conflict");
+					thread.studio.answerTest(data.sequence, data.report);
+					json(response, 200, {}); return;
+				}
 				if (data.action === "stage") {
 					exactly(data, "action", "thread", "sequence", "revision", "design");
 					const thread = typeof data.thread === "string" && threads.get(data.thread);
@@ -789,7 +803,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
 				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
-				if (["save", "apply", "undo", "redo", "bookmark", "forget"].includes(String(data.action))) toAttention({ type: "studio_revision", revision: result.revision });
+				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant"].includes(String(data.action))) toAttention({ type: "studio_revision", revision: result.revision });
 				return;
 			}
 			if (route === "/api/harness") {
@@ -1077,7 +1091,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				studio: request => {
 					const previous = thread.studio.proposal;
 					const before = thread.studio.execution.suggestion;
-					const result = thread.studio.exchange(agent, request);
+					const result = thread.studio.exchange(agent, request, () => {
+						for (const client of thread.clients) stream(client, { type: "studio_test", trial: thread.studio.trial });
+						noticed(thread);
+					});
 					if (before !== thread.studio.execution.suggestion) {
 						for (const client of thread.clients) stream(client, { type: "studio_execution", suggestion: thread.studio.execution.suggestion });
 					}
@@ -1089,6 +1106,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
      if(options.controller&&record.type==="extension_ui_request"&&record.method==="setStatus"&&record.statusKey===GRANTS_STATUS)return;
 					thread.state.take(record);
+					if (record.type === "child_exit" || record.type === "agent_settled") thread.studio.cancelTrial();
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {
 						thread.lock?.release();

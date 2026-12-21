@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
@@ -54,7 +54,7 @@ export function editWidget(widget, widgets, ui) {
 	const settings = group("se-fields");
 	settings.append(
 		input(t("studio.name"), widget.title, v => { Object.assign(widget, { title: v }); }),
-		select(t("studio.place"), slots, widget.slot, v => { widget.slot = v; refresh(); }, v => t("studio.slot." + v)),
+		select(t("studio.place"), slots, widget.slot, v => { ui.setPlacement(widget, v); refresh(); }, v => t("studio.slot." + v)),
 		select(t("studio.icon"), ["", ...widgetIcons], widget.icon ?? "", v => {
 			if (v) widget.icon = v; else delete widget.icon;
 		}, v => v ? t("studio.icon." + v) : t("studio.noIcon")),
@@ -154,7 +154,9 @@ export function editWidget(widget, widgets, ui) {
 				input(t("studio.max"), block.max ?? 100, v => { block.max = Number(v); }));
 		}
 		if (block.kind === "button") {
-			const choices = ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"];
+			const views = widgets.filter(w => w.slot === "view" || w.slot === "page").map(w => w.id);
+			const choices = ["insert", "native", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"]
+				.filter(action => action !== "view" || views.length || block.action === "view");
 			fields.append(select(t("studio.action"), choices, block.action, v => {
 				Object.assign(block, { action: v });
 				delete block.position;
@@ -164,10 +166,11 @@ export function editWidget(widget, widgets, ui) {
 				delete block.target;
 				delete block.value;
 				if (v === "step") block.value = 1;
+				if (v === "native") Object.assign(block, { target: "model" });
 				if (v === "insert") block.text = t("studio.reviewText");
 				if (v === "settings") Object.assign(block, { target: "harness" });
 				if (v === "panel") Object.assign(block, { target: "todo" });
-				if (v === "view") Object.assign(block, { target: widgets.find(w => (w.slot === "view" || w.slot === "page"))?.id ?? "" });
+				if (v === "view") Object.assign(block, { target: views[0] ?? "" });
 				if (v === "toggle" || v === "clear" || v === "step") Object.assign(block, { target: "" });
 				refresh();
 			}, v => t("studio.action." + v)));
@@ -185,9 +188,10 @@ export function editWidget(widget, widgets, ui) {
 				if (block.position === "wrap") fields.append(bound(t("studio.suffix"), block.suffix, v => { block.suffix = v; }, true));
 			}
 			if (block.action === "step") fields.append(input(t("studio.step"), block.value, v => { block.value = Number(v); }));
-			if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
+			if (block.action === "native") fields.append(select(t("studio.target"), nativeActions, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.native." + v)));
+			else if (block.action === "panel") fields.append(select(t("studio.target"), panels, block.target, v => { Object.assign(block, { target: v }); }, v => t("studio.panel." + v)));
 			else if (block.action === "settings") fields.append(select(t("studio.target"), widgetSettings, block.target, v => { Object.assign(block, { target: v }); }, settingsLabel));
-			else if (block.action === "view") fields.append(select(t("studio.target"), widgets.filter(w => (w.slot === "view" || w.slot === "page")).map(w => w.id), block.target, v => { Object.assign(block, { target: v }); }));
+			else if (block.action === "view") fields.append(select(t("studio.target"), views, block.target, v => { Object.assign(block, { target: v }); }));
 			else if ("target" in block) fields.append(bound(t("studio.fieldKey"), block.target, v => { Object.assign(block, { target: v }); }, false, block.action));
 		}
 		if (block.kind === "list") fields.append(select(t("studio.source"), ["tasks", "agents", "commands", "custom"], block.source ?? "custom", v => {
@@ -239,6 +243,18 @@ export function editWidget(widget, widgets, ui) {
 				let next = available[0];
 				editor.append(row(select(t("studio.jsAddInput"), available, next, value => { next = value; }, field),
 					click(t("studio.add"), () => { block.inputs = [...selected, next]; refresh(); })));
+			}
+			const granted = block.actions ?? [];
+			const remaining = nativeActions.filter(k => !granted.includes(k));
+			editor.append(make("strong", {}, t("studio.nativeChoices")));
+			for (const key of granted) editor.append(row(make("span", {}, t("studio.native." + key)), click(t("studio.remove"), () => {
+				block.actions = granted.filter(item => item !== key);
+				refresh();
+			})));
+			if (remaining.length) {
+				let next = remaining[0];
+				editor.append(row(select(t("studio.nativeAdd"), remaining, next, value => { next = value; }, key => t("studio.native." + key)),
+					click(t("studio.add"), () => { block.actions = [...granted, next]; refresh(); })));
 			}
 			if (selected.includes("selection")) editor.append(make("p", { class: "note" }, t("studio.selectionHelp")));
 			editor.append(input(t("studio.jsCode"), block.script, value => { block.script = value; }, true),

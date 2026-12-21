@@ -21,6 +21,7 @@ export function studioDraft(text, attachments) {
 	studioFacts({ words: text.match(/\S+/gu)?.length ?? 0, characters: [...text].length, attachments });
 }
 export function studioThread(id, proposal) { listener?.select(id, proposal); }
+export function studioTest(value) { listener?.test?.(value); }
 export function studioExecution(value) { listener?.execution(value); }
 export function studioRevision(revision) { listener?.refresh(revision); }
 
@@ -33,7 +34,7 @@ export function studioScope(owner) {
 	draft = owner;
 	if (temporary.size) listener?.switchDraft();
 }
-export function localFields(design) {
+export function localFields(design, grants = []) {
 	const next = new Map();
 	for (const w of design.widgets) {
 		if (w.scope !== "thread") continue;
@@ -51,7 +52,9 @@ export function localFields(design) {
 			});
 			// A move or palette change keeps the notes. Changing an input's
 			// meaning, program or grants starts it fresh in every conversation.
-			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.items, block.script, grant]);
+			const owner = design.plugins?.find(p => p.widgets.includes(w.id))?.id;
+			const active = block.kind === "component" && owner && grants.includes(owner);
+			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.items, block.script, block.actions, grant, owner, active]);
 			const previous = temporary.get(key);
 			next.set(key, previous?.id === id ? previous : { id, values: new WeakMap() });
 		}

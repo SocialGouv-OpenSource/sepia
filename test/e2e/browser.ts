@@ -51,6 +51,8 @@ export interface Browser {
 	hover(x: number, y: number): Promise<void>;
 	/** Every cookie the browser keeps, as it keeps it. */
 	cookies(): Promise<{ name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string }[]>;
+	/** A primary-button drag with a real pointer capture and an intermediate move. */
+	drag(x: number, y: number, endX: number, endY: number): Promise<void>;
 	screenshot(file: string): Promise<void>;
 	/** Closes the browser as a user does, so that it writes its profile, and waits for it to end. */
 	close(): Promise<void>;
@@ -141,6 +143,16 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 		async viewport(width, height) { await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); },
 		async hover(x, y) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); },
 		async cookies() { return (await whole.send("Storage.getCookies")).cookies as Awaited<ReturnType<Browser["cookies"]>>; },
+		async drag(x, y, endX, endY) {
+			await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+			try {
+				for (const t of [0.5, 1]) await page.send("Input.dispatchMouseEvent", {
+					type: "mouseMoved", x: x + t * (endX - x), y: y + t * (endY - y), button: "left", buttons: 1,
+				});
+			} finally {
+				await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: endX, y: endY, button: "left", clickCount: 1 });
+			}
+		},
 		async screenshot(file) { const shot = await page.send("Page.captureScreenshot", { format: "png" }); (await import("node:fs")).writeFileSync(file, Buffer.from(String(shot.data), "base64")); },
 		async close() {
 			if (closed) return;
