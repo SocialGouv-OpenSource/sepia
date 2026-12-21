@@ -585,6 +585,11 @@ function plugins() {
 		row, click, input, onOff, host, note, valid, source: packageEditor,
 		importFile: () => importFile(true),
 		editDeck: id => { deckOwner = id; goTo("deck"); },
+		editWidget: id => goTo("edit", id),
+		async switchWidget(id, widget, enabled) {
+			await host.change("switch_widget", { id, widget, enabled });
+			if (active && status === screen) { loadDraft(); packageEditor.widgets = id; draw(); }
+		},
 		update(tab, text, fromDraft = false) {
 			packageEditor.tab = tab;
 			if (typeof text === "string") {

@@ -855,7 +855,21 @@ export function samePlugin(before: Design, after: Design, id: string) {
 	const previous = scope(before);
 	return !!previous && previous === scope(after);
 }
-export function displayedDesign(design: Design, grants: readonly string[]): Design {
+/** Operator choices are private to the installed package, never a property
+ * of the portable manifest. A new version starts with its declared defaults. */
+export function widgetSwitches(previous: Design, design: Design, switches?: Record<string, boolean>) {
+	const keep: Record<string, boolean> = {};
+	if (switches) for (const plugin of design.plugins ?? []) {
+		if (!samePlugin(previous, design, plugin.id)) continue;
+		for (const id of plugin.widgets) if (Object.hasOwn(switches, id)) keep[id] = switches[id];
+	}
+	return keep;
+}
+export function enabledWidgets(widgets: Widget[], parents = widgetParents(widgets)) {
+	const enabled = (w: Widget): boolean => w.enabled !== false && (!parents.has(w.id) || enabled(parents.get(w.id)!.host));
+	return widgets.filter(enabled);
+}
+export function displayedDesign(design: Design, grants: readonly string[], switches?: Record<string, boolean>): Design {
 	if (!design.plugins?.length) return design;
 	const hidden = new Set<string>();
 	let composer = design.composer;
@@ -863,7 +877,9 @@ export function displayedDesign(design: Design, grants: readonly string[]): Desi
 		if (!grants.includes(plugin.id)) plugin.widgets.forEach(id => hidden.add(id));
 		else if (plugin.composer) composer = plugin.composer;
 	}
-	return { ...design, widgets: design.widgets.filter(w => !hidden.has(w.id)), ...(composer ? { composer } : {}) };
+	const widgets = design.widgets.filter(w => !hidden.has(w.id)).map(w =>
+		switches && Object.hasOwn(switches, w.id) ? { ...w, enabled: switches[w.id] } : w);
+	return { ...design, widgets, ...(composer ? { composer } : {}) };
 }
 
 /** Permissions are derived from the validated tree, never a self-reported list.

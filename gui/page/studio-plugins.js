@@ -156,8 +156,10 @@ export function decisionCard(item, host) {
 	const bundle = checkedPlugin(item.bundle);
 	const card = box("sp-trial");
 	const summary = { install: "studio.askInstall", enable: "studio.askEnable", pause: "studio.askPause",
-		remove: "studio.askRemove", verify: "studio.askVerify" };
-	const title = make("strong", {}, t(summary[operation], { name: bundle.name, version: bundle.version }));
+		remove: "studio.askRemove", verify: "studio.askVerify", enable_widget: "studio.askWidgetOn", pause_widget: "studio.askWidgetOff" };
+	const selected = bundle.widgets.find(w => w.id === item.widget);
+	const title = make("strong", {}, t(summary[operation], { name: bundle.name, version: bundle.version,
+		widget: selected ? selected.title + " · " + selected.id : "" }));
 	const controls = box("se-row"), note = hint(""), receipt = hint("");
 	const review = make("details", { class: "sp-review" });
 	review.append(make("summary", {}, t("studio.inspectTrial") + " · " + bundle.id), hint(bundle.description));
@@ -193,7 +195,8 @@ export function decisionCard(item, host) {
 		add("studio.approvePaused", () => decide("approve"));
 	}
 	const approve = add({ install: "studio.approveInstall", enable: "studio.approveEnable", pause: "studio.approvePause",
-		remove: "studio.approveRemove", verify: "studio.shareLive" }[operation], () => {
+		remove: "studio.approveRemove", verify: "studio.shareLive",
+		enable_widget: "studio.approveWidgetOn", pause_widget: "studio.approveWidgetOff" }[operation], () => {
 		if (operation === "verify" && !report) return;
 		return decide(operation === "verify" ? report : operation === "install" ? "activate" : "approve");
 	});
@@ -207,6 +210,7 @@ export function decisionCard(item, host) {
 			const old = operation === "install" && state.design.plugins?.some(p => p.id === bundle.id) ?
 				pluginBundle(state.design, bundle.id) : undefined;
 			access.replaceChildren(permissions(bundle, true, old));
+			if (selected) access.append(hint(t("studio.switchScope")));
 			if ((operation === "enable" || operation === "install") && bundle.composer &&
 				state.design.plugins?.some(p => p.id !== bundle.id && p.composer && state.grants?.includes(p.id)))
 				access.append(hint(t("studio.switchPlugin")));
@@ -366,6 +370,26 @@ export function manager(draft, ui) {
 				permissions(bundle));
 			if (p.composer && !enabled && state.design.plugins?.some(item => item.composer && state.grants?.includes(item.id))) {
 				card.append(hint(t("studio.switchPlugin")));
+			}
+			if (bundle.widgets.length) {
+				const group = make("details", { class: "sp-review", open: source.widgets === p.id });
+				group.append(make("summary", {}, t("studio.widgetOptions", { count: bundle.widgets.length })),
+					hint(t("studio.switchScope")));
+				for (const widget of bundle.widgets) {
+					const title = widget.title + " · " + widget.id;
+					const line = row(make("strong", {}, title));
+					if (current) {
+						const on = state.switches?.[widget.id] ?? (widget.enabled !== false);
+						line.append(click(t(on ? "studio.hideWidget" : "studio.showWidget", { title }), async () => {
+							check();
+							if (!clean()) return note(t("said.studio.conflict"));
+							await ui.switchWidget(p.id, widget.id, !on);
+						}));
+					}
+					line.append(click(t("studio.edit", { title: widget.title }), () => { check(); ui.editWidget(widget.id); }));
+					group.append(line);
+				}
+				card.append(group);
 			}
 			const actions = row(tryItem(() => bundle, result));
 			if (current) actions.append(click(t(enabled ? "studio.disablePlugin" : "studio.enablePlugin"), async () => {

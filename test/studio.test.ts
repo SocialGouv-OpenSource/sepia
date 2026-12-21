@@ -112,6 +112,45 @@ describe("Studio extensions and composable message controls", () => {
 		assert.equal(session.proposal, undefined);
 		assert.equal((await read(agent)).revision, 0);
 	});
+	it("keeps widget switches local to a reviewed package and suspends child programs with the parent", async () => {
+		const agent = place();
+		const pack = { ...source(), widgets: [...source().widgets,
+			{ id: "host", slot: "header", title: "Area", body: { kind: "outlet", label: "One", entries: [{ widget: "child" }] } },
+			{ id: "child", slot: "sidebar", title: "Tool", body: { kind: "component", label: "Program", key: "code", script: "return {}" } },
+			{ id: "extra", slot: "footer", title: "Optional", enabled: false, body: text("Details") },
+		] };
+		const installed = installPlugin(blankDesign(), pack);
+		await save(agent, 0, installed);
+		const flip = (revision: number, widget: string, enabled: unknown, id = "planner") =>
+			studioRequest(agent, { action: "switch_widget", revision, id, widget, enabled });
+		await assert.rejects(() => flip(1, "host", 1), invalid);
+		await assert.rejects(() => flip(1, "host", true, "unknown"), invalid);
+		await assert.rejects(() => flip(1, "absent", true), invalid);
+		const pending = await flip(1, "extra", true);
+		assert.deepEqual(pending.switches, { extra: true });
+		assert.deepEqual(displayedDesign(installed, [], pending.switches).widgets, []);
+		await grant(agent, 2, true);
+		const value = { active: true, state: { count: 5 } };
+		await change(agent, "child.code", null, value, 3);
+		await assert.rejects(() => flip(2, "host", false), stale);
+		const off = await flip(3, "host", false);
+		assert.deepEqual(off.switches, { extra: true, host: false });
+		assert.deepEqual(off.values["child.code"], { active: false, state: value.state });
+		assert.deepEqual(off.grants, ["planner"]);
+		assert.deepEqual(pluginBundle(off.design, "planner"), checkedPlugin(pack));
+		await assert.rejects(() => change(agent, "child.code", off.values["child.code"], value, 4), invalid);
+		await change(agent, "brief.memo", null, "Still working", 4);
+		const moved = compose(installed, { widgets: [{ id: "host", slot: "floating" }] });
+		assert.deepEqual((await save(agent, 4, moved)).switches, off.switches);
+		const on = await flip(5, "host", true);
+		assert.deepEqual(on.switches, { extra: true });
+		assert.deepEqual(on.values["child.code"], off.values["child.code"]);
+		const update = installPlugin(moved, { ...pack, version: "2.0.0" });
+		const next = await save(agent, 6, update);
+		assert.equal(next.switches, undefined);
+		assert.deepEqual(next.grants, []);
+		assert.equal(next.values["brief.memo"], "Still working");
+	});
 	it("requires an operator decision for each installation, verification and lifecycle change", async () => {
 		const agent = place(), session = new StudioSession(), pack = source();
 		const command = (operation: string, version = pack.version) => session.exchange(agent, {

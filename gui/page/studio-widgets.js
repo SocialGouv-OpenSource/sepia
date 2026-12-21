@@ -12,7 +12,7 @@ import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { facts } from "/studio-data.js";
-import { slots, bindings, inputSources, widgetParents } from "../../extensions/shared/studio-design.ts";
+import { slots, bindings, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
@@ -535,8 +535,7 @@ function widget(w, saved, actions, listeners) {
 // suspends the full subtree, including subscriptions and program startup.
 function widgetTree(widgets, saved, callbacks, listeners) {
 	const parents = widgetParents(widgets);
-	const enabled = w => w.enabled !== false && (!parents.has(w.id) || enabled(parents.get(w.id).host));
-	const active = widgets.filter(enabled);
+	const active = enabledWidgets(widgets, parents);
 	const wires = connections(active, saved);
 	const mount = (w, layout, visible, detach) => {
 		const checks = [];

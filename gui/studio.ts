@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, inputGrants, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -17,6 +17,7 @@ type Store = {
 	gallery?: Gallery;
 	/** Application-local grants never travel with a design or an undo entry. */
 	grants?: string[];
+	switches?: Record<string, boolean>;
 	version: 1; revision: number; active: Workspace; past: Workspace[]; future: Workspace[];
 	library: { name: string; design: Design }[];
 };
@@ -99,7 +100,7 @@ function read(agent: string): Store {
 		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
 			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
 			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
-		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []));
+		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []), ...("switches" in x ? ["switches"] : []));
 		const gallery = "gallery" in x ? checkedGallery(x.gallery) : undefined;
 		const names = new Set<string>();
 		const library = x.library.map((entry: unknown) => {
@@ -115,11 +116,19 @@ function read(agent: string): Store {
 				grants.some(id => !active.design.plugins?.some(p => p.id === id)) ||
 				(active.design.plugins ?? []).filter(p => p.composer && grants.includes(p.id)).length > 1) return unavailable();
 		}
-		return { version: 1, revision: x.revision, active, grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
+		const switches = x.switches;
+		if ("switches" in x) {
+			if (!isRecord(switches)) return unavailable();
+			for (const [id, enabled] of Object.entries(switches)) {
+				if (typeof enabled !== "boolean" || !active.design.plugins?.some(p => p.widgets.includes(id))) return unavailable();
+			}
+		}
+		return { version: 1, revision: x.revision, active, switches: switches as Store["switches"], grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
 	} catch { return unavailable(); }
 }
 function view(state: Store) {
-	return { ...state.active, ...(state.grants ? { grants: state.grants } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
+	return { ...state.active, ...(state.grants ? { grants: state.grants } : {}),
+		...(state.switches ? { switches: state.switches } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
 function sameGrant(key: string, inputs: string[] | undefined, before: Design, after: Design) {
 	const id = key.split(".")[0];
@@ -161,21 +170,35 @@ function grant(state: Store, id: unknown, allow: unknown) {
 	} else grants.delete(plugin.id);
 	state.grants = [...grants];
 }
+function availableWidgets(state: Store) {
+	const displayed = displayedDesign(state.active.design, state.grants ?? [], state.switches);
+	return new Set(enabledWidgets(displayed.widgets).map(w => w.id));
+}
 function suspendPaused(state: Store) {
-	// Pausing also suspends each program. Undo and redo may restore its
-	// memory, but can never restore permission to run it behind a pause.
-	for (const plugin of state.active.design.plugins ?? []) {
-		if (state.grants?.includes(plugin.id)) continue;
-		for (const [key, value] of Object.entries(state.active.values)) {
-			if (plugin.widgets.includes(key.split(".")[0]) && isRecord(value) && value.active === true)
-				state.active.values[key] = { ...value, active: false };
-		}
+	// Pausing a package or an individual row suspends its whole subtree.
+	// Undo and redo cannot restore consent for a paused program.
+	const available = availableWidgets(state);
+	for (const [key, value] of Object.entries(state.active.values)) {
+		if (!available.has(key.split(".")[0]) && isRecord(value) && value.active === true)
+			state.active.values[key] = { ...value, active: false };
 	}
 }
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
 	const previousDesign = state.active.design;
 	switch (data.action) {
+		case "switch_widget": {
+			exact(data, "action", "revision", "id", "widget", "enabled");
+			const { id, widget, enabled } = data;
+			const plugin = previousDesign.plugins?.find(p => p.id === id);
+			if (typeof widget !== "string" || !plugin?.widgets.includes(widget) || typeof enabled !== "boolean") return invalid();
+			const declared = previousDesign.widgets.find(w => w.id === widget)!.enabled !== false;
+			const switches = state.switches ?? {};
+			if (declared === enabled) delete switches[widget];
+			else switches[widget] = enabled;
+			state.switches = Object.keys(switches).length ? switches : undefined;
+			break;
+		}
 		case "grant": {
 			exact(data, "action", "revision", "id", "allow");
 			grant(state, data.id, data.allow);
@@ -235,8 +258,7 @@ function change(state: Store, data: Record<string, unknown>) {
 			exact(data, "action", "revision", "key", "before", "value");
 			const key = data.key, values = state.active.values;
 			if (typeof key !== "string" || !fits(fields(state.active.design).get(key), data.value)) return invalid();
-			const owner = previousDesign.plugins?.find(p => p.widgets.includes(key.split(".")[0]));
-			if (owner && !state.grants?.includes(owner.id)) return invalid();
+			if (!availableWidgets(state).has(key.split(".")[0])) return invalid();
 			if (!same(values[key] ?? null, data.before)) return conflict();
 			values[key] = data.value;
 			if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) invalid();
@@ -244,6 +266,10 @@ function change(state: Store, data: Record<string, unknown>) {
 			return;
 		}
 		default: return invalid();
+	}
+	if (state.switches && previousDesign !== state.active.design) {
+		const keep = widgetSwitches(previousDesign, state.active.design, state.switches);
+		state.switches = Object.keys(keep).length ? keep : undefined;
 	}
 	if (state.grants && previousDesign !== state.active.design)
 		state.grants = state.grants.filter(id => samePlugin(previousDesign, state.active.design, id));
@@ -378,7 +404,7 @@ function candidate(saved: Store, pending: Proposal | undefined, changes: unknown
 	return { design, id };
 }
 
-type Decision = { operation: "install" | "enable" | "pause" | "remove" | "verify"; revision: number; proposal?: number };
+type Decision = { operation: "install" | "enable" | "pause" | "remove" | "verify" | "enable_widget" | "pause_widget"; revision: number; proposal?: number; widget?: string };
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
 	readonly execution = new HarnessSuggestions();
@@ -419,10 +445,11 @@ export class StudioSession {
 	}
 	private requestDecision(agent: string, changes: unknown, changed: () => void) {
 		if (!isRecord(changes)) return invalid();
-		exact(changes, "operation", "id", "version");
 		const { id, version, operation } = changes;
+		const row = operation === "enable_widget" || operation === "pause_widget";
+		exact(changes, "operation", "id", "version", ...(row ? ["widget"] : []));
 		if (typeof id !== "string" || typeof version !== "string" ||
-			!(operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
+			!(row || operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
 		const saved = read(agent);
 		const pending = operation === "install" ? this.proposal : undefined;
 		const design = pending?.design ?? saved.active.design;
@@ -435,6 +462,11 @@ export class StudioSession {
 				!same(installPlugin(saved.active.design, bundle), pending.design))
 				throw new Error("Invalid compose_ui field: install (propose one isolated plugin first, or let the user review the full preview)");
 		}
+		if (row) {
+			const widget = changes.widget;
+			if (typeof widget !== "string" || !bundle.widgets.some(w => w.id === widget)) return invalid();
+			return this.askDecision(bundle, changed, { operation, widget, revision: saved.revision });
+		}
 		return this.askDecision(bundle, changed, { operation, revision: saved.revision, proposal: pending?.sequence });
 	}
 	/** Only the authenticated GUI can settle a management request. The worker
@@ -443,7 +475,7 @@ export class StudioSession {
 		const pending = this.testing;
 		if (!pending || pending.offer.sequence !== sequence || !pending.offer.operation ||
 			pending.offer.revision !== revision) return conflict();
-		const { bundle, operation, proposal } = pending.offer;
+		const { bundle, operation, proposal, widget } = pending.offer;
 		const { id, version } = bundle;
 		if (decision === "decline") { pending.finish({ status: "declined" }); return; }
 		const current = () => this.testing === pending && (proposal === undefined || this.proposal?.sequence === proposal);
@@ -478,12 +510,14 @@ export class StudioSession {
 					grant(state, id, true);
 					suspendPaused(state);
 				}
+			} else if (widget) {
+				change(state, { action: "switch_widget", id, widget, enabled: operation === "enable_widget", revision });
 			} else change(state, { action: "grant", id, allow: operation === "enable", revision });
 		});
 		if (proposal !== undefined && this.proposal?.sequence === proposal) this.proposal = undefined;
 		const status = operation === "remove" ? "removed" : operation === "install" ? "installed" :
-			operation === "enable" ? "enabled" : "paused";
-		pending.finish({ status, id, version, active: result.grants?.includes(id) ?? false });
+			operation === "enable" || operation === "enable_widget" ? "enabled" : "paused";
+		pending.finish({ status, id, version, ...(widget ? { widget } : {}), active: result.grants?.includes(id) ?? false });
 		return result;
 	}
 	answerTest(sequence: unknown, report: unknown) {

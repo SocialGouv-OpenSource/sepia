@@ -16,7 +16,7 @@ import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
-import { blankDesign, checkedDesign, compose, displayedDesign, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, compose, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
@@ -176,7 +176,8 @@ function render(openView) {
 			!(testingDeck && full.plugins?.some(p => p.id === id && p.composer))),
 		...(preview.grants ?? []),
 	] : current?.grants ?? [];
-	const design = displayedDesign(full, grants);
+	const switches = preview ? widgetSwitches(current.design, full, current.switches) : current?.switches;
+	const design = displayedDesign(full, grants, switches);
 	layoutOf(design.layout);
 	const local = preview ? undefined : localInputs(current?.values ?? {});
 	const values = preview ? preview.values : local.values;
@@ -251,7 +252,7 @@ function accept(state) {
 	checkedDesign(state.design);
 	failedSave = false;
 	current = state;
-	localFields(state.design, state.grants);
+	localFields(state.design, state.grants, state.switches);
 	lastRevision = state.revision;
 	if (proposal && proposal.revision !== state.revision) resetVariants();
 	preview = comparing = undefined;

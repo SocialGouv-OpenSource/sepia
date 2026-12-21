@@ -1,6 +1,6 @@
 // Only what the currently visible thread already draws. No DOM scraping or
 // conversation contents, and no outbound data binding.
-import { inputGrants } from "../../extensions/shared/studio-design.ts";
+import { inputGrants, displayedDesign, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 export const facts = Object.create(null);
 let listener;
@@ -36,8 +36,9 @@ export function studioScope(owner) {
 	draft = owner;
 	if (temporary.size) listener?.switchDraft();
 }
-export function localFields(design, grants = []) {
+export function localFields(design, grants = [], switches) {
 	const next = new Map();
+	const available = new Set(enabledWidgets(displayedDesign(design, grants, switches).widgets).map(w => w.id));
 	for (const w of design.widgets) {
 		if (w.scope !== "thread") continue;
 		const controls = new Map();
@@ -52,7 +53,7 @@ export function localFields(design, grants = []) {
 			// A move or palette change keeps the notes. Changing an input's
 			// meaning, program or grants starts it fresh in every conversation.
 			const owner = design.plugins?.find(p => p.widgets.includes(w.id))?.id;
-			const active = block.kind === "component" && owner && grants.includes(owner);
+			const active = block.kind === "component" && available.has(w.id);
 			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.items, block.script, block.actions, grant, owner, active]);
 			const previous = temporary.get(key);
 			next.set(key, previous?.id === id ? previous : { id, values: new WeakMap() });

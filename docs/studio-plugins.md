@@ -226,6 +226,21 @@ Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
 La demande reste modifiable avant envoi. Un correctif peut garder la version
 d’une proposition encore à l’essai. Une version déjà installée doit augmenter.
 
+## Activer quelques widgets seulement
+
+Dans **Gérer les extensions → Mes extensions**, déplie **Widgets et réglages**.
+Tu peux suspendre un widget ou ouvrir son éditeur. Une modification de
+l’interrupteur reste propre à cette installation. Elle ne modifie ni le
+manifeste ni les choix des autres utilisateurs. Changer de version rétablit
+les réglages prévus par le paquet.
+
+Tu peux aussi demander à l’IA de suspendre ou d’activer un widget précis.
+L’opération `pause_widget` ou `enable_widget` de `manage_plugin` attend un
+accord qui nomme le widget et la version de l’extension. L’activation d’un
+widget laisse son parent et son extension dans leur état précédent. Si l’un
+d’eux est suspendu, le widget reste inactif. Pour les composants JavaScript,
+une reprise nécessite à nouveau **Activer**.
+
 ## Installer et vérifier depuis le fil
 
 Essaie « Propose un compteur de progression. Après mon accord, installe-le et

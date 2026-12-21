@@ -820,7 +820,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
 				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
-				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant"].includes(String(data.action))) studioUpdated(result.revision);
+				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant", "switch_widget"].includes(String(data.action))) studioUpdated(result.revision);
 				return;
 			}
 			if (route === "/api/harness") {

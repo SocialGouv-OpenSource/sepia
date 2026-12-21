@@ -603,6 +603,43 @@ it("Studio actions leave a global page intact on refusal and reveal the picker a
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio switches one extension widget from the GUI and from a separate reviewed request", async () => {
+	const pack = pluginManifest();
+	const { p, owner, home, read, commands } = await open(installPlugin(blankDesign(), pack));
+	const panel = p.element("panel-studio"), floating = p.element("studio-floating");
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Autoriser et activer");
+	await until(() => !!floating.children.length);
+	await click(panel, "Suspendre « Read · speech-panel »");
+	await until(() => !floating.children.length);
+	assert.deepEqual((await read()).grants, ["speech"]);
+	assert.deepEqual((await read()).switches, { "speech-panel": false });
+	await click(panel, "Activer « Read · speech-panel »");
+	await until(() => !!floating.children.length);
+	assert.equal((await read()).switches, undefined);
+	p.element("settings-close").onclick!();
+	await wait();
+	const bar = p.element("studio-test");
+	const ask = (operation: string, widget = "speech-panel") => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: pack.id, version: pack.version, operation, widget,
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	assert.throws(() => ask("pause_widget", "absent"));
+	assert.throws(() => ask("pause"));
+	const pause = ask("pause_widget");
+	assert.match(bar.textContent, /Read · speech-panel/);
+	assert.ok(floating.children.length);
+	await click(bar, "Suspendre ce widget et répondre");
+	assert.deepEqual(await pause, { status: "paused", widget: "speech-panel", id: pack.id, version: pack.version, active: true });
+	await until(() => !floating.children.length);
+	const resume = ask("enable_widget");
+	await click(bar, "Activer ce widget et répondre");
+	assert.deepEqual(await resume, { status: "enabled", widget: "speech-panel", id: pack.id, version: pack.version, active: true });
+	await until(() => !!floating.children.length);
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio Creator can request a reviewed install and verify the actual window only after a separate click", async () => {
 	const components = componentBrowser();
 	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
