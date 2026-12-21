@@ -34,7 +34,7 @@ export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
-export const kinds = [...containers, "outlet", "heading", "text", "badge", "code", "divider", "stat",
+export const kinds = [...containers, "split", "outlet", "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
 export type Layout = Record<string, string | number | string[] | RegionColors>;
 type Condition = { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
@@ -246,9 +246,15 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			}
 			break;
 		}
-		case "stack": case "grid": case "row": case "tabs": case "fold": {
+		case "stack": case "grid": case "row": case "tabs": case "fold": case "split": {
 			allowed.push("children");
 			check(Array.isArray(x.children) && x.children.length > 0 && x.children.length <= 24, path + ".children");
+			if (x.kind === "split") {
+				control();
+				allowed.push("initial");
+				check(x.children.length === 2, path + ".children (split needs exactly two panes)");
+				check(!("initial" in x) || int(x.initial, 20, 80), path + ".initial (first pane, 20..80 percent)");
+			}
 			if (x.kind === "grid") {
 				allowed.push("columns");
 				check(int(x.columns, 1, 4), path + ".columns");

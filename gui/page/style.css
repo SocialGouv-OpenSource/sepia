@@ -763,6 +763,20 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 .sw-drawing { overflow: hidden; border-radius: var(--ui-radius, 8px); }
 .sw-drawing canvas { display: block; width: 100%; height: auto; }
 .sw-row > .sw-drawing { flex: 1 1 180px; }
+.sw-split { container: sw-pair / inline-size; }
+.sw-row > .sw-split { flex: 1 1 100%; }
+.sw-panes { display: flex; align-items: stretch; min-width: 0; }
+.sw-left { flex: 0 0 auto; min-width: 0; }
+.sw-right { flex: 1; min-width: 0; }
+.sw-handle { flex: 0 0 20px; cursor: col-resize; touch-action: none; user-select: none; min-height: 48px; display: grid; justify-content: center; }
+.sw-handle::before { content: ""; border-left: 4px solid var(--edge); border-radius: 6px; }
+.sw-handle:is(:hover, :focus-visible, :active)::before { border-left-color: var(--accent); }
+.sw-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 5px; }
+@container sw-pair (max-width: 510px) {
+	.sw-panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sw-gap, 10px); }
+	.sw-panes > .sw-left { width: auto !important; }
+	.sw-handle { display: none; }
+}
 .sw-grid { display: grid; gap: var(--sw-gap, 10px); }
 .sw-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sw-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

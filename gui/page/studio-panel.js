@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, checkedCatalog, inputSources, widgetParents, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, widgetParents, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -362,10 +362,50 @@ function orderWidgets(w, offset) {
 	});
 	draw();
 }
+// Keep the originals and their field identities. Removing the host later
+// returns both children to their own slots.
+function grouping() {
+	const panel = make("details", { class: "se-card" });
+	panel.append(make("summary", {}, t("studio.groupPair")));
+	const occupied = widgetParents(draft.widgets);
+	const reserved = new Set([...(draft.plugins ?? []).flatMap(p => p.widgets), ...deckKeys(draft.composer)
+		.filter(key => key.startsWith("@")).map(key => key.slice(1))]);
+	const pool = draft.widgets.filter(w => !occupied.has(w.id) && !reserved.has(w.id) && w.slot !== "view" && w.slot !== "page");
+	if (pool.length < 2) {
+		panel.append(hint(t("studio.noPair")));
+		return panel;
+	}
+	const choices = new Map(pool.map(w => [w.id, w]));
+	let first = pool[0].id, second = pool[1].id, kind = "split", slot = "view";
+	const line = group("se-fields");
+	const title = id => choices.get(id).title + " · " + id;
+	line.append(select(t("studio.pairFirst"), choices.keys(), first, value => { first = value; }, title),
+		select(t("studio.pairSecond"), choices.keys(), second, value => { second = value; }, title),
+		select(t("studio.pairKind"), ["split", "tabs", "stack", "row"], kind, value => { kind = value; }, key => t("studio.kind." + key)),
+		select(t("studio.pairSlot"), slots, slot, value => { slot = value; }, key => t("studio.slot." + key)));
+	panel.append(hint(t("studio.pairHelp")), line, click(t("studio.pairBuild"), () => {
+		if (first === second) return note(t("studio.samePair"));
+		const items = [first, second].map(id => choices.get(id));
+		const name = w => [...w.title.trim()].slice(0, 18).join("").trim();
+		const captions = items.map(name);
+		const children = items.map((w, index) => ({ kind: "outlet", label: captions[index], entries: [{ widget: w.id }] }));
+		const label = captions.join(" · ");
+		const body = { kind, children };
+		if (kind === "split") Object.assign(body, { key: "width", label, initial: 50 });
+		if (kind === "tabs") body.items = captions;
+		const host = { id: nextId("pair"), title: label, slot, body };
+		if (slot === "floating") host.frame = { x: 50, y: 30, width: 680, height: 420 };
+		checkedDesign({ ...draft, widgets: [...draft.widgets, host] });
+		add(host);
+	}, true));
+	return panel;
+}
+
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
 		click(t("studio.ask"), () => askForChanges(filterSlot || "workshop")))];
 	if (!draft.widgets.length) return [...nodes, hint(t("studio.noWidgets"))];
+	nodes.push(grouping());
 	const search = make("input", { "aria-label": t("studio.searchWidgets"), placeholder: t("studio.searchWidgets"), autocomplete: "off", maxlength: "100" });
 	search.value = filterText;
 	controls.push(search);

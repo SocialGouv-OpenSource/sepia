@@ -213,7 +213,7 @@ export function editWidget(widget, widgets, ui) {
 			bar.append(click(t("studio.askBlock"), () => ui.askBlock(block.kind, path)));
 			if (index > 0) bar.append(click(t("studio.up"), () => shift(-1)));
 			if (index < parent.children.length - 1) bar.append(click(t("studio.down"), () => shift(1)));
-			if (parent.children.length > 1) bar.append(click(t("studio.remove"), () => {
+			if (parent.kind !== "split" && parent.children.length > 1) bar.append(click(t("studio.remove"), () => {
 				parent.children.splice(index, 1);
 				if (parent.kind === "tabs") parent.items.splice(index, 1);
 				refresh();
@@ -225,6 +225,7 @@ export function editWidget(widget, widgets, ui) {
 			refresh();
 		};
 		if (block.children?.length === 1) bar.append(click(t("studio.unwrap"), () => replace(block.children[0])));
+		if (block.kind === "split") bar.append(click(t("studio.unsplit"), () => replace({ kind: "stack", children: block.children })));
 		node.append(bar);
 		if (parent?.kind === "tabs") node.append(input(t("studio.tabLabel"), parent.items[index], v => { parent.items[index] = v; }));
 		const fields = group("se-fields");
@@ -235,6 +236,10 @@ export function editWidget(widget, widgets, ui) {
 		if ("label" in block) fields.append(input(t("studio.label"), block.label, v => { block.label = v; }));
 		if ("key" in block) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
 		if (block.kind === "grid") fields.append(select(t("studio.columns"), ["1", "2", "3", "4"], String(block.columns), v => { block.columns = Number(v); }));
+		if (block.kind === "split") {
+			fields.append(input(t("studio.splitRatio"), block.initial ?? 50, value => { block.initial = Number(value); }));
+			node.append(make("p", { class: "note" }, t("studio.splitHelp")));
+		}
 		if (block.kind === "timer") {
 			fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }),
 				onOff(t("studio.pomodoro"), "rounds" in block, enabled => {
@@ -383,7 +388,7 @@ export function editWidget(widget, widgets, ui) {
 		if (block.rows) node.append(bound(t("studio.rows"), block.rows.map(r => r.join("|")).join("\n"), v => { block.rows = lines(v).map(s => s.split("|")); }, true));
 		if (block.children) {
 			block.children.forEach((child, i) => node.append(edit(child, [...path, i], block, i, [...parents, block])));
-			if (path.length < 5 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
+			if (block.kind !== "split" && path.length < 5 && block.children.length < (block.kind === "tabs" ? 8 : 24)) node.append(addBlock(block));
 		}
 		return node;
 	}

@@ -159,6 +159,9 @@ export function newBlock(kind, key) {
 	switch (kind) {
 		case "stack": case "row": return { kind, children: [child] };
 		case "grid": return { kind, columns: 2, children: [child] };
+		case "split": return { kind, label, key, initial: 50, children: [
+			{ kind: "stack", children: [child] }, { kind: "stack", children: [{ ...child }] },
+		] };
 		case "tabs": return { kind, items: [label], children: [child] };
 		case "fold": return { kind, label, children: [child] };
 		case "divider": return { kind };

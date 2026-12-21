@@ -93,6 +93,7 @@ export async function testComponent(b, fields, current) {
 			case "check": return true;
 			case "counter": return 2;
 			case "slider": return field.min;
+			case "split": return field.initial ?? 50;
 			case "choice": return field.items[0];
 			default: return "abc";
 		}

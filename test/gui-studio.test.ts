@@ -1201,6 +1201,90 @@ it("Studio edits a simple timer into a custom series and back with native settin
 	assert.doesNotMatch(slot.textContent, /Passer à la pause/);
 });
 
+it("Studio commits a pane resize on release, supports the keyboard and leaves both inputs in place", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pair", title: "Work", slot: "composer", body: {
+		kind: "split", label: "Panels", key: "ratio", initial: 55, children: [
+			{ kind: "field", label: "Left", key: "text" }, { kind: "text", text: "Width {{local.ratio}}" },
+		],
+	} }] });
+	const { p, read, commands } = await open(design);
+	const slot = p.element("studio-composer");
+	const pointer = { pointerId: 7, button: 0, clientX: 550, preventDefault() {} };
+	const separator = byTag(slot, "div").find(n => n.getAttribute("role") === "separator")! as ElementDouble &
+		Record<"onpointerdown" | "onpointermove" | "onpointerup" | "onpointercancel" | "onlostpointercapture", (e: typeof pointer) => void>;
+	const field = fieldFor(slot, "Left");
+	enter(field, "Keep");
+	const width = () => separator.getAttribute("aria-valuenow");
+	assert.equal(width(), "55");
+	const captured: number[] = [];
+	Object.assign(separator, { setPointerCapture: (id: number) => captured.push(id) });
+	Object.assign(separator.parentElement!, { getBoundingClientRect: () => ({ width: 1000 }) });
+	for (const end of ["escape", "cancel", "lost", "release"]) {
+		separator.onpointerdown(pointer);
+		separator.onpointermove({ ...pointer, clientX: 720 });
+		assert.equal(width(), "72");
+		assert.match(slot.textContent, /Width 55/);
+		separator.onpointerup({ ...pointer, pointerId: 9 });
+		if (end === "escape") separator.onkeydown!(keyOf("Escape"));
+		if (end === "cancel") separator.onpointercancel(pointer);
+		if (end === "lost") separator.onlostpointercapture(pointer);
+		separator.onpointerup(pointer);
+		await wait();
+		const expected = end === "release" ? 72 : undefined;
+		assert.equal(width(), String(expected ?? 55));
+		assert.equal((await read()).values["pair.ratio"], expected);
+	}
+	assert.deepEqual(captured, [7, 7, 7, 7]);
+	for (const [key, expected] of [["ArrowRight", 73], ["End", 80], ["ArrowRight", 80], ["ArrowLeft", 79], ["Home", 20], ["Enter", 55]] as const) {
+		separator.onkeydown!(keyOf(key));
+		await wait();
+		assert.equal((await read()).values["pair.ratio"], expected);
+		assert.match(slot.textContent, new RegExp("Width " + expected));
+	}
+	assert.equal(fieldFor(slot, "Left"), field);
+	assert.equal(field.value, "Keep");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio groups existing personal widgets into a split or tabs and restores their original slots", async () => {
+	for (const kind of ["split", "tabs"]) {
+		const design = compose(blankDesign(), { widgets: [
+			{ id: "first", title: "Notes", slot: "composer", body: { kind: "field", label: "Memo", key: "memo" } },
+			{ id: "second", title: "Tasks", slot: "sidebar", body: { kind: "counter", key: "done", label: "Done" } },
+			{ id: "board", title: "Board", slot: "view", body: { kind: "text", text: "Board" } },
+		] });
+		const { p, read } = await open(design);
+		const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+		const openList = async () => { p.element("studio-home").onclick!(); await wait(); await click(panel, "Widgets"); };
+		enter(fieldFor(slot, "Memo"), "Keep both widgets");
+		await openList();
+		assert.doesNotMatch(fieldFor(panel, "Premier widget").textContent, /Board/);
+		enter(fieldFor(panel, "Deuxième widget"), "first");
+		await click(panel, "Créer le groupe");
+		assert.match(panel.textContent, /deux widgets différents/);
+		enter(fieldFor(panel, "Deuxième widget"), "second");
+		enter(fieldFor(panel, "Destination du groupe"), "composer");
+		enter(fieldFor(panel, "Disposition du groupe"), kind);
+		await click(panel, "Créer le groupe");
+		if (kind === "split") enter(fieldFor(panel, "Largeur du premier volet en % (20 à 80)"), "60");
+		await click(panel, "Aperçu");
+		await click(bar, "Appliquer");
+		assert.equal((await read()).design.widgets.find(w => w.id === "pair")!.body.kind, kind);
+		assert.equal(fieldFor(slot, "Memo").value, "Keep both widgets");
+		assert.equal(byTag(slot, "input").length, 1);
+		if (kind === "split") assert.equal(byTag(slot, "div").find(e => e.getAttribute("role") === "separator")!.getAttribute("aria-valuenow"), "60");
+		else { await click(slot, "Tasks"); await click(slot, "Notes"); }
+		await openList();
+		const group = byTag(panel, "section").find(n => n.getAttribute("aria-label")?.includes("Notes · Tasks"))!;
+		await click(group, "Retirer");
+		await click(panel, "Aperçu");
+		await click(bar, "Appliquer");
+		assert.equal(fieldFor(slot, "Memo").value, "Keep both widgets");
+		assert.match(p.element("studio-sidebar").textContent, /Done/);
+		assert.equal((await read()).design.widgets.length, 3);
+	}
+});
+
 it("Studio adds, edits and releases a widget slot in the graphical editor", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "shell", title: "Home", slot: "composer", body: { kind: "text", text: "Start" } },

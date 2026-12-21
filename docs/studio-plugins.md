@@ -255,6 +255,36 @@ n’a qu’un parent, avec quatre niveaux au maximum. Les pages, les vues et
 les widgets déjà utilisés dans une ligne du composeur gardent leur place.
 Copier un parent inclut ses enfants et leurs liaisons.
 
+## Composer une vue avec deux widgets
+
+Ouvre **Widgets → Réunir deux widgets** dans les réglages de l’interface.
+Choisis deux widgets personnels, la disposition et la destination. Essaie
+**Volets ajustables** dans une **Vue centrale**, puis **Créer le groupe**.
+Après l’aperçu et l’application, les deux originaux n’apparaissent qu’à cet
+endroit. **Retirer** sur le groupe libère les deux widgets, chacun avec ses
+propres données et son emplacement d’origine.
+
+La poignée se déplace à la souris ou avec les flèches gauche et droite.
+Avec **Maj**, le déplacement se fait par pas de dix points. **Entrée**
+rétablit le réglage initial. **Échap** annule un déplacement en cours.
+Sous 511 pixels de largeur disponible, les volets s’affichent en colonne
+et retrouvent leur proportion si l’espace s’agrandit.
+
+L’IA peut assembler la même vue avec un bloc `split`. Sa clé mémorise le
+pourcentage de largeur du premier volet. Il accepte exactement deux blocs
+enfants. Avec deux widgets existants du même ensemble, le corps du groupe
+peut prendre cette forme.
+
+```json
+{
+  "kind": "split", "key": "width", "label": "Notes et tâches", "initial": 55,
+  "children": [
+    { "kind": "outlet", "label": "Notes", "entries": [{ "widget": "notes" }] },
+    { "kind": "outlet", "label": "Tâches", "entries": [{ "widget": "tasks" }] }
+  ]
+}
+```
+
 ## Créer et corriger avec l’IA
 
 **Créer → Créer une extension avec l’IA** prépare une demande. L’outil

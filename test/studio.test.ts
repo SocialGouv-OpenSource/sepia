@@ -950,6 +950,18 @@ describe("operator-owned GUI designs", () => {
 		await assert.rejects(save(agent, 0, blankDesign()), stale);
 		assert.deepEqual((await read(agent)).values, { "brief.memo": "saved", "brief.enabled": true });
 	});
+	it("stores the first pane percentage and rejects malformed split controls", async () => {
+		const agent = place(), children = [text("Left"), text("Right")];
+		const pair = { kind: "split", label: "Layout", key: "size", children };
+		for (const bad of [{ ...pair, children: children.slice(1) }, { ...pair, children: [...children, text("Third")] },
+			{ ...pair, key: "" }, { ...pair, label: "" }, ...[0, 19, 53.1, 81, "50"].map(initial => ({ ...pair, initial }))])
+			assert.throws(() => make(bad));
+		await save(agent, 0, make(pair));
+		await change(agent, "brief.size", null, 20);
+		await change(agent, "brief.size", 20, 80);
+		for (const value of ["50", 19, 55.5, 81]) await assert.rejects(change(agent, "brief.size", 80, value), invalid);
+		assert.deepEqual((await read(agent)).values, { "brief.size": 80 });
+	});
 	it("stores a Pomodoro at the current phase only and rejects impossible intervals", async () => {
 		const agent = place();
 		const cycle = { kind: "timer", label: "Focus", key: "time", minutes: 25, rest: 5, rounds: 4 };

@@ -57,6 +57,7 @@ function fits(block: Block | undefined, value: unknown) {
 		case "component": return isRecord(value) && Object.keys(value).length === 2 &&
 			typeof value.active === "boolean" && componentState(value.state);
 		case "check": return typeof value === "boolean";
+		case "split": return typeof value === "number" && Number.isSafeInteger(value) && value >= 20 && value <= 80;
 		case "slider": return typeof value === "number" && Number.isSafeInteger(value) && value >= block.min! && value <= block.max!;
 		case "counter": return typeof value === "number" && Number.isSafeInteger(value) && Math.abs(value) <= 99999;
 		case "field": return text(value, 1000);
