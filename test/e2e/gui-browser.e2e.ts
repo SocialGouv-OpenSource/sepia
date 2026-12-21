@@ -467,8 +467,40 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			const draft = await browser.evaluate<string>(message);
 			assert.match(draft, /^Prépare un plan[\s\S]*Le retour des martinets[\s\S]*Les voisins[\s\S]*Lettre$/);
 			assert.doesNotMatch(draft, /Note de travail privée/);
+
+			// A new tab uses the same installed layout, but neither the linked
+			// fields, the unshared note nor the prepared text belong to it.
+			const topic = element(view + " [aria-label='Sujet']") + ".value";
+			const note = element(view + " [aria-label='Notes personnelles']") + ".value";
+			const selectTab = async (target: string, draftTab: boolean) => {
+				await click(target);
+				const tab = ".conversation-tab[aria-selected='true']" + (draftTab ? ".draft" : ":not(.draft)");
+				await browser.until("!!" + element(tab) + " && !" + element("#message") + ".disabled");
+			};
+			await selectTab(".conversation-new", true);
+			assert.equal(await browser.evaluate(message), "");
+			await named(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(topic), "");
+			assert.equal(await browser.evaluate(note), "");
+			await enter(view + " [aria-label='Sujet']", "Le marché des fleurs");
+			await enter(view + " [aria-label='Notes personnelles']", "Seconde note temporaire");
+			await named(view, "Préparer le plan");
+			const second = await browser.evaluate<string>(message);
+			assert.match(second, /Le marché des fleurs/);
+			assert.doesNotMatch(second, /martinets|Les voisins|Seconde note/);
+			await selectTab(".conversation-tab:not(.draft)", false);
+			assert.equal(await browser.evaluate(message), draft);
+			await named(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(topic), "Le retour des martinets");
+			assert.equal(await browser.evaluate(note), "Note de travail privée");
+			await selectTab(".conversation-tab.draft", true);
+			assert.equal(await browser.evaluate(message), second);
+			await named(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(topic), "Le marché des fleurs");
+			assert.equal(await browser.evaluate(note), "Seconde note temporaire");
 			await browser.viewport(390, 844);
 			await includes("#studio-switch", "Écran étroit");
+			await selectTab(".conversation-tab:not(.draft)", false);
 			assert.equal(await browser.evaluate(element(deck + " .studio-widget")), null);
 			assert.equal(await browser.evaluate(message), draft);
 			assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= 390"), true);
