@@ -29,6 +29,7 @@ it("task workspace picker requires launch and archive confirmation and uses the 
  within(p.element("picker")).find(e=>e.localName==="button"&&e.textContent.startsWith("t1 ·"))!.onclick!();await until(()=>!!button(FR["task.delete"]));
  assert.equal(button(FR["task.stop"]),undefined,"stale running list must not replace inspected archive state");
  button(FR["task.delete"]).onclick!();await until(()=>!!button(FR["task.confirm"]));assert.equal(calls.filter(c=>c.action==="delete-archive").length,0);
+ assert.ok(p.element("picker").textContent.includes("supprimer une seule des deux archives"));
  button(FR["task.confirm"]).onclick!();await until(()=>calls.some(c=>c.action==="delete-archive"));
  const deletion=calls.find(c=>c.action==="delete-archive");assert.equal(deletion.thread,"thread");assert.equal(deletion.revision,"c".repeat(64));assert.equal(deletion.confirm,true);
 });
@@ -79,7 +80,10 @@ it("task review shows literal diffs and confirms only checked files for the capt
  for(const [mode,failed] of [["apply",false],["undo",false],["apply",true]] as const){
   const record={task:"t1",native:"task-"+"a".repeat(59),sequence:1,phase:"settled",outcome:"completed",publication:"confirmed"};
   const requests:any[]=[],revision="b".repeat(64);
-  const changes=[mode,"conflict","blocked","uncertain",mode].map((state,i)=>({state,...(i===4?{competingTask:"t2"}:{}),id:String(i).repeat(64),path:"file"+i+".txt",kind:"modify",diff:"-before\n+<strong>literal</strong>\n"}));
+  const changes=[mode,"conflict","blocked","uncertain",mode,"blocks","blocks","preview"].map((state,i)=>({
+   state,...(i===4?{competingTask:"t2"}:{}),id:String(i).repeat(64),path:"file"+i+".txt",kind:"modify",diff:"-before\n+<strong>literal</strong>\n",
+   ...i===3?{pendingBlocks:[1,6]}:{},...state==="blocks"?{appliedBlocks:[0,i],blockMode:i===5?"file":"merge"}:{}
+  }));
   const p=await page("",(url,body:any)=>{
    if(url==="/api/events")return {status:200,body:new Feed()};
    if(url==="/api/tasks")return {status:200,body:{attempts:[record]}};
@@ -101,6 +105,10 @@ it("task review shows literal diffs and confirms only checked files for the capt
   await until(()=>!!button(label));
   assert.ok(elements().some(e=>e.textContent==="+<strong>literal</strong>"));
   assert.ok(elements().some(e=>e.textContent===FR["task.conflict"]));
+  assert.ok(elements().some(e=>e.textContent===FR["task.blockPreview"]));
+  for(const [key,blocks] of [["task.blockReceipt","0, 5"],["task.mergedReceipt","0, 6"],["task.pendingBlocks","1, 6"]] as const){
+   assert.ok(elements().some(e=>e.textContent===String(FR[key]).replace("{blocks}",blocks)));
+  }
   const inputs=elements().filter(e=>e.localName==="input");assert.equal(inputs.length,2);
   (inputs[1] as any).checked=true;
   button(label).onclick!();

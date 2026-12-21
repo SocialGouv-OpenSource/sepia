@@ -469,6 +469,7 @@ describe("a start in a project that holds what cannot be read", () => {
 			"extensions/shared/discovery.ts": 1,
 			"extensions/shared/question-presentation.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
+			"extensions/shared/session-messages.ts": 1, // bounded GUI mailbox replies and deliveries, never file input
 			"extensions/shared/session-profile-extension.ts": 1,
 			"extensions/shared/studio-design.ts": 2, // bounded component result and selection replacement
 			"extensions/shared/studio-tool.ts": 1, // bounded host response to a GUI design proposal, never file input

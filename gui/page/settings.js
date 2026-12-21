@@ -165,7 +165,12 @@ onLanguageChange(() => {
 	const picker = $("picker");
 	if (pickerAgain === undefined || picker.hidden) return;
 	const typed = fieldsIn(picker).map((field) => field.value);
-	Promise.resolve(pickerAgain()).then(() => { fieldsIn($("picker")).forEach((field, at) => { if (at < typed.length) field.value = typed[at]; }); }).catch(error);
+	const redraw = pickerAgain;
+	Promise.resolve(redraw()).then(() => {
+		// A later choice may show an unrelated field at the same position.
+		if (picker.hidden || pickerAgain !== redraw) return;
+		fieldsIn(picker).forEach((field, at) => { if (at < typed.length) field.value = typed[at]; });
+	}).catch(error);
 });
 
 export function closePicker() {

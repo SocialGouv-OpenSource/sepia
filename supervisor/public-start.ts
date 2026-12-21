@@ -59,9 +59,33 @@ export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"
   const session=args[3],action=args[4];
   if(action==="review"||action==="apply"||action==="undo"){
    // Keep the public bootstrap's eight-word ceiling, including confirmation.
-   if(action==="review"?args.length!==6:args.length!==8||!args[7].startsWith("--confirm="))return refused();
+   const id=args[5];
    try{
-    const request=reviewAction(action==="review"?{action,id:args[5]}:{action,id:args[5],revision:args[6],files:args[7].slice("--confirm=".length).split(","),confirm:true});
+    const flag=action==="review"?args[6]:args[7];
+    if(flag&&flag.length<=1024){
+     const choice=/^--(confirm-)?((?:undo-)?(?:merged-)?blocks)=([a-f0-9]{64}):([0-9,]+)$/.exec(flag);
+     if(choice){
+      const [,confirmation,view,file,list]=choice;
+      const words=list!.split(",");
+      if(words.some(n=>!/^(?:0|[1-9]\d{0,4})$/.test(n)))return refused();
+      const selection={action,id,view,file,blocks:words.map(Number)};
+      if(action==="review"){
+       if(confirmation||args.length!==7&&(args.length!==8||args[7].slice(0,9)!=="--cursor="))return refused();
+       return {mode:"task-review",session,request:reviewAction(args.length===7?selection:{...selection,cursor:args[7].slice(9)})};
+      }
+      if(!confirmation||args.length!==8)return refused();
+      return {mode:"task-review",session,request:reviewAction({...selection,revision:args[6],confirm:true})};
+     }
+    }
+    if(action==="review"){
+     if(args.length===6)return {mode:"task-review",session,request:reviewAction({action,id})};
+     const file=args[6]?.match(/^--(file|merge|project)=([a-f0-9]{64})$/);
+     if(!file||args.length!==7&&(args.length!==8||!args[7].startsWith("--cursor=")))return refused();
+     const page={action,id,view:file[1],file:file[2]};
+     return {mode:"task-review",session,request:reviewAction(args.length===7?page:{...page,cursor:args[7].slice("--cursor=".length)})};
+    }
+    if(args.length!==8||!args[7].startsWith("--confirm="))return refused();
+    const request=reviewAction({action,id,revision:args[6],files:args[7].slice("--confirm=".length).split(","),confirm:true});
     return {mode:"task-review",session,request};
    }catch{return refused();}
   }

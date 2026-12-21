@@ -1,3 +1,4 @@
+import { studioSuggestion } from "/studio-data.js";
 import { profileStatus } from "/profiles-panel.js";
 import { grantsStatus } from "/grants-panel.js";
 import { presentationOf, render } from "../../extensions/shared/presentation.ts";
@@ -30,12 +31,13 @@ import { drawMarkdown } from "/prose.js";
 import { called, changed, changeUnread, forgetChanges } from "/review.js";
 import { modeIs } from "/settings.js";
 import { messageBlocks, putText, withoutColours } from "/text.js";
+import { textIn } from "/words.js";
 
 let LABELS;
 onLanguage(() => { LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") }; });
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
 let CUSTOM;
-onLanguage(() => { CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage"), "sepia-durable-team-message-v1": t("transcript.teamMessage") }); });
+onLanguage(() => { CUSTOM = Object.freeze({ "sepia-session-message": t("links.received"), "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage"), "sepia-durable-team-message-v1": t("transcript.teamMessage") }); });
 /** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
 const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
@@ -98,6 +100,11 @@ function turnNow() { turn ??= newTurn(); return turn; }
 function finish(group) {
 	if (group.finished) return;
 	group.finished = true;
+	if (group.suggestion && group.answered) {
+		group.body.append(group.suggestion);
+		followEnd();
+	}
+	group.suggestion = undefined;
 	group.took = Number.isFinite(group.started) && Number.isFinite(group.last) && group.last > group.started ? group.last - group.started : undefined;
 	sayTurn(group);
 	if (lastFinished !== undefined && lastFinished !== group) settle(lastFinished.details);
@@ -293,12 +300,27 @@ export function drawMessage(message, target) {
 	if (message?.role === "toolResult") {
 		resulted(message, placeAlone);
 		changed(message);
+		if (target === undefined && message.toolName === "compose_ui" && message.isError !== true) {
+			const card = studioSuggestion(message.toolCallId, message.details?.suggestion);
+			if (card) {
+				const group = turnNow();
+				group.suggestion = card;
+				group.answered = false;
+			}
+		}
 		// The task list as the todo tool wrote it: it holds while the extension puts its widget away.
 		if (message.toolName === "todo" && message.isError !== true) todosAre(message.details?.todos);
 		return;
 	}
 	const preview = target !== undefined;
 	const custom = message?.role === "custom" && typeof message.customType === "string" && Object.hasOwn(CUSTOM, message.customType);
+	if (custom && message.customType === "sepia-session-message") {
+		const { from, message: body } = message.details ?? {};
+		if (typeof from === "string" && /^session-[1-9]\d{0,15}$/.test(from) && typeof body === "string" && body.length <= 4096
+			&& message.content === textIn("en", "links.envelope", { from, body: JSON.stringify(body) })) {
+			message = { ...message, content: t("links.incoming", { from }) + "\n" + body };
+		}
+	}
 	if (!preview && message?.role === "user") breakTurn();
 	const at = Number.isFinite(message?.timestamp) ? message.timestamp : undefined;
 	if (!preview && message?.role === "user") userAt = at;
@@ -353,6 +375,9 @@ export function drawMessage(message, target) {
 	if (answer.some((text) => text !== "")) head.append(copyButton(answer.join("\n\n"), t("transcript.copyAnswer")));
 	set(article, "class", message?.role === "user" ? "msg-user" : message?.role === "assistant" ? "prose" : "notice");
 	place.append(article);
+	if (!preview && turn?.suggestion && message?.role === "assistant") {
+		turn.answered = !["error", "aborted", "toolUse"].includes(message.stopReason) && answer.some(text => text.trim());
+	}
 	followEnd();
 }
 

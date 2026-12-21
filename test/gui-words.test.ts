@@ -7,7 +7,7 @@
  */
 import "./fixtures/in-french.ts";
 import assert from "node:assert/strict";
-import { kinds, bindings, shapes, widgetIcons, lookChoices, colorRegions, paletteKeys, insertions, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
+import { composerContexts, composerParts, nativeActions, kinds, bindings, shapes, widgetIcons, lookChoices, colorRegions, paletteKeys, insertions, operations, layoutChoices, layoutRanges, panels, slots } from "../extensions/shared/studio-design.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { EN } from "../gui/page/en.js";
@@ -63,16 +63,25 @@ function keysAskedByPrefix(): string[] {
 	const studio = Object.entries({
 		kind: kinds, icon: widgetIcons, binding: bindings, slot: slots, panel: panels, op: operations, position: insertions, shape: shapes,
 		key: [...Object.keys(layoutChoices), ...Object.keys(layoutRanges), ...paletteKeys, "placeholder", "panels", "regions"],
-		region: colorRegions,
+		region: colorRegions, deckWhen: composerContexts, part: composerParts, native: nativeActions, metadata: ["id", "name", "version", "description"], frame: ["x", "y", "width", "height"],
 		look: Object.keys(lookChoices),
 		option: [...Object.values(layoutChoices).flat(), ...Object.entries(lookChoices).flatMap(([k, choices]) => k === "icon" ? [] : [...choices]), "card", "quiet", "accent", "on", "off", "muted", "strong"],
-		action: ["insert", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"],
+		action: ["insert", "native", "focus", "panel", "view", "studio", "settings", "toggle", "clear", "step"],
 		source: ["tasks", "agents", "commands", "custom"],
 	}).flatMap(([prefix, values]) => values.map(key => "studio." + prefix + "." + key));
 	return [...studio, ...harness, ...activities.map((kind) => `transcript.activity.${kind}`), ...summaries.map((kind) => `listing.summary.${kind}`), ...Object.keys(CODES).map((name) => `said.${name}`), ...lists.map((name) => `join.${name}`), "error.unknown", "error.notSaid"];
 }
 
 describe("the catalogs", () => {
+	it("never silently overwrite a translated label with another definition", () => {
+		for (const file of ["en.js", "fr.js"]) {
+			const seen = new Set<string>();
+			for (const [, key] of read(file).matchAll(/^\s*"([^"]+)"\s*:/gm)) {
+				assert.ok(!seen.has(key), file + " repeats " + key);
+				seen.add(key);
+			}
+		}
+	});
 	it("hold the same keys in English and French, each with the same placeholders, a set of forms with one and other and no other category", () => {
 		assert.deepEqual(Object.keys(FR).sort(), Object.keys(EN).sort());
 		assert.ok(Object.keys(EN).length > 500, `${Object.keys(EN).length} keys`);

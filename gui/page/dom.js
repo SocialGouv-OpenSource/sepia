@@ -23,7 +23,7 @@ export const TAGS = Object.freeze({
 	span: Object.freeze(["class"]),
 	pre: Object.freeze(["class"]),
 	code: Object.freeze(["class"]),
-	div: Object.freeze(["class", "role", "aria-label", "inert"]),
+	div: Object.freeze(["class", "role", "aria-label", "inert", "tabindex", "aria-orientation", "aria-valuemin", "aria-valuemax", "aria-valuenow"]),
 	ul: Object.freeze(["class", "role", "aria-label"]),
 	ol: Object.freeze(["start"]),
 	li: Object.freeze(["class", "role"]),
@@ -37,7 +37,7 @@ export const TAGS = Object.freeze({
 	a: Object.freeze(["href", "rel", "target"]),
 	details: Object.freeze(["class", "open"]),
 	summary: Object.freeze([]),
-	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex", "aria-selected"]),
+	button: Object.freeze(["type", "class", "aria-controls", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex", "aria-selected"]),
 	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled", "type", "autocomplete", "min", "max", "accept"]),
 	label: Object.freeze(["class"]),
 	select: Object.freeze(["aria-label", "disabled"]),
@@ -293,7 +293,7 @@ export function studioTokens(layout, colors) {
 	studioPalette(document.documentElement, colors);
 	const root = document.documentElement.style;
 	if (!root) return;
-	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont"]) {
+	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont", "codeSize"]) {
 		const n = layout[k];
 		if (Number.isSafeInteger(n) && n >= 0 && n <= 1600) root.setProperty("--ui-" + k, n + "px");
 		else root.removeProperty("--ui-" + k);
@@ -310,6 +310,18 @@ export function studioPanelOrder(id, order) {
 export function revealStudioPanel(id) {
 	const panel = $(id);
 	if (panel?.style) panel.style.display = "";
+}
+/** All window coordinates are bounded numbers from a checked frame or a
+ * local gesture. No component-provided string can become a CSS value. */
+export function placeStudioWindow(element, frame) {
+	const rule = element.style;
+	if (!rule) return;
+	for (const [key, unit, value, low, high] of [
+		["x", "%", frame.x, 0, 100], ["y", "%", frame.y, 0, 100],
+		["w", "px", frame.width, 200, 960], ["h", "px", frame.height, 120, 900],
+	]) {
+		if (Number.isSafeInteger(value) && value >= low && value <= high) rule.setProperty("--sf-" + key, value + unit);
+	}
 }
 export function barWidth(bar, value) {
 	if (bar.style && Number.isFinite(value)) bar.style.width = Math.min(100, Math.max(0, value)) + "%";

@@ -12,7 +12,7 @@
  * No other module calls the dialogs or the notifications of pi's interface; a test reads the
  * sources to see that it stays so.
  */
-import { MAX_DESIGN, STUDIO_CHANNEL } from "./studio-design.ts";
+import { MAX_DESIGN, PLUGIN_TEST_MS, STUDIO_CHANNEL } from "./studio-design.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -29,7 +29,8 @@ import { QUESTION_KEY, presentationLine, type QuestionPresentation } from "./que
 export async function studioExchange(ctx: ExtensionContext, data: unknown, signal?: AbortSignal) {
 	const wire = JSON.stringify(data);
 	if (Buffer.byteLength(wire) > MAX_DESIGN + 8192) throw new Error("compose_ui payload too large.");
-	return ctx.ui.input(STUDIO_CHANNEL, wire, { signal, timeout: 5000 });
+	const testing = typeof data === "object" && data !== null && "action" in data && (data.action === "test_plugin" || data.action === "manage_plugin");
+	return ctx.ui.input(STUDIO_CHANNEL, wire, { signal, timeout: testing ? PLUGIN_TEST_MS + 5000 : 5000 });
 }
 
 type Ui = ExtensionContext["ui"];

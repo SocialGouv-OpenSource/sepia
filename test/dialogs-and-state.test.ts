@@ -1329,12 +1329,15 @@ describe("a rule that is accepted", () => {
 		// The message composer exists in GUI threads only. Include that registration
 		// when comparing the entire package's set of tools to the rule parser.
 		assert.equal(registered.has("compose_ui"), false);
+		assert.equal(registered.has("session_message"), false);
 		const key = Symbol.for("sepia.guiProject"), owner = globalThis as { [key: symbol]: unknown };
 		const previous = owner[key];
 		try {
 			owner[key] = { project: root };
 			(await import("../extensions/ask-user.ts")).default(pi as import("@earendil-works/pi-coding-agent").ExtensionAPI);
 			assert.ok(registered.has("compose_ui"));
+			(await import("../extensions/providers.ts")).default(pi as import("@earendil-works/pi-coding-agent").ExtensionAPI);
+			assert.ok(registered.has("session_message"));
 		} finally {
 			if (previous === undefined) delete owner[key]; else owner[key] = previous;
 		}
@@ -1670,6 +1673,7 @@ describe("the dialogs of pi's interface", () => {
 		assert.ok(sources.length > 20, `${sources.length} source files read`);
 		// Exact pipe operations intercepted by the proven parent/supervisor, not human dialogs.
 		const internalRequests = new Map([
+			[path.join("shared", "session-messages.ts"), 'ctx.ui.input(SESSION_CHANNEL, JSON.stringify(request), { signal, timeout: 5_000 })'],
 			[path.join("shared", "ultracode-team.ts"), 'latest.ui.input(TEAM_RPC, JSON.stringify(request), { signal })'],
 			[path.join("shared", "task-permissions.ts"), 'ctx.ui.input(TASK_PERMISSIONS,JSON.stringify(target))'],
 			[path.join("shared", "task-workspace-runner.ts"), 'ctx.ui.input(TASK_OPERATOR,JSON.stringify({request:requestID,...value}))'],

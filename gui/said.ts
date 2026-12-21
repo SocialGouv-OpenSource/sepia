@@ -15,6 +15,8 @@ import { processLanguage } from "../extensions/shared/words.ts";
 
 /** Every code, with the names of its parameters. */
 export const CODES = Object.freeze({
+ "links.unavailable": [],
+ "links.changed": [],
  "sandbox.capacity": [],
  "sandbox.busy": [],
  "sandbox.recovery": [],

@@ -42,6 +42,8 @@ mutations.push(
 );
 
 mutations.push(
+ { name: "profile integration: the paging hint and a new session marker suffice without a project", file: "extensions/shared/session-profile-extension.ts", find: ' && guiProject()', replace: '', expect: "keeps the default profile in RPC children that inherit paging without a complete new GUI session", tests: ["test/e2e/session-profiles.e2e.ts"] },
+ { name: "profile integration: all inherited GUI projects delay selection", file: "extensions/shared/session-profile-extension.ts", find: 'newGuiSession && ', replace: '', expect: "keeps the default profile in RPC children that inherit paging without a complete new GUI session", tests: ["test/e2e/session-profiles.e2e.ts"] },
  { name: "profile availability trusts a stale compatibility snapshot", file: "extensions/shared/session-profile-extension.ts", find: 'ctx.modelRegistry.getAvailableOfType("chat", provider, { signal })', replace: 'ctx.modelRegistry.getAvailable()', expect: "applies an authenticated profile while the compatibility availability snapshot is stale", tests: ["test/e2e/session-profiles.e2e.ts"] },
  { name: "profile availability has no cancellation deadline", file: "extensions/shared/session-profile.ts", find: 'const signal = AbortSignal.timeout(10_000);', replace: 'const signal = new AbortController().signal;', expect: "bounds a stalled profile authentication and keeps the previous model without consuming a prompt", tests: ["test/e2e/session-profiles.e2e.ts"] },
 );

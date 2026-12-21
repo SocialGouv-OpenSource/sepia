@@ -6,7 +6,8 @@
  */
 export const STUDIO_CHANNEL = "sepia-compose-ui-v1";
 export const MAX_DESIGN = 48 * 1024;
-export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page"] as const;
+export const PLUGIN_TEST_MS = 90_000;
+export const slots = ["sidebar", "header", "welcome", "chat", "footer", "composer", "actions", "workshop", "view", "page", "floating"] as const;
 export const widgetSettings = ["appearance", "language", "studio", "harness", "shortcuts"] as const;
 export const panels = ["background", "todo", "changes", "context", "budget"] as const;
 export const paletteKeys = ["accent", "paper", "darkAccent", "darkPaper"] as const;
@@ -15,36 +16,50 @@ export const colorRegions = ["composer", "conversation", "sessions", "workshop",
 type RegionColors = Partial<Record<typeof colorRegions[number], Palette>>;
 export const layoutChoices = {
 	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
-	font: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
+	font: ["system", "serif", "mono", "rounded"], codeFont: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
 	messages: ["plain", "bubbles", "cards"], align: ["left", "split"], composer: ["bottom", "top"],
 	hints: ["show", "hide"], enter: ["send", "newline"], tools: ["default", "folded", "expanded"],
 } as const;
 export const layoutRanges = {
 	sessionWidth: [220, 380], workshopWidth: [240, 420], chatWidth: [480, 1600], fontSize: [13, 23],
-	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24],
+	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24], codeSize: [12, 24],
 } as const;
+export const contextFlags = ["narrow", "running", "empty"] as const;
 export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
 	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",
-	"words", "characters", "attachments", "date", "time", "elapsed"] as const;
+	"words", "characters", "attachments", "date", "time", "elapsed", ...contextFlags] as const;
 export const shapes = ["rect", "circle", "line", "polygon", "arc"] as const;
 export type Mark = { shape: typeof shapes[number]; ink: string; points: (number | string)[]; weight?: number };
 export const insertions = ["append", "prepend", "caret", "wrap"] as const;
 export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
+export const preferenceKinds = ["choice", "slider", "check"] as const;
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
-export const kinds = [...containers, "heading", "text", "badge", "code", "divider", "stat",
+export const kinds = [...containers, "split", "outlet", "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
 export type Layout = Record<string, string | number | string[] | RegionColors>;
+type Condition = { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 export type Block = {
+	entries?: { widget: string; when?: Condition }[]; first?: boolean; port?: string;
+	preference?: "panel" | "both";
+	scenario?: { event: string; value?: string | number | boolean; expect?: string }[];
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
-	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
-	height?: number; marks?: Mark[]; script?: string; inputs?: string[];
+	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number; rest?: number; rounds?: number;
+	height?: number; marks?: Mark[]; script?: string; inputs?: string[]; actions?: string[];
 	position?: typeof insertions[number]; suffix?: string; shortcut?: string;
-	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
+	tone?: string; when?: Condition;
 };
+// Even phases are work intervals. The last interval has no trailing break.
+export function timerSeconds(block: Block, phase = 0) {
+	return (phase % 2 ? block.rest! : block.minutes!) * 60;
+}
+export function initialTimer(block: Block, phase = 0) {
+	const seconds = timerSeconds(block, phase);
+	return block.rounds ? { phase, seconds, until: 0 } : { seconds, until: 0 };
+}
 export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
 	"script", "report", "bell", "image", "gauge", "clock"] as const;
 export const lookChoices = {
@@ -58,13 +73,28 @@ export const acceptsLook = (kind: unknown, key: string) => {
 	if (key === "emphasis") return kind === "button";
 	return true;
 };
+export type InputLink = { key: string; from: string; field: string; adjust?: true };
 export type Widget = {
+	publish?: string[]; adjustable?: string[]; links?: InputLink[]; mount?: { plugin: string; port: string };
 	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
-	computed?: Calculation[]; colors?: Palette;
+	computed?: Calculation[]; colors?: Palette; frame?: Frame;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
 	enabled?: boolean; collapsed?: boolean; chrome?: "card" | "quiet" | "plain" | "accent";
 };
-export interface Design { layout: Layout; widgets: Widget[] }
+export const nativeActions = ["model", "level", "profile", "workspaces", "details", "workshop", "latest", "question"] as const;
+export const composerParts = ["editor", "hints", "create", "queue", "send", "abort", "model", "level", "usage", "context", "attachments", "profile", "classifier"] as const;
+export const composerContexts = ["narrow", "attachments", "questions", "running", "empty"] as const;
+export type ComposerDeck = { rows: string[][]; variants?: { when: typeof composerContexts[number]; rows: string[][] }[] };
+export function deckKeys(recipe?: ComposerDeck) {
+	return recipe ? [...new Set([recipe, ...(recipe.variants ?? [])].flatMap(part => part.rows.flat()))] : [];
+}
+export type Frame = { x: number; y: number; width: number; height: number };
+export type PluginInfo = {
+	id: string; name: string; version: string; description: string;
+	widgets: string[]; composer?: ComposerDeck;
+};
+export type PluginBundle = Omit<PluginInfo, "widgets"> & { format: "sepia.plugin/1"; widgets: Widget[] };
+export interface Design { layout: Layout; widgets: Widget[]; composer?: ComposerDeck; plugins?: PluginInfo[] }
 export const blankDesign = (): Design => ({ layout: {}, widgets: [] });
 export const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const oneOf = (x: unknown, values: readonly string[]) => typeof x === "string" && values.includes(x);
@@ -138,7 +168,8 @@ function layoutOf(layout: unknown): Layout {
 	return layout as Layout;
 }
 
-type Context = { output: boolean; selection?: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
+type Context = {
+	actions?: readonly string[]; output: boolean; selection?: boolean; components: number; drawings: number; clears: Set<string>; steps: Set<string>; toggles: Set<string>; left: number; views: Set<string>; keys: Map<string, Block>; references: Set<string> };
 const binding = /^\{\{(local\.)?([a-z][a-z0-9_-]{0,39})\}\}$/;
 function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	check(++ctx.drawings <= 6 && int(x.height, 32, 240), path + ".height / drawing limit");
@@ -163,6 +194,24 @@ function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	}
 }
 
+function condition(w: unknown, ctx: Context, path: string) {
+	check(isRecord(w) && Object.keys(w).length === 2 && typeof w.key === "string", path + ".when");
+	const comparison = comparisons.find(key => Object.hasOwn(w, key));
+	check(comparison, path + ".when (choose exactly one comparison)");
+	const expected = w[comparison];
+	const number = typeof expected === "number" && Number.isFinite(expected) && Math.abs(expected) <= 1e12;
+	check(number || (comparison === "equals" || comparison === "differs") &&
+		(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
+	const ref = binding.exec(w.key);
+	if (ref && !ref[1]) {
+		check(oneOf(ref[2], bindings), path + ".when.key");
+		if (oneOf(ref[2], contextFlags)) check(typeof expected === "boolean", path + ".when (choose a Boolean)");
+	} else {
+		const key = ref?.[2] ?? w.key;
+		check(name(key), path + ".when.key");
+		ctx.references.add(key);
+	}
+}
 function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
 	if (ctx.output) {
@@ -171,6 +220,10 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			path + ".kind (display block or component control)");
 	}
 	const allowed = ["kind", "tone", "when", "colors", "look"];
+	if ("preference" in x) {
+		check(!ctx.output && oneOf(x.kind, preferenceKinds) && oneOf(x.preference, ["panel", "both"]), path + ".preference (panel or both on choice, check or slider)");
+		allowed.push("preference");
+	}
 	if ("colors" in x) palette(x.colors, path + ".colors");
 	if ("look" in x) {
 		check(isRecord(x.look) && Object.keys(x.look).length, path + ".look");
@@ -180,23 +233,7 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		}
 	}
 	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
-	if ("when" in x) {
-		const w = x.when;
-		check(isRecord(w) && Object.keys(w).length === 2 && typeof w.key === "string", path + ".when");
-		const comparison = comparisons.find(key => Object.hasOwn(w, key));
-		check(comparison, path + ".when (choose exactly one comparison)");
-		const expected = w[comparison];
-		const number = typeof expected === "number" && Number.isFinite(expected) && Math.abs(expected) <= 1e12;
-		check(number || (comparison === "equals" || comparison === "differs") &&
-			(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
-		const ref = binding.exec(w.key);
-		if (ref && !ref[1]) check(oneOf(ref[2], bindings), path + ".when.key");
-		else {
-			const key = ref?.[2] ?? w.key;
-			check(name(key), path + ".when.key");
-			ctx.references.add(key);
-		}
-	}
+	if ("when" in x) condition(x.when, ctx, path);
 	const needsLabel = () => { allowed.push("label"); check(label(x.label), path + ".label"); };
 	const needsText = (limit = 2000) => { allowed.push("text"); check(string(x.text, limit) && x.text.trim(), path + ".text"); };
 	const control = () => {
@@ -206,9 +243,29 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		ctx.keys.set(x.key, x as Block);
 	};
 	switch (x.kind) {
-		case "stack": case "grid": case "row": case "tabs": case "fold": {
+		case "outlet": {
+			needsLabel();
+			allowed.push("entries", "first", "port");
+			if ("port" in x) check(name(x.port), path + ".port (named extension slot)");
+			check(!("first" in x) || typeof x.first === "boolean", path + ".first");
+			check(Array.isArray(x.entries) && x.entries.length <= 12, path + ".entries (max 12)");
+			for (const [i, entry] of x.entries.entries()) {
+				const at = path + ".entries[" + i + "]";
+				check(isRecord(entry) && name(entry.widget), at + ".widget");
+				only(entry, ["widget", "when"], at);
+				if ("when" in entry) condition(entry.when, ctx, at);
+			}
+			break;
+		}
+		case "stack": case "grid": case "row": case "tabs": case "fold": case "split": {
 			allowed.push("children");
 			check(Array.isArray(x.children) && x.children.length > 0 && x.children.length <= 24, path + ".children");
+			if (x.kind === "split") {
+				control();
+				allowed.push("initial");
+				check(x.children.length === 2, path + ".children (split needs exactly two panes)");
+				check(!("initial" in x) || int(x.initial, 20, 80), path + ".initial (first pane, 20..80 percent)");
+			}
 			if (x.kind === "grid") {
 				allowed.push("columns");
 				check(int(x.columns, 1, 4), path + ".columns");
@@ -256,7 +313,19 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 		case "component":
 			control();
-			allowed.push("script", "inputs");
+			allowed.push("script", "inputs", "actions", "scenario");
+			if ("scenario" in x) {
+				check(Array.isArray(x.scenario) && x.scenario.length > 0 && x.scenario.length <= 4, path + ".scenario (1..4 steps)");
+				for (const [i, step] of x.scenario.entries()) {
+					const at = path + ".scenario[" + i + "]";
+					check(isRecord(step) && name(step.event), at + ".event");
+					only(step, ["event", "value", "expect"], at);
+					if ("value" in step) check(typeof step.value === "boolean" || int(step.value, -99999, 99999) || label(step.value, 120), at + ".value");
+					if ("expect" in step) check(string(step.expect, 160) && !!step.expect.trim(), at + ".expect");
+				}
+			}
+			if ("actions" in x) check(Array.isArray(x.actions) && x.actions.length <= nativeActions.length &&
+				new Set(x.actions).size === x.actions.length && x.actions.every(item => oneOf(item, nativeActions)), path + ".actions");
 			check(++ctx.components <= 6, path + " (max 6 components)");
 			check(string(x.script, 12000) && !!x.script.trim() && !/[\p{Cf}\u2028\u2029]/u.test(x.script), path + ".script");
 			if ("inputs" in x) {
@@ -273,6 +342,11 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			if (ctx.output && (x.action === "event" || ctx.selection && x.action === "transform")) {
 				allowed.push("target");
 				check(name(x.target), path + ".target (event)");
+				break;
+			}
+			if (x.action === "native") {
+				allowed.push("target");
+				check(oneOf(x.target, nativeActions) && (!ctx.output || ctx.actions?.includes(x.target as string)), path + ".target (permitted Sepia action)");
 				break;
 			}
 			if (ctx.output) check(x.action === "insert", path + ".action (event or insert)");
@@ -326,8 +400,12 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 		case "timer":
 			control();
-			allowed.push("minutes");
+			allowed.push("minutes", "rest", "rounds");
 			check(int(x.minutes, 1, 1440), path + ".minutes");
+			if ("rest" in x || "rounds" in x) {
+				check(int(x.rest, 1, 240), path + ".rest (1..240 minutes)");
+				check(int(x.rounds, 2, 12), path + ".rounds (2..12 work intervals)");
+			}
 			break;
 	}
 	only(x, allowed, path);
@@ -356,13 +434,14 @@ export function componentState(value: unknown): value is Record<string, unknown>
 /** Output has its own budget, and no authority over the outer widget. Event
  * buttons and discrete controls dispatch only to this component. Free text
  * requires an explicitly granted sibling field. Insert requires a user click. */
-export function checkedComponentResult(json: unknown, selection = false) {
+export function checkedComponentResult(json: unknown, selection = false, actions: readonly string[] = []) {
 	check(typeof json === "string" && json.length <= 24576, "result");
 	const value: unknown = JSON.parse(json);
 	check(isRecord(value) && componentState(value.state), "result.state");
 	only(value, ["view", "state"], "result");
 	const context = blockContext(new Set(), true);
 	context.selection = selection;
+	context.actions = actions;
 	block(value.view, context, "result.view");
 	return { view: value.view as Block, state: value.state };
 }
@@ -381,9 +460,247 @@ function blockContext(views: Set<string>, output = false): Context {
 		left: output ? 64 : 192, views, keys: new Map(), references: new Set() };
 }
 
+/** A recipe places real, unique controls, never selectors. A form without
+ * the native editor cannot contain a submission control. The standard
+ * composer and interrupt command are always recoverable outside the recipe. */
+function deck(value: unknown, widgets: Widget[], own: Set<string>, at: string): asserts value is ComposerDeck {
+	check(isRecord(value), at);
+	only(value, ["rows", "variants"], at);
+	deckRows(value, widgets, own, at);
+	if ("variants" in value) {
+		const contexts = new Set<string>();
+		check(Array.isArray(value.variants) && value.variants.length <= composerContexts.length, at + ".variants");
+		for (const [i, variant] of value.variants.entries()) {
+			const path = at + ".variants[" + i + "]";
+			check(isRecord(variant) && typeof variant.when === "string" && oneOf(variant.when, composerContexts) &&
+				!contexts.has(variant.when), path + ".when (choose a unique context)");
+			only(variant, ["when", "rows"], path);
+			contexts.add(variant.when);
+			deckRows(variant, widgets, own, path);
+		}
+	}
+}
+function deckRows(value: Record<string, unknown>, widgets: Widget[], own: Set<string>, at: string) {
+	check(Array.isArray(value.rows) && value.rows.length && value.rows.length <= 8, at + ".rows");
+	const seen = new Set<string>();
+	for (const row of value.rows) {
+		check(strings(row, 10, 41), at + ".rows (1..10 items)");
+		for (const key of row) {
+			check(!seen.has(key), at + ".rows (duplicate control)");
+			seen.add(key);
+			if (oneOf(key, composerParts)) continue;
+			const w = key.startsWith("@") && widgets.find(item => item.id === key.slice(1));
+			check(w && own.has(w.id) && (w.slot === "composer" || w.slot === "actions"), at + ".rows (native control or @composer widget)");
+		}
+	}
+	if (!seen.has("editor")) {
+		check([...seen].some(key => key.startsWith("@")) && !seen.has("send") && !seen.has("queue"), at + ".rows (forms need a widget and cannot send)");
+	}
+}
+
+function checkPlugin(info: unknown, at: string): asserts info is PluginInfo {
+	check(isRecord(info) && name(info.id), at + ".id");
+	only(info, ["id", "name", "version", "description", "widgets", "composer"], at);
+	check(label(info.name, 64) && label(info.description, 320), at + ".name / description");
+	check(typeof info.version === "string" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/.test(info.version), at + ".version (major.minor.patch)");
+	check(Array.isArray(info.widgets) && info.widgets.length <= 24 && info.widgets.every(name) &&
+		(info.widgets.length > 0 || info.composer !== undefined), at + ".widgets");
+}
+
+/** Settings are a projection of declared controls, never a second copy
+ * of their values. Only the authenticated GUI can submit a settings form. */
+export function widgetPreferences(widget: Widget) {
+	const entries: Block[] = [];
+	function visit(b: Block) {
+		if (b.preference) entries.push(b);
+		b.children?.forEach(visit);
+	}
+	visit(widget.body);
+	return entries;
+}
+
+export function adjustableControl(control?: Block) {
+	return !!control && !control.preference && oneOf(control.kind, ["check", "counter", "slider"]);
+}
+
+/** Only an explicit agreement on both ends admits a click on a linked
+ * counter, slider or checkbox. Programs always receive read-only values. */
+export function inputSources(widget: Widget, widgets: Widget[]) {
+	const inputs = new Map<string, { source: Widget; control: Block; adjust?: true }>();
+	function controls(source: Widget, b: Block, link?: InputLink) {
+		if (b.key && b.kind !== "component" && (!link || link.field === b.key)) {
+			const adjust = link?.adjust && source.adjustable?.includes(b.key) && adjustableControl(b);
+			inputs.set(link?.key ?? b.key, { source, control: b, ...(adjust ? { adjust: true } : {}) });
+		}
+		b.children?.forEach(child => controls(source, child, link));
+	}
+	controls(widget, widget.body);
+	for (const link of widget.links ?? []) {
+		const source = widgets.find(w => w.id === link.from);
+		if (source?.publish?.includes(link.field)) controls(source, source.body, link);
+	}
+	return inputs;
+}
+
+/** A local program grant follows the actual labelled field. Renaming a
+ * source or pointing the same alias elsewhere requires a fresh decision. */
+export function inputGrants(widget: Widget, widgets: Widget[], inputs?: string[]) {
+	if (!inputs?.length) return;
+	const sources = inputSources(widget, widgets);
+	return inputs.map(input => {
+		const field = input.startsWith("local.") && sources.get(input.slice(6));
+		return field ? [input, field.source.id, field.control.key, field.control.kind, field.control.label,
+			...(field.control.preference ? [field.control.preference] : [])] : input;
+	});
+}
+
+/** Collect physical placements, including conditional and folded slots.
+ * A widget has at most one parent, so only one copy can edit its fields. */
+export function widgetParents(widgets: Widget[]) {
+	const parents = new Map<string, { host: Widget; outlet: Block }>();
+	for (const host of widgets) {
+		const visit = (outlet: Block) => {
+			for (const { widget } of outlet.entries ?? []) {
+				check(!parents.has(widget), "outlet.entries (widget already placed)");
+				parents.set(widget, { host, outlet });
+			}
+			outlet.children?.forEach(visit);
+		};
+		visit(host.body);
+	}
+	return parents;
+}
+
+/** Ports are named by the providing package. Publishing a place to render
+ * is independent of publishing fields. Each side keeps its own grants. */
+export function pluginPorts(design: Design) {
+	const ports = new Map<string, { plugin: string; port: string; widget: Widget; outlet: Block }>();
+	for (const plugin of design.plugins ?? []) {
+		for (const widget of design.widgets) {
+			if (!plugin.widgets.includes(widget.id)) continue;
+			function collect(outlet: Block) {
+				if (outlet.port) {
+					const key = plugin.id + "." + outlet.port;
+					check(!ports.has(key), "outlet.port (unique within the plugin)");
+					ports.set(key, { widget, plugin: plugin.id, port: outlet.port, outlet });
+				}
+				outlet.children?.forEach(collect);
+			}
+			collect(widget.body);
+		}
+	}
+	return ports;
+}
+
+/** Resolve only the placement, leaving both packages untouched. A missing
+ * or paused provider leaves each contribution in its original top-level slot.
+ * Existing entries come last so a first-match outlet can have a fallback. */
+function resolvePorts(design: Design, available?: Set<string>) {
+	const ports = pluginPorts(design);
+	if (!ports.size) return design.widgets;
+	const guests = new Map<Block, Widget[]>();
+	for (const w of design.widgets) {
+		if (!w.mount || available && !available.has(w.id)) continue;
+		const host = ports.get(w.mount.plugin + "." + w.mount.port);
+		if (!host || available && !available.has(host.widget.id)) continue;
+		const children = guests.get(host.outlet) ?? [];
+		children.push(w);
+		check(children.length + host.outlet.entries!.length <= 12, "outlet.port (max 12 entries including contributions)");
+		guests.set(host.outlet, children);
+	}
+	if (!guests.size) return design.widgets;
+	function fill(b: Block): Block {
+		const items = guests.get(b);
+		if (items) {
+			const entries = items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(w => ({ widget: w.id }));
+			return { ...b, entries: [...entries, ...b.entries!] };
+		}
+		if (!b.children) return b;
+		const children = b.children.map(fill);
+		return children.every((v, i) => v === b.children![i]) ? b : { ...b, children };
+	}
+	return design.widgets.map(w => {
+		const body = fill(w.body);
+		return body === w.body ? w : { ...w, body };
+	});
+}
+
+/** An extension owns its own widgets and navigation. Its data and activation
+ * are local to the operator. They are never part of a portable manifest. */
+function composition(data: Record<string, unknown>, design: Design) {
+	const remaining = new Set(design.widgets.map(w => w.id));
+	const owners = new Map<string, string>();
+	if ("plugins" in data) {
+		check(Array.isArray(data.plugins) && data.plugins.length <= 12, "plugins (max 12)");
+		const ids = new Set<string>();
+		for (const info of data.plugins) {
+			checkPlugin(info, "plugin");
+			check(!ids.has(info.id), "plugins.id (duplicate)");
+			ids.add(info.id);
+			for (const id of info.widgets) {
+				check(remaining.delete(id), "plugins.widgets (missing or already owned)");
+				owners.set(id, info.id);
+			}
+			if ("composer" in info) deck(info.composer, design.widgets, new Set(info.widgets), "plugin.composer");
+		}
+		if (data.plugins.length) design.plugins = data.plugins as PluginInfo[];
+	}
+	if ("composer" in data) {
+		deck(data.composer, design.widgets, remaining, "composer");
+		design.composer = data.composer;
+	}
+	const staticParents = widgetParents(design.widgets);
+	const reserved = new Set([design, ...(design.plugins ?? [])].flatMap(owner => deckKeys(owner.composer)));
+	for (const w of design.widgets) {
+		if (!w.mount) continue;
+		check(!staticParents.has(w.id) && w.slot !== "page" && w.slot !== "view" && !reserved.has("@" + w.id),
+			"widgets.mount (choose a top-level widget outside the composer rows)");
+		check(owners.get(w.id) !== w.mount.plugin, "widgets.mount (use outlet.entries for the same plugin)");
+	}
+	const parents = widgetParents(resolvePorts(design));
+	for (const [id, { host }] of parents) {
+		const child = design.widgets.find(w => w.id === id);
+		check(child && (!staticParents.has(id) || owners.get(id) === owners.get(host.id)), "outlet.entries (choose a widget in the same package)");
+		check(child.slot !== "page" && child.slot !== "view" && !reserved.has("@" + id),
+			"outlet.entries (cannot move a navigation page or composer control)");
+		let parent = parents.get(id);
+		for (let depth = 1; parent; depth++) {
+			check(depth < 4, "outlet.entries (cycle or more than four nested widgets)");
+			parent = parents.get(parent.host.id);
+		}
+	}
+	for (const w of design.widgets) {
+		for (const link of w.links ?? []) {
+			const source = design.widgets.find(item => item.id === link.from);
+			check(source && source !== w && source.publish?.includes(link.field), "widgets.links (choose a published control on another widget)");
+			check(!link.adjust || source.adjustable?.includes(link.field), "widgets.links (source must allow button adjustments)");
+			check(owners.get(w.id) === owners.get(source.id), "widgets.links (different package)");
+			check((w.scope ?? "shared") === (source.scope ?? "shared"), "widgets.links (different input scope)");
+		}
+		const sources = inputSources(w, design.widgets);
+		for (const item of w.computed ?? []) {
+			if (item.op === "checked" || item.op === "total") {
+				const key = binding.exec(String(item.args[0]))![2];
+				check(sources.get(key)?.control.kind === "checklist", "widgets.computed (checklist)");
+			}
+		}
+		const visit = (b: Block) => {
+			if (b.action === "view") check(owners.get(w.id) === owners.get(b.target!), "plugin.widgets (linked view belongs to another package)");
+			if (b.action === "step" || b.action === "toggle") {
+				const field = sources.get(b.target!);
+				check(field && (field.source === w || field.adjust), "widgets.button (choose a local control or an adjustable link)");
+				if (b.action === "step") check(oneOf(field.control.kind, ["counter", "slider"]), "widgets.button (step requires a counter or slider)");
+				else check(field.control.kind === "check", "widgets.button (toggle requires a check)");
+			}
+			b.children?.forEach(visit);
+		};
+		visit(w.body);
+	}
+}
+
 export function checkedDesign(data: unknown): Design {
 	check(isRecord(data) && Array.isArray(data.widgets) && data.widgets.length <= 24, "design.widgets (max 24)");
-	only(data, ["layout", "widgets"], "design");
+	only(data, ["layout", "widgets", "composer", "plugins"], "design");
 	const layout = layoutOf(data.layout);
 	const ids = new Set<string>(), views = new Set<string>();
 	for (const w of data.widgets) {
@@ -394,7 +711,17 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "adjustable", "links", "mount"], at);
+		if ("mount" in w) {
+			check(isRecord(w.mount) && name(w.mount.plugin) && name(w.mount.port), at + ".mount (plugin and port)");
+			only(w.mount, ["plugin", "port"], at + ".mount");
+		}
+		if ("frame" in w) {
+			const frame = w.frame;
+			check(isRecord(frame), at + ".frame");
+			only(frame, ["x", "y", "width", "height"], at + ".frame");
+			check(int(frame.x, 0, 100) && int(frame.y, 0, 100) && int(frame.width, 200, 960) && int(frame.height, 120, 900), at + ".frame (percent x/y and pixel width/height)");
+		}
 		check(!("scope" in w) || oneOf(w.scope, ["shared", "thread"]), at + ".scope (shared or thread)");
 		check(!("icon" in w) || oneOf(w.icon, widgetIcons), at + ".icon");
 		check(!("pinned" in w) || typeof w.pinned === "boolean", at + ".pinned");
@@ -406,7 +733,33 @@ export function checkedDesign(data: unknown): Design {
 		check(!("chrome" in w) || oneOf(w.chrome, ["card", "quiet", "plain", "accent"]), at + ".chrome");
 		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear(); ctx.steps.clear(); ctx.clears.clear();
 		block(w.body, ctx, at + ".body");
+		for (const [key, b] of ctx.keys) {
+			if (!b.preference) continue;
+			check(w.scope !== "thread", at + ".preference (shared widgets only)");
+			if (b.preference === "panel") check(!ctx.clears.has(key) && !ctx.steps.has(key) && !ctx.toggles.has(key),
+				at + ".preference (panel-only fields are read-only for buttons)");
+		}
 		const local = new Set([...ctx.keys.keys()].filter(k => ctx.keys.get(k)?.kind !== "component"));
+		if ("publish" in w) {
+			check(Array.isArray(w.publish) && w.publish.length <= 12 && new Set(w.publish).size === w.publish.length &&
+				w.publish.every((key: unknown) => name(key) && local.has(key)), at + ".publish (unique direct controls)");
+		}
+		if ("adjustable" in w) {
+			const published = new Set(Array.isArray(w.publish) ? w.publish : []);
+			check(Array.isArray(w.adjustable) && w.adjustable.length <= 12 && new Set(w.adjustable).size === w.adjustable.length &&
+				w.adjustable.every((key: unknown) => name(key) && published.has(key) && adjustableControl(ctx.keys.get(key))),
+				at + ".adjustable (published checks, counters or sliders without preferences)");
+		}
+		if ("links" in w) {
+			check(Array.isArray(w.links) && w.links.length <= 12, at + ".links (max 12)");
+			for (const link of w.links) {
+				check(isRecord(link) && name(link.key) && name(link.from) && name(link.field) &&
+					!ctx.keys.has(link.key) && !local.has(link.key), at + ".links (unique alias, from, field)");
+				only(link, ["key", "from", "field", "adjust"], at + ".links");
+				check(!("adjust" in link) || link.adjust === true, at + ".links.adjust (true or omit)");
+				local.add(link.key);
+			}
+		}
 		for (const b of ctx.keys.values()) if (b.kind === "component") {
 			for (const input of b.inputs ?? []) if (input.startsWith("local.")) {
 				check(local.has(input.slice(6)), at + " (component needs a local control)");
@@ -424,18 +777,17 @@ export function checkedDesign(data: unknown): Design {
 				for (const arg of item.args) {
 					const ref = typeof arg === "string" && binding.exec(arg);
 					const valid = ref && (ref[1] ? local.has(ref[2]) : oneOf(ref[2], bindings));
-					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && ctx.keys.get(ref[2])?.kind === "checklist", where + ".args (checklist)");
+					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && valid, where + ".args (checklist)");
 					else check(valid || typeof arg === "number" && Number.isFinite(arg) && Math.abs(arg) <= 1e12, where + ".args (number or earlier binding)");
 				}
 				local.add(item.key);
 			}
 		}
 		for (const key of ctx.clears) check(ctx.keys.has(key) && ctx.keys.get(key)?.kind !== "component", at + " (clear requires an input)");
-		for (const key of ctx.steps) check(oneOf(ctx.keys.get(key)?.kind, ["counter", "slider"]), at + " (step requires a counter or slider)");
-		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
 		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");
 	}
-	const design = { layout, widgets: data.widgets as Widget[] };
+	const design: Design = { layout, widgets: data.widgets as Widget[] };
+	composition(data, design);
 	check(new TextEncoder().encode(JSON.stringify(design)).length <= MAX_DESIGN, "design (max 48 KiB)");
 	return design;
 }
@@ -514,7 +866,7 @@ function editAt(body: Block, path: number[], edit: Record<string, unknown>): Blo
 /** Incremental changes always start from the last preview of this conversation or the active design. */
 export function compose(base: Design, changes: unknown): Design {
 	check(isRecord(changes) && Object.keys(changes).length > 0, "changes");
-	only(changes, ["reset", "layout", "remove", "widgets", "edit"], "changes");
+	only(changes, ["reset", "layout", "remove", "widgets", "edit", "composer"], "changes");
 	check(!("reset" in changes) || changes.reset === true, "reset");
 	const current = changes.reset ? blankDesign() : base;
 	const layout: Record<string, unknown> = { ...current.layout };
@@ -540,9 +892,14 @@ export function compose(base: Design, changes: unknown): Design {
 			seen.add(item.id);
 			const before = map.get(item.id) as Widget | undefined;
 			const merged: Record<string, unknown> = { ...before, ...item };
+			if (item.frame === null) delete merged.frame;
 			if (item.icon === null) delete merged.icon;
 			if (item.pinned === null) delete merged.pinned;
 			if (item.scope === null) delete merged.scope;
+			if (item.publish === null) delete merged.publish;
+			if (item.adjustable === null) delete merged.adjustable;
+			if (item.links === null) delete merged.links;
+			if (item.mount === null) delete merged.mount;
 			if ("colors" in item) {
 				const next = patchPalette(before?.colors, item.colors, "widgets.colors");
 				if (next) merged.colors = next; else delete merged.colors;
@@ -561,7 +918,11 @@ export function compose(base: Design, changes: unknown): Design {
 			map.set(w.id, { ...w, body: editAt(w.body, edit.path, edit) });
 		}
 	}
-	return checkedDesign({ layout, widgets: [...map.values()] });
+	const extra: Record<string, unknown> = {};
+	if (current.plugins) extra.plugins = current.plugins;
+	const recipe = "composer" in changes ? changes.composer : current.composer;
+	if (recipe !== null && recipe !== undefined) extra.composer = recipe;
+	return checkedDesign({ layout, widgets: [...map.values()], ...extra });
 }
 
 /** A reusable widget carries its linked views, but never unrelated widgets,
@@ -570,12 +931,14 @@ export function widgetBundle(design: Design, id: string): Design {
 	const wanted = new Set([id]), widgets: Widget[] = [];
 	function visit(b: Block) {
 		if (b.kind === "button" && b.action === "view") wanted.add(b.target!);
+		for (const entry of b.entries ?? []) wanted.add(entry.widget);
 		b.children?.forEach(visit);
 	}
 	for (const key of wanted) {
 		const item = design.widgets.find(w => w.id === key);
 		check(item, "widgets.id (missing linked view)");
 		widgets.push(item);
+		for (const link of item.links ?? []) wanted.add(link.from);
 		visit(item.body);
 	}
 	return checkedDesign({ layout: {}, widgets });
@@ -597,8 +960,196 @@ export function appendWidgets(base: Design, source: Design): Design {
 	}
 	function rewrite(b: Block) {
 		if (b.kind === "button" && b.action === "view") b.target = rename.get(b.target!)!;
+		for (const entry of b.entries ?? []) entry.widget = rename.get(entry.widget)!;
 		b.children?.forEach(rewrite);
 	}
-	for (const w of incoming) rewrite(w.body);
-	return checkedDesign({ layout: base.layout, widgets: [...base.widgets, ...incoming] });
+	for (const w of incoming) {
+		for (const link of w.links ?? []) link.from = rename.get(link.from)!;
+		rewrite(w.body);
+	}
+	return checkedDesign({ ...base, widgets: [...base.widgets, ...incoming] });
+}
+
+/** Validate bundles as standalone designs first. A coincident id never
+ * becomes an implicit permission to replace a different user's widget. */
+export function checkedPlugin(source: unknown): PluginBundle {
+	check(isRecord(source) && source.format === "sepia.plugin/1" && Array.isArray(source.widgets), "plugin.format");
+	const { format, widgets, ...fields } = source;
+	const info = { ...fields, widgets: widgets.map(w => isRecord(w) ? w.id : undefined) };
+	checkPlugin(info, "plugin");
+	const design = checkedDesign({ layout: {}, widgets, plugins: [info] });
+	return { ...fields, format, widgets: design.widgets } as PluginBundle;
+}
+export function pluginBundle(design: Design, id: string): PluginBundle {
+	const info = design.plugins?.find(p => p.id === id);
+	check(info, "plugin.id (not installed)");
+	return { ...info, format: "sepia.plugin/1", widgets: info.widgets.map(key => design.widgets.find(w => w.id === key)!) };
+}
+export function removePlugin(base: Design, id: string): Design {
+	const { widgets } = pluginBundle(base, id);
+	const ids = new Set(widgets.map(w => w.id));
+	return checkedDesign({ ...base, plugins: base.plugins!.filter(p => p.id !== id), widgets: base.widgets.filter(w => !ids.has(w.id)) });
+}
+export type PluginCatalog = { format: "sepia.catalog/1"; packages: PluginBundle[] };
+export function checkedCatalog(value: unknown): PluginCatalog {
+	check(isRecord(value) && value.format === "sepia.catalog/1", "catalog.format");
+	only(value, ["format", "packages"], "catalog");
+	check(Array.isArray(value.packages) && value.packages.length > 0 && value.packages.length <= 24, "catalog.packages (1..24)");
+	const packages = value.packages.map(checkedPlugin);
+	const ids = new Set(packages.map(item => item.id + "@" + item.version));
+	check(ids.size === packages.length, "catalog.packages (duplicate version)");
+	const catalog: PluginCatalog = { format: value.format, packages };
+	check(new TextEncoder().encode(JSON.stringify(catalog)).length <= 192 * 1024, "catalog (max 192 KiB)");
+	return catalog;
+}
+
+/** Never silently replace different content at an existing version. */
+export function addToCatalog(packages: PluginBundle[], incoming: unknown) {
+	const entries = packages.slice();
+	for (const item of checkedCatalog(incoming).packages) {
+		const old = packages.find(p => p.id === item.id && p.version === item.version);
+		if (old) check(JSON.stringify(old) === JSON.stringify(item), "catalog.packages (version already stored with different content)");
+		else entries.push(item);
+	}
+	return checkedCatalog({ format: "sepia.catalog/1", packages: entries }).packages;
+}
+
+export function compareVersions(version: string, previous: string) {
+	const parts = (s: string) => s.split(".").reduce((n, part) => n * 1000000n + BigInt(part), 0n);
+	const a = parts(version), b = parts(previous);
+	return a > b ? 1 : a < b ? -1 : 0;
+}
+export function installPlugin(base: Design, source: unknown, revising = false): Design {
+	return placePlugin(base, source, revising, false);
+}
+/** Only the explicit choice of a saved version can move backwards. */
+export function selectVersion(base: Design, source: unknown): Design {
+	return placePlugin(base, source, false, true);
+}
+function placePlugin(base: Design, source: unknown, revising: boolean, selected: boolean): Design {
+	const { format, widgets, ...info } = checkedPlugin(source);
+	const previous = base.plugins?.find(p => p.id === info.id);
+	if (previous) {
+		const order = compareVersions(info.version, previous.version);
+		check(order > 0 || revising && order === 0 || selected && order < 0, "plugin.version (update needs a newer version)");
+	}
+	const clean = previous ? removePlugin(base, info.id) : base;
+	const free = new Set(clean.widgets.map(w => w.id));
+	check(!widgets.some(w => free.has(w.id)), "plugin.widgets (id already in use)");
+	const entry: PluginInfo = { ...info, widgets: widgets.map(w => w.id) };
+	const plugins = previous ? base.plugins!.map(p => p.id === info.id ? entry : p) : [...(base.plugins ?? []), entry];
+	return checkedDesign({ ...clean, plugins, widgets: [...clean.widgets, ...widgets] });
+}
+
+// Consent follows the exact package the operator reviewed. Moving a window
+// or docking it again does not grant new data, code or actions.
+export function samePlugin(before: Design, after: Design, id: string) {
+	function scope(design: Design) {
+		if (!design.plugins?.some(p => p.id === id)) return;
+		const bundle = pluginBundle(design, id);
+		return JSON.stringify({ ...bundle, widgets: bundle.widgets.map(({ slot, frame, order, ...body }) => body) });
+	}
+	const previous = scope(before);
+	return !!previous && previous === scope(after);
+}
+/** Operator choices are private to the installed package, never a property
+ * of the portable manifest. A new version starts with its declared defaults. */
+export function widgetSwitches(previous: Design, design: Design, switches?: Record<string, boolean>) {
+	const keep: Record<string, boolean> = {};
+	if (switches) for (const plugin of design.plugins ?? []) {
+		if (!samePlugin(previous, design, plugin.id)) continue;
+		for (const id of plugin.widgets) if (Object.hasOwn(switches, id)) keep[id] = switches[id];
+	}
+	return keep;
+}
+export function enabledWidgets(widgets: Widget[], parents = widgetParents(widgets)) {
+	const enabled = (w: Widget): boolean => w.enabled !== false && (!parents.has(w.id) || enabled(parents.get(w.id)!.host));
+	return widgets.filter(enabled);
+}
+/** Operator-only choices. A plugin cannot put itself in front of other
+ * composers, opt in a second plugin or export any of these choices. */
+export type ComposerMode = typeof composerContexts[number] | "widgets";
+export type ComposerModes = Record<string, ComposerMode>;
+export function composerChain(design: Design, grants: readonly string[], modes?: ComposerModes) {
+	const chain: { id: string; name: string; when: typeof composerContexts[number]; composer: ComposerDeck }[] = [];
+	if (modes) for (const id of [...grants].reverse()) {
+		const when = modes[id];
+		if (!when || when === "widgets") continue;
+		const plugin = design.plugins?.find(p => p.id === id);
+		if (plugin?.composer) chain.push({ id, name: plugin.name, when, composer: plugin.composer });
+	}
+	return chain;
+}
+export function displayedDesign(design: Design, grants: readonly string[], switches?: Record<string, boolean>, modes?: ComposerModes): Design {
+	if (!design.plugins?.length) return design;
+	const hidden = new Set<string>();
+	let composer = design.composer;
+	for (const plugin of design.plugins) {
+		if (!grants.includes(plugin.id)) plugin.widgets.forEach(id => hidden.add(id));
+		else if (plugin.composer && !modes?.[plugin.id]) composer = plugin.composer;
+	}
+	const widgets = design.widgets.filter(w => !hidden.has(w.id)).map(w =>
+		switches && Object.hasOwn(switches, w.id) ? { ...w, enabled: switches[w.id] } : w);
+	const visible = { ...design, widgets, ...(composer ? { composer } : {}) };
+	if (!widgets.some(w => w.mount)) return visible;
+	const available = new Set(enabledWidgets(widgets).map(w => w.id));
+	return { ...visible, widgets: resolvePorts(visible, available) };
+}
+
+/** Permissions are derived from the validated tree, never a self-reported list.
+ * Include invisible branches as well as currently rendered content. */
+export function pluginAccess(bundle: PluginBundle) {
+	const reads = new Set<string>(), actions = new Set<string>(), local = new Set<string>(), controls = new Set<string>();
+	const parts = deckKeys(bundle.composer).filter(key => !key.startsWith("@"));
+	const contexts = bundle.composer?.variants?.map(variant => variant.when);
+	let scripts = 0, selection = false, drafting = false;
+	function scan(value: unknown) {
+		if (typeof value === "string") {
+			for (const [, field, key] of value.matchAll(/\{\{(local\.)?([a-z][a-z0-9_-]*)\}\}/g)) {
+				if (field) local.add(key);
+				else if (oneOf(key, bindings)) reads.add(key);
+			}
+		} else if (Array.isArray(value)) value.forEach(scan);
+		else if (isRecord(value)) Object.values(value).forEach(scan);
+	}
+	function visit(block: Block) {
+		const { script, scenario, children, ...fields } = block;
+		scan(fields);
+		// Conditions also accept a bare local key. Actions on a local control
+		// name their target directly instead of using a template binding.
+		if (block.when && !binding.test(block.when.key)) local.add(block.when.key);
+		for (const entry of block.entries ?? []) if (entry.when && !binding.test(entry.when.key)) local.add(entry.when.key);
+		if (block.target && (block.action === "step" || block.action === "toggle" || block.action === "clear"))
+			local.add(block.target);
+		if (block.source) reads.add("list." + block.source);
+		if (block.kind === "component") {
+			scripts++;
+			for (const key of block.inputs ?? []) {
+				if (key === "selection") selection = true;
+				else if (key.startsWith("local.")) local.add(key.slice(6));
+				else reads.add(key);
+			}
+			for (const op of block.actions ?? []) actions.add(op);
+		}
+		if (block.action === "native") actions.add(block.target!);
+		else if (block.action && block.action !== "insert") controls.add(block.action);
+		if (block.action === "insert" || block.kind === "component") drafting = true;
+		children?.forEach(visit);
+	}
+	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
+	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
+	const incoming: string[] = [];
+	const outgoing: { widget: string; plugin: string; port: string }[] = [];
+	function ports(b: Block) {
+		if (b.port) incoming.push(b.port);
+		b.children?.forEach(ports);
+	}
+	for (const w of bundle.widgets) {
+		if (w.mount) outgoing.push({ widget: w.id, ...w.mount });
+		ports(w.body);
+	}
+	const preferences = bundle.widgets.flatMap(w => widgetPreferences(w).map(b => w.id + "." + b.key));
+	const placements = [...widgetParents(bundle.widgets)].map(([child, { host }]) => ({ child, host: host.id }));
+	return { ...(incoming.length ? { incoming } : {}), ...(outgoing.length ? { outgoing } : {}),
+		...(preferences.length ? { preferences } : {}), ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

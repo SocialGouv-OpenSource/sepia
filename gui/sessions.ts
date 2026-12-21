@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
 import { homeOf, isLocalPath, isPlainEntry } from "../extensions/shared/data-root.ts";
 import { desktopStore, holdFolder, readPrivateBytes as readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { validSessionMail } from "../extensions/shared/session-messages.ts";
 import { sameSecret } from "./security.ts";
 import type { RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
@@ -448,7 +449,10 @@ function recordOf(entry: Record<string, unknown>): RecordData[] {
 	if (entry.type === "message" && object(entry.message) && HISTORY_ROLES.has(entry.message.role)) records.push({ type: "message_end", message: entry.message });
 	else if (entry.type === "custom_message" && entry.display === true && typeof entry.customType === "string") {
 		const details: Record<string, unknown> = {};
-		if (["sepia-agent-result", "sepia-team-message", "sepia-agent-grant-revoked"].includes(entry.customType) && object(entry.details)) {
+		if (entry.customType === "sepia-session-message" && validSessionMail(entry.details)) {
+			details.from = entry.details.from;
+			details.message = entry.details.message;
+		} else if (["sepia-agent-result", "sepia-team-message", "sepia-agent-grant-revoked"].includes(entry.customType) && object(entry.details)) {
 			for (const key of ["name", "status", "from"]) if (typeof entry.details[key] === "string") details[key] = entry.details[key];
 			for (const key of ["presentation"]) { const value = presentationOf(entry.details[key]); if (value !== undefined) details[key] = value; }
 		}

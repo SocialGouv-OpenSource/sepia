@@ -117,6 +117,7 @@ onLanguage(() => { KINDS = Object.freeze({
 			return t(args?.background === true ? "kinds.agentKeyBackground" : "kinds.agentKey", { name: firstLine(args?.name || args?.agent), task: firstLine(args?.task) });
 		},
 	}),
+	session_message: Object.freeze({ label: t("links.tool"), icon: "message", key: (args) => args?.to ? t("kinds.sendMessageKey", { to: firstLine(args.to), message: firstLine(args.message) }) : t("links.title") }),
 	send_message: Object.freeze({ label: t("kinds.sendMessage"), icon: "message", key: (args) => t("kinds.sendMessageKey", { to: firstLine(args?.to), message: firstLine(args?.message) }) }),
 	list_agents: Object.freeze({ label: t("kinds.listAgents"), icon: "agents", key: () => t("kinds.listAgentsKey") }),
 	stop_agent: Object.freeze({ label: t("kinds.stopAgent"), icon: "stopped", key: (args) => firstLine(args?.name) }),
