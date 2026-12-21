@@ -67,7 +67,7 @@ export async function code() {
 export async function pickFolder() {
 	const answer = await binding("PickFolder")();
 	if (answer === "") return "";
-	if (!fits(answer, BOUNDS.path) || !answer.startsWith("/")) throw new Error(t("desktop.badPath"));
+	if (!fits(answer, BOUNDS.path) || !(answer.startsWith("/") || /^[A-Za-z]:\\/.test(answer))) throw new Error(t("desktop.badPath"));
 	return answer;
 }
 

@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { startGui } from "../gui/server.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
@@ -19,6 +20,7 @@ const commands = [
 	{ name: "sepia-inbox", source: "extension", sourceInfo: { path: ${JSON.stringify(join(REPO_ROOT, "extensions/providers.ts"))} } },
 ];
 const messages = [];
+let firstDelivery;
 const model = { provider: process.argv[1], id: "local" };
 let advertised = false;
 const profile = {
@@ -43,11 +45,19 @@ createInterface({ input: process.stdin }).on("line", line => {
 		reply(q.id, model);
 	} else if (q.type === "get_state") reply(q.id, { model, thinkingLevel: "off", sessionFile: process.argv[2] });
 	else if (q.type === "fork") reply(q.id, { cancelled: true });
-	else if (q.type === "get_messages") reply(q.id, { messages });
+	else if (q.type === "get_messages") {
+		reply(q.id, { messages });
+		if (firstDelivery) {
+			reply(firstDelivery, { disposition: "handled" });
+			firstDelivery = undefined;
+		}
+	}
 	else if (q.type === "extension_ui_response") reply(q.id.slice("mail-".length), JSON.parse(q.value));
 	else if (q.type === "prompt" && q.message.startsWith("/sepia-inbox ")) {
 		messages.push(JSON.parse(q.message.slice("/sepia-inbox ".length)));
-		reply(q.id, { disposition: "handled" });
+		// Hold the first delivery until the test observes the close guard.
+		if (messages.at(-1).message === "first") firstDelivery = q.id;
+		else reply(q.id, { disposition: "handled" });
 	} else if (q.type === "prompt") {
 		send({ type: "extension_ui_request", method: "input", id: "mail-" + q.id,
 			title: "sepia-session-message-v1", placeholder: q.message });
@@ -98,8 +108,18 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 		assert.deepEqual(await exchange(c, toB), { error: "unlinked" });
 		assert.deepEqual(await exchange(a, { ...toB, from: third }), { error: "unavailable" });
 		await api("command", { thread: b, command: { type: "prompt", message: '/sepia-inbox {"from":"session-1","message":"direct"}' } }, 403);
-		assert.deepEqual(await exchange(a, toB), { queued: true });
-		assert.deepEqual(await inbox(b), [{ from, message: "first" }]);
+		const delivery = exchange(a, toB);
+		let received;
+		for (let n = 0; n < 100; n++) {
+			await sleep(5);
+			if (gui.atWork !== 2) continue;
+			received = await inbox(b);
+			if (received.length) break;
+		}
+		assert.ok(received?.length, "both sender and receiver must count until delivery");
+		assert.deepEqual(await delivery, { queued: true });
+		assert.deepEqual(received, [{ from, message: "first" }]);
+		assert.equal(gui.atWork, 0);
 
 		// Neither a host rejection nor a cancellation by pi changes the held file.
 		await api("command", { thread: a, command: { type: "fork", entryId: "" } }, 400);

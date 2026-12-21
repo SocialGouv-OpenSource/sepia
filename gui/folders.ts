@@ -30,13 +30,12 @@
 import { tr } from "../extensions/shared/words.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { access, constants, lstatSync, mkdirSync, realpath, realpathSync, renameSync, rmdirSync, stat, type Stats, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { dataRootOf, runtimeFolderOf } from "../extensions/shared/data-root.ts";
+import { atOrBelow as under, dataRootOf, desktopInstallation, homeOf, isLocalPath, isPlainEntry, runtimeFolderOf } from "../extensions/shared/data-root.ts";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
-import { folderReader, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
-import { deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
+import { desktopStore, folderReader, readPrivateBytes as readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { assertPrivateRemoval, deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
 import { GuiError, object } from "./protocol.ts";
 import { detailOf, consoleText, type Said, said } from "./said.ts";
 import { headerFolderOf, makeSessionFolder } from "./sessions.ts";
@@ -139,14 +138,24 @@ const accessOf = promisify(access);
 
 const newId = (prefix: string): string => `${prefix}${randomBytes(16).toString("base64url")}`;
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
-const under = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
 const isTime = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= LATEST;
 const isOrder = (value: unknown): value is number | null => value === null || (Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= 1_000_000);
 /** Whether a path has the shape of one the list keeps: absolute, normal, MAX_PATH bytes at most, no control character. */
-const pathShape = (value: unknown): value is string => typeof value === "string" && value.startsWith("/") && Buffer.byteLength(value) <= MAX_PATH && !CONTROL.test(value) && resolve(value) === value;
+const pathShape = (value: unknown): value is string => typeof value === "string" && isLocalPath(value) && Buffer.byteLength(value) <= MAX_PATH && !CONTROL.test(value) && resolve(value) === value;
 /** Whether a name has the shape of one the list keeps: trimmed, 1 to MAX_FOLDER_NAME characters, no control character. */
 const nameShape = (value: unknown): value is string => typeof value === "string" && value === value.trim() && value.length > 0 && [...value].length <= MAX_FOLDER_NAME && !CONTROL.test(value);
-const tooWide = (real: string): boolean => SYSTEM.has(real) || /^(?:\/usr)?\/lib[^/]*$/.test(real);
+function tooWide(real: string): boolean {
+	if (dirname(real) === real) return true;
+	if (process.platform === "win32") {
+		return /^[a-z]:\\(?:windows|program files(?: \(x86\))?|programdata|users|\$recycle\.bin|system volume information)$/i.test(real);
+	}
+	if (process.platform === "darwin") {
+		// Firmlinks expose user data and Sepia's own files a second time here.
+		if (under(real, "/System/Volumes/Data") || /^\/(?:applications|system|users|volumes|library|private(?:\/(?:etc|var))?)$/i.test(real)) return true;
+		real = real.toLowerCase();
+	}
+	return SYSTEM.has(real) || /^(?:\/usr)?\/lib[^/]*$/.test(real);
+}
 const labelOf = (path: string, name: string | null = null): string => name ?? (basename(path) || path);
 
 /** A promise's value, or `undefined` once `ms` have gone by first. */
@@ -177,6 +186,7 @@ function realBeside(target: string): string {
 export async function stillThere(path: string): Promise<boolean | undefined> {
 	const look = (async () => {
 		try {
+			if (desktopStore) await desktopStore.checkLocalFolderAsync(path, LOOK_MS);
 			return (await realpathNative(path)) === path && (await statOf(path)).isDirectory();
 		} catch {
 			return false;
@@ -224,7 +234,7 @@ function parsedState(value: unknown, refused: (path: string) => boolean): { stat
 }
 
 /** Whether a name is one of a session file of a group: 255 bytes at most, no slash, no control character, ending in `.jsonl`. */
-const sessionName = (value: unknown): value is string => typeof value === "string" && SESSION_NAME.test(value) && Buffer.byteLength(value) <= 255 && !CONTROL.test(value);
+const sessionName = (value: unknown): value is string => typeof value === "string" && isPlainEntry(value) && SESSION_NAME.test(value) && Buffer.byteLength(value) <= 255 && !CONTROL.test(value);
 
 type Found = { id: string; path: string; label: string; sessions: number; modified: number };
 
@@ -252,12 +262,13 @@ export class Folders {
 	private readonly now: () => number;
 	private readonly log: (text: string) => void;
 	private timer: NodeJS.Timeout | undefined;
+	private looking = false;
 
 	private constructor(agent: string, env: NodeJS.ProcessEnv, now: () => number, log: (text: string) => void) {
-		if (!isAbsolute(agent)) throw new Error(tr("console.agentPath", { agent }));
+		if (!isLocalPath(agent)) throw new Error(tr("console.agentPath", { agent }));
 		this.agent = agent;
 		this.file = join(agent, "sepia", FOLDERS_FILE);
-		this.home = realBeside(env.HOME || userInfo().homedir);
+		this.home = realBeside(homeOf(env));
 		this.dataRoot = dataRootOf(env);
 		const data = realBeside(this.dataRoot);
 		this.guiPrivate = join(data, "gui-private");
@@ -268,6 +279,7 @@ export class Folders {
 		// `<XDG_RUNTIME_DIR>/sepia` (its lock, its journal, its socket of reopening).
 		const runtime = runtimeFolderOf(env);
 		this.refusedRoots = [...new Set([agent, realBeside(agent), this.dataRoot, data, ...(runtime === undefined ? [] : [runtime, realBeside(runtime)])])];
+		if (desktopStore) this.refusedRoots.push(desktopInstallation());
 		this.now = now;
 		this.log = log;
 	}
@@ -344,6 +356,9 @@ export class Folders {
 	private setAside(reason: "notJson" | "otherSchema"): void {
 		const aside = `${this.file}.illisible-${new Date(this.now()).toISOString().replace(/[:.]/g, "-")}`;
 		try {
+			// No pinned rename-to-backup operation on the desktop helper.
+			// An invalid file stays in place and the list stays read-only.
+			if (desktopStore) throw Object.assign(new Error(), { code: "ENOTSUP" });
 			renameSync(this.file, aside);
 		} catch (error) {
 			this.writable = false;
@@ -366,6 +381,7 @@ export class Folders {
 		let entries: ReturnType<typeof folderEntries>;
 		try {
 			if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+			desktopStore?.ensurePrivateFolder(dir, this.agent);
 			entries = folderEntries(dir);
 		} catch {
 			return;
@@ -377,8 +393,9 @@ export class Folders {
 			let newest: { file: string; modified: number } | undefined;
 			let sessions = 0;
 			try {
+				desktopStore?.ensurePrivateFolder(folder, this.agent);
 				for (const each of folderEntries(folder).slice(0, MIGRATION_ENTRIES)) {
-					if (each.kind !== "file" || !each.spelled || !each.text.endsWith(".jsonl")) continue;
+					if (each.kind !== "file" || !each.spelled || !isPlainEntry(each.text) || !each.text.endsWith(".jsonl")) continue;
 					const stats = lstatSync(join(folder, each.text), { throwIfNoEntry: false });
 					if (!stats?.isFile()) continue;
 					sessions++;
@@ -443,13 +460,23 @@ export class Folders {
 
 	/** Looks whether each folder still stands where it was added, without blocking: whether any answer changed. */
 	async look(): Promise<boolean> {
-		const answers = await Promise.all(this.state.folders.map(async (folder) => [folder.id, (await stillThere(folder.path)) ?? null] as const));
-		let changed = false;
-		for (const [id, exists] of answers) {
-			if (this.exists.get(id) !== exists) changed = true;
-			this.exists.set(id, exists);
-		}
-		return changed;
+		// Native probes run separate helpers. Coalesce concurrent refreshes
+		// and bound their fan-out even for a list of MAX_FOLDERS projects.
+		if (desktopStore && this.looking) return false;
+		this.looking = true;
+		try {
+			const folders = [...this.state.folders];
+			const batch = desktopStore ? 4 : MAX_FOLDERS;
+			let changed = false;
+			for (let at = 0; at < folders.length; at += batch) {
+				const answers = await Promise.all(folders.slice(at, at + batch).map(async (folder) => [folder.id, (await stillThere(folder.path)) ?? null] as const));
+				for (const [id, exists] of answers) {
+					if (this.exists.get(id) !== exists) changed = true;
+					this.exists.set(id, exists);
+				}
+			}
+			return changed;
+		} finally { this.looking = false; }
 	}
 
 	/**
@@ -462,13 +489,22 @@ export class Folders {
 	async check(typed: unknown): Promise<Checked> {
 		if (typeof typed !== "string" || typed.length === 0) throw new GuiError(400, ERRORS.invalid);
 		if (CONTROL.test(typed)) throw new GuiError(400, ERRORS.invalid);
-		const expanded = typed === "~" ? this.home : typed.startsWith("~/") ? join(this.home, typed.slice(2)) : typed;
-		if (!expanded.startsWith("/")) throw new GuiError(400, ERRORS.invalid);
+		const windowsHome = process.platform === "win32" && typed.startsWith("~\\");
+		const expanded = typed === "~" ? this.home : windowsHome || typed.startsWith("~/") ? join(this.home, typed.slice(2)) : typed;
+		if (!isLocalPath(expanded)) throw new GuiError(400, ERRORS.invalid);
 		if (Buffer.byteLength(expanded) > MAX_PATH) throw new GuiError(400, ERRORS.tooLong);
 		let real: string;
 		try {
+			// A mapped drive or junction must not initiate a network lookup
+			// before we know the selected folder is local.
+			if (desktopStore && dirname(resolve(expanded)) === resolve(expanded)) throw new GuiError(422, ERRORS.tooWide);
+			if (process.platform === "win32") await desktopStore?.checkLocalFolderAsync(resolve(expanded), LOOK_MS);
 			real = await realpathNative(expanded);
+			if (!pathShape(real)) throw new GuiError(400, ERRORS.invalid);
+			if (desktopStore && (process.platform !== "win32" || real !== resolve(expanded))) await desktopStore.checkLocalFolderAsync(real, LOOK_MS);
 		} catch (error) {
+			if (error instanceof GuiError) throw error;
+			if (code(error) === "UNSAFE_DIRECTORY") throw new GuiError(403, ERRORS.unreadable);
 			if (code(error) === "EACCES") throw new GuiError(403, ERRORS.unreadable);
 			throw new GuiError(404, ERRORS.missing);
 		}
@@ -687,6 +723,7 @@ export class Folders {
 	private checkPrivate(path: string): void {
 		const stats = lstatSync(path, { throwIfNoEntry: false });
 		if (stats === undefined || !stats.isDirectory()) throw new GuiError(500, "folder.privateNotAFolder", { path });
+		desktopStore?.ensurePrivateFolder(path, this.dataRoot);
 	}
 
 	/**
@@ -722,6 +759,7 @@ export class Folders {
 	/** Takes back a private folder made for a thread that was refused before its child was accepted: an empty folder only, never what it holds. */
 	dropPrivateFolder(cwd: string): void {
 		if (!this.isPrivateFolder(cwd)) throw new GuiError(409, ERRORS.notPrivate);
+		if (desktopStore) return; // Do not remove by path on targets without a pinned parent.
 		try {
 			rmdirSync(cwd);
 		} catch (error) {
@@ -810,6 +848,7 @@ export class Folders {
 	 * and bytes, counted within a bound, or nothing of it when the folder is kept (`kept`).
 	 */
 	async measurePrivate(cwd: string, file: string, { inUse = () => false }: { inUse?: () => boolean } = {}): Promise<{ files: number; bytes: number; bounded: boolean; kept: boolean }> {
+		assertPrivateRemoval();
 		const { place, name } = this.placeOf(cwd, file);
 		if (await this.keepsFolder(cwd, name, inUse)) return { files: 0, bytes: 0, bounded: false, kept: true };
 		return { ...(await measurePrivate(place)), kept: false };
@@ -823,6 +862,7 @@ export class Folders {
 	 * or gone with the session): when it is no longer so, nothing is removed (409).
 	 */
 	async deletePrivate(cwd: string, file: string, { inUse = () => false, drawn, ...walk }: { inUse?: () => boolean; drawn?: boolean } & Walk = {}): Promise<{ files: number; bytes: number; kept: boolean }> {
+		assertPrivateRemoval();
 		const { place, name } = this.placeOf(cwd, file);
 		const kept = await this.keepsFolder(cwd, name, inUse);
 		if (drawn !== undefined && kept !== drawn) throw new GuiError(409, ERRORS.deletionChanged);
@@ -880,10 +920,15 @@ export class Folders {
 		const text = `${JSON.stringify({ version: 1, folders, private: this.state.private, pinnedSessions, migrated })}\n`;
 		if (Buffer.byteLength(text) > FOLDERS_BYTES) throw new Error(`the list would take more than ${FOLDERS_BYTES} bytes`);
 		makeSessionFolder(this.agent, dirname(this.file));
+		if (desktopStore) desktopStore.writePrivateFile(this.file, text, true, this.agent);
+		else this.writeDraft(text);
+		// What a failed write said no longer holds once the file is written.
+		this.notices.delete("write");
+	}
+
+	private writeDraft(text: string): void {
 		const draft = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
 		writeFileSync(draft, text, { flag: "wx", mode: 0o600, flush: true });
 		renameSync(draft, this.file);
-		// What a failed write said no longer holds once the file is written.
-		this.notices.delete("write");
 	}
 }

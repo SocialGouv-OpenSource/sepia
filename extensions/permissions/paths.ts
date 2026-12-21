@@ -14,6 +14,7 @@ import { accessSync, constants, lstatSync, readdirSync, readlinkSync } from "nod
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { localWindowsPath, windowsShellPath } from "./desktop.ts";
 
 /** The characters pi turns into a plain space (UNICODE_SPACES in pi's utils/paths.ts). */
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -35,8 +36,9 @@ const MAX_LINK_HOPS = 40;
 export function filePath(value: string, cwd: string, home: string): string {
 	let text = value.replace(UNICODE_SPACES, " ");
 	if (text.startsWith("@")) text = text.slice(1);
+	if (process.platform === "win32") text = windowsShellPath(text);
 	if (text === "~") return path.resolve(home);
-	if (text.startsWith("~/")) return path.resolve(path.join(home, text.slice(2)));
+	if (text.startsWith("~/") || (process.platform === "win32" && text.startsWith("~\\"))) return path.resolve(path.join(home, text.slice(2)));
 	if (/^file:\/\//.test(text)) text = fileURLToPath(text);
 	return path.resolve(cwd, text);
 }
@@ -57,6 +59,7 @@ function exists(file: string): boolean {
  */
 export function readPath(value: string, cwd: string, home: string): string {
 	const resolved = filePath(value, cwd, home);
+	if (process.platform === "win32" && !localWindowsPath(resolved)) throw new Error("Non-local or ambiguous Windows path");
 	if (exists(resolved)) return resolved;
 	const curly = (text: string) => text.replace(/'/g, "\u2019");
 	const nfd = resolved.normalize("NFD");
@@ -207,8 +210,13 @@ interface Noted {
  */
 function follow(absolute: string, opener: Opener, noted: Noted = {}): string | undefined {
 	if (Buffer.byteLength(absolute) > MAX_PATH_BYTES) return undefined;
-	let pending = absolute.split(path.sep);
-	let reached: string = path.sep;
+	const windows = process.platform === "win32";
+	if (windows) {
+		absolute = path.normalize(absolute);
+		if (!localWindowsPath(absolute)) return undefined;
+	}
+	let reached: string = windows ? path.parse(absolute).root : path.sep;
+	let pending = (windows ? absolute.slice(reached.length) : absolute).split(path.sep);
 	let hops = 0;
 	while (pending.length > 0) {
 		const segment = pending.shift() as string;
@@ -251,6 +259,7 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 			if (entry === undefined) return path.join(candidate, ...pending);
 			isLink = entry.isSymbolicLink();
 		} catch {
+			if (windows) return undefined;
 			// Nothing here: what follows would be created, or fail, exactly as written.
 			return path.join(candidate, ...pending);
 		}
@@ -259,6 +268,8 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 			continue;
 		}
 		noted.links?.push(candidate);
+		// Native desktop project operations do not follow junctions.
+		if (windows) return undefined;
 		noted.through?.push(path.join(candidate, ...pending));
 		if (++hops > MAX_LINK_HOPS) return undefined;
 		const target = readlinkSync(candidate);

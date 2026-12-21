@@ -18,6 +18,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, type FSWatc
 import * as os from "node:os";
 import * as path from "node:path";
 import { readRegularBytes } from "../shared/regular-file.ts";
+import { isPlainEntry } from "../shared/data-root.ts";
 
 export const BROADCAST = "*";
 
@@ -51,7 +52,7 @@ const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 
 /** Member names become file names, so they are restricted to a safe alphabet. */
 export function isValidMemberName(name: string): boolean {
-	return NAME_PATTERN.test(name);
+	return NAME_PATTERN.test(name) && isPlainEntry(name);
 }
 
 function requireValidName(name: string): void {

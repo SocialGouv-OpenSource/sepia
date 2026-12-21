@@ -1048,6 +1048,7 @@ export const FR = Object.freeze({
 	"said.removal.whyRootOtherUser": "le dossier des dossiers privés appartient à un autre utilisateur",
 	"said.removal.whyPrivateNotAFolder": "un lien ou un fichier se tient à la place du dossier privé ({detail})",
 	"said.removal.whyMountsUnreadable": "la liste des points de montage ne peut pas être lue",
+	"said.removal.unsupported": "Sepia ne peut pas supprimer les sessions privées en toute sécurité sur ce système. La session et ses fichiers restent intacts.",
 	"said.removal.whyMountInside": "un point de montage se tient dans le dossier privé ({mount})",
 	"said.removal.whyReplaced": "un autre dossier a été mis à la place du dossier privé",
 	"said.removal.whyNotRemoved": "le dossier privé n’a pas pu être retiré ({detail})",

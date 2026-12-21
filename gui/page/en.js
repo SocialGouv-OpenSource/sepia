@@ -1049,6 +1049,7 @@ export const EN = Object.freeze({
 	"said.removal.whyRootOtherUser": "the folder of private folders belongs to another user",
 	"said.removal.whyPrivateNotAFolder": "a link or a file stands in place of the private folder ({detail})",
 	"said.removal.whyMountsUnreadable": "the list of mount points cannot be read",
+	"said.removal.unsupported": "Sepia cannot safely delete private sessions on this platform. The session and its files are unchanged.",
 	"said.removal.whyMountInside": "a mount point stands in the private folder ({mount})",
 	"said.removal.whyReplaced": "another folder was put in place of the private folder",
 	"said.removal.whyNotRemoved": "the private folder could not be removed ({detail})",
