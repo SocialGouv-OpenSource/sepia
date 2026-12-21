@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { inputSources, preferenceKinds, widgetPreferences, widgetParents, deckKeys, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { adjustableControl, inputSources, preferenceKinds, widgetPreferences, widgetParents, deckKeys, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
@@ -56,14 +56,33 @@ function connections(widget, widgets, ui) {
 			options.set(id, { source, field, label: source.title + " · " + control.label + " (" + id + ")" });
 		}
 	}
+	function allowButtons(source, field, enabled) {
+		if (!source) return;
+		if (enabled) {
+			if (!source.adjustable?.includes(field)) source.adjustable = [...(source.adjustable ?? []), field];
+		} else if (source.adjustable && !widgets.some(item =>
+			item.links?.some(link => link.adjust && link.from === source.id && link.field === field))) {
+			source.adjustable = source.adjustable.filter(key => key !== field);
+			if (!source.adjustable.length) delete source.adjustable;
+		}
+	}
+	const inputs = inputSources(widget, widgets);
 	for (const link of links) {
 		const id = link.from + "." + link.field;
+		const field = inputs.get(link.key);
 		section.append(row(input(t("studio.linkAlias", { id }), link.key, v => { link.key = v; }),
 			click(t("studio.unlink", { id }), () => {
 				widget.links = links.filter(item => item !== link);
 				if (!widget.links.length) delete widget.links;
+				if (link.adjust) allowButtons(field?.source, link.field, false);
 				refresh();
 			})));
+		if (adjustableControl(field?.control) || link.adjust)
+			section.append(onOff(t("studio.allowButtons", { id }), !!link.adjust, enabled => {
+				if (enabled) link.adjust = true; else delete link.adjust;
+				allowButtons(field?.source, link.field, enabled);
+				refresh();
+			}));
 	}
 	if (options.size && links.length < 12) {
 		let choice = options.keys().next().value;
@@ -86,6 +105,7 @@ function connections(widget, widgets, ui) {
 			section.append(onOff(t("studio.shareField", { field }), published.includes(field), enabled => {
 				widget.publish = enabled ? [...published, field] : published.filter(key => key !== field);
 				if (!widget.publish.length) delete widget.publish;
+				if (!enabled) allowButtons(widget, field, false);
 				refresh();
 			}));
 	}
@@ -176,12 +196,12 @@ export function editWidget(widget, widgets, ui) {
 			b.children?.forEach(collect);
 		}
 		collect(widget.body);
-		if (targets) return result;
-		for (const [key, { source, control }] of inputSources(widget, widgets)) {
+		for (const [key, { source, control, adjust }] of inputSources(widget, widgets)) {
+			if (targets && !(adjust && targets.includes(control.kind))) continue;
 			if (source !== widget && (!checklists || control.kind === "checklist"))
-				result.set("{{local." + key + "}}", source.title + " · " + control.label);
+				result.set(targets ? key : "{{local." + key + "}}", source.title + " · " + control.label);
 		}
-		if (checklists) return result;
+		if (targets || checklists) return result;
 		for (const item of mode === "component" ? [] : widget.computed ?? []) {
 			if (item === calculation) break;
 			if (item.key) result.set("{{local." + item.key + "}}", t("studio.op." + item.op));

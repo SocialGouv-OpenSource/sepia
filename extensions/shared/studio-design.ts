@@ -73,9 +73,9 @@ export const acceptsLook = (kind: unknown, key: string) => {
 	if (key === "emphasis") return kind === "button";
 	return true;
 };
-export type InputLink = { key: string; from: string; field: string };
+export type InputLink = { key: string; from: string; field: string; adjust?: true };
 export type Widget = {
-	publish?: string[]; links?: InputLink[]; mount?: { plugin: string; port: string };
+	publish?: string[]; adjustable?: string[]; links?: InputLink[]; mount?: { plugin: string; port: string };
 	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
 	computed?: Calculation[]; colors?: Palette; frame?: Frame;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
@@ -519,13 +519,19 @@ export function widgetPreferences(widget: Widget) {
 	return entries;
 }
 
-/** Bindings are read-only aliases of direct controls. A consumer can never
- * forward an alias, read the state of a program or target a linked control. */
+export function adjustableControl(control?: Block) {
+	return !!control && !control.preference && oneOf(control.kind, ["check", "counter", "slider"]);
+}
+
+/** Only an explicit agreement on both ends admits a click on a linked
+ * counter, slider or checkbox. Programs always receive read-only values. */
 export function inputSources(widget: Widget, widgets: Widget[]) {
-	const inputs = new Map<string, { source: Widget; control: Block }>();
+	const inputs = new Map<string, { source: Widget; control: Block; adjust?: true }>();
 	function controls(source: Widget, b: Block, link?: InputLink) {
-		if (b.key && b.kind !== "component" && (!link || link.field === b.key))
-			inputs.set(link?.key ?? b.key, { source, control: b });
+		if (b.key && b.kind !== "component" && (!link || link.field === b.key)) {
+			const adjust = link?.adjust && source.adjustable?.includes(b.key) && adjustableControl(b);
+			inputs.set(link?.key ?? b.key, { source, control: b, ...(adjust ? { adjust: true } : {}) });
+		}
 		b.children?.forEach(child => controls(source, child, link));
 	}
 	controls(widget, widget.body);
@@ -667,6 +673,7 @@ function composition(data: Record<string, unknown>, design: Design) {
 		for (const link of w.links ?? []) {
 			const source = design.widgets.find(item => item.id === link.from);
 			check(source && source !== w && source.publish?.includes(link.field), "widgets.links (choose a published control on another widget)");
+			check(!link.adjust || source.adjustable?.includes(link.field), "widgets.links (source must allow button adjustments)");
 			check(owners.get(w.id) === owners.get(source.id), "widgets.links (different package)");
 			check((w.scope ?? "shared") === (source.scope ?? "shared"), "widgets.links (different input scope)");
 		}
@@ -679,6 +686,12 @@ function composition(data: Record<string, unknown>, design: Design) {
 		}
 		const visit = (b: Block) => {
 			if (b.action === "view") check(owners.get(w.id) === owners.get(b.target!), "plugin.widgets (linked view belongs to another package)");
+			if (b.action === "step" || b.action === "toggle") {
+				const field = sources.get(b.target!);
+				check(field && (field.source === w || field.adjust), "widgets.button (choose a local control or an adjustable link)");
+				if (b.action === "step") check(oneOf(field.control.kind, ["counter", "slider"]), "widgets.button (step requires a counter or slider)");
+				else check(field.control.kind === "check", "widgets.button (toggle requires a check)");
+			}
 			b.children?.forEach(visit);
 		};
 		visit(w.body);
@@ -698,7 +711,7 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "links", "mount"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "adjustable", "links", "mount"], at);
 		if ("mount" in w) {
 			check(isRecord(w.mount) && name(w.mount.plugin) && name(w.mount.port), at + ".mount (plugin and port)");
 			only(w.mount, ["plugin", "port"], at + ".mount");
@@ -731,12 +744,19 @@ export function checkedDesign(data: unknown): Design {
 			check(Array.isArray(w.publish) && w.publish.length <= 12 && new Set(w.publish).size === w.publish.length &&
 				w.publish.every((key: unknown) => name(key) && local.has(key)), at + ".publish (unique direct controls)");
 		}
+		if ("adjustable" in w) {
+			const published = new Set(Array.isArray(w.publish) ? w.publish : []);
+			check(Array.isArray(w.adjustable) && w.adjustable.length <= 12 && new Set(w.adjustable).size === w.adjustable.length &&
+				w.adjustable.every((key: unknown) => name(key) && published.has(key) && adjustableControl(ctx.keys.get(key))),
+				at + ".adjustable (published checks, counters or sliders without preferences)");
+		}
 		if ("links" in w) {
 			check(Array.isArray(w.links) && w.links.length <= 12, at + ".links (max 12)");
 			for (const link of w.links) {
 				check(isRecord(link) && name(link.key) && name(link.from) && name(link.field) &&
 					!ctx.keys.has(link.key) && !local.has(link.key), at + ".links (unique alias, from, field)");
-				only(link, ["key", "from", "field"], at + ".links");
+				only(link, ["key", "from", "field", "adjust"], at + ".links");
+				check(!("adjust" in link) || link.adjust === true, at + ".links.adjust (true or omit)");
 				local.add(link.key);
 			}
 		}
@@ -764,8 +784,6 @@ export function checkedDesign(data: unknown): Design {
 			}
 		}
 		for (const key of ctx.clears) check(ctx.keys.has(key) && ctx.keys.get(key)?.kind !== "component", at + " (clear requires an input)");
-		for (const key of ctx.steps) check(oneOf(ctx.keys.get(key)?.kind, ["counter", "slider"]), at + " (step requires a counter or slider)");
-		for (const key of ctx.toggles) check(ctx.keys.get(key)?.kind === "check", at + " (toggle requires a check)");
 		for (const key of ctx.references) check(local.has(key), at + " (unknown local field)");
 	}
 	const design: Design = { layout, widgets: data.widgets as Widget[] };
@@ -879,6 +897,7 @@ export function compose(base: Design, changes: unknown): Design {
 			if (item.pinned === null) delete merged.pinned;
 			if (item.scope === null) delete merged.scope;
 			if (item.publish === null) delete merged.publish;
+			if (item.adjustable === null) delete merged.adjustable;
 			if (item.links === null) delete merged.links;
 			if (item.mount === null) delete merged.mount;
 			if ("colors" in item) {

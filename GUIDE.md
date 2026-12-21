@@ -298,6 +298,9 @@ Under **Widgets → Group two widgets**, pick two personal widgets, a layout
 and a destination. Try resizable panes or tabs. Choose **Link widgets** in
 the widget editor to read a field published by another widget in the same
 group. For example, reuse a note title in a button that drafts a message.
+To tick a dashboard checkbox from the composer, link it to the composer
+widget, turn on **Let this widget’s buttons change…** and choose the field
+as the button’s target. Try it in preview without changing your inputs.
 
 Choose **Create → Floating window** or **↗** on a docked widget. Drag its title
 to move it and its lower right corner to resize it. You can also use the arrow

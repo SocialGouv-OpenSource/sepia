@@ -76,6 +76,10 @@ Have the guest widget set `mount: {plugin, port}` and keep a normal fallback
 slot. The two sides retain separate data and grants. To connect fields
 within one package, set `publish` on the source, declare `links` on the reader
 and reference its alias as `{{local.alias}}`. Both ends need the same scope.
+For an explicit request to change a linked check, counter or slider with
+a button, add the field to `adjustable` on the source, set `adjust: true`
+on the link and target its alias with `toggle` or `step`. Preferences stay
+excluded and programs only read their declared inputs.
 List every field the program needs. Use a shared check, slider or choice
 with `preference` set to `panel` or `both` for local settings.
 

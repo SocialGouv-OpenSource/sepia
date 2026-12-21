@@ -318,6 +318,10 @@ leur disposition et leur destination. Essaie les panneaux redimensionnables
 ou les onglets. Dans l’éditeur d’un widget, **Lier des widgets** permet de
 lire un champ publié par un autre widget du même groupe. Tu peux par
 exemple reprendre le titre d’une note dans un bouton qui prépare un message.
+Pour cocher une étape du tableau depuis le composeur, relie la case au
+widget du composeur. Active **Autoriser les boutons de ce widget à modifier…**
+puis choisis ce champ comme cible du bouton. L’aperçu permet de l’essayer
+sans changer tes saisies.
 
 Choisis **Créer → Fenêtre flottante** ou le bouton **↗** sur un widget ancré.
 Fais glisser son titre puis le coin inférieur droit pour le redimensionner.

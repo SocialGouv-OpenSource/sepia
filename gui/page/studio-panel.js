@@ -282,7 +282,7 @@ function review() {
 			item.append(hint("− " + t("studio.contribution", { widget: w.id, ...previous.mount })));
 		if (w.mount) item.append(hint(t("studio.contribution", { widget: w.id, ...w.mount })));
 		if (w.publish?.length) item.append(hint(t("studio.published", { fields: w.publish.join(", ") })));
-		for (const link of w.links ?? []) item.append(hint(t("studio.linkLabel", { ...link, to: w.id })));
+		for (const link of w.links ?? []) item.append(hint(t(link.adjust ? "studio.adjustLabel" : "studio.linkLabel", { ...link, to: w.id })));
 		function describe(block) {
 			if (block.port) item.append(hint(t("studio.opensPort", { port: block.port })));
 			for (const entry of block.entries ?? []) item.append(hint(t("studio.nestedLabel", { child: entry.widget, host: w.id })));

@@ -667,6 +667,38 @@ describe("Studio extensions and composable message controls", () => {
 		const both = compose(design, { widgets: [{ id: "action", scope: "thread" }, { id: "brief", scope: "thread" }] });
 		assert.equal(both.widgets[0].scope, "thread");
 	});
+	it("only dispatches explicit button adjustments to a published control with a matching gesture", () => {
+		const board = { id: "board", title: "Board", slot: "sidebar", publish: ["flag"], adjustable: ["flag"],
+			body: { kind: "check", label: "Ready", key: "flag" } };
+		const wire = { from: "board", field: "flag", key: "ready", adjust: true };
+		const button = { label: "Advance", kind: "button", action: "toggle", target: "ready" };
+		const tools = { id: "tools", title: "Actions", slot: "actions", links: [wire], body: button };
+		const design = compose(blankDesign(), { widgets: [tools, board] });
+		const change = (patch: object, next: object = {}) => compose(design, {
+			widgets: [{ id: "tools", ...patch }, { id: "board", ...next }],
+		});
+		const { composer, ...manifest } = source();
+		const installed = checkedPlugin({ ...manifest, widgets: design.widgets });
+		assert.deepEqual(pluginAccess(installed).links, [{ ...wire, to: "tools" }]);
+		for (const adjust of [false, null, 1, "true", undefined])
+			assert.throws(() => change({ links: [{ ...wire, adjust }] }));
+		assert.throws(() => change({ links: [{ from: "board", field: "flag", key: "ready" }] }));
+		for (const adjustable of [null, [], ["none"], ["flag", "flag"], 1, [1]]) assert.throws(() => change({}, { adjustable }));
+		for (const patch of [{ publish: null }, { scope: "thread" }, { body: { ...board.body, preference: "both" } },
+			{ body: { ...board.body, kind: "field" } }, { body: { ...board.body, kind: "counter" } }])
+			assert.throws(() => change({}, patch));
+		assert.throws(() => change({ body: { ...button, action: "clear" } }));
+		const step = { ...button, action: "step", value: -7 };
+		assert.throws(() => change({ body: step }));
+		const counter = change({ body: step }, { body: { ...board.body, kind: "counter" } });
+		const pasted = appendWidgets(counter, widgetBundle(counter, "tools"));
+		assert.equal(pasted.widgets[2].links?.[0].from, "board-2");
+		assert.equal(pasted.widgets[2].links?.[0].adjust, true);
+		assert.deepEqual(pasted.widgets[3].adjustable, ["flag"]);
+		const unlinked = change({ links: null, body: { kind: "button", label: "Focus", action: "focus" } },
+			{ adjustable: null, publish: null });
+		assert.equal(unlinked.widgets[1].adjustable, undefined);
+	});
 	it("relocates portable linked controls and binds component approval to the actual field", async () => {
 		const base = linked();
 		const bundle = widgetBundle(base, "action");

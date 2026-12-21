@@ -808,8 +808,8 @@ export class StudioSession {
 			layout, customPlaceholder: !!placeholder,
 			...(design.composer ? { composer: design.composer } : {}),
 			...(design.plugins ? { plugins: design.plugins.map(({ id, version, widgets, composer }) => ({ id, version, widgets, composer })) } : {}),
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed, publish, links, mount }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, publish, links, mount, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed, publish, adjustable, links, mount }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, publish, adjustable, links, mount, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

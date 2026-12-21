@@ -2003,6 +2003,79 @@ it("Studio connects two widgets in the graphical editor and inserts the live fie
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio grants a linked button in the editor, updates the owner in preview and suspends the button with its source", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "tools", title: "Shortcut", slot: "composer", body: { kind: "button", action: "focus", label: "Advance" } },
+		{ id: "board", title: "Board", slot: "sidebar", body: { kind: "check", label: "Done", key: "ready" } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), board = p.element("studio-sidebar");
+	await click(slot, "Modifier le widget « Shortcut »");
+	await click(panel, "Partager et relier le champ");
+	enter(fieldFor(panel, "Action"), "toggle");
+	const options = () => fieldFor(panel, "Donnée à insérer dans « Identifiant du champ »");
+	const permit = () => fieldFor(panel, "Autoriser les boutons de ce widget à modifier board.ready");
+	assert.doesNotMatch(options().textContent, /Board/);
+	enter(permit(), "on");
+	assert.match(options().textContent, /Board.*Done.*ready/);
+	enter(permit(), "off");
+	assert.doesNotMatch(options().textContent, /Board/);
+	enter(permit(), "on");
+	enter(options(), "ready");
+	await click(options().parentElement!, "Insérer");
+	await click(panel, "Aperçu");
+	await click(slot, "Advance → Done");
+	assert.equal(find(board, "Done").getAttribute("aria-pressed"), "true");
+	assert.deepEqual((await read()).values, {});
+	await click(p.element("studio-bar"), "Appliquer");
+	const saved = await read();
+	assert.deepEqual(saved.design.widgets[0].links, [{ from: "board", field: "ready", key: "ready", adjust: true }]);
+	assert.deepEqual(saved.design.widgets[1].adjustable, ["ready"]);
+	assert.equal(find(board, "Done").getAttribute("aria-pressed"), "false");
+	await click(slot, "Advance → Done");
+	assert.deepEqual((await read()).values, { "board.ready": true });
+	assert.deepEqual(commands(), []);
+	const second = await open(compose(saved.design, { widgets: [{ id: "board", enabled: false }] }));
+	const paused = find(second.p.element("studio-composer"), "Advance · source en pause");
+	assert.equal(paused.disabled, true);
+	paused.onclick!();
+	assert.deepEqual((await second.read()).values, {});
+});
+
+it("Studio clamps linked slider changes at the source and updates all readers inside one draft", async () => {
+	const link = { from: "meter", field: "value", key: "level" };
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "buttons", title: "Actions", scope: "thread", slot: "composer", links: [{ ...link, adjust: true }],
+			body: { kind: "row", children: [
+				{ kind: "button", label: "Up", action: "step", target: "level", value: 4 },
+				{ kind: "button", label: "Down", action: "step", target: "level", value: -3 },
+			] } },
+		{ id: "summary", title: "Summary", scope: "thread", slot: "sidebar", links: [link],
+			body: { kind: "text", text: "Result {{local.level}}" } },
+		{ id: "meter", title: "Meter", scope: "thread", slot: "floating", publish: ["value"], adjustable: ["value"],
+			body: { kind: "slider", label: "Score", key: "value", min: 2, max: 8 } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), summary = p.element("studio-sidebar"), meter = p.element("studio-floating");
+	const score = () => fieldFor(meter, "Score");
+	await click(slot, "Down → Score");
+	assert.equal(score().value, "2");
+	enter(score(), "7");
+	await click(slot, "Up → Score");
+	assert.equal(score().value, "8");
+	await click(slot, "Down → Score");
+	assert.equal(score().value, "5");
+	assert.match(summary.textContent, /Result 5/);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	composeFor("next");
+	assert.equal(score().value, "2");
+	assert.match(summary.textContent, /Result 2/);
+	composeFor("draft");
+	assert.equal(score().value, "5");
+	assert.deepEqual((await read()).values, {});
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio delivers linked measurements before activation and never carries them across threads", async () => {
 	const browser = componentBrowser();
 	const base = compose(blankDesign(), { widgets: [

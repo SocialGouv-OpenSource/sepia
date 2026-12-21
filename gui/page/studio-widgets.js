@@ -148,13 +148,23 @@ function connections(widgets, saved) {
 	}
 	return {
 		fields: w => bindings.get(w),
-		connect(w, values, refresh) {
+		connect(w, values, refresh, onAdjust) {
+			for (const key of w.adjustable ?? []) {
+				const entry = entries.get(w.id + "." + key);
+				if (entry) entry.adjust = gesture => onAdjust(key, gesture);
+			}
 			const wires = (w.links ?? []).map(link => {
 				const entry = entries.get(link.from + "." + link.field);
 				entry?.readers.add(refresh);
 				return () => values.set(link.key, entry?.value);
 			});
 			return () => { for (const read of wires) read(); };
+		},
+		// Dispatch a human gesture, never an arbitrary value. The source
+		// computes from its current value and owns the save and refresh.
+		adjust(w, gesture) {
+			const field = bindings.get(w)?.get(gesture.target);
+			if (field?.adjust) entries.get(field.source.id + "." + field.control.key)?.adjust?.(gesture);
 		},
 		publish(w, key, value) {
 			const entry = entries.get(w.id + "." + key);
@@ -191,7 +201,7 @@ function widget(w, saved, actions, listeners) {
 		block.children?.forEach(init);
 	};
 	init(w.body);
-	const readLinks = actions.connections?.connect(w, values, refresh);
+	const readLinks = actions.connections?.connect(w, values, refresh, adjust);
 	readLinks?.();
 	function put(key, value, defer = false) {
 		values.set(key, value);
@@ -241,6 +251,13 @@ function widget(w, saved, actions, listeners) {
 			barWidth(fillBar, Number.isFinite(percent) ? percent : 0);
 		});
 	}
+	function adjust(key, gesture) {
+		const control = nodes.get(key);
+		if (gesture.action === "toggle" && control?.kind === "check") return put(key, !values.get(key));
+		if (gesture.action === "step" && (control?.kind === "counter" || control?.kind === "slider")) {
+			return put(key, Math.min(control.max ?? 99999, Math.max(control.min ?? -99999, values.get(key) + gesture.value)));
+		}
+	}
 	function click(b) {
 		switch (b.action) {
 			case "native": return actions.native?.(b.target, w.id);
@@ -252,11 +269,8 @@ function widget(w, saved, actions, listeners) {
 			case "view": return actions.view(b.target);
 			case "studio": return actions.edit(w.id);
 			case "settings": return actions.settings(b.target);
-			case "toggle": return put(b.target, !values.get(b.target));
-			case "step": {
-				const control = nodes.get(b.target);
-				return put(b.target, Math.min(control.max ?? 99999, Math.max(control.min ?? -99999, values.get(b.target) + b.value)));
-			}
+			case "toggle": case "step":
+				return nodes.has(b.target) ? adjust(b.target, b) : actions.connections?.adjust(w, b);
 			case "clear": return put(b.target, initial(nodes.get(b.target)));
 		}
 	}
@@ -536,10 +550,16 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "button": {
-				const label = b.action === "native" ? t("studio.native." + b.target) + " · " + b.label :
+				const linked = (b.action === "step" || b.action === "toggle") && !nodes.has(b.target);
+				const field = linked && actions.connections?.fields(w)?.get(b.target);
+				const label = linked ? t(field?.adjust ? "studio.adjustButton" : "studio.adjustPaused", { label: b.label, field: field?.control.label }) :
+					b.action === "native" ? t("studio.native." + b.target) + " · " + b.label :
 					b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = widgetTitle(button(label, () => { if (run.isConnected) return click(b); }), b.look ?? {});
+				if (linked && !field?.adjust) set(run, "disabled", true);
+				if (field?.adjust) set(run, "title", field.source.title + " · " + field.control.label +
+					(b.action === "step" ? " (" + (b.value > 0 ? "+" : "") + b.value + ")" : ""));
 				if (b.action === "event") actions.track(b, run);
 				if (b.shortcut && !actions.event && !actions.sample) shortcut({
 					title: w.title, name: b.shortcut, label: b.label,

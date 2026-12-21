@@ -48,7 +48,7 @@ function accessLabels(bundle) {
 	for (const port of access.incoming ?? []) uses.push(t("studio.opensPort", { port }));
 	for (const guest of access.outgoing ?? []) uses.push(t("studio.contribution", guest));
 	for (const placement of access.placements ?? []) uses.push(t("studio.nestedLabel", placement));
-	for (const link of access.links ?? []) uses.push(t("studio.linkLabel", link));
+	for (const link of access.links ?? []) uses.push(t(link.adjust ? "studio.adjustLabel" : "studio.linkLabel", link));
 	for (const key of access.preferences ?? []) uses.push(t("studio.prefControl", { key }));
 	for (const name of access.local) uses.push(t("studio.pluginLocal", { name }));
 	for (const key of access.actions) uses.push(t("studio.native." + key));

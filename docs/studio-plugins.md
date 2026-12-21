@@ -296,10 +296,27 @@ autre champ demande une nouvelle activation du composant.
 
 Chaque widget accepte jusqu’à douze champs publiés et douze liaisons entrantes.
 Seules les commandes de saisie peuvent être publiées. Un lien est en lecture
-seule et ne peut pas être republié. Les deux widgets appartiennent à la même
+seule par défaut et ne peut pas être republié. Les deux widgets appartiennent à la même
 extension ou sont tous deux personnels. Leur mode de conservation doit
 coïncider. Une source désactivée ne fournit aucune valeur. Copier le widget
 destinataire emporte la structure de ses sources. Les saisies restent privées.
+
+### Un bouton du composeur coche une étape du tableau
+
+Relie la case du tableau au widget du composeur, puis active **Autoriser les
+boutons de ce widget à modifier…**. Dans le bloc **Bouton**, choisis l’action
+qui inverse une case et sélectionne le champ lié. Dans l’aperçu, le bouton
+porte le nom de sa cible. Vérifie que le tableau réagit, puis applique la
+proposition. Suspendre le tableau désactive le bouton lié.
+
+Dans le manifeste, les deux extrémités précisent leur accord. Le widget
+`board` indique `"publish":["done"],"adjustable":["done"]`. Le destinataire
+porte `"links":[{"from":"board","field":"done","key":"ready","adjust":true}]`.
+Son bouton déclare `"action":"toggle","target":"ready"`. Avec un compteur ou
+un curseur, utilise `"action":"step","target":"ready","value":5`. La valeur
+reste dans les limites du champ. Seul un clic sur un bouton déclaré peut
+déclencher la modification. Les textes, réglages et actions de remise à zéro
+sont exclus. Les scripts lisent uniquement les entrées autorisées.
 
 ## Intégrer un widget dans un autre
 
