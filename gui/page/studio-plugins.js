@@ -1,6 +1,6 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, widgetPreferences, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
 import { bundledPlugins } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
@@ -132,13 +132,31 @@ function identify(bundle, previous) {
 	return head;
 }
 
+function preferenceReview(bundle, settings) {
+	const entries = new Map();
+	for (const widget of bundle.widgets) {
+		for (const field of widgetPreferences(widget)) entries.set(widget.id + "." + field.key, { field, widget });
+	}
+	const list = make("ul", { class: "sp-settings", "aria-label": t("studio.preferences") });
+	for (const { key, value } of settings) {
+		const { field, widget } = entries.get(key);
+		const fallback = field.initial ?? (field.kind === "check" ? false : field.kind === "choice" ? field.items[0] : field.min);
+		const show = v => typeof v === "boolean" ? t(v ? "studio.option.on" : "studio.option.off") : String(v);
+		const next = value === null ? t("studio.default") + " · " + show(fallback) : show(value);
+		const entry = make("li");
+		entry.append(make("span", {}, widget.title + " · " + field.label), make("code", {}, key), make("strong", {}, next));
+		list.append(entry);
+	}
+	return list;
+}
+
 // A Creator request only describes the identified package. Approval goes
 // directly to the GUI host. The assistant receives a short, closed receipt.
 export function decisionCard(item, host) {
 	const { operation, revision } = item;
 	const bundle = checkedPlugin(item.bundle);
 	const card = box("sp-trial"), rollback = make("section", { hidden: true });
-	const summary = { install: "studio.askInstall", enable: "studio.askEnable", pause: "studio.askPause",
+	const summary = { configure: "studio.askPreferences", install: "studio.askInstall", enable: "studio.askEnable", pause: "studio.askPause",
 		remove: "studio.askRemove", verify: "studio.askVerify", enable_widget: "studio.askWidgetOn", pause_widget: "studio.askWidgetOff" };
 	const selected = bundle.widgets.find(w => w.id === item.widget);
 	const title = make("strong", {}, t(summary[operation], { name: bundle.name, version: bundle.version,
@@ -177,7 +195,7 @@ export function decisionCard(item, host) {
 		add("studio.inspectOffer", () => { if (valid()) host.preview(); });
 		add("studio.approvePaused", () => decide("approve"));
 	}
-	const approve = add({ install: "studio.approveInstall", enable: "studio.approveEnable", pause: "studio.approvePause",
+	const approve = add({ configure: "studio.approvePreferences", install: "studio.approveInstall", enable: "studio.approveEnable", pause: "studio.approvePause",
 		remove: "studio.approveRemove", verify: "studio.shareLive",
 		enable_widget: "studio.approveWidgetOn", pause_widget: "studio.approveWidgetOff" }[operation], () => {
 		if (operation === "verify" && !report) return;
@@ -185,7 +203,9 @@ export function decisionCard(item, host) {
 	});
 	const decline = button(t("studio.refuseOperation"), () => decide("decline"));
 	controls.append(decline);
-	card.append(title, rollback, review, note, receipt, controls);
+	card.append(title);
+	if (operation === "configure") card.append(preferenceReview(bundle, item.settings));
+	card.append(rollback, review, note, receipt, controls);
 	function update() {
 		const state = host.state();
 		if (state && previous !== state) {
@@ -204,7 +224,7 @@ export function decisionCard(item, host) {
 		const usable = valid();
 		if (!usable) { report = undefined; putText(receipt, ""); }
 		putText(note, !state ? t("studio.decisionLoading") : state.revision !== revision ? t("said.studio.conflict") :
-			!usable ? t("studio.decisionReturn") : t(operation === "verify" ? "studio.liveScope" :
+			!usable ? t("studio.decisionReturn") : t(operation === "configure" ? "studio.preferenceReply" : operation === "verify" ? "studio.liveScope" :
 				operation === "install" || operation === "enable" ? "studio.decisionScope" : "studio.decisionReply"));
 		for (const node of buttons) set(node, "disabled", running || !usable || node === approve && operation === "verify" && !report);
 		set(decline, "disabled", running);
@@ -311,8 +331,8 @@ function share(read, { row, click, note }, catalog = false) {
 // This diagnostic stays in the GUI. The remote verification response uses
 // the aggregate counters alone and still needs its own operator decision.
 function localReport(bundle, host, target) {
-	const runtime = host.runtime();
-	if (!runtime) {
+	const mounted = host.mountedWidgets();
+	if (!mounted) {
 		target.replaceChildren(hint(t("studio.livePreview")));
 		return;
 	}
@@ -320,11 +340,11 @@ function localReport(bundle, host, target) {
 	const visible = displayedDesign(design, grants ?? [], switches);
 	const parents = widgetParents(visible.widgets);
 	const available = new Set(enabledWidgets(visible.widgets, parents).map(w => w.id));
-	const counts = runtime.health(bundle);
+	const counts = mounted.health(bundle);
 	const state = t(grants?.includes(bundle.id) ? "studio.pluginOn" : "studio.pluginOff");
 	target.replaceChildren(make("strong", {}, t("studio.liveCounts", { ...counts, state, widgets: bundle.widgets.length, programs: programs(bundle).length })));
 	for (const widget of bundle.widgets) {
-		const value = runtime.widget(widget.id);
+		const value = mounted.widget(widget.id);
 		const label = !available.has(widget.id) ? "studio.runtimePaused" : !value.mounted ? "studio.runtimeAway" :
 			value.visible ? "studio.runtimeVisible" : "studio.runtimeHidden";
 		const parent = parents.get(widget.id)?.host;

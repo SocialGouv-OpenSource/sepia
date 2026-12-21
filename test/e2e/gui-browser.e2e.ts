@@ -405,6 +405,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		const sandbox = createSandbox({ script: { lead: [
 			...samples("sepia-focus", "1.1.0"),
 			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "verify", id: "sepia-focus", version: "1.1.0" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: {
+				operation: "configure", id: "sepia-focus", version: "1.1.0", settings: [{ key: "focus-timer.show-words", value: false }],
+			} } },
 			{ text: "Minuteur vérifié." }, ...samples("sepia-intent", "1.0.0"), { text: "Objectif intégré." },
 		] } });
 		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
@@ -427,7 +430,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await named(bar, "Création guidée");
 			await choose(".sg-choices select[aria-label='Point de départ']", "timer");
 			await choose(".sg-choices select[aria-label='Résultat attendu']", "install");
-			await enter(".sg-creator textarea", "Utilise la version intégrée.");
+			await enter(".sg-creator textarea", "Utilise la version intégrée puis masque le nombre de mots.");
 			await click(".sg-creator summary");
 			const reviewed = await browser.evaluate<string>(element(".sg-creator details p") + ".textContent");
 			assert.match(reviewed, /25 minutes/);
@@ -443,7 +446,13 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await named(area, "Relever l’état");
 			await includes(area, "Widgets montés 1/1");
 			await named(area, "Partager ce bilan");
+			await includes(area, "L’IA propose de régler Concentration · 1.1.0");
+			await includes(area, "Mots du brouillon");
+			const wordCount = element("#studio-floating .sw-text") + "?.getClientRects().length";
+			await browser.until(wordCount + " > 0");
+			await named(area, "Appliquer ces préférences et répondre");
 			await answer("Minuteur vérifié.");
+			await browser.until(wordCount + " === 0");
 			await named(timer, "Démarrer");
 			await named(timer, "Pause");
 			await named(timer, "Passer à la pause");
@@ -465,10 +474,10 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await includes(".sp-runtime", "Widgets montés 1/1");
 			assert.doesNotMatch(await browser.evaluate<string>(element(panel) + ".textContent"), /Essai privé/);
 			await click(".sp-preferences > summary");
-			await choose(".sp-preferences select", "off");
+			await choose(".sp-preferences select", "on");
 			await named(panel, "Enregistrer mes préférences");
 			await includes(panel, "Préférences enregistrées");
-			await browser.until("!" + element("#studio-floating .sw-text") + ".getClientRects().length");
+			await browser.until(wordCount + " > 0");
 			await named(panel, "Mettre en pause");
 			await browser.until(element("#studio-workshop" + goal) + "?.value === 'Essai privé'");
 			assert.equal(await browser.evaluate(element(".sf-panel")), null);

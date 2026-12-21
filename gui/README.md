@@ -1675,7 +1675,12 @@ only the declared fields to an approved component.
 Widget switches and preferences are local. `switch_widget` modifies the
 override for a single installed widget. `configure` checks the design revision
 and the previous value for each exposed preference before committing the
-whole form. `catalog_add` and `catalog_forget` use a separate catalog edition.
+whole form. For a conversational `manage_plugin` configuration request the
+server records the initial values privately, resolves 1-based choice indices
+and sends only the proposed settings for GUI review. It checks them again
+on approval. A changed baseline cancels the entire request. The tool gets
+a status, id, version and count on success.
+`catalog_add` and `catalog_forget` use a separate catalog edition.
 The local catalog holds at most 24 versions and 192 KiB of compact manifests.
 `plugin_versions` returns ids and versions from this catalog and recent
 history. `propose_version` previews a single package at a known version.

@@ -108,6 +108,12 @@ the actual counts the operator agreed to share. A paused or hidden program
 has not necessarily rendered. Respect refusals and expired decisions.
 For a single widget request, include `widget` and choose `enable_widget` or
 `pause_widget`. Enabling a row leaves a paused parent or plugin paused.
+For a request to change an installed plugin's exposed preferences, check
+`inspect` and `plugin_help`. Use `manage_plugin` with `operation: "configure"`,
+the exact plugin id and version and 1–12 `settings` with `key` and `value`.
+Give a check a boolean, a slider an integer, a choice its one-based position,
+or use null to reset. Ask for the intended position if ambiguous. Do not
+guess a label or request current values. Wait for the operator's decision.
 For a saved version, finish or dismiss the current proposal first. Use
 `plugin_versions` for the available ids and versions, then `propose_version`
 with `source` (`history` or `catalog`), `id` and `version`. Ask before

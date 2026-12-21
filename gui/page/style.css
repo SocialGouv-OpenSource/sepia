@@ -1102,6 +1102,10 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 #studio-test:not([hidden]) { max-height: 32dvh; overflow-y: auto; flex: none; background: var(--bg-raise); border-left: 3px solid var(--accent); border-bottom: 1px solid var(--line); }
 #main:has(#question:not([hidden])) #studio-test { display: none; }
 .sp-trial { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 14px; font-size: 13px; overflow-wrap: anywhere; }
+.sp-settings { margin: 0; padding: 0; list-style: none; }
+.sp-settings li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.sp-settings li > span { flex: 1 1 160px; }
+.sp-settings code { font-size: 12px; color: var(--fg-dim); }
 .sp-trial .note { margin: 0; }
 .sp-trial .note:empty { display: none; }
 .sp-trial .se-row { margin: 0; }

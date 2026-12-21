@@ -258,6 +258,62 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(reset.values, { "brief.duration": 17 });
 		assert.deepEqual(reset.grants, [pack.id]);
 	});
+	it("applies an AI preference request only after review and keeps the baseline, choices and edits private", async () => {
+		const agent = place(), session = new StudioSession();
+		const pack = { ...source(), widgets: make({ kind: "stack", children: [
+			{ kind: "choice", label: "Tone", key: "tone", preference: "panel", items: ["Personal", "Office"] },
+			{ kind: "check", label: "Flag", key: "show", preference: "both", initial: true },
+			{ kind: "slider", label: "Length", key: "duration", preference: "panel", min: 1, max: 30, initial: 5 },
+			{ kind: "field", label: "Never edit", key: "memo" },
+		] }).widgets };
+		const personal = compose(blankDesign(), { widgets: [{ id: "local", title: "Personal", slot: "chat",
+			body: { kind: "check", key: "show", label: "Flag", preference: "panel" } }] });
+		const design = installPlugin(personal, pack);
+		await save(agent, 0, design);
+		const ask = (settings: unknown) => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "configure", id: "planner", version: "1.0.0", settings,
+		} });
+		const tone = { key: "brief.tone", value: 2 }, show = { key: "brief.show", value: false };
+		const duration = { key: "brief.duration", value: 23 };
+		for (const bad of [false, null, [], {}, [tone, tone], [tone, { ...duration, value: 31 }],
+			[{ ...tone, value: "Office" }], [{ ...tone, value: 0 }], [{ ...tone, value: 3 }], [{ ...tone, value: 1.5 }],
+			[{ ...show, before: null }], [{ ...show, value: 0 }], [{ ...show, key: "local.show" }],
+			[{ key: "brief.memo", value: null }], [{ key: "brief.memo", value: "write" }], Array(13).fill(show)])
+			assert.throws(() => ask(bad), invalid);
+		const check = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(check, /"choices":2/);
+		assert.match(check, /"min":1,"max":30/);
+		assert.doesNotMatch(check, /Personal|Office|Never edit/);
+		const declined = ask([show]);
+		await session.decide(agent, session.trial!.sequence, 1, "decline");
+		assert.deepEqual(await declined, { status: "declined" });
+		const queued = ask([tone, show, duration]);
+		const offer = session.trial!;
+		assert.deepEqual(offer.settings, [{ key: "brief.tone", value: "Office" }, show, duration]);
+		assert.deepEqual((await read(agent)).values, {});
+		await assert.rejects(session.decide(agent, offer.sequence, 1, "activate"), invalid);
+		await assert.rejects(session.decide(agent, offer.sequence, 1, { settings: [show] }), invalid);
+		const store = await session.decide(agent, offer.sequence, 1, "approve");
+		assert.deepEqual(await queued, { status: "configured", id: "planner", version: "1.0.0", count: 3 });
+		assert.deepEqual(store!.values, { "brief.tone": "Office", "brief.show": false, "brief.duration": 23 });
+		assert.deepEqual(store!.design, design);
+		assert.equal(store!.grants, undefined);
+		assert.doesNotMatch(JSON.stringify(session.request(agent, { action: "inspect" })), /Office|23/);
+		await assert.rejects(session.decide(agent, offer.sequence, 1, "approve"), stale);
+		await grant(agent, 2, true);
+		const reset = [{ key: "brief.tone", value: null }, { key: "brief.show", value: null }];
+		const pending = ask(reset);
+		assert.doesNotMatch(JSON.stringify(session.trial!.settings), /before|23|Office/);
+		await change(agent, "brief.show", false, true, 3);
+		await assert.rejects(session.decide(agent, session.trial!.sequence, 3, "approve"), stale);
+		assert.deepEqual(await pending, { status: "superseded" });
+		assert.deepEqual((await read(agent)).values, { "brief.tone": "Office", "brief.show": true, "brief.duration": 23 });
+		const again = ask(reset);
+		const result = await session.decide(agent, session.trial!.sequence, 3, "approve");
+		assert.deepEqual(result!.values, { "brief.duration": 23 });
+		assert.deepEqual(result!.grants, ["planner"]);
+		assert.deepEqual(await again, { status: "configured", id: "planner", version: "1.0.0", count: 2 });
+	});
 	it("accepts only shared, finite preference controls and keeps panel-only values read-only", () => {
 		const flag = { kind: "check", label: "Visible", key: "show", preference: "panel" };
 		assert.throws(() => make({ ...flag, kind: "field" }));

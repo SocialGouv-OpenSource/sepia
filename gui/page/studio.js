@@ -87,6 +87,9 @@ function refine() {
 	insert(t("studio.refinePrompt"), undefined, undefined, prepared(design));
 }
 function ask(slot, w, design, block, mode) {
+	if (mode === "preferences") {
+		return insert(t("studio.configPrompt", { id: block.id, version: block.version }), undefined, undefined, prepared(design));
+	}
 	if (mode === "sample") {
 		const text = t("studio.adaptExamplePrompt", { id: block.id, version: block.version, language: language() });
 		return insert(text, undefined, undefined, prepared(design));
@@ -307,7 +310,8 @@ async function change(actionName, data = {}) {
 			proposal = undefined;
 			resetVariants();
 		}
-		notice = actionName === "save" || actionName === "apply" || management?.operation === "install" || management?.operation === "remove" ? "studio.applied" :
+		notice = management?.operation === "configure" ? "studio.prefSaved" :
+			actionName === "save" || actionName === "apply" || management?.operation === "install" || management?.operation === "remove" ? "studio.applied" :
 			actionName === "undo" ? "studio.undone" : actionName === "redo" ? "studio.restored" : undefined;
 		accept(state);
 	} catch (cause) {
@@ -678,7 +682,7 @@ function banner(focusCreator = false) {
 		} else if (notice === "studio.applied" || notice === "studio.restored") {
 			if (current?.undo) items.push(button(t("studio.undo"), () => current === shownState && change("undo")));
 			if (current?.design.plugins?.length) items.push(button(t("studio.pluginOpen"), () => edit(":plugins")));
-		} else items.push(button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
+		} else if (notice !== "studio.prefSaved") items.push(button(t("studio.reload"), async () => { notice = undefined; await refresh(); }));
 		items.push(button(t("studio.close"), () => { notice = undefined; banner(); }));
 	}
 	bar.replaceChildren(...items);
@@ -699,7 +703,7 @@ export function wireStudio() {
 		update: updateWidgets,
 	});
 	connectStudio({
-		runtime: () => !preview && { health: pluginHealth, widget: widgetRuntime },
+		mountedWidgets: () => !preview && { health: pluginHealth, widget: widgetRuntime },
 		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),

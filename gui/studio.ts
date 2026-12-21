@@ -226,7 +226,7 @@ function suspendPaused(state: Store) {
 }
 // Treat one preferences form as a single transaction. An operator can
 // prepare a paused package without enabling it or waking up its scripts.
-function configure(state: Store, data: Record<string, unknown>) {
+function configuredValues(state: Store, data: Record<string, unknown>) {
 	exact(data, "action", "revision", "scope", "id", "changes");
 	const { scope, id, changes } = data;
 	if (typeof id !== "string" || (scope !== "plugin" && scope !== "widget") ||
@@ -249,13 +249,38 @@ function configure(state: Store, data: Record<string, unknown>) {
 		if (value === null) delete next[key]; else next[key] = value;
 	}
 	if (Buffer.byteLength(JSON.stringify(next)) > MAX_VALUES) return invalid();
-	state.active.values = next;
+	return next;
 }
+type PreferenceChange = { key: string; before: unknown; value: unknown };
+// The caller names a public preference and a typed value. Choice labels
+// and actual values stay on the GUI host. The baseline is captured here,
+// never supplied by a caller or included in the live decision card.
+function preferenceProposal(state: Store, id: string, input: unknown): PreferenceChange[] {
+	if (!Array.isArray(input) || !input.length || input.length > 12) return invalid();
+	const declared = fields(state.active.design);
+	const changes = input.map(entry => {
+		if (!isRecord(entry)) return invalid();
+		exact(entry, "key", "value");
+		const { key } = entry;
+		if (typeof key !== "string") return invalid();
+		const field = declared.get(key);
+		if (!field?.preference) return invalid();
+		let { value } = entry;
+		if (field.kind === "choice" && value !== null) {
+			if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > field.items!.length) return invalid();
+			value = field.items![value - 1];
+		}
+		return { key, before: state.active.values[key] ?? null, value };
+	});
+	configuredValues(state, { action: "configure", revision: state.revision, scope: "plugin", id, changes });
+	return changes;
+}
+
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
 	const previousDesign = state.active.design;
 	switch (data.action) {
-		case "configure": configure(state, data); break;
+		case "configure": state.active.values = configuredValues(state, data); break;
 		case "switch_widget": {
 			exact(data, "action", "revision", "id", "widget", "enabled");
 			const { id, widget, enabled } = data;
@@ -517,7 +542,11 @@ function candidate(saved: Store, pending: Proposal | undefined, changes: unknown
 	return { design, id };
 }
 
-type Decision = { operation: "install" | "enable" | "pause" | "remove" | "verify" | "enable_widget" | "pause_widget"; revision: number; proposal?: number; widget?: string };
+type Decision = {
+	operation: "install" | "enable" | "pause" | "remove" | "verify" | "enable_widget" | "pause_widget" | "configure";
+	revision: number; proposal?: number; widget?: string;
+	settings?: Pick<PreferenceChange, "key" | "value">[];
+};
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
 	readonly execution = new HarnessSuggestions();
@@ -527,6 +556,7 @@ export class StudioSession {
 	private testSequence = 0;
 	private testing?: {
 		offer: { sequence: number; bundle: PluginBundle } & Partial<Decision>;
+		changeset?: PreferenceChange[];
 		finish: (result: Record<string, unknown>) => void;
 	};
 	get trial() { return this.testing?.offer; }
@@ -538,7 +568,7 @@ export class StudioSession {
 			this.testing?.finish({ status: "superseded" });
 		}
 	}
-	private askDecision(bundle: PluginBundle, changed: () => void, decision?: Decision) {
+	private askDecision(bundle: PluginBundle, changed: () => void, decision?: Decision, changeset?: PreferenceChange[]) {
 		if (this.testing) return conflict();
 		if (!decision && !pluginAccess(bundle).scripts) return { status: "no-code", codeExecuted: false };
 		const sequence = ++this.testSequence;
@@ -552,7 +582,7 @@ export class StudioSession {
 			};
 			const timer = setTimeout(() => finish({ status: "expired" }), PLUGIN_TEST_MS);
 			timer.unref();
-			this.testing = { offer: { sequence, bundle, ...decision }, finish };
+			this.testing = { offer: { sequence, bundle, ...decision }, changeset, finish };
 			changed();
 		});
 	}
@@ -560,9 +590,9 @@ export class StudioSession {
 		if (!isRecord(changes)) return invalid();
 		const { id, version, operation } = changes;
 		const row = operation === "enable_widget" || operation === "pause_widget";
-		exact(changes, "operation", "id", "version", ...(row ? ["widget"] : []));
+		exact(changes, "operation", "id", "version", ...(row ? ["widget"] : operation === "configure" ? ["settings"] : []));
 		if (typeof id !== "string" || typeof version !== "string" ||
-			!(row || operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
+			!(row || operation === "configure" || operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
 		const saved = read(agent);
 		const pending = operation === "install" ? this.proposal : undefined;
 		const design = pending?.design ?? saved.active.design;
@@ -575,6 +605,11 @@ export class StudioSession {
 				!same(pending.savedVersion ? selectVersion(saved.active.design, savedPlugin(saved, pending.savedVersion, id, version)) :
 					installPlugin(saved.active.design, bundle), pending.design))
 				throw new Error("Invalid compose_ui field: install (propose one isolated plugin first, or let the user review the full preview)");
+		}
+		if (operation === "configure") {
+			const changeset = preferenceProposal(saved, id, changes.settings);
+			const settings = changeset.map(({ key, value }) => ({ key, value }));
+			return this.askDecision(bundle, changed, { operation, revision: saved.revision, settings }, changeset);
 		}
 		if (row) {
 			const widget = changes.widget;
@@ -615,7 +650,15 @@ export class StudioSession {
 		if (decision !== "approve" && !(decision === "activate" && operation === "install")) return invalid();
 		const result = await writeStudio(agent, state => {
 			check(state);
-			if (operation === "install" || operation === "remove") {
+			if (operation === "configure") {
+				if (!pending.changeset) return invalid();
+				// Value edits can race this decision without a revision change.
+				if (pending.changeset.some(entry => !same(state.active.values[entry.key] ?? null, entry.before))) {
+					pending.finish({ status: "superseded" });
+					return conflict();
+				}
+				change(state, { action: "configure", scope: "plugin", id, revision, changes: pending.changeset });
+			} else if (operation === "install" || operation === "remove") {
 				const source = operation === "install" ? this.proposal?.savedVersion : undefined;
 				let design: Design;
 				if (source) {
@@ -638,6 +681,10 @@ export class StudioSession {
 				change(state, { action: "switch_widget", id, widget, enabled: operation === "enable_widget", revision });
 			} else change(state, { action: "grant", id, allow: operation === "enable", revision });
 		});
+		if (operation === "configure") {
+			pending.finish({ status: "configured", id, version, count: pending.changeset!.length });
+			return result;
+		}
 		if (proposal !== undefined && this.proposal?.sequence === proposal) this.proposal = undefined;
 		const status = operation === "remove" ? "removed" : operation === "install" ? "installed" :
 			operation === "enable" || operation === "enable_widget" ? "enabled" : "paused";
@@ -748,7 +795,10 @@ export class StudioSession {
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, preference: b.preference, first: b.first, port: b.port, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
+			kind: b.kind, key: b.key, preference: b.preference,
+			...(b.preference && b.kind === "choice" ? { choices: b.items?.length } : {}),
+			...(b.preference && b.kind === "slider" ? { min: b.min, max: b.max } : {}),
+			first: b.first, port: b.port, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
 			inputs: b.inputs, actions: b.actions, steps: b.scenario?.length, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {

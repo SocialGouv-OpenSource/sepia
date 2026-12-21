@@ -470,7 +470,14 @@ function preferences(card, scope, id, widgets) {
 		}
 	}, true);
 	set(save, "disabled", true);
-	form.append(row(save, click(t("studio.prefDefaults"), () => { for (const restore of reset) restore(); })));
+	const actions = row(save, click(t("studio.prefDefaults"), () => { for (const restore of reset) restore(); }));
+	if (scope === "plugin") actions.append(click(t("studio.configAI"), () => {
+		if (!active || status !== screen || !applied()) return note(t("said.studio.conflict"));
+		if (edits.size) return note(t("studio.preferenceFirst"));
+		const plugin = draft.plugins.find(item => item.id === id);
+		askForChanges(undefined, undefined, plugin, "preferences");
+	}));
+	form.append(actions);
 }
 
 function widgets() {

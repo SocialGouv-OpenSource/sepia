@@ -340,7 +340,10 @@ To combine two plugins, enable **Session goal** and enter a goal. Enable
 **Focus time** to bring it into the timer through a named slot. Pause
 **Focus time** under **My plugins** to move the goal back to the workshop.
 Under **Widgets and settings** you can pause individual widgets. Local
-preferences stay separate from the exported manifest.
+preferences stay separate from the exported manifest. Under **Preferences**,
+choose **Adjust with AI** and try “Hide the word count below the timer”.
+Check the proposed values before applying them to all threads. Your previous
+values stay on this device.
 
 Under **Versions, sharing and removal**, choose **Keep this version**. In the
 **Local catalog** you can find a saved or recent version, compare its access

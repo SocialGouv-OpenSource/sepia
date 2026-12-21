@@ -956,6 +956,50 @@ it("Studio searches a local catalog, reviews an update and restores one release 
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio reviews proposed settings in the conversation without sending the current preferences", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "speech-panel", title: "Read", slot: "floating", body: { kind: "stack", children: [
+		{ kind: "choice", label: "Tone", key: "tone", items: ["Private choice", "Serious"], preference: "panel" },
+		{ kind: "check", label: "Show", key: "on", initial: true, preference: "both" },
+		{ kind: "text", text: "Tone {{local.tone}}" },
+	] } }] };
+	const { p, owner, home, read, commands } = await open(installPlugin(blankDesign(), pack));
+	const message = p.element("message"), panel = p.element("panel-studio"), card = p.element("studio-test");
+	enter(message, "Keep");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	enter(fieldFor(panel, "Tone"), "Serious");
+	await click(panel, "Régler avec l’IA");
+	assert.match(panel.textContent, /Enregistre tes modifications/);
+	assert.equal(message.value, "Keep");
+	enter(fieldFor(panel, "Tone"), "Private choice");
+	await click(panel, "Enregistrer mes préférences");
+	await until(() => panel.textContent.includes("Préférences enregistrées"));
+	await click(panel, "Régler avec l’IA");
+	assert.match(message.value, /^Keep\n\n.*plugin_help.*inspect.*speech.*1\.0\.0.*manage_plugin.*configure/);
+	assert.doesNotMatch(message.value, /Private choice|Serious/);
+	const ask = (value: number | null) => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: pack.id, version: pack.version, operation: "configure", settings: [
+			{ key: "speech-panel.tone", value }, { key: "speech-panel.on", value: false },
+		],
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	const dismiss = ask(null);
+	assert.match(byTag(card, "ul")[0].textContent, /Par défaut · Private choice/);
+	await click(card, "Refuser la demande");
+	assert.deepEqual(await dismiss, { status: "declined" });
+	const accept = ask(2);
+	const summary = byTag(card, "ul")[0].textContent;
+	assert.match(summary, /Read · Tone.*Serious/);
+	assert.match(summary, /Read · Show.*Non/);
+	assert.doesNotMatch(summary, /Private choice/);
+	assert.deepEqual((await read()).values, { "speech-panel.tone": "Private choice" });
+	await click(card, "Appliquer ces préférences et répondre");
+	assert.deepEqual(await accept, { status: "configured", id: "speech", version: "1.0.0", count: 2 });
+	await until(() => card.hidden);
+	assert.deepEqual((await read()).values, { "speech-panel.tone": "Serious", "speech-panel.on": false });
+	assert.equal(p.element("studio-floating").children.length, 0);
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio switches one extension widget from the GUI and from a separate reviewed request", async () => {
 	const pack = pluginManifest();
 	const { p, owner, home, read, commands } = await open(installPlugin(blankDesign(), pack));

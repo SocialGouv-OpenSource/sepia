@@ -370,6 +370,33 @@ sur cet appareil pour tous les fils. Le manifeste ne contient que les valeurs
 par défaut. Les programmes autorisés qui déclarent ces champs en entrée
 peuvent en lire la valeur comme celle de tout autre contrôle local.
 
+Pour demander la modification dans le fil, ouvre **Mes extensions →
+Widgets et réglages → Préférences → Régler avec l’IA**. Complète le
+brouillon, par exemple « Masque le nombre de mots sous le minuteur ». Lis
+la carte avec les nouveaux réglages. **Appliquer ces préférences et répondre**
+les enregistre ensemble. Si un autre écran a modifié un de ces champs,
+recommence sur les nouvelles valeurs. Un refus ne change rien.
+
+Pour l’exemple **Concentration**, la demande de l’outil ressemble à ceci.
+
+```json
+{
+  "action": "manage_plugin",
+  "changes": {
+    "operation": "configure", "id": "sepia-focus", "version": "1.1.0",
+    "settings": [{ "key": "focus-timer.show-words", "value": false }]
+  }
+}
+```
+
+La demande peut porter sur 1 à 12 réglages distincts de cette extension.
+Utilise un booléen pour une case, un entier dans la plage du curseur ou
+la position d’un choix à partir de 1. La valeur `null` rétablit la valeur
+par défaut. L’outil connaît le nombre de choix. Les intitulés des options
+et les valeurs en cours restent dans la GUI. La réponse après acceptation
+indique la version, l’identifiant et le nombre de réglages appliqués.
+Cette opération laisse le manifeste et les autorisations intacts.
+
 ## Composer une vue avec deux widgets
 
 Ouvre **Widgets → Réunir deux widgets** dans les réglages de l’interface.
@@ -528,8 +555,9 @@ contenir des widgets démontés. Un programme en pause ne compte ni comme
 succès ni comme échec. **Partager ce bilan** envoie uniquement ces nombres,
 l’état d’activation, l’identifiant et la version. Tu peux aussi refuser.
 
-Les opérations de `manage_plugin` sont `install`, `enable`, `pause`, `remove`
-et `verify`. Chacune précise `id` et `version` dans `changes` et attend une
+Les opérations de `manage_plugin` sont `install`, `enable`, `pause`, `remove`,
+`verify`, `enable_widget`, `pause_widget` et `configure`. Chacune précise
+`id` et `version` dans `changes` et attend une
 nouvelle décision dans la GUI. Pour les quatre premières, l’IA reçoit le
 résultat de la demande, l’identité de l’extension et son état d’activation.
 Un refus renvoie uniquement le statut du refus.

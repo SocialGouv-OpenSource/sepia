@@ -366,7 +366,10 @@ un objectif. Active **Concentration**. L’objectif rejoint le minuteur grâce
 à un emplacement nommé. Suspends **Concentration** dans **Mes extensions**
 pour retrouver l’objectif dans l’atelier. Dans **Widgets et réglages**, tu
 peux aussi suspendre un seul widget. Les préférences enregistrées localement
-restent distinctes du manifeste exporté.
+restent distinctes du manifeste exporté. Dans **Préférences**, tu peux
+choisir **Régler avec l’IA** et préciser « Masque le nombre de mots sous
+le minuteur ». Relis les valeurs proposées et confirme pour tous tes fils.
+Tes anciennes valeurs restent sur cet appareil.
 
 Dans **Versions, partage et suppression**, choisis **Conserver cette version**.
 Le **Catalogue local** permet de retrouver une version conservée ou récente,
