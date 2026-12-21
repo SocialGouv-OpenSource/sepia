@@ -628,16 +628,24 @@ export function widgetSample(spec, layout = {}, widgets = [spec]) {
 
 // Only the current page can count connected widgets and successful renders.
 const mountedWidgets = new Map();
+export function widgetRuntime(id) {
+	const entry = mountedWidgets.get(id);
+	const mounted = !!entry?.element.isConnected;
+	const visible = mounted && (entry.element.getClientRects?.().length ?? 1) > 0;
+	const report = { mounted, visible, components: entry?.checks.length ?? 0, ready: 0, failed: 0 };
+	for (const check of entry?.checks ?? []) {
+		const state = check();
+		if (state === "ready" || state === "failed") report[state]++;
+	}
+	return report;
+}
 export function pluginHealth(bundle) {
 	const report = { mounted: 0, ready: 0, failed: 0 };
 	for (const widget of bundle.widgets) {
-		const entry = mountedWidgets.get(widget.id);
-		if (!entry) continue;
-		if (entry.element.isConnected) report.mounted++;
-		for (const check of entry.checks) {
-			const state = check();
-			if (state === "ready" || state === "failed") report[state]++;
-		}
+		const { mounted, ready, failed } = widgetRuntime(widget.id);
+		if (mounted) report.mounted++;
+		report.ready += ready;
+		report.failed += failed;
 	}
 	return report;
 }

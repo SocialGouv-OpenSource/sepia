@@ -869,6 +869,9 @@ it("Studio switches one extension widget from the GUI and from a separate review
 	await until(() => !floating.children.length);
 	assert.deepEqual((await read()).grants, ["speech"]);
 	assert.deepEqual((await read()).switches, { "speech-panel": false });
+	await click(panel, "Bilan local");
+	assert.match(panel.textContent, /Widgets montés 0\/1/);
+	assert.match(panel.textContent, /Suspendu/);
 	await click(panel, "Activer « Read · speech-panel »");
 	await until(() => !!floating.children.length);
 	assert.equal((await read()).switches, undefined);
@@ -916,6 +919,15 @@ it("Studio Creator can request a reviewed install and verify the actual window o
 	assert.equal(components.calls.length, 0);
 	await click(floating, "Activer");
 	await until(() => tree(floating).some(node => node.getAttribute("class") === "sc-output" && node.textContent === "ok"));
+	const panel = p.element("panel-studio");
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Bilan local");
+	assert.match(panel.textContent, /Composants prêts 1\/1 · Échecs 0/);
+	assert.doesNotMatch(panel.textContent, /Confidential text/);
+	assert.equal(owner.trial, undefined);
+	p.element("settings-close").onclick!(); await wait();
 	const checking = ask("verify");
 	assert.ok(find(bar, "Partager ce bilan").disabled);
 	await click(bar, "Relever l’état");
@@ -1431,6 +1443,9 @@ it("Studio moves an extension into a named slot and back without sharing inputs 
 	await until(() => !!floating.children.length);
 	assert.equal(fallback.children.length, 0);
 	assert.equal(fieldFor(floating, label).value, "Stay local");
+	await click(card("sepia-intent"), "Bilan local");
+	assert.match(panel.textContent, /Cap de la séance intégré à Concentration/);
+	assert.doesNotMatch(panel.textContent, /Stay local/);
 	assert.equal(tree(floating).filter(n => n.getAttribute("aria-label") === label).length, 1);
 	await click(card("Emplacement ouvert"), "Mettre en pause");
 	await until(() => !floating.children.length);

@@ -13,7 +13,7 @@ import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, forgetStudioFacts, localFields, localInputs } from "/studio-data.js";
 import { listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
-import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
+import { renderWidgets, updateWidgets, showConversation, pluginHealth, widgetRuntime } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
 import { sizeControls } from "/studio-sizing.js";
@@ -666,6 +666,7 @@ export function wireStudio() {
 	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({ select, test: offerTest, switchDraft: () => { if (!preview && current) render(); }, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
 	connectStudio({
+		runtime: () => !preview && { health: pluginHealth, widget: widgetRuntime },
 		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),

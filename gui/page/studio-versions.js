@@ -31,7 +31,7 @@ export function keepVersion(read, ui) {
 	return ui.click(t("studio.keepVersion"), () => remember(catalog([read()]), ui));
 }
 
-export function versionActions(bundle, ui) {
+export function versionActions(bundle, ui, primary) {
 	const { host, row, click, update, source } = ui;
 	const state = host.state();
 	const matching = item => item.id === bundle.id;
@@ -41,7 +41,7 @@ export function versionActions(bundle, ui) {
 	const line = row();
 	if (!stored) line.append(keepVersion(() => bundle, ui));
 	if (entries.length || state.versions?.some(matching))
-		line.append(click(t(newer ? "studio.hasUpdate" : "studio.otherVersions"), () => {
+		(newer ? primary : line).append(click(t(newer ? "studio.hasUpdate" : "studio.otherVersions"), () => {
 			source.filter = bundle.id;
 			update("catalog");
 		}));

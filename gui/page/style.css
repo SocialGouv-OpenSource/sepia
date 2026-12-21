@@ -1070,7 +1070,11 @@ body:has(.ui-density-airy) :is(article, .prose p) { margin-top: 18px; margin-bot
 .sp-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; }
 .sp-heading strong { flex: 1 1 120px; }
 .sp-card .note, .sp-review .note, .sp-intro .note { margin: 0; }
-.sp-card > p:empty, .sp-import > p:empty { display: none; }
+.sp-card > p:empty, .sp-import > p:empty, .sp-runtime:empty { display: none; }
+.sp-runtime { padding: 10px; border-radius: 8px; background: var(--bg-card); font-size: 13px; overflow-wrap: anywhere; }
+.sp-runtime-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.sp-runtime-row:first-of-type { margin-top: 8px; }
+.sp-runtime-row .note { flex: 1 1 100%; }
 .sp-permissions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; }
 .sp-permissions > strong { flex: 1 1 100%; }
 .sp-permissions > details { flex: 1 1 100%; min-width: 0; }

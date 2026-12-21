@@ -403,7 +403,8 @@ d’une proposition encore à l’essai. Une version déjà installée doit augm
 
 ## Conserver, partager et rétablir des versions
 
-Dans **Mes extensions**, choisis **Conserver cette version**. Le **Catalogue
+Dans **Mes extensions**, ouvre **Versions, partage et suppression** puis
+choisis **Conserver cette version**. Le **Catalogue
 local** accepte aussi un manifeste à conserver depuis l’onglet d’import, ou
 un fichier contenant plusieurs extensions. Cherche un nom, un identifiant
 ou un numéro de version. **Examiner la version** montre les accès, les
@@ -444,6 +445,14 @@ accord qui nomme le widget et la version de l’extension. L’activation d’un
 widget laisse son parent et son extension dans leur état précédent. Si l’un
 d’eux est suspendu, le widget reste inactif. Pour les composants JavaScript,
 une reprise nécessite à nouveau **Activer**.
+
+## Vérifier l’affichage dans cette fenêtre
+
+Dans **Mes extensions**, choisis **Bilan local** pour voir où chaque widget
+est monté et quels composants ont répondu. Une page fermée peut rester
+hors de la page actuelle. Une condition ou un onglet peut masquer un
+widget encore monté. Ouvre la vue attendue, puis refais le relevé pour
+comparer. Ce contrôle ne démarre pas de programme et reste dans la fenêtre.
 
 ## Installer et vérifier depuis le fil
 

@@ -1,6 +1,6 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
 import { dashboard } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
@@ -343,6 +343,35 @@ function share(read, { row, click, note }, catalog = false) {
 	return actions;
 }
 
+// This diagnostic stays in the GUI. The remote verification response uses
+// the aggregate counters alone and still needs its own operator decision.
+function localReport(bundle, host, target) {
+	const runtime = host.runtime();
+	if (!runtime) {
+		target.replaceChildren(hint(t("studio.livePreview")));
+		return;
+	}
+	const { design, grants, switches } = host.state();
+	const visible = displayedDesign(design, grants ?? [], switches);
+	const parents = widgetParents(visible.widgets);
+	const available = new Set(enabledWidgets(visible.widgets, parents).map(w => w.id));
+	const counts = runtime.health(bundle);
+	const state = t(grants?.includes(bundle.id) ? "studio.pluginOn" : "studio.pluginOff");
+	target.replaceChildren(make("strong", {}, t("studio.liveCounts", { ...counts, state, widgets: bundle.widgets.length, programs: programs(bundle).length })));
+	for (const widget of bundle.widgets) {
+		const value = runtime.widget(widget.id);
+		const label = !available.has(widget.id) ? "studio.runtimePaused" : !value.mounted ? "studio.runtimeAway" :
+			value.visible ? "studio.runtimeVisible" : "studio.runtimeHidden";
+		const parent = parents.get(widget.id)?.host;
+		const place = parent ? t("studio.nestedLabel", { child: widget.title, host: parent.title }) : widget.title + " · " + t("studio.slot." + widget.slot);
+		const item = box("sp-runtime-row");
+		item.append(make("span", {}, place), make("strong", {}, t(label)));
+		if (value.components) item.append(hint(t("studio.runtimePrograms", value)));
+		target.append(item);
+	}
+	target.append(hint(t("studio.runtimeHint")));
+}
+
 export function manager(draft, ui) {
 	const { row, click, input, onOff, host, source, update, importFile, preview, valid, authorize, ask, note } = ui;
 	const state = host.state();
@@ -415,23 +444,33 @@ export function manager(draft, ui) {
 				card.append(group);
 			}
 			ui.preferences(card, "plugin", p.id, bundle.widgets);
-			const actions = row(tryItem(() => bundle, result));
+			const actions = row();
+			const report = make("div", { class: "sp-runtime", role: "status" });
 			if (current) actions.append(click(t(enabled ? "studio.disablePlugin" : "studio.enablePlugin"), async () => {
 				check();
 				if (!clean()) return note(t("said.studio.conflict"));
 				await authorize(p.id, !enabled);
 			}, !enabled));
 			else actions.append(click(t("studio.preview"), () => { check(); preview(draft); }, true));
+			if (programs(bundle).length) actions.append(tryItem(() => bundle, result));
+			if (current) actions.append(click(t("studio.localReport"), () => {
+				check();
+				if (!clean()) return note(t("said.studio.conflict"));
+				localReport(bundle, host, report);
+			}));
 			if (p.composer) actions.append(click(t("studio.editDeck"), () => { check(); ui.editDeck(p.id); }));
-			actions.append(click(t("studio.pluginUpdateAI"), () => { check(); ask(p); }),
+			actions.append(click(t("studio.pluginUpdateAI"), () => { check(); ask(p); }));
+			const manage = make("details", { class: "sp-review sp-maintain" });
+			manage.append(make("summary", {}, t("studio.managePackage")), row(
 				click(t("studio.pluginSource"), () => { check(); ask(p, pack(bundle)); }),
 				click(t("studio.editPackage"), () => inspect(bundle)),
-				click(t("studio.uninstallPlugin"), () => { check(); preview(removePlugin(draft, p.id)); }));
+				click(t("studio.uninstallPlugin"), () => { check(); preview(removePlugin(draft, p.id)); })));
 			const versions = share(() => bundle, ui);
 			const parts = p.version.split(".").map(Number);
 			if (parts[2] < 999999) versions.append(click(t("studio.nextVersion"), () =>
 				inspect({ ...bundle, version: [parts[0], parts[1], parts[2] + 1].join(".") })));
-			card.append(actions, result, versions, versionActions(bundle, versionsUI));
+			manage.append(versions, versionActions(bundle, versionsUI, actions));
+			card.append(actions, result, report, manage);
 			const section = make("section");
 			section.append(card);
 			entries.set(section, [p.name, p.id, p.description, p.version, ...bundle.widgets.map(w => w.title)].join(" ").toLowerCase());
