@@ -1,0 +1,10 @@
+/* Keep terminal examples on warm, dark paper in both themes. */
+pre {
+  background:light-dark(#30251c,#28231c);
+  color:light-dark(#fff6e3,#f3ead6);
+  border:1px solid light-dark(#48382a,#514434)
+}
+pre .hl-keyword {color:light-dark(#ffc36a,#f8c677)}
+pre .hl-key {color:light-dark(#ffab94,#ffb5a2)}
+pre .hl-value {color:light-dark(#b4dfbc,#bde1bd)}
+pre .hl-comment {color:light-dark(#cbbda4,#c3b499)}

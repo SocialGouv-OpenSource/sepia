@@ -1,43 +1,113 @@
-# sepia
+<img src="website/assets/sepia.webp" width="250" align="right" alt="Sepia">
 
-A [pi](https://pi.dev) package, and its installer, that make the pi coding agent behave like
-Claude Code: permission modes with an automatic classifier, subagents, agent-to-agent
-messaging, "ultracode" orchestration, a switch of provider inside a session, web tools, a
-Playwright browser over MCP, and a pi that contacts nobody on its own.
+# Sepia
 
-Everything lives in this repository and is loaded from this checkout. The extensions run
-inside pi, next to its credentials, so none of them comes from a third-party package.
+**[Download Sepia for Linux · .deb · x86-64](https://github.com/SocialGouv-OpenSource/sepia/releases/download/v0.1.0-preview.1/sepia-code_0.1.0-5_amd64.deb)** · [Installation](#install-the-desktop-app) · [Français](https://socialgouv-opensource.github.io/sepia/) · [English](https://socialgouv-opensource.github.io/sepia/en.html)
 
-> **Status.** A personal project, version 0.1.0, developed and reviewed on Linux against
-> pi 1.5.2. It is not published to a registry. The user guide is available in
-> [English](GUIDE.md) and [French](GUIDE.fr.md), as are Sepia's interface and dialogs.
-> The code and everything a model reads are in English.
+**Ready to go. 100% hackable.**
 
-## What it adds to pi
+Sepia is an open-source agent harness built on [pi](https://pi.dev). Pick your models
+and run agents side by side in the Linux desktop app or your browser. You can even
+ask your agents to redesign the interface. Try a writing workspace, add a project
+dashboard or build your own tools with pi extensions.
 
-| Feature | What it does | Where |
-|---|---|---|
-| Permission modes | `default`, `acceptEdits`, `plan`, `auto`, `bypass`; allow, ask and deny rules on tools, paths, shell commands and sites; a question that carries what it asks to approve | `extensions/permissions/` |
-| Auto mode | the routine passes, a classifier model judges the rest and stops what is risky | `extensions/permissions/classifier.ts` |
-| Subagents | `agent`, `send_message`, `list_agents`, `stop_agent`: children started as `pi --mode rpc`, each with a context of its own, under the session's permission mode, their questions shown to the user | `extensions/subagents/`, `agents/` |
-| Ultracode | `/ultracode`: a method of orchestration for the session (explore in parallel, plan, build in slices, review adversarially, prove by tests) | `extensions/ultracode.ts` |
-| Providers | `/provider` switches model or provider and keeps the history; `/provider add` declares a custom endpoint without ever writing a key | `extensions/providers.ts` |
-| Exploration | pi's `grep`, `find` and `ls`, filtered by the deny rules; `web_fetch` and `web_search` under rules on sites; `/explore`, `/review` | `extensions/web/`, `prompts/` |
-| Task list, questions | `todo`, `ask_user` | `extensions/todo.ts`, `extensions/ask-user.ts` |
-| Browser | the `browser` agent drives Playwright over MCP | `config/mcp.json`, `agents/browser.md` |
-| No egress | pi makes no connection of its own at an interactive start, and `task egress` counts what leaves: each start under `strace`, behind a proxy that lets nothing out | `extensions/offline.ts`, `scripts/egress.mjs` |
-| Standalone binary | `sepia`, one static binary that carries the official Node, pi, this package, ripgrep and fd in a store it verifies at every start; `sepia self gui` serves the web interface on the loopback, one for every folder of an agent directory, and `sepia self launch` opens it in the browser | `carrier/`, `scripts/payload.mjs`, `gui/`, `docs/adr/0001-self-contained-distribution.md` |
-| Desktop application | `sepia-desktop`, the same interface in a window of its own (Wails v2 on the system's WebKitGTK 4.1) and the supervisor of the one interface: the system's folder dialog, notifications, links opened outside, the theme kept | `desktop/`, `docs/adr/0002-desktop-application.md` |
-| Debian package | both binaries, the shortcut that opens the window with its actions « Quitter sepia » and « Ouvrir dans le navigateur », the icon; `Depends` computed from the libraries `sepia-desktop` links | `debian/`, `scripts/deb.mjs` |
+**v0.1.0** · pi 1.5.2 · Linux · MIT
 
-It also runs inside [pi-gui](https://github.com/minghinmatthewlam/pi-gui): the permission
-dialog, a mode per thread, subagents.
+<br clear="right">
+
+[![The Sepia interface showing two parallel agents reviewing a dark theme and a proposed CSS edit](website/assets/interface-en.webp)](https://socialgouv-opensource.github.io/sepia/en.html#interface)
+
+*Example session with simulated project data.*
 
 ## Quick start
 
-Requirements: Linux and [devbox](https://www.jetify.com/devbox). pi comes with the repository:
-`package.json` pins its version, `task setup` installs it under `node_modules`, and `bin/pi`
-starts it.
+### Install the desktop app
+
+The [Linux preview](https://github.com/SocialGouv-OpenSource/sepia/releases/tag/v0.1.0-preview.1)
+was built on Ubuntu 24.04 for x86-64. Open the downloaded .deb in your software
+installer, select **Install**, then launch **sepia** from the applications menu.
+
+Try **Compose the interface → Gallery → Writing** without an account. To start
+working with a model, follow these steps.
+
+1. Open **Settings → Profiles**. Under **Providers & models**, choose **Add a provider** and connect your account.
+2. Select **New session → Folder → No folder**. Below the draft, open **Model** and pick your model.
+3. Paste a few notes, ask for a short invitation and click **Send**. Use **Copy the answer** to take the result into your email app.
+
+[Desktop walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#desktop) · [Examples to try](https://socialgouv-opensource.github.io/sepia/examples.html) · [Follow two agents](https://socialgouv-opensource.github.io/sepia/guides.html#team) · [Design your workspace](https://socialgouv-opensource.github.io/sepia/guides.html#studio)
+
+<details>
+<summary>Install the preview with APT</summary>
+
+Run these commands from the download folder.
+
+```bash
+sudo apt install ./sepia-code_0.1.0-5_amd64.deb
+sepia-desktop
+```
+
+</details>
+
+<details>
+<summary>Build the desktop package from source on Debian or Ubuntu</summary>
+
+Install [Devbox](https://www.jetify.com/devbox) and [Go 1.26](https://go.dev/doc/install)
+on the host. The desktop build looks for Go at `/usr/local/go/bin/go`.
+
+```bash
+sudo apt install git curl xz-utils build-essential dpkg-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev
+git clone https://github.com/SocialGouv-OpenSource/sepia.git
+cd sepia
+devbox shell
+```
+
+In the Devbox shell, install the project dependencies and build the Debian package.
+
+```bash
+task setup
+task deb
+```
+
+To try the window before installing the package, run `.scratch/standalone/sepia-desktop`.
+To install it, use the file printed by `task deb`. Adjust the filename if the version changes.
+
+```bash
+sudo apt install ./.scratch/deb/sepia-code_0.1.0-5_amd64.deb
+sepia-desktop
+```
+
+</details>
+
+### Open the web interface
+
+[Browser walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#browser)
+
+<details>
+<summary>Run the web interface from source</summary>
+
+On Linux with Git, Node.js 24 and npm, run
+
+```bash
+git clone https://github.com/SocialGouv-OpenSource/sepia.git
+cd sepia
+npm ci --include=dev --ignore-scripts --no-fund --no-audit
+node gui/server.ts
+```
+
+Open the full one-time address in your browser and keep it private. Keep the server running.
+Explore **Compose the interface → Gallery → Project tracking** without a provider, or open
+**Settings → Profiles → Providers & models** to connect your account. Stop the server with Ctrl+C.
+
+</details>
+
+### Set up pi and the command line
+
+<details>
+<summary>Install pi with Devbox and configure the terminal</summary>
+
+On Linux, open [Devbox](https://www.jetify.com/devbox) in the cloned repository.
+`task setup` installs the version of pi pinned in `package.json`. The `bin/pi` launcher
+starts that version.
 
 ```bash
 devbox shell
@@ -61,8 +131,7 @@ from a list that widens what the agent may do (an allow rule, a tool, an MCP ser
 `task apply:dry` shows what it would change. `task doctor` prints the version of pi, the
 packages it loads, the MCP servers and which providers have credentials.
 
-Then start `pi` in a project and log in with `/login`. Logging in is your step: this
-repository never handles a credential.
+Then start `pi` in a project and use `/login` to connect your model provider.
 
 Which pi `pi` is:
 
@@ -89,6 +158,28 @@ directory of its own under `.scratch/`, to try a change without touching `~/.pi`
 `task update:models` refreshes the model catalogs of the providers that have credentials
 (with none, pi contacts nobody and still answers that the catalogs were refreshed).
 
+</details>
+
+## What it adds to pi
+
+| Feature | What it does | Where |
+|---|---|---|
+| Permission modes | `default`, `acceptEdits`, `plan`, `auto`, `bypass`; allow, ask and deny rules on tools, paths, shell commands and sites; a question that carries what it asks to approve | `extensions/permissions/` |
+| Auto mode | the routine passes, a classifier model judges the rest and stops what is risky | `extensions/permissions/classifier.ts` |
+| Subagents | `agent`, `send_message`, `list_agents`, `stop_agent`: children started as `pi --mode rpc`, each with a context of its own, under the session's permission mode, their questions shown to the user | `extensions/subagents/`, `agents/` |
+| Ultracode | `/ultracode`: a method of orchestration for the session (explore in parallel, plan, build in slices, review adversarially, prove by tests) | `extensions/ultracode.ts` |
+| Providers | `/provider` switches model or provider and keeps the history; `/provider add` declares a custom endpoint without ever writing a key | `extensions/providers.ts` |
+| Exploration | pi's `grep`, `find` and `ls`, filtered by the deny rules; `web_fetch` and `web_search` under rules on sites; `/explore`, `/review` | `extensions/web/`, `prompts/` |
+| Task list, questions | `todo`, `ask_user` | `extensions/todo.ts`, `extensions/ask-user.ts` |
+| Browser | the `browser` agent drives Playwright over MCP in the source installation of the CLI | `config/mcp.json`, `agents/browser.md` |
+| No egress | pi makes no connection of its own at an interactive start, and `task egress` counts what leaves: each start under `strace`, behind a proxy that lets nothing out | `extensions/offline.ts`, `scripts/egress.mjs` |
+| Standalone binary | `sepia`, one static binary that carries the official Node, pi, this package, ripgrep and fd in a store it verifies at every start; `sepia self gui` serves the web interface on the loopback, one for every folder of an agent directory, and `sepia self launch` opens it in the browser | `carrier/`, `scripts/payload.mjs`, `gui/`, `docs/adr/0001-self-contained-distribution.md` |
+| Desktop application | `sepia-desktop`, the same interface in a window of its own (Wails v2 on the system's WebKitGTK 4.1) and the supervisor of the one interface: the system's folder dialog, notifications, links opened outside, the theme kept | `desktop/`, `docs/adr/0002-desktop-application.md` |
+| Debian package | both binaries, the shortcut that opens the window with its actions « Quitter sepia » and « Ouvrir dans le navigateur », the icon; `Depends` computed from the libraries `sepia-desktop` links | `debian/`, `scripts/deb.mjs` |
+
+It also runs inside [pi-gui](https://github.com/minghinmatthewlam/pi-gui): the permission
+dialog, a mode per thread, subagents.
+
 ## The standalone binary and the desktop application
 
 Two binaries are built from this repository, and one Debian package carries both:
@@ -100,10 +191,8 @@ Two binaries are built from this repository, and one Debian package carries both
 | `task deb` | the package of both under `.scratch/deb/`, after the two above; `Depends` from `dpkg-shlibdeps` on `sepia-desktop` | devbox, with the host's `dpkg-deb` and `dpkg-shlibdeps` |
 
 `sepia-desktop` finds `sepia` in its own folder, which is why the package installs both in
-`/usr/bin`. It is built against the machine's WebKitGTK: two builds of one tree give one
-`sepia-desktop` and one `.deb` on one machine, and another machine gives others. Install the
-package with `sudo apt install ./.scratch/deb/sepia-code_<version>_<arch>.deb`, which brings its
-dependencies; how the window behaves is in GUIDE.md, “The desktop application”.
+`/usr/bin`. The app links to the host's WebKitGTK, so builds may differ across machines.
+See the [installation steps](#install-the-desktop-app) and the [desktop user guide](GUIDE.md#the-desktop-application).
 
 ## Permission modes
 
@@ -155,7 +244,7 @@ on its own continues to exercise all samples.
 | Real model | seven sessions against a provider (not part of `check`; needs credentials in the environment and spends a little quota) | `task test:real` |
 | Egress | which hosts pi contacts on its own at startup: none at an interactive start; pi.dev, three times, at a bare RPC start, which pi decides before any package loads | `task egress` |
 | Desktop core | the proxy in front of the server, the server it starts, the supervisor of the interface's lock, the bindings' validators, the state file, the notifier: Go without cgo or Wails, part of `check` | `task desktop:test` |
-| Desktop window | the built `sepia-desktop` in WebKit under Xvfb, 23 scenarios each in a confinement of its own (no network but the loopback, a private session bus, fakes of the notification server, the opener and the folder picker), each fact asserted and the run red when one fails | `task desktop:smoke` |
+| Desktop window | the built `sepia-desktop` in WebKit under Xvfb, 26 scenarios each in a confinement of its own (no network but the loopback, a private session bus, fakes of the notification server, the opener and the folder picker), each fact asserted and the run red when one fails | `task desktop:smoke` |
 | Package | the `.deb` built twice and compared, its tree and fields, its `Depends` held to every library `ldd` names for `sepia-desktop`, the shortcut, both binaries answering from where it is unpacked | `task test:deb` |
 | Standalone gate | every suite with the binary as the pi under test, where the repository's pinned pi cannot start | `task check:standalone` |
 
@@ -221,6 +310,7 @@ pitfalls already paid for.
 
 | File | For | Language |
 |---|---|---|
+| [website/README.md](website/README.md) | building, previewing and publishing the documentation | English |
 | [GUIDE.md](GUIDE.md) | using it: providers, modes and rules, subagents, what leaves the machine, maintenance, known limits | English |
 | [GUIDE.fr.md](GUIDE.fr.md) | the same user guide | French |
 | [CLAUDE.md](CLAUDE.md) | working on it: current state, locked decisions, what each review round taught, pitfalls, working rules | English |
@@ -229,4 +319,4 @@ pitfalls already paid for.
 
 ## License
 
-MIT, as declared in `package.json`.
+[MIT](LICENSE). The bundled website fonts include their own licenses in [website/assets](website/assets).

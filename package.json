@@ -2,7 +2,7 @@
   "name": "sepia",
   "version": "0.1.0",
   "private": true,
-  "description": "Claude Code-like configuration for the pi coding agent: permission modes with an auto classifier, subagents, agent-to-agent messaging, ultracode orchestration, provider presets.",
+  "description": "An open-source agent harness built on pi with a customizable graphical workspace, parallel agents and a choice of models.",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -41,6 +41,12 @@
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@playwright/mcp": "0.0.85",
     "@types/node": "26.6.6",
+    "marked": "18.0.11",
     "typescript": "7.0.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocialGouv-OpenSource/sepia.git"
+  },
+  "homepage": "https://socialgouv-opensource.github.io/sepia/"
 }
