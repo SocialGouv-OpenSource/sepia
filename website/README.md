@@ -18,6 +18,10 @@ The home page screenshot and its caption open a native dialog. Both links point 
 
 Guide and reference headings include links to individual sections. Keep their IDs stable when editing titles so that shared links keep working.
 
+The [Studio comparison](studio.mjs) shows the default desktop layout alongside four gallery presets. Capture the same fictional session at 1536 × 1050 for every preset, language and theme. Keep the window size and scroll position fixed so the slider lines up. The dark images use `studio-{preset}-{lang}.webp` and the light ones use `studio-{preset}-light-{lang}.webp`. Verify all four presets with the slider, zoom and keyboard in both themes.
+
+The [search palette and theme selector](tools.mjs) use local assets. The automatic setting follows the system, including changes while the page is open. [Reading helpers](reading.mjs) render callouts, keyboard shortcuts and links between guides. [Syntax highlighting](highlight.mjs) runs on the rendered HTML so that copying a snippet still gives the original text.
+
 ## Edit
 
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.
@@ -63,4 +67,4 @@ Check the [Pages deployment](https://github.com/SocialGouv-OpenSource/sepia/depl
 
 ## Assets
 
-The Latin subsets of Bricolage Grotesque, DM Sans and IBM Plex Mono were packaged by Fontsource. Their SIL Open Font Licenses are bundled alongside the font files. The mascot in [sepia.webp](assets/sepia.webp) was created for Sepia with the built-in OpenAI image generator. The logo and guide illustrations are SVGs.
+The Latin subsets of Bricolage Grotesque, DM Sans and IBM Plex Mono were packaged by Fontsource. Their SIL Open Font Licenses are bundled alongside the font files. The [mascot](assets/sepia.webp) and its night, reading, empty search and sleeping variants were created for Sepia with the built-in OpenAI image generator. The logo, ink drawings and paper texture use SVG.

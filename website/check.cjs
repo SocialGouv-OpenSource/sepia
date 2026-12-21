@@ -7,6 +7,125 @@ const widths = [375, 768, 1440];
 const errors = new Set();
 const resources = new Map();
 
+async function checkSearch(tab, file, fail) {
+  const suffix = file === 'index.html' ? '.fr.html' : '.html';
+  const input = tab.locator('.query input');
+  const hits = tab.locator('.hits a');
+  const command = tab.locator('.hits a[href*="commands' + suffix + '#cmd-"]').first();
+  const guide = tab.locator('.hits a[href*="guides' + suffix + '#session-"]').first();
+  await tab.locator('.finder').click();
+  await input.waitFor();
+  if (!await input.evaluate(el => document.activeElement === el)) fail('search input did not receive focus');
+  // Both languages teach /login in a guide as well as listing it in Commands.
+  await input.fill('/login');
+  await command.waitFor();
+  await guide.waitFor();
+  await tab.locator('[data-scope="commands"]').click();
+  await guide.waitFor({ state: 'hidden' });
+  if (!await command.isVisible() || !await hits.evaluateAll((links, suffix) => links.every(a =>
+    a.pathname.endsWith('/commands' + suffix) && a.hash.startsWith('#cmd-')), suffix)) {
+    fail('commands filter returned unrelated results');
+  }
+  await tab.locator('[data-scope="all"]').click();
+  await guide.waitFor();
+  if (await input.inputValue() !== '/login') fail('changing search scope lost the query');
+  await input.fill('sepia-no-match-48731');
+  const empty = tab.locator('.no-results img');
+  await empty.waitFor();
+  await empty.evaluate(img => img.decode());
+  if (await hits.count()) fail('stale search results in empty state');
+  await input.fill('/login');
+  await command.click();
+  await tab.waitForURL(url => url.pathname.endsWith('/commands' + suffix) && url.hash.startsWith('#cmd-'));
+  if (!await tab.locator('.command:target').isVisible()) fail('search result did not reach the command');
+}
+
+async function checkThemes(tab, base, fail) {
+  const visit = file => tab.goto(new URL(file, base).href);
+  const expectScheme = scheme => tab.waitForFunction(expected =>
+    getComputedStyle(document.documentElement).colorScheme === expected, scheme, { timeout: 2500 }
+  ).catch(() => fail('theme did not switch to ' + scheme));
+  async function checkMode(mode) {
+    const correct = await tab.evaluate(mode => {
+      const saved = localStorage.getItem('sepia-docs-theme') ?? 'auto';
+      return saved === mode && ['dark', 'light', 'auto'].every(name =>
+        document.querySelector('button[data-mode="' + name + '"]')?.getAttribute('aria-pressed') === String(mode === name));
+    }, mode);
+    if (!correct) fail('incorrect selection or persistence for ' + mode);
+  }
+  async function choose(mode, scheme = mode) {
+    await tab.locator('.theme').click();
+    await tab.locator('button[data-mode="' + mode + '"]').click();
+    await checkMode(mode);
+    await expectScheme(scheme);
+  }
+  // With the deferred script withheld, only the inline first-paint logic can apply the theme.
+  async function beforeScript(scheme, files) {
+    const empty = route => route.fulfill({ contentType: 'text/javascript', body: '' });
+    await tab.route('**/assets/site.js', empty);
+    try {
+      for (const file of files) {
+        await visit(file);
+        const correct = await tab.evaluate(expected => {
+          const root = getComputedStyle(document.documentElement);
+          return root.colorScheme === expected && (expected !== 'dark' || root.backgroundColor === 'rgb(28, 26, 21)') &&
+            getComputedStyle(document.body).backgroundColor === root.backgroundColor;
+        }, scheme);
+        if (!correct) fail('expected ' + scheme + ' before site.js on ' + file);
+      }
+    } finally { await tab.unroute('**/assets/site.js', empty); }
+  }
+  await tab.emulateMedia({ colorScheme: 'dark' });
+  await visit('index.html');
+  await checkMode('auto');
+  await expectScheme('dark');
+  await tab.emulateMedia({ colorScheme: 'light' });
+  await expectScheme('light');
+  await choose('dark');
+  await tab.locator('.lang summary').click();
+  await tab.locator('.alternate').click();
+  await tab.waitForURL(new URL('en.html', base).href);
+  await checkMode('dark');
+  await expectScheme('dark');
+  await beforeScript('dark', pages);
+  await tab.emulateMedia({ colorScheme: 'dark' });
+  await visit('en.html');
+  await choose('light');
+  await beforeScript('light', ['index.html']);
+  await visit('en.html');
+  await choose('auto', 'dark');
+  await beforeScript('dark', ['en.html']);
+}
+
+async function checkStudio(tab, fail) {
+  const range = tab.locator('.divider');
+  const original = tab.locator('.before img');
+  const changed = tab.locator('.after img');
+  const before = await original.getAttribute('src');
+  for (const id of ['reading','writing','speech','project']) {
+    const preset = tab.locator('[data-preset="' + id + '"]');
+    await preset.click();
+    await changed.evaluate(img => img.decode());
+    if (await changed.getAttribute('src') !== await preset.locator('img').getAttribute('src') ||
+        await original.getAttribute('src') !== before ||
+        await tab.locator('.preset[aria-pressed=true]').count() !== 1) fail('studio preset mismatch');
+  }
+  await range.press('Home');
+  if (await range.inputValue() !== '0') fail('cannot show only the studio preset');
+  await range.press('End');
+  if (await range.inputValue() !== '100') fail('cannot show only the original');
+  await tab.locator('.compare-open').click();
+  await tab.locator('.studio-modal[open] .studio-zoom').click();
+  const pan = tab.locator('.studio-modal .compare-scroll');
+  if (!await pan.evaluate(el => el.scrollWidth > el.clientWidth)) fail('comparison did not zoom');
+  await tab.locator('.studio-modal[open] .divider').press('ArrowLeft');
+  if (await range.inputValue() !== '99') fail('modal slider did not retain its position');
+  await tab.keyboard.press('Escape');
+  await tab.locator('.compare-slot .divider').waitFor();
+  if (await tab.locator('.studio-zoom').getAttribute('aria-pressed') !== 'false') fail('comparison zoom did not reset');
+  if (!await tab.locator('.compare-open').evaluate(button => document.activeElement === button)) fail('lost comparison focus');
+}
+
 async function checkViewer(tab, fail) {
   const viewer = tab.locator('dialog.viewer[open]');
   const search = tab.locator('dialog.search-dialog[open]');
@@ -118,6 +237,12 @@ async function check(base) {
       });
       context.on('requestfailed', req => {
         const url = new URL(req.url());
+        // Navigation or a theme change may cancel an in-flight lazy image.
+        // Check the file directly in the resource pass below as well as decoding the displayed image.
+        if (local(url) && req.resourceType() === 'image' && req.failure()?.errorText === 'net::ERR_ABORTED') {
+          resources.set(url.href, source);
+          return;
+        }
         if (local(url)) fail('request failed for ' + resourceName(url));
       });
       context.on('response', res => {
@@ -169,6 +294,8 @@ async function check(base) {
               }
             };
             collect('script[src],img[src]', 'src');
+            collect('img[data-night]', 'data-night');
+            collect('img[data-light]', 'data-light');
             collect('link[rel~="icon"],link[rel="stylesheet"],link[rel="preload"],link[rel="modulepreload"],link[rel="apple-touch-icon"],image[href],use[href]', 'href');
             for (const element of document.querySelectorAll('link[rel=stylesheet]')) {
               if (!element.sheet && !element.disabled) issues.push('stylesheet unavailable');
@@ -216,7 +343,9 @@ async function check(base) {
             resources.set(url.href, source);
           }
           if (file === 'index.html' || file === 'en.html') {
+            await checkStudio(tab, fail).catch(() => fail('studio comparison failed'));
             await checkViewer(tab, fail).catch(() => fail('screenshot viewer interaction failed'));
+            await checkSearch(tab, file, fail).catch(() => fail('search palette interaction failed'));
           }
           if (width === 375 && /^(guides|reference)/.test(file)) {
             await checkReading(tab, fail).catch(() => fail('mobile section navigation failed'));
@@ -244,8 +373,6 @@ async function check(base) {
           resources.set(url.href, source);
         }
       }
-      // Reproduce slow navigation. The persisted theme must work even before the
-      // deferred script has arrived, including after switching languages.
       if (width === 768) {
         source = 'platform picker';
         for (const [platform, expected] of [['MacIntel','macOS'],['Win32','Windows'],['Linux x86_64','Linux'],['iPhone','']]) {
@@ -270,24 +397,8 @@ async function check(base) {
           }
           await sample.close();
         }
-        source = 'initial theme';
-        await tab.goto(new URL('index.html', base).href);
-        await tab.locator('.theme').click();
-        await tab.route('**/assets/site.js', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
-        for (const file of pages) {
-          await tab.goto(new URL(file, base).href);
-          const dark = await tab.evaluate(() => {
-            const root = getComputedStyle(document.documentElement);
-            return root.colorScheme === 'dark' && root.backgroundColor === 'rgb(28, 26, 21)' &&
-              getComputedStyle(document.body).backgroundColor === root.backgroundColor;
-          });
-          if (!dark) fail('light flash before site.js on ' + file);
-        }
-        await tab.evaluate(() => localStorage.setItem('sepia-docs-theme', 'light'));
-        await tab.goto(new URL('index.html', base).href);
-        if (await tab.evaluate(() => getComputedStyle(document.documentElement).colorScheme !== 'light')) {
-          fail('explicit light theme lost');
-        }
+        source = 'theme selector';
+        await checkThemes(tab, base, fail).catch(() => fail('theme or language selection failed'));
       }
       await context.close();
     }

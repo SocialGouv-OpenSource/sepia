@@ -3,6 +3,10 @@ import { resolve } from 'node:path'
 import { icon, illustration } from './icons.mjs'
 import { guide } from './reference.mjs'
 import { commands } from './commands.mjs'
+import { highlightCode } from './highlight.mjs'
+import { studio, studioImages } from './studio.mjs'
+import { palette, appearance } from './tools.mjs'
+import { shortcuts, callout, neighbors } from './reading.mjs'
 
 const source = import.meta.dirname
 const output = resolve(source, '../.scratch/pages/sepia')
@@ -15,6 +19,8 @@ const deb = 'sepia-code_0.1.0-5_amd64.deb'
 const linuxPackage = `${github}/releases/download/${preview}/${deb}`
 const fonts = ['bricolage-grotesque', 'dm-sans', 'ibm-plex-mono']
 const assets = ['interface-fr.webp', 'interface-en.webp', 'logo.svg', 'sepia.webp', 'style.css', 'site.js',
+  'highlight.css', 'paper.svg', 'studio.css', 'studio.js', ...studioImages,
+  'sepia-night.webp', 'sepia-reading.webp', 'sepia-empty.webp', 'sepia-sleep.webp',
   ...fonts.flatMap(name => [name + '.woff2', name + '-LICENSE.txt'])]
 mkdirSync(resolve(output, 'assets'), {recursive: true})
 for (const asset of assets) copyFileSync(resolve(source, 'assets', asset), resolve(output, 'assets', asset))
@@ -106,16 +112,19 @@ for (const lang of ['fr','en']) {
     const nav = Object.entries(pages).map(([k, label]) => `<a href="${href(k)}"${key===k?' aria-current="page"':''}>${label}</a>`).join('')
     const change = t('English','Français')
     const skip = t('Aller au contenu','Skip to content')
-    const toggle = t('Changer de thème','Toggle theme')
     const url = homepage + (href(key) === 'index.html' ? '' : href(key))
-    save(href(key), `<!doctype html>
+    save(href(key), highlightCode(`<!doctype html>
 <html lang="${lang}">
 <head>
   <meta charset="utf-8">
   <script>
-    try {
-      if (localStorage.getItem('sepia-docs-theme') === 'dark') document.documentElement.classList.add('dark')
-    } catch {}
+    let preference
+    try { preference = localStorage.getItem('sepia-docs-theme') } catch {}
+    const mode = ['light','dark'].includes(preference) ? preference : 'auto'
+    document.documentElement.dataset.modeChoice = mode
+    if (mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark')
+    }
   </script>
   <style>
     :root {color-scheme:light;--bg:#fbf6e4;background-color:var(--bg)}
@@ -135,32 +144,32 @@ for (const lang of ['fr','en']) {
   <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/ibm-plex-mono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/style.css">
-  <script defer src="assets/site.js"></script>
+  <link rel="stylesheet" href="assets/highlight.css">${key === 'home' ? '\n  <link rel="stylesheet" href="assets/studio.css">' : ''}
+  <script defer src="assets/site.js"></script>${key === 'home' ? '\n  <script defer src="assets/studio.js"></script>' : ''}
 </head>
 <body id="top" data-page="${key}">
   <a class="skip" href="#main">${skip}</a>
   <header><div class="wrap bar">
     ${brand}<nav id="nav" aria-label="Menu">${nav}</nav>
     <div class="tools">
-      <button class="finder" aria-label="${search}" aria-keyshortcuts="Control+k Meta+k">${icon('search')}<span>${search}</span><kbd>Ctrl K</kbd></button>
+      <button class="finder" aria-label="${search}" aria-keyshortcuts="Control+k Meta+k">${icon('search')}<span>${search}</span><span class="keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></button>
       <details class="lang"><summary>${icon('globe')}${lang.toUpperCase()}${icon('down')}</summary>
         <a class="alternate" hreflang="${other}" lang="${other}" href="${path(key,other)}">${change}</a>
       </details>
-      <button class="theme" title="${toggle}" aria-label="${toggle}">${icon('moon')}${icon('sun')}</button>
+      ${appearance(t)}
       <a class="repo" href="${github}" aria-label="GitHub">${icon('github')}</a>
       <a class="get-app" data-picker href="${install}" aria-label="${download}">${icon('download')}<span>${t('Télécharger','Download')}</span></a>
       <button class="hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav">${icon('menu')}${icon('close')}</button>
     </div>
-  </div></header>
+  </div>${key !== 'home' ? '<div class="reading-progress" aria-hidden="true"></div>' : ''}</header>
   <main class="wrap" id="main">${content}</main>
   <footer><div class="wrap">${brand}<span>v${version} · <a href="${github}/blob/main/LICENSE">MIT</a></span><a href="${github}">GitHub ${icon('diagonal')}</a>
+  <img class="sleepy" loading="lazy" src="assets/sepia-sleep.webp" alt="">
   <a href="#top" class="up">${t('Haut de page','Back to top')} ${icon('up')}</a></div></footer>
-  <dialog class="search-dialog" aria-label="${search}"><div class="query">${icon('search')}<input type="search" autocomplete="off" placeholder="${t('Rechercher dans la documentation…','Search the documentation…')}" aria-label="${search}" autofocus>
-    <button aria-label="${t('Fermer','Close')}" class="dismiss">${icon('close')}</button></div><div class="hits"></div>
-  </dialog>
+  ${palette(t,pages)}
   ${platformPicker}${key === 'home' ? '\n  ' + viewer : ''}
   <div role="status" class="feedback"></div>
-</body></html>`)
+</body></html>`))
   }
 
   const cards = guides.filter(({id}) => topics[id].title).map(({id}) => `<a class="card" href="${href('guides')}#${id}">
@@ -170,13 +179,16 @@ for (const lang of ['fr','en']) {
     <div class="pitch">
       <div class="eyebrow"><span class="dot"></span>Documentation <span class="version">v${version}</span></div>
       <h1>${t('Prêt à l’emploi.', 'Ready to go.')}<br>${t('100 % ', '100% ')}<em>hackable.<svg aria-hidden="true" viewBox="0 0 250 15" preserveAspectRatio="none"><path d="M3 11Q100 -5 241 6Q255 9 241 11Q138 6 6 15Q-2 15 3 11Z"/></svg></em></h1>
-      <p>${tagline}</p>
+      <p>${tagline.replace(t('redessiner ton interface','redesign your workspace'),`<a class="studio-link" href="#studio">$&</a>`)}</p>
       <div class="actions"><a class="btn primary" data-suggest aria-describedby="os-status" href="${install}">${icon('download')} <span>${download}</span></a>
         <a class="btn secondary" href="#interface">${icon('screen')} ${t('Voir l’interface', 'See the app')}</a>
       </div>
       <div class="os-choice"><span id="os-status"></span><a data-picker href="${install}">${t('Choisir mon système','Choose platform')} ${icon('down')}</a></div>
     </div>
-    <div class="mascot"><img src="assets/sepia.webp" width="1536" height="1024" alt="${t('Une seiche au sourire en coin, casque ambré et café à la main.', 'A sly cuttlefish in amber headphones with coffee and a laptop.')}" fetchpriority="high"></div>
+    <div class="mascot">
+      <img class="day" src="assets/sepia.webp" width="1536" height="1024" alt="${t('Une seiche au sourire en coin, casque ambré et café à la main.', 'A sly cuttlefish in amber headphones with coffee and a laptop.')}" fetchpriority="high">
+      <img class="night" src="assets/sepia-night.webp" width="1536" height="1024" alt="${t('La seiche éclairée par son écran sous un croissant de lune.', 'The cuttlefish lit by the laptop under a crescent moon.')}">
+    </div>
   </section>
   <section class="showcase" id="interface">
     <div class="section-title"><h2>${icon('spark')}${action}</h2>
@@ -199,11 +211,18 @@ for (const lang of ['fr','en']) {
       </div>
     </div>
   </section>
+  ${studio(lang,href('reference')+'#'+chapter('compose-the-interface-with-ai').id)}
   <section class="starts">
     <div class="section-title"><h2>${icon('spark')}${t('Guides pratiques','Hands-on guides')}</h2><a href="${href('guides')}">${t('Tous les guides','All guides')} ${icon('arrow')}</a></div>
     <div class="cards">${cards}</div>
   </section>
   <section class="shortcuts">
+    <svg class="flight" viewBox="0 0 280 185" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 155c67 37 129-64 70-61-53 4 0 109 111-24" stroke-dasharray="6 10"/>
+      <path d="m144 52 118-38-48 103-24-36-25 16 6-29z" fill="var(--soft)"/>
+      <path d="m171 68 91-54-80 60-17 23m17-23 8 7M223 31l-62 19"/>
+      <path d="m75 34 3 12 13 3-13 3-3 12-4-12-11-3 11-3zm153 105 3 9 10 2-10 3-3 10-3-10-10-3 10-2z" fill="var(--amber)" stroke="none"/>
+    </svg>
     <h2>${t('À toi de jouer.', 'Your turn.')}</h2>
     <p>${t('Dans une session pi, répartis une question entre plusieurs agents.', 'In a pi session, split a question between agents.')}</p>
     ${code(t('/explore Comment les tests de ce projet sont-ils organisés ?', '/explore How are the tests in this project organized?'))}
@@ -212,11 +231,11 @@ for (const lang of ['fr','en']) {
   function reader(toc, body, title) {
     return `<div class="reader"><aside><details class="contents" open>
       <summary>${title}<span class="here"></span>${icon('down')}</summary><nav aria-label="${title}">${toc}</nav>
-    </details></aside><article>${body}</article></div>`
+    </details></aside><article>${shortcuts(body)}</article></div>`
   }
   const permalink = id => `<a class="permalink" href="#${id}" aria-label="${t('Lien vers cette section','Link to this section')}">${icon('link')}${icon('check')}</a>`
   const quickToc = guides.map(({title,id},i) => `<a href="#${id}" data-short="${topics[id].title || 'Terminal'}"><small>0${i+1}</small> ${title}</a>`).join('')
-  const quickBody = guides.map(({title, id, intro, steps, note}) => {
+  const quickBody = guides.map(({title, id, intro, steps, note},index) => {
     const link = href('guides')+'#'+id
     entries.push([pages.guides,title,link,intro])
     return `<section>
@@ -226,14 +245,19 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
         const anchor = id+'-'+(j+1)
         entries.push([title,step,href('guides')+'#'+anchor, text+' '+(str??'')])
         const introText = escape(text).replace('Devbox', '<a href="https://www.jetify.com/devbox">Devbox</a>')
+        let instructions = `<p>${introText}</p>`
+        if (anchor === 'browser-2') instructions = callout(t,'warning',instructions)
+        const prompt = ['browser-5','browser-6','session-3'].includes(anchor)
+        const example = str ? (prompt ? callout(t,'example',code(str)) : code(str)) : ''
         return `<h3 id="${anchor}" data-alt="${anchor}"><span class="number">${j+1}</span> ${step}${permalink(anchor)}</h3>
-          <p>${introText}</p>${str?code(str):''}`
+          ${instructions}${example}`
       }).join('')}
-      <p class="note">${icon('spark')}<span>${escape(note)}</span></p>
+      ${callout(t,['team','session'].includes(id)?'warning':'tip',`<p>${escape(note)}</p>`)}
       <a class="more" href="${href('reference')}#${chapter(topics[id].section).id}">${t('Dans la référence', 'In the reference')} ${icon('arrow')}</a>
+      ${neighbors(t,guides,index)}
     </section>`
   }).join('')
-  page('guides',reader(quickToc,`<h1>${t('Guides pratiques','Hands-on guides')}</h1>${quickBody}`,pages.guides))
+  page('guides',reader(quickToc,`<div class="guide-head"><h1>${t('Guides pratiques','Hands-on guides')}</h1><img class="reader-mascot" src="assets/sepia-reading.webp" width="384" height="256" alt=""></div>${quickBody}`,pages.guides))
 
   const toc = sections.map(({title, id, children},i) =>
     `<a href="#${id}">${i ? escape(title) : 'Introduction'}</a>${children.map(child => `<a class="sub" href="#${child.id}">${escape(child.title)}</a>`).join('')}`
@@ -260,7 +284,11 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
         if (text.length < 10) return all
         const part = `s${i}-p${++number}`
         entries.push([pages.reference,group,link+part,text])
-        return all.replace(`<${tag}>`, `<${tag} id="${part}">`)
+        const linked = all.replace(`<${tag}>`, `<${tag} id="${part}">`)
+        if (tag === 'p' && (text.includes('Mets les sessions à droite') || text.includes('Move sessions to the right'))) {
+          return callout(t,'example',linked)
+        }
+        return linked
       })
     return `<section>${html.replaceAll('</pre>',copy+'</pre>').replaceAll('<table>','<div class="table" tabindex="0"><table>').replaceAll('</table>','</table></div>')}</section>`
   }).join('')

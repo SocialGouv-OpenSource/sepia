@@ -5,20 +5,30 @@ const root = document.documentElement
 const fr = root.lang === 'fr'
 const normalize = str => str.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[’']/g,' ')
 const t = (a,b) => fr ? a : b
-const toggle = $('.theme')
-function setTheme(dark) {
-  root.classList.toggle('dark',dark)
-  toggle.setAttribute('aria-pressed',String(dark))
+const appearance = $('.appearance')
+const systemScheme = matchMedia('(prefers-color-scheme: dark)')
+function applyTheme(preference) {
+  const mode = ['light','dark'].includes(preference) ? preference : 'auto'
+  root.dataset.modeChoice = mode
+  root.classList.toggle('dark',mode === 'dark' || (mode === 'auto' && systemScheme.matches))
+  for (const option of all('[data-mode]')) option.setAttribute('aria-pressed',String(option.dataset.mode === mode))
 }
-// The head has already restored the theme before loading the stylesheet.
-toggle.setAttribute('aria-pressed',String(root.classList.contains('dark')))
+applyTheme(root.dataset.modeChoice)
+systemScheme.addEventListener('change',() => applyTheme(root.dataset.modeChoice))
+window.addEventListener('storage',event => {
+  if (event.key === 'sepia-docs-theme') applyTheme(event.newValue)
+})
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return
-  try { setTheme(localStorage.getItem('sepia-docs-theme') === 'dark') } catch {}
+  try { applyTheme(localStorage.getItem('sepia-docs-theme')) } catch {}
 })
-toggle.onclick = () => {
-  setTheme(!root.classList.contains('dark'))
-  try { localStorage.setItem('sepia-docs-theme',root.classList.contains('dark') ? 'dark' : 'light') } catch {}
+for (const option of all('[data-mode]')) {
+  option.onclick = () => {
+    applyTheme(option.dataset.mode)
+    try { localStorage.setItem('sepia-docs-theme',option.dataset.mode) } catch {}
+    appearance.open = false
+    $('.theme').focus({preventScroll:true})
+  }
 }
 
 const burger = $('.hamburger')
@@ -27,17 +37,37 @@ const lang = $('.lang')
 const alternate = $('.alternate')
 const other = alternate.getAttribute('href')
 function closeMenus() {
+  if (appearance) appearance.open = false
   lang.open = false
   menu.classList.remove('open')
   burger.setAttribute('aria-expanded','false')
 }
 burger.onclick = () => {
+  if (appearance) appearance.open = false
   lang.open = false
   burger.setAttribute('aria-expanded',String(menu.classList.toggle('open')))
 }
 document.addEventListener('click', event => {
+  if (appearance?.contains(event.target)) {
+    lang.open = false
+    menu.classList.remove('open')
+    burger.setAttribute('aria-expanded','false')
+    return
+  }
+  if (appearance) appearance.open = false
   if (!lang.contains(event.target) && !burger.contains(event.target)) closeMenus()
 })
+const progress = $('.reading-progress')
+if (progress) {
+  function updateProgress() {
+    const length = root.scrollHeight - root.clientHeight
+    progress.style.transform = `scaleX(${length > 0 ? Math.max(0,Math.min(1,scrollY / length)) : 0})`
+  }
+  addEventListener('scroll',updateProgress,{passive:true})
+  addEventListener('resize',updateProgress)
+  new ResizeObserver(updateProgress).observe(document.body)
+  updateProgress()
+}
 // A local hint only. Mobile and ambiguous agents always get a manual choice.
 function systemHint() {
   const platform = navigator.userAgentData?.platform || navigator.platform
@@ -110,7 +140,7 @@ if (contents) {
     if (media.matches && event.target.closest('a')) contents.open = false
   })
   document.addEventListener('keydown',event => {
-    if (event.key !== 'Escape' || !media.matches || !contents.open || $('dialog[open]')) return
+    if (event.key !== 'Escape' || !media.matches || !contents.open || $('dialog[open], .appearance[open], .lang[open], #nav.open')) return
     contents.open = false
     contents.querySelector('summary').focus({preventScroll:true})
   })
@@ -204,6 +234,15 @@ if (filter) {
 const dialog = $('.query').closest('dialog')
 const hits = $('.hits')
 const query = $('.query input')
+let scope = 'all'
+for (const tab of all('[data-scope]')) {
+  tab.onclick = () => {
+    scope = tab.dataset.scope
+    for (const button of all('[data-scope]')) button.setAttribute('aria-pressed',String(tab === button))
+    showResults()
+    query.focus()
+  }
+}
 let index
 let selected = 0
 function element(tag,text) {
@@ -211,34 +250,61 @@ function element(tag,text) {
   item.textContent = text
   return item
 }
+function glyph(name) {
+  return $(`[data-glyph="${name}"]`).content.cloneNode(true)
+}
+function matchText(tag,text,needle) {
+  const node = document.createElement(tag)
+  const at = needle ? normalize(text).indexOf(needle) : -1
+  if (at < 0) node.textContent = text
+  else node.append(text.slice(0,at),element('mark',text.slice(at,at+needle.length)),text.slice(at+needle.length))
+  return node
+}
+function selectResult(position) {
+  const links = all('.hits a')
+  selected = position
+  for (const [i,link] of links.entries()) {
+    link.classList.toggle('selected',i === position)
+    link.setAttribute('aria-selected',String(i === position))
+  }
+  if (links[position]) query.setAttribute('aria-activedescendant',links[position].id)
+  else query.removeAttribute('aria-activedescendant')
+}
 function showResults() {
   if (!index) return
   const needle = normalize(query.value.trim())
   const words = needle.split(/\s+/)
+  const rows = scope === 'all' ? index : index.filter(row => row.scope === scope)
   let found
-  if (!needle) found = index.filter(row => row.group === 'Guides')
+  if (!needle) found = rows.filter(row => row.section)
   else {
-    found = index.filter(row => words.every(w => row.lookup.includes(w))).map(row => {
+    found = rows.filter(row => words.every(w => row.lookup.includes(w)) &&
+      (!row.excerpt || words.some(w => row.excerpt.includes(w)))).map(row => {
       const score = row.name === needle ? 0 : row.name.startsWith(needle) ? 1 :
         row.name.includes(needle) ? 2 : row.lookup.includes(needle) ? 3 : 4
-      return { ...row, score }
+      return { ...row, score:score + (row.excerpt ? 4 : 0) }
     }).sort((a,b) => a.score-b.score)
   }
   hits.replaceChildren()
-  for (const row of found.slice(0,30)) {
+  for (const [i,row] of found.slice(0,30).entries()) {
     const a = document.createElement('a')
     a.href = row.url
-    a.append(element('small',row.group), element('strong',row.title))
-    if (row.body) {
+    a.id = 'hit-' + i
+    a.setAttribute('role','option')
+    a.tabIndex = -1
+    const text = document.createElement('div')
+    text.append(element('small',row.group),matchText('strong',row.title,words[0]))
+    if (row.body && needle) {
       const at = Math.max(0,normalize(row.body).indexOf(words[0])-48)
-      a.append(element('span',(at ? '…' : '')+row.body.slice(at,at+145)+(at+145 < row.body.length?'…':'')))
+      text.append(matchText('span',(at ? '…' : '')+row.body.slice(at,at+120)+(at+120 < row.body.length?'…':''),words[0]))
     }
+    a.append(glyph({guides:'book',commands:'terminal',reference:'pages'}[row.scope]),text,glyph('arrow'))
+    a.onpointermove = event => { if (event.pointerType === 'mouse' && selected !== i) selectResult(i) }
     a.onclick = () => dialog.close()
     hits.append(a)
   }
-  if (!found.length) hits.append(element('p',t('Aucun résultat. Essaie un autre terme.','No results. Try another term.')))
-  selected = 0
-  hits.firstElementChild?.classList.add('selected')
+  if (!found.length) hits.append($('.empty-search').content.cloneNode(true))
+  selectResult(0)
   hits.scrollTop = 0
 }
 async function search() {
@@ -252,7 +318,12 @@ async function search() {
       const response = await fetch(`search.${root.lang}.json`)
       if (!response.ok) throw Error()
       const rows = await response.json()
-      index = rows.map(([group,title,url,body]) => ({group,title,url,body,name:normalize(title),lookup:normalize(title+' '+body)}))
+      index = rows.map(([group,title,url,body]) => {
+        const scope = url.split('.')[0]
+        const section = scope === 'commands' || (scope === 'guides' ? !/-\d+$/.test(url) : !body)
+        const excerpt = scope === 'reference' && body ? normalize(body) : ''
+        return {group,title,url,body,scope,section,excerpt,name:normalize(title),lookup:normalize(title+' '+body)}
+      })
     } catch {
       hits.replaceChildren(element('p',t('Recherche indisponible. Ferme et réessaie.', 'Search unavailable. Close and try again.')))
       return
@@ -260,25 +331,26 @@ async function search() {
   }
   showResults()
 }
-if (/Mac|iPhone|iPad/.test(navigator.platform)) $('kbd').textContent = '⌘ K'
+if (/Mac|iPhone|iPad/.test(navigator.platform)) $('.finder kbd').textContent = '⌘'
 $('.finder').onclick = search
 $('.dismiss').onclick = () => dialog.close()
 dialog.onclick = event => { if (event.target === dialog) dialog.close() }
 query.oninput = showResults
 query.onkeydown = event => {
   const links = all('.hits a')
-  if (!links.length) return
+  if (!links.length || event.isComposing) return
   if (event.key === 'Enter') return links[selected].click()
   if (!['ArrowDown','ArrowUp'].includes(event.key)) return
   event.preventDefault()
-  links[selected].classList.remove('selected')
-  selected = (selected + links.length + (event.key === 'ArrowUp' ? -1 : 1)) % links.length
-  links[selected].classList.add('selected')
+  selectResult((selected + links.length + (event.key === 'ArrowUp' ? -1 : 1)) % links.length)
   links[selected].scrollIntoView({block:'nearest'})
 }
 addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeMenus()
-  if (picker.open || viewer?.open) return
+  if (event.key === 'Escape') {
+    if (appearance?.open) $('.theme').focus()
+    closeMenus()
+  }
+  if ($('dialog[open]:not(.search-dialog)')) return
   if ((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) ||
       (event.key === '/' && !event.target.matches('input,textarea'))) {
     event.preventDefault()

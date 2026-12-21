@@ -1,4 +1,9 @@
 const icons = {
+  terminal: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6 0h4"/>',
+  pages: '<rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10M10 8h7m-7 4h5"/>',
+  bulb: '<path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9Zm0 3h6m-4 2h2m-3-13 2 2 2-2m-2 2v5"/>',
+  caution: '<path d="M10 4 2 18q-1 2 2 2h16q3 0 2-2L14 4q-2-3-4 0Zm2 5v4m0 3v.1"/>',
+  split: '<path d="m7 8-4 4 4 4m10-8 4 4-4 4M12 3v18"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
   expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
