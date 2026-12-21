@@ -112,6 +112,77 @@ describe("Studio extensions and composable message controls", () => {
 		assert.equal(session.proposal, undefined);
 		assert.equal((await read(agent)).revision, 0);
 	});
+	it("requires an operator decision for each installation, verification and lifecycle change", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const command = (operation: string, version = pack.version) => session.exchange(agent, {
+			action: "manage_plugin", changes: { operation, version, id: pack.id },
+		});
+		const answer = (decision: unknown) => session.decide(agent, session.trial!.sequence, session.trial!.revision, decision);
+		assert.throws(() => command("install"));
+		assert.throws(() => command("enable"));
+		session.request(agent, { action: "propose_plugin", changes: pack });
+		assert.throws(() => command("install", "2.0.0"));
+		assert.throws(() => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "install", id: pack.id, version: pack.version, approved: true,
+		} }), invalid);
+		const no = command("install");
+		assert.equal((await read(agent)).revision, 0);
+		assert.throws(() => command("install"), stale);
+		assert.throws(() => session.answerTest(1, { status: "passed" }), stale);
+		await assert.rejects(session.decide(agent, 1, 1, "activate"), stale);
+		await assert.rejects(answer({ approve: true }), invalid);
+		await answer("decline");
+		assert.deepEqual(await no, { status: "declined" });
+		await assert.rejects(session.decide(agent, 1, 0, "activate"), stale);
+		assert.ok(session.proposal);
+		const yes = command("install");
+		const installed = await answer("activate");
+		assert.equal(installed?.revision, 1);
+		assert.deepEqual(installed?.grants, ["planner"]);
+		assert.equal(session.proposal, undefined);
+		assert.deepEqual(await yes, { status: "installed", id: "planner", version: "1.0.0", active: true });
+		await change(agent, "brief.memo", null, "private note");
+		const verify = command("verify");
+		const counts = { mounted: 1, ready: 0, failed: 0 };
+		for (const bad of [{ text: "private" }, { mounted: 2 }, { ready: 1 }, { failed: -1 }, { ready: "0" }])
+			await assert.rejects(answer({ ...counts, ...bad }), invalid);
+		await answer(counts);
+		assert.deepEqual(await verify, { status: "verified", id: "planner", version: "1.0.0", active: true, ...counts });
+		assert.equal((await read(agent)).revision, 1);
+		for (const [operation, status] of [["pause", "paused"], ["enable", "enabled"], ["remove", "removed"]] as const) {
+			const result = command(operation);
+			await assert.rejects(answer("activate"), invalid);
+			await answer("approve");
+			assert.deepEqual(await result, { status, id: "planner", version: "1.0.0", active: operation === "enable" });
+		}
+		assert.deepEqual((await read(agent)).design.widgets, []);
+		const restored = await studioRequest(agent, { action: "undo", revision: 4 });
+		assert.equal(restored.values["brief.memo"], "private note");
+		assert.deepEqual(restored.grants, []);
+	});
+	it("never installs unrelated edits, a superseded proposal or a stale revision from a Creator card", async () => {
+		const pack = source(), agent = place(), session = new StudioSession();
+		const ask = () => session.exchange(agent, { action: "manage_plugin", changes: {
+			operation: "install", version: pack.version, id: pack.id,
+		} });
+		const propose = () => session.request(agent, { action: "propose_plugin", changes: pack });
+		session.request(agent, { action: "propose", changes: { layout: { radius: 5 } } });
+		propose();
+		assert.throws(ask, /isolated plugin/);
+		session.discard(session.proposal!.sequence);
+		propose();
+		const changed = ask();
+		propose();
+		await assert.rejects(session.decide(agent, 1, 0, "activate"), stale);
+		assert.deepEqual(await changed, { status: "superseded" });
+		assert.equal((await read(agent)).revision, 0);
+		const intervened = ask();
+		await save(agent, 0, compose(blankDesign(), { layout: { radius: 7 } }));
+		await assert.rejects(session.decide(agent, 2, 0, "activate"), stale);
+		assert.deepEqual(await intervened, { status: "superseded" });
+		assert.equal((await read(agent)).design.layout.radius, 7);
+		assert.equal((await read(agent)).design.plugins, undefined);
+	});
 	it("expires a Creator test without running any code or retaining the manifest", async context => {
 		const agent = place(), session = new StudioSession();
 		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Test", script: "return 1" }).widgets };

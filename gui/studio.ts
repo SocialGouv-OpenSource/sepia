@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, installPlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -155,21 +155,35 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();
 	return { design: to.design, values };
 }
+function grant(state: Store, id: unknown, allow: unknown) {
+	const plugin = state.active.design.plugins?.find(p => p.id === id);
+	if (!plugin || typeof allow !== "boolean") return invalid();
+	const grants = new Set(state.grants);
+	if (allow) {
+		// Only one package can take over the composer at a time.
+		if (plugin.composer) for (const p of state.active.design.plugins ?? []) if (p.composer) grants.delete(p.id);
+		grants.add(plugin.id);
+	} else grants.delete(plugin.id);
+	state.grants = [...grants];
+}
+function suspendPaused(state: Store) {
+	// Pausing also suspends each program. Undo and redo may restore its
+	// memory, but can never restore permission to run it behind a pause.
+	for (const plugin of state.active.design.plugins ?? []) {
+		if (state.grants?.includes(plugin.id)) continue;
+		for (const [key, value] of Object.entries(state.active.values)) {
+			if (plugin.widgets.includes(key.split(".")[0]) && isRecord(value) && value.active === true)
+				state.active.values[key] = { ...value, active: false };
+		}
+	}
+}
 function change(state: Store, data: Record<string, unknown>) {
 	if (data.revision !== state.revision) conflict();
 	const previousDesign = state.active.design;
 	switch (data.action) {
 		case "grant": {
 			exact(data, "action", "revision", "id", "allow");
-			const plugin = previousDesign.plugins?.find(p => p.id === data.id);
-			if (!plugin || typeof data.allow !== "boolean") return invalid();
-			const grants = new Set(state.grants);
-			if (data.allow) {
-				// Only one package can take over the composer at a time.
-				if (plugin.composer) for (const p of previousDesign.plugins ?? []) if (p.composer) grants.delete(p.id);
-				grants.add(plugin.id);
-			} else grants.delete(plugin.id);
-			state.grants = [...grants];
+			grant(state, data.id, data.allow);
 			break;
 		}
 		case "save": {
@@ -238,15 +252,7 @@ function change(state: Store, data: Record<string, unknown>) {
 	}
 	if (state.grants && previousDesign !== state.active.design)
 		state.grants = state.grants.filter(id => samePlugin(previousDesign, state.active.design, id));
-	// Pausing also suspends each program. Undo and redo may restore its
-	// memory, but can never restore permission to run it behind a pause.
-	for (const plugin of state.active.design.plugins ?? []) {
-		if (state.grants?.includes(plugin.id)) continue;
-		for (const [key, value] of Object.entries(state.active.values)) {
-			if (plugin.widgets.includes(key.split(".")[0]) && isRecord(value) && value.active === true)
-				state.active.values[key] = { ...value, active: false };
-		}
-	}
+	suspendPaused(state);
 	if (!Number.isSafeInteger(++state.revision)) unavailable();
 }
 
@@ -258,14 +264,20 @@ export async function studioRequest(agent: string, data: Record<string, unknown>
 		const state = read(agent);
 		return { ...view(state), preview: state.library.find(entry => entry.name === data.name)?.design ?? conflict() };
 	}
+	return writeStudio(agent, state => {
+		// A replacement proposal may arrive while another window holds the file lock.
+		if (stillCurrent && !stillCurrent()) return conflict();
+		change(state, data);
+	});
+}
+
+async function writeStudio(agent: string, update: (state: Store) => void) {
 	const file = fileOf(agent);
 	try {
 		mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 		return await withPiLock(file, () => {
-			// A replacement proposal may arrive while another window holds the file lock.
-			if (stillCurrent && !stillCurrent()) return conflict();
 			const state = read(agent);
-			change(state, data);
+			update(state);
 			const json = JSON.stringify(state) + "\n";
 			if (Buffer.byteLength(json) > MAX_BYTES) return invalid();
 			const tmp = file + "." + process.pid + ".tmp";
@@ -371,6 +383,7 @@ function candidate(saved: Store, pending: Proposal | undefined, changes: unknown
 	return { design, id };
 }
 
+type Decision = { operation: "install" | "enable" | "pause" | "remove" | "verify"; revision: number; proposal?: number };
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
 export class StudioSession {
 	readonly execution = new HarnessSuggestions();
@@ -379,14 +392,21 @@ export class StudioSession {
 	// message, stack, rendered view, sample, program source or input value.
 	private testSequence = 0;
 	private testing?: {
-		offer: { sequence: number; bundle: PluginBundle };
+		offer: { sequence: number; bundle: PluginBundle } & Partial<Decision>;
 		finish: (result: Record<string, unknown>) => void;
 	};
 	get trial() { return this.testing?.offer; }
 	cancelTrial() { this.testing?.finish({ status: "cancelled" }); }
-	private askTest(bundle: PluginBundle, changed: () => void) {
+	expireDecision(revision?: number) {
+		const offer = this.trial;
+		if (offer?.operation && ((revision !== undefined && offer.revision! < revision) ||
+			(offer.proposal !== undefined && offer.proposal !== this.proposal?.sequence))) {
+			this.testing?.finish({ status: "superseded" });
+		}
+	}
+	private askDecision(bundle: PluginBundle, changed: () => void, decision?: Decision) {
 		if (this.testing) return conflict();
-		if (!pluginAccess(bundle).scripts) return { status: "no-code", codeExecuted: false };
+		if (!decision && !pluginAccess(bundle).scripts) return { status: "no-code", codeExecuted: false };
 		const sequence = ++this.testSequence;
 		return new Promise(resolve => {
 			const finish = (result: Record<string, unknown>) => {
@@ -398,13 +418,82 @@ export class StudioSession {
 			};
 			const timer = setTimeout(() => finish({ status: "expired" }), PLUGIN_TEST_MS);
 			timer.unref();
-			this.testing = { offer: { sequence, bundle }, finish };
+			this.testing = { offer: { sequence, bundle, ...decision }, finish };
 			changed();
 		});
 	}
+	private requestDecision(agent: string, changes: unknown, changed: () => void) {
+		if (!isRecord(changes)) return invalid();
+		exact(changes, "operation", "id", "version");
+		const { id, version, operation } = changes;
+		if (typeof id !== "string" || typeof version !== "string" ||
+			!(operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
+		const saved = read(agent);
+		const pending = operation === "install" ? this.proposal : undefined;
+		const design = pending?.design ?? saved.active.design;
+		if (!design.plugins?.some(p => p.id === id && p.version === version))
+			throw new Error("Invalid compose_ui field: id/version (inspect the current version first)");
+		const bundle = pluginBundle(design, id);
+		if (operation === "install") {
+			// A single-package decision must never approve unrelated pending edits.
+			if (!pending || pending.alternatives || pending.revision !== saved.revision ||
+				!same(installPlugin(saved.active.design, bundle), pending.design))
+				throw new Error("Invalid compose_ui field: install (propose one isolated plugin first, or let the user review the full preview)");
+		}
+		return this.askDecision(bundle, changed, { operation, revision: saved.revision, proposal: pending?.sequence });
+	}
+	/** Only the authenticated GUI can settle a management request. The worker
+	 * supplies no approval, program state, replacement design or receipt text. */
+	async decide(agent: string, sequence: unknown, revision: unknown, decision: unknown) {
+		const pending = this.testing;
+		if (!pending || pending.offer.sequence !== sequence || !pending.offer.operation ||
+			pending.offer.revision !== revision) return conflict();
+		const { bundle, operation, proposal } = pending.offer;
+		const { id, version } = bundle;
+		if (decision === "decline") { pending.finish({ status: "declined" }); return; }
+		const current = () => this.testing === pending && (proposal === undefined || this.proposal?.sequence === proposal);
+		const check = (state: Store) => {
+			if (!current() || state.revision !== revision) {
+				pending.finish({ status: "superseded" });
+				conflict();
+			}
+		};
+		if (operation === "verify") {
+			if (!isRecord(decision)) return invalid();
+			exact(decision, "mounted", "ready", "failed");
+			const { mounted, ready, failed } = decision;
+			const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+			const saved = read(agent);
+			check(saved);
+			const active = saved.grants?.includes(id) ?? false;
+			if (!count(mounted) || !count(ready) || !count(failed) || mounted > bundle.widgets.length ||
+				ready + failed > pluginAccess(bundle).scripts || !active && (mounted || ready || failed)) return invalid();
+			pending.finish({ status: "verified", id, version, active, mounted, ready, failed });
+			return;
+		}
+		if (decision !== "approve" && !(decision === "activate" && operation === "install")) return invalid();
+		const result = await writeStudio(agent, state => {
+			check(state);
+			if (operation === "install" || operation === "remove") {
+				const design = operation === "install" ? installPlugin(state.active.design, bundle) : removePlugin(state.active.design, id);
+				change(state, { action: "save", revision, design });
+				// The package approval and install are one atomic file update.
+				// Updated programs always start paused, even on immediate activation.
+				if (decision === "activate") {
+					grant(state, id, true);
+					suspendPaused(state);
+				}
+			} else change(state, { action: "grant", id, allow: operation === "enable", revision });
+		});
+		if (proposal !== undefined && this.proposal?.sequence === proposal) this.proposal = undefined;
+		const status = operation === "remove" ? "removed" : operation === "install" ? "installed" :
+			operation === "enable" ? "enabled" : "paused";
+		pending.finish({ status, id, version, active: result.grants?.includes(id) ?? false });
+		return result;
+	}
 	answerTest(sequence: unknown, report: unknown) {
 		const pending = this.testing;
-		if (!pending || sequence !== pending.offer.sequence) return conflict();
+		if (!pending || sequence !== pending.offer.sequence || pending.offer.operation) return conflict();
 		if (!isRecord(report)) return invalid();
 		const { status, component, problem, gesture, line } = report;
 		if (status === "passed" || status === "declined") {
@@ -422,6 +511,10 @@ export class StudioSession {
 	exchange(agent: string, request: unknown, trialChanged: () => void = () => {}) {
 		if (isRecord(request) && (request.action === "inspect_settings" || request.action === "propose_settings"))
 			return this.execution.request(agent, request);
+		if (isRecord(request) && request.action === "manage_plugin") {
+			exact(request, "action", "changes");
+			return this.requestDecision(agent, request.changes, trialChanged);
+		}
 		if (isRecord(request) && (request.action === "check_plugin" || request.action === "test_plugin")) {
 			// A dry run of the same version, ownership and composition checks.
 			// It has no side effects and never evaluates guest JavaScript.
@@ -430,7 +523,7 @@ export class StudioSession {
 			const pending = this.proposal?.revision === saved.revision ? this.proposal : undefined;
 			const { design, id } = candidate(saved, pending, request.changes);
 			const bundle = pluginBundle(design, id);
-			if (request.action === "test_plugin") return this.askTest(bundle, trialChanged);
+			if (request.action === "test_plugin") return this.askDecision(bundle, trialChanged);
 			return { checked: true, id, version: bundle.version, widgets: bundle.widgets.length,
 				access: pluginAccess(bundle), codeExecuted: false, proposalCreated: false };
 		}
@@ -441,6 +534,7 @@ export class StudioSession {
 	discard(sequence: unknown) {
 		if (!this.proposal || this.proposal.sequence !== sequence) return conflict();
 		this.proposal = undefined;
+		this.expireDecision();
 	}
 	/** A reviewed local draft can become the starting point of the next edit.
 	 * It lives only in this thread. The worker receives the outline as usual. */
@@ -449,6 +543,7 @@ export class StudioSession {
 		if (revision !== saved.revision || sequence !== (this.proposal?.sequence ?? 0)) return conflict();
 		const design = validated(draft);
 		this.proposal = { sequence: ++this.sequence, revision: saved.revision, design };
+		this.expireDecision();
 		return this.proposal;
 	}
 	request(agent: string, request: unknown) {
@@ -465,6 +560,7 @@ export class StudioSession {
 				choices = { design: candidate(saved, pending, request.changes).design };
 			} else choices = propose(base, pending, request.changes);
 			this.proposal = next = { sequence: ++this.sequence, revision: saved.revision, ...choices };
+			this.expireDecision();
 		}
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;

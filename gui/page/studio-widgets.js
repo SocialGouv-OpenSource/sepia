@@ -357,7 +357,7 @@ function widget(w, saved, actions, listeners) {
 			case "component": {
 				const key = w.id + "." + b.key;
 				reactive.push(component(wrap, b, {
-					body: w.body, sample: actions.sample, preview: actions.preview, value: saved[key],
+					body: w.body, sample: actions.sample, preview: actions.preview, value: saved[key], observe: actions.observe,
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					repair: diagnostic => actions.targetChange({ ...blockAddress(w.id, b.kind, path), script: b.script, diagnostic }),
@@ -476,11 +476,27 @@ export function widgetSample(spec, layout = {}) {
 	return widget(spec, {}, { layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
 }
 
+// Only the current page can count connected widgets and successful renders.
+const mountedWidgets = new Map();
+export function pluginHealth(bundle) {
+	const report = { mounted: 0, ready: 0, failed: 0 };
+	for (const widget of bundle.widgets) {
+		const entry = mountedWidgets.get(widget.id);
+		if (!entry) continue;
+		if (entry.element.isConnected) report.mounted++;
+		for (const check of entry.checks) {
+			const state = check();
+			if (state === "ready" || state === "failed") report[state]++;
+		}
+	}
+	return report;
+}
 let updates = [], timer, activeView, showChat;
 export function showConversation() { if (activeView) showChat?.(); }
 export function updateWidgets() { for (const fn of updates) fn(); }
 export function renderWidgets(design, saved, callbacks) {
 	unmountDeck();
+	mountedWidgets.clear();
 	disposeComponents();
 	resetShortcuts();
 	clearInterval(timer);
@@ -505,7 +521,10 @@ export function renderWidgets(design, saved, callbacks) {
 			callbacks.closeSheet();
 			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
 		};
-		const element = widget(w, saved, { ...callbacks, detach, layout: slotColors(design.layout, w.slot), view }, updates);
+		const checks = [];
+		const element = widget(w, saved, { ...callbacks, detach, layout: slotColors(design.layout, w.slot), view,
+			observe: fn => checks.push(fn) }, updates);
+		mountedWidgets.set(w.id, { element, checks });
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else if (w.slot === "floating") floating(w, element, callbacks.place, windows++);

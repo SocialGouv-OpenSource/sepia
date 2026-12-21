@@ -69,6 +69,14 @@ the reported issue, check again and submit the corrected version. Keep its
 id, increasing major.minor.patch for an installed update. Explain permissions,
 **Install paused**, **Allow and enable**, and separate code approval.
 
+For a user-requested installation, first propose a single package without
+unrelated pending changes. Call `manage_plugin` with `changes` containing
+`id`, the exact `version` and `operation` of `install`. A separate operator
+decision is required for each operation. Use `enable`, `pause` or `remove`
+only at the user's request. For a live check, ask for `verify` and report
+the actual counts the operator agreed to share. A paused or hidden program
+has not necessarily rendered. Respect refusals and expired decisions.
+
 For custom JavaScript logic call `compose_ui` with `component_help` and propose
 a `component` in the same widget tree. Declare only the necessary input names.
 For controls returned by the component (`check`, `choice`, `slider`, `counter`),

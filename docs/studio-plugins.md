@@ -172,6 +172,28 @@ Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
 La demande reste modifiable avant envoi. Un correctif peut garder la version
 d’une proposition encore à l’essai. Une version déjà installée doit augmenter.
 
+## Installer et vérifier depuis le fil
+
+Essaie « Propose un compteur de progression. Après mon accord, installe-le et
+vérifie son affichage. » Après `propose_plugin`, `manage_plugin` peut présenter
+une carte pour cette seule extension. Lis le manifeste et les accès, puis
+choisis de l’installer en pause ou de l’autoriser en même temps. Le JavaScript
+reste à activer dans le widget. Une modification concurrente rend la carte
+caduque. Les essais, le refus et l’expiration ne modifient pas l’installation.
+
+Pour vérifier l’interface, ouvre la vue de l’extension et choisis **Relever
+l’état**. Le bilan compte les widgets montés dans la fenêtre et les programmes
+qui ont produit un rendu ou signalé une erreur. Les pages fermées peuvent
+contenir des widgets démontés. Un programme en pause ne compte ni comme
+succès ni comme échec. **Partager ce bilan** envoie uniquement ces nombres,
+l’état d’activation, l’identifiant et la version. Tu peux aussi refuser.
+
+Les opérations de `manage_plugin` sont `install`, `enable`, `pause`, `remove`
+et `verify`. Chacune précise `id` et `version` dans `changes` et attend une
+nouvelle décision dans la GUI. Pour les quatre premières, l’IA reçoit le
+résultat de la demande, l’identité de l’extension et son état d’activation.
+Un refus renvoie uniquement le statut du refus.
+
 Les extensions restent locales. Elles ne chargent ni paquets npm, ni code
 distant. Elles ne reçoivent aucun accès direct au DOM, au réseau, aux
 identifiants ou au terminal. Un envoi exige une action de l’utilisateur.

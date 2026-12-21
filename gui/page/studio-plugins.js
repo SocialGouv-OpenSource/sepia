@@ -147,6 +147,79 @@ function identify(bundle, previous) {
 	return head;
 }
 
+// A Creator request only describes the identified package. Approval goes
+// directly to the GUI host. The assistant receives a short, closed receipt.
+export function decisionCard(item, host) {
+	const { operation, revision } = item;
+	const bundle = checkedPlugin(item.bundle);
+	const card = box("sp-trial");
+	const summary = { install: "studio.askInstall", enable: "studio.askEnable", pause: "studio.askPause",
+		remove: "studio.askRemove", verify: "studio.askVerify" };
+	const title = make("strong", {}, t(summary[operation], { name: bundle.name, version: bundle.version }));
+	const controls = box("se-row"), note = hint(""), receipt = hint("");
+	const review = make("details", { class: "sp-review" });
+	review.append(make("summary", {}, t("studio.inspectTrial") + " · " + bundle.id), hint(bundle.description));
+	const access = box("sp-rights"), source = make("details");
+	source.append(make("summary", {}, t("studio.manifest")), make("pre", { class: "sc-script" }, pack(bundle)));
+	review.append(access, source);
+	const buttons = [];
+	let report, running = false, previous;
+	const valid = () => card.isConnected && host.valid() && host.state()?.revision === revision;
+	async function decide(value) {
+		if (running || !card.isConnected || value !== "decline" && !valid()) return;
+		running = true;
+		update();
+		try { await host.decide(value); }
+		finally { running = false; update(); }
+	}
+	function add(label, act) {
+		const node = button(t(label), act);
+		buttons.push(node);
+		controls.append(node);
+		return node;
+	}
+	if (operation === "verify") {
+		add("studio.inspectLive", () => {
+			if (!valid()) return;
+			report = host.health(bundle);
+			const state = t(host.state().grants?.includes(bundle.id) ? "studio.pluginOn" : "studio.pluginOff");
+			putText(receipt, t("studio.liveCounts", { ...report, state, widgets: bundle.widgets.length, programs: programs(bundle).length }));
+			update();
+		});
+	} else if (operation === "install") {
+		add("studio.inspectOffer", () => { if (valid()) host.preview(); });
+		add("studio.approvePaused", () => decide("approve"));
+	}
+	const approve = add({ install: "studio.approveInstall", enable: "studio.approveEnable", pause: "studio.approvePause",
+		remove: "studio.approveRemove", verify: "studio.shareLive" }[operation], () => {
+		if (operation === "verify" && !report) return;
+		return decide(operation === "verify" ? report : operation === "install" ? "activate" : "approve");
+	});
+	const decline = button(t("studio.refuseOperation"), () => decide("decline"));
+	controls.append(decline);
+	card.append(title, review, note, receipt, controls);
+	function update() {
+		const state = host.state();
+		if (state && previous !== state) {
+			previous = state;
+			const old = operation === "install" && state.design.plugins?.some(p => p.id === bundle.id) ?
+				pluginBundle(state.design, bundle.id) : undefined;
+			access.replaceChildren(permissions(bundle, true, old));
+			if ((operation === "enable" || operation === "install") && bundle.composer &&
+				state.design.plugins?.some(p => p.id !== bundle.id && p.composer && state.grants?.includes(p.id)))
+				access.append(hint(t("studio.switchPlugin")));
+		}
+		const usable = valid();
+		if (!usable) { report = undefined; putText(receipt, ""); }
+		putText(note, !state ? t("studio.decisionLoading") : state.revision !== revision ? t("said.studio.conflict") :
+			!usable ? t("studio.decisionReturn") : t(operation === "verify" ? "studio.liveScope" :
+				operation === "install" || operation === "enable" ? "studio.decisionScope" : "studio.decisionReply"));
+		for (const node of buttons) set(node, "disabled", running || !usable || node === approve && operation === "verify" && !report);
+		set(decline, "disabled", running);
+	}
+	return { card, update };
+}
+
 // The operator grants a single synthetic test. Only the closed receipt can
 // go back to the model. The manifest never becomes a preview or a live widget.
 export function testCard(item, respond) {

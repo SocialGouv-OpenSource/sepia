@@ -1662,7 +1662,12 @@ request expires in 90 seconds and can be declined or interrupted. The attention
 stream marks that thread as waiting for input. Only its own snapshot and live
 stream carry the request, allowing the user to reconnect before expiry. During
 the wait the process still handles ordinary events. `propose_plugin` then
-offers that same manifest for review. A package owns its widgets, navigation
+offers that same manifest for review. For a requested install, `manage_plugin`
+uses a separate GUI decision, bound to the exact pending package, proposal
+sequence and active revision. Activation, pause, removal and runtime checks
+each require their own operator decision. A check can share counts of mounted
+widgets, ready components and failures together with the package activation
+status. The operator sees the report before sharing. A package owns its widgets, navigation
 links and optional composer. The page renders only approved packages. The
 authenticated GUI operation `grant` records approval separately from portable
 designs, library entries and undo history. Updates revoke access. Activating

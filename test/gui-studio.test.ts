@@ -78,6 +78,10 @@ async function open(design = blankDesign(), desktop = false, components?: Return
 		if (url === "/api/command") return { status: 200, body: contract.answers.commanded };
 		if (url === "/api/studio") {
 			const data = body as Record<string, unknown>;
+			if (data.action === "plugin_decision") {
+				const result = await owner.decide(home, data.sequence, data.revision, data.decision);
+				return { status: 200, body: result ?? {} };
+			}
 			if (data.action === "test_result") {
 				owner.answerTest(data.sequence, data.report);
 				return { status: 200, body: {} };
@@ -596,6 +600,49 @@ it("Studio actions leave a global page intact on refusal and reveal the picker a
 	assert.equal(picks, 1);
 	assert.equal(view.children.length, 0);
 	assert.equal(access.hidden, true);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio Creator can request a reviewed install and verify the actual window only after a separate click", async () => {
+	const components = componentBrowser();
+	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-test"), message = p.element("message");
+	const bundle = { ...pluginManifest(), widgets: [{ id: "stage", slot: "floating", title: "Stage", body: {
+		kind: "component", key: "demo", label: "Display", script: "return h('text',null,'ok')",
+	} }] };
+	const ask = (operation: string) => owner.exchange(home, { action: "manage_plugin", changes: {
+		id: bundle.id, version: bundle.version, operation,
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	enter(message, "Confidential text");
+	owner.request(home, { action: "propose_plugin", changes: bundle });
+	p.event({ type: "studio", proposal: owner.proposal });
+	const installing = ask("install");
+	assert.equal((await read()).revision, 0);
+	await click(bar, "Voir cette proposition");
+	await click(bar, "Installer, autoriser et répondre");
+	assert.deepEqual(await installing, { status: "installed", id: bundle.id, version: bundle.version, active: true });
+	const floating = p.element("studio-floating");
+	await until(() => !!floating.children.length && bar.hidden);
+	assert.equal(components.calls.length, 0);
+	await click(floating, "Activer");
+	await until(() => tree(floating).some(node => node.getAttribute("class") === "sc-output" && node.textContent === "ok"));
+	const checking = ask("verify");
+	assert.ok(find(bar, "Partager ce bilan").disabled);
+	await click(bar, "Relever l’état");
+	assert.match(bar.textContent, /Widgets montés 1\/1 · Rendus réussis 1\/1 · Échecs 0/);
+	assert.ok(owner.trial);
+	await click(bar, "Partager ce bilan");
+	assert.deepEqual(await checking, { status: "verified", id: bundle.id, version: bundle.version,
+		active: true, mounted: 1, ready: 1, failed: 0 });
+	const pausing = ask("pause");
+	await click(bar, "Suspendre et répondre");
+	await pausing;
+	await until(() => !floating.children.length);
+	const givingUp = ask("remove");
+	await click(bar, "Refuser la demande");
+	assert.deepEqual(await givingUp, { status: "declined" });
+	assert.equal((await read()).design.plugins?.length, 1);
+	assert.equal(message.value, "Confidential text");
 	assert.deepEqual(commands(), []);
 });
 

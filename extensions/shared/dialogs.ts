@@ -29,7 +29,7 @@ import { QUESTION_KEY, presentationLine, type QuestionPresentation } from "./que
 export async function studioExchange(ctx: ExtensionContext, data: unknown, signal?: AbortSignal) {
 	const wire = JSON.stringify(data);
 	if (Buffer.byteLength(wire) > MAX_DESIGN + 8192) throw new Error("compose_ui payload too large.");
-	const testing = typeof data === "object" && data !== null && "action" in data && data.action === "test_plugin";
+	const testing = typeof data === "object" && data !== null && "action" in data && (data.action === "test_plugin" || data.action === "manage_plugin");
 	return ctx.ui.input(STUDIO_CHANNEL, wire, { signal, timeout: testing ? PLUGIN_TEST_MS + 5000 : 5000 });
 }
 

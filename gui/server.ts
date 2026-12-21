@@ -516,6 +516,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	};
 	/** Sends every attention stream a record. */
 	const toAttention = (record: RecordData): void => { for (const page of attention) stream(page, record); };
+	const studioUpdated = (revision: number) => {
+		for (const item of threads.values()) item.studio.expireDecision(revision);
+		toAttention({ type: "studio_revision", revision });
+	};
 	/** Sends the attention streams the folders: on a change of their structure alone. */
 	const folderView = () => {
   const view = folders.view();
@@ -764,6 +768,19 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
 			if (route === "/api/studio") {
+				if (data.action === "plugin_decision") {
+					exactly(data, "action", "thread", "sequence", "revision", "decision");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread || thread.child.exited) throw new GuiError(409, "studio.conflict");
+					const before = thread.studio.proposal;
+					const result = await thread.studio.decide(agent, data.sequence, data.revision, data.decision);
+					if (before && !thread.studio.proposal) {
+						for (const client of thread.clients) stream(client, { type: "studio" });
+					}
+					json(response, 200, result ?? {});
+					if (result) studioUpdated(result.revision);
+					return;
+				}
 				if (data.action === "test_result") {
 					exactly(data, "action", "thread", "sequence", "report");
 					const thread = typeof data.thread === "string" && threads.get(data.thread);
@@ -803,7 +820,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
 				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
-				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant"].includes(String(data.action))) toAttention({ type: "studio_revision", revision: result.revision });
+				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant"].includes(String(data.action))) studioUpdated(result.revision);
 				return;
 			}
 			if (route === "/api/harness") {

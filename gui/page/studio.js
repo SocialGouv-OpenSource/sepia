@@ -13,8 +13,8 @@ import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
 import { observeStudio, forgetStudioFacts, localFields, localInputs } from "/studio-data.js";
 import { listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
-import { renderWidgets, updateWidgets, showConversation } from "/studio-widgets.js";
-import { previewPlugins, testCard } from "/studio-plugins.js";
+import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
+import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
 import { blankDesign, checkedDesign, compose, displayedDesign, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
@@ -282,10 +282,12 @@ async function change(actionName, data = {}) {
 	if (!current || busy) return;
 	busy = true;
 	const revision = current.revision, originalThread = thread;
+	const management = actionName === "plugin_decision" ? testOffer : undefined;
 	try {
 		await flushValues();
 		if (failedSave) { notice = "studio.valueFailed"; banner(); return; }
 		const at = editNumber;
+		if (actionName === "plugin_decision" && (thread !== originalThread || testOffer?.sequence !== data.sequence)) return;
 		const state = await request({ action: actionName, revision, ...data });
 		if (at !== editNumber) {
 			failedSave = true;
@@ -298,7 +300,7 @@ async function change(actionName, data = {}) {
 			proposal = undefined;
 			resetVariants();
 		}
-		notice = actionName === "save" || actionName === "apply" ? "studio.applied" :
+		notice = actionName === "save" || actionName === "apply" || management?.operation === "install" || management?.operation === "remove" ? "studio.applied" :
 			actionName === "undo" ? "studio.undone" : actionName === "redo" ? "studio.restored" : undefined;
 		accept(state);
 	} catch (cause) {
@@ -314,14 +316,47 @@ async function change(actionName, data = {}) {
 		}
 	}
 }
-let testOffer;
+let testOffer, updateDecision;
 function offerTest(item) {
 	const area = $("studio-test");
 	const owner = thread;
 	area.replaceChildren();
 	testOffer = item;
+	updateDecision = undefined;
 	set(area, "hidden", !item);
 	if (!item) return;
+	if (item.operation) {
+		const { sequence, revision } = item;
+		const mine = () => testOffer === item && owner === thread;
+		const exact = () => item.operation === "install" ? proposal?.sequence === item.proposal &&
+			(!preview && !comparing || same((preview ?? comparing).design, proposal.design)) : !preview && !comparing;
+		const control = decisionCard(item, {
+			state: () => current, health: pluginHealth, valid: () => mine() && exact(),
+			preview: () => tryDesign(proposal.design, proposal.sequence),
+			async decide(decision) {
+				if (!mine() || decision !== "decline" && !exact()) return;
+				const data = { thread: owner, sequence, decision };
+				if (decision === "decline" || item.operation === "verify") {
+					await request({ action: "plugin_decision", revision, ...data });
+				} else {
+					if (busy || failedSave || current?.revision !== revision) throw new Error(t("said.studio.conflict"));
+					await change("plugin_decision", data);
+					if (item.operation === "install" && proposal?.sequence === item.proposal && current.revision > revision && thread === owner) {
+						proposal = undefined;
+						resetVariants();
+						detachDesign();
+						banner();
+					}
+					if (current?.revision === revision) return;
+				}
+				if (mine()) offerTest();
+			},
+		});
+		area.append(control.card);
+		updateDecision = control.update;
+		control.update();
+		return;
+	}
 	const card = testCard(item, async report => {
 		if (testOffer !== item || owner !== thread) return;
 		await request({ action: "test_result", thread: owner, sequence: item.sequence, report });
@@ -541,6 +576,7 @@ function closeCreator() {
 	$("studio-compose").focus();
 }
 function banner(focusCreator = false) {
+	updateDecision?.();
 	pickers.clear();
 	offer();
 	const bar = $("studio-bar");

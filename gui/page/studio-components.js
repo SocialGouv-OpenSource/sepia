@@ -325,6 +325,7 @@ export function component(parent, b, host) {
 			update();
 		} catch (cause) { error(undefined, cause?.field); }
 	}
+	host.observe?.(() => disposed || !active ? "paused" : failed ? "failed" : last === undefined ? "loading" : "ready");
 	mounted.add(() => { disposed = true; host.clearSelection(selectionOwner); clearTimeout(timer); });
 	set(status, "role", "status");
 	refresh();
