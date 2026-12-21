@@ -431,6 +431,35 @@ func sendTestWorkspace(t *testing.T, channel *os.File, version string) {
 	}
 }
 
+func TestProvisionParallelProjects(t *testing.T) {
+	name := vault(t)
+	first, err := OpenVault(name, provisionLimits())
+	must(t, err)
+	defer first.Close()
+	a, err := first.Acquire(sessionA)
+	must(t, err)
+	defer a.Close()
+
+	// Simulate the short critical section of a concurrent provision. A second
+	// project must be able to start while the first still owns its transcript.
+	releaseSoon := func() {
+		lock, err := lockFile(first.root)
+		must(t, err)
+		time.AfterFunc(30*time.Millisecond, func() { lock.Close() })
+	}
+	releaseSoon()
+	second, err := OpenVault(name, provisionLimits())
+	must(t, err)
+	defer second.Close()
+	releaseSoon()
+	b, err := second.Acquire(sessionB)
+	must(t, err)
+	defer b.Close()
+	if duplicate, err := second.Acquire(sessionA); duplicate != nil || !errors.Is(err, ErrBusy) {
+		t.Fatalf("concurrent project lost transcript exclusivity: %v", err)
+	}
+}
+
 func TestProvisionGlobalLockProtectsAdmission(t *testing.T) {
 	name := vault(t)
 	v, err := OpenVault(name, provisionLimits())

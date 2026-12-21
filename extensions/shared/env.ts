@@ -27,6 +27,10 @@ export const ENV_DEPTH = "SEPIA_DEPTH";
  */
 export const ENV_GUI_PROJECT = "SEPIA_GUI_PROJECT";
 
+/** A new local GUI thread gets the server's frozen choice over RPC after the package check.
+ * The marker carries no profile data and is consumed before any agent can inherit it. */
+export const ENV_GUI_NEW_SESSION = "SEPIA_GUI_NEW_SESSION";
+
 /**
  * The project ENV_GUI_PROJECT names, taken out of the environment the first time it is asked:
  * the commands the agent runs and the agents it starts are no thread of the server, and inherit

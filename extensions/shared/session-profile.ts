@@ -89,14 +89,43 @@ export class ProfileSession {
 		this.host = host;
 		this.state = restored ? copy(restored) : { version: 1, revision: 0, selection: copy(selection), effective: host.current(), pending: copy(selection), ready: false, problem: null };
 		if (!restored && selection.profile === null && Object.keys(selection.overrides).length === 0) { this.state.ready = true; this.state.pending = null; }
-		if (restored && restored.pending === null) {
-			this.state.pending = copy(restored.selection);
-			if (restored.ready) this.restoring = copy(restored.effective);
+		if (restored) {
+			// A previous worker's readiness cannot authorise pi's startup fallback.
+			// Input stays blocked until this worker applies the session's own choice.
+			this.state.ready = false;
+			this.state.effective = host.current();
+			if (restored.pending === null) {
+				this.state.pending = copy(restored.selection);
+				if (restored.ready) this.restoring = copy(restored.effective);
+			} else if (restored.ready && this.state.pending) {
+				// A queued thinking or classifier change can leave its model implicit.
+				// Resolve that inheritance from the previous session, not the new process.
+				const { profile, overrides } = this.state.pending;
+				const { model, thinking } = restored.effective;
+				if (model && !profile?.model && (!profile || model.startsWith(`${profile.provider}/`))) overrides.model ??= model;
+				if (!profile?.thinking) overrides.thinking ??= thinking;
+			}
 		}
+	}
+	/** Preserve an implicit model across another restart after a failed restore. */
+	private failedRestore(): void {
+		if (!this.restoring) return;
+		const { model, thinking } = this.restoring;
+		if (model) this.state.selection.overrides.model = model;
+		this.state.selection.overrides.thinking = thinking;
+		this.restoring = undefined;
 	}
 	private publish(): void {
 		this.state.revision++;
-		try { this.host.save(copy(this.state)); }
+		try {
+			const durable = copy(this.state);
+			// A restart during authentication must retry the exact effective model.
+			if (this.restoring && durable.pending) {
+				if (this.restoring.model) durable.pending.overrides.model = this.restoring.model;
+				durable.pending.overrides.thinking = this.restoring.thinking;
+			}
+			this.host.save(durable);
+		}
 		catch { this.state.problem = "notSaved"; this.state.ready = false; }
 		this.host.show(copy(this.state));
 	}
@@ -139,6 +168,8 @@ export class ProfileSession {
 
 		const wanted = this.restoring?.model ?? selected.overrides.model ?? (profile?.model ? `${profile.provider}/${profile.model}` : profile ? (before.model?.startsWith(`${profile.provider}/`) ? before.model : available.find((model) => model.startsWith(`${profile.provider}/`))) : before.model);
 		if (wanted === undefined || (wanted !== null && !available.includes(wanted))) {
+			this.failedRestore();
+			this.state.effective = before;
 			this.state.pending = null;
 			this.state.problem = "unavailable";
 			this.publish();
@@ -175,6 +206,7 @@ export class ProfileSession {
 			this.state.ready = true;
 			this.state.problem = null;
 		} catch {
+			this.failedRestore();
 			try {
 				transition.target = before.model;
 				if (transition.target !== this.host.current().model) await switchModel(AbortSignal.timeout(10_000), true);

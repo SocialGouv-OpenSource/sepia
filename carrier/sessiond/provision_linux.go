@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"sepia/carrier/sandbox"
 	"sepia/carrier/transcriptstore"
@@ -52,6 +53,18 @@ type Vault struct {
 	limits ProvisionLimits
 }
 
+// Workers in different projects can arrive together. Only the short inventory
+// transaction is shared. Never wait for a project's transcript or retry a run.
+func lockInventory(root *os.Root) (*os.File, error) {
+	for attempt := 0; ; attempt++ {
+		lock, err := lockFile(root)
+		if !errors.Is(err, ErrBusy) || attempt == 25 {
+			return lock, err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func OpenVault(name string, limits ProvisionLimits) (*Vault, error) {
 	if !filepath.IsAbs(name) || filepath.Clean(name) != name || !limits.valid() {
 		return nil, ErrUnsafe
@@ -70,7 +83,7 @@ func OpenVault(name string, limits ProvisionLimits) (*Vault, error) {
 		return nil, ErrUnsafe
 	}
 	v := &Vault{root: root, path: name, limits: limits}
-	lock, err := lockFile(root)
+	lock, err := lockInventory(root)
 	if err == nil {
 		defer lock.Close()
 		err = v.admit(true)
@@ -187,7 +200,7 @@ func (v *Vault) openLease(id string, fresh, existingOnly bool) (*TranscriptLease
 	if !validID(id) {
 		return nil, created, ErrUnsafe
 	}
-	lock, err := lockFile(v.root)
+	lock, err := lockInventory(v.root)
 	if err != nil {
 		return nil, created, err
 	}

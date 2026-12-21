@@ -80,7 +80,10 @@ export class ProductModels {
  }
  async candidate(record:SessionModelRecord,selection:Selection) {
   const captured=selectionOf(structuredClone(selection));if(!captured)return refused();
-  if(captured.profile&&!sameProfile(readProfiles(this.#agent).profiles.find(p=>p.id===captured.profile!.id),captured.profile))return refused();
+  // Editing or deleting a saved profile cannot invalidate a session's own copy.
+  // A different profile must still match a current saved snapshot.
+  if(captured.profile&&!sameProfile(record.selection.profile??undefined,captured.profile)&&
+    !sameProfile(readProfiles(this.#agent).profiles.find(p=>p.id===captured.profile!.id),captured.profile))return refused();
   const catalog=this.catalog(),provider=captured.profile?.provider??record.model.slice(0,record.model.indexOf("/"));
   const model=captured.overrides.model??(captured.profile?.model?provider+"/"+captured.profile.model:record.model.startsWith(provider+"/")?record.model:provider+"/"+catalog.first(provider));
   if(!captured.profile?.model)captured.overrides.model=model;

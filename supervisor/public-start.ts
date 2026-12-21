@@ -1,6 +1,7 @@
 import { budgetInvocation, runBudgetCLI, type BudgetCLIAction } from "./budget-cli.ts";
 import { budgetReport } from "./provider-monitor.ts";
 import { withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { isProfileName } from "../extensions/shared/profiles.ts";
 import { SessionCatalog } from "./session-catalog.ts";
 import { checkpointInvocation, runCheckpointCLI, type CheckpointAction } from "./checkpoints.ts";
 import { taskSelection } from "../extensions/shared/task-workspace-protocol.ts";
@@ -40,7 +41,7 @@ const exact=(v:any,keys:string[])=>v&&typeof v==="object"&&!Array.isArray(v)&&Ob
 // Reuse the transcript basename grammar used by GUI-created sessions. This is
 // spelling validation only; the prepared controller still owns the actual paths.
 const sessionNames=new SessionPaths("/session","/project");
-export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"cli";prompt:string;session?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"checkpoints";request:CheckpointAction}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
+export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"cli";prompt:string;session?:string;profile?:string}|{mode:"gui";port:number}|{mode:"manage";action:string;id:string;revision:string}|{mode:"checkpoints";request:CheckpointAction}|{mode:"task-review";session:string;request:TaskReviewAction}|{mode:"tasks";session:string;action:"list"|"launch"|"inspect"|"release"|"delete-archive";id?:string;revision?:string}{
  if(!Array.isArray(args)||args.some(x=>typeof x!=="string"||x.includes("\0")))return refused();
 
  if(args[0]==="self"&&args[1]==="memory"){
@@ -80,6 +81,7 @@ export function invocation(args:unknown):MemoryCLIAction|BudgetCLIAction|{mode:"
  if(args.length===2&&args[0]==="self"&&args[1]==="gui")return {mode:"gui",port:0};
  if(args.length===4&&args[0]==="self"&&args[1]==="gui"&&args[2]==="--port"&&/^(0|[1-9][0-9]{0,4})$/.test(args[3])&&Number(args[3])<=65535)return {mode:"gui",port:Number(args[3])};
  if(args.length===5&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--"&&Buffer.byteLength(args[4])<=1<<20)return {mode:"cli",prompt:args[4]};
+ if(args.length===7&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--profile"&&isProfileName(args[4])&&args[5]==="--"&&Buffer.byteLength(args[6])<=1<<20)return {mode:"cli",profile:args[4],prompt:args[6]};
  if(args.length===7&&args[0]==="--mode"&&args[1]==="json"&&args[2]==="-p"&&args[3]==="--session"&&sessionNames.holds("/session/"+args[4])&&args[5]==="--"&&Buffer.byteLength(args[6])<=1<<20)return {mode:"cli",session:args[4],prompt:args[6]};
  return refused();
 }
@@ -108,9 +110,9 @@ export function deployment(value:unknown,project:string,mode?:ReturnType<typeof 
  }
  if(!seen.has(project))return deny("CONFIG_PROJECT_NOT_LISTED");
  const config=workerConfiguration([c.provider.model],c.provider.model?.provider+"/"+c.provider.model?.id);
- // Validate the full deployment first. A memory command needs only its own
- // project, including before any listeners or native slots are provisioned.
- if(mode==="memory")return {c:{...c,projects:c.projects.filter((p:{path:string})=>p.path===project)},config};
+ // Validate the whole deployment first. CLI workers need only their own
+ // project. Provisioning others would also try to lock their active slots.
+ if(mode==="memory"||mode==="cli"||mode==="tasks")return {c:{...c,projects:c.projects.filter((p:{path:string})=>p.path===project)},config};
  return {c,config};
 }
 /** Starts what the packet asks; a print session resolves with its headless exit status. Once a
@@ -175,6 +177,11 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
   return;
  }
  const sessions=new ProductModels({agent:join(packet.Data,"agent"),fallback:c.provider.model,credential:c.provider.credential,native:{program:"/mnt/opt/sepia/libexec/session-controller",cgroup:c.cgroup}});
+ // Resolve an explicit name once on the host before acquiring any resources.
+ // A missing profile must never send a prompt to the default provider.
+ const name=action.mode==="cli"?action.profile:undefined;
+ const profile=name===undefined?undefined:withNoLeaseWait(()=>sessions.publicProfiles().find(p=>p.name===name));
+ if(name!==undefined&&!profile)throw new Error("SEPIA_CONTROLLER_PROFILE");
  try{mkdirSync(vault,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;}
  const catalogStore=new SemanticCatalogStore(join(packet.Data,'agent','sepia','semantic-catalog-v1'));
  const semanticCache=new SemanticCache(join(packet.Data,'agent','sepia','semantic-index-v1'));
@@ -222,7 +229,10 @@ async function started(packet:any,action:ReturnType<typeof invocation>,signal:Ab
   if(signal.aborted)return refused();
   if(action.mode==="memory")return await startMemoryCLI({controller,project:packet.Project,action,language:packet.Language,output,signal});
   if(action.mode==="tasks")return await startTaskCLI({controller,project:packet.Project,action,language:packet.Language,output,signal});
-  if(action.mode==="cli")return (await startControllerCLI({controller,project:packet.Project,prompt:action.prompt,session:action.session?join(controller.paths(packet.Project).sessions,action.session):undefined,language:packet.Language,stdout:output,stderr:process.stderr,signal,trailer})).code;
+  if(action.mode==="cli")return (await startControllerCLI({controller,project:packet.Project,prompt:action.prompt,
+   session:action.session?join(controller.paths(packet.Project).sessions,action.session):undefined,
+   selection:profile?{profile,overrides:{}}:undefined,
+   language:packet.Language,stdout:output,stderr:process.stderr,signal,trailer})).code;
   else{const gui=await startGui({controller,cwd:packet.Project,port:action.port,packageRoot:"/mnt/opt/sepia/pkg",env:{HOME:packet.Data,XDG_DATA_HOME:dirname(packet.Data),PI_CODING_AGENT_DIR:join(packet.Data,"agent"),SEPIA_LANGUAGE:packet.Language}});console.log(tr("console.address",{url:gui.url}));try{if(!signal.aborted)await new Promise<void>(yes=>signal.addEventListener("abort",()=>yes(),{once:true}));}finally{await gui.close();}}
  }finally{for(const r of resources)await r.close();}
 }
@@ -235,6 +245,7 @@ function returnTooLarge():never{return refused();}
 /** What the host says on its error output when it ends with a refusal: a controller's localized
  * code, a deployment's closed code, or the bare refusal; never an error's own text otherwise. */
 export function refusalText(error:unknown):string{
+ if(error instanceof Error && error.message==="SEPIA_CONTROLLER_PROFILE")return "SEPIA_CONTROLLER_PROFILE: "+tr("said.profiles.unavailable")+"\n";
  if(error instanceof Error && error.message==="SEPIA_MEMORY_TTY_REQUIRED")return "SEPIA_MEMORY_TTY_REQUIRED: "+tr("console.memoryTTY")+"\n";
  if(error instanceof Error && error.message==="SEPIA_CONTROLLER_ABSENT")return "SEPIA_CONTROLLER_ABSENT: "+tr("console.session.absent")+"\n";
  if(error instanceof Error && error.message==="SEPIA_BUDGET_STALE")return "SEPIA_BUDGET_STALE: "+tr("said.budget.stale")+" (self budget --session FILE show)\n";

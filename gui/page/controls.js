@@ -5,7 +5,7 @@ import { $, make, set } from "/dom.js";
 import { copiedAsDrawn, putText } from "/text.js";
 
 /** The controls that act on the selected thread. */
-const OF_A_THREAD = ["task-workspaces", "classifier", "permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork", "memory"];
+const OF_A_THREAD = ["task-workspaces", "classifier", "permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork", "memory", "profile"];
 /** Why a text is not copied: what is pasted would not be what is read. */
 export let NOT_COPIED;
 onLanguage(() => { NOT_COPIED = t("controls.notCopied"); });
@@ -25,10 +25,15 @@ export function button(label, run) { const node = make("button", { type: "button
 
 export function enabled(value) { for (const id of OF_A_THREAD) set($(id), "disabled", !value); }
 
-/** The controls of a new session's draft: its text and its sending, nothing that acts on a thread not made yet. */
-export function enabledDraft() { for (const id of OF_A_THREAD) set($(id), "disabled", !OF_A_DRAFT.includes(id)); }
-/** The controls a draft takes input from. */
+/** The composer stays editable while a draft's first send is creating its thread. */
 const OF_A_DRAFT = ["message", "send"];
+export function enabledDraft() {
+	for (const id of OF_A_THREAD) set($(id), "disabled", !OF_A_DRAFT.includes(id));
+	enableDraftSettings(true);
+}
+export function enableDraftSettings(value) {
+	for (const id of ["profile", "model", "level", "classifier"]) set($(id), "disabled", !value);
+}
 
 /** Copies a text drawn on the page, as it is drawn: refused when the page spells out any of it but a tab and a line feed. */
 export async function copy(text) {

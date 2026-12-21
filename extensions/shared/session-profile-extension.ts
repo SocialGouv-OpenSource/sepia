@@ -5,14 +5,17 @@ import { text as p } from "./presentation.ts";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withModelDeadline } from "./model-deadline.ts";
 import { defaultProfile, readProfiles } from "./profiles.ts";
-import { isSubagent } from "./env.ts";
+import { ENV_GUI_NEW_SESSION, isGuiPage, isSubagent } from "./env.ts";
 import { tr } from "./words.ts";
 import { notify } from "./dialogs.ts";
 import { enterSession, hasQuestions, onQuestionsClosed } from "./state.ts";
 import { PROFILE_COMMAND, PROFILE_ENTRY, PROFILE_STATUS, ProfileSession, profileStateOf, selectionOf, type Effective, type ProfileState } from "./session-profile.ts";
 
 export function sessionProfiles(pi: ExtensionAPI): void {
+	const newGuiSession = process.env[ENV_GUI_NEW_SESSION] === "1";
+	delete process.env[ENV_GUI_NEW_SESSION];
 	if (isSubagent()) return;
+	pi.registerFlag("profile", { type: "string", description: "Start a new session with a saved Sepia profile by name" });
 	const controllers = new WeakMap<object, ProfileSession>();
 	const disposers = new WeakMap<object, () => void>();
 	// pi dispatches thinking changes without awaiting the listeners. Earlier
@@ -47,7 +50,17 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		const shared = enterSession(event, manager);
 		const host = strictWorker() ? await strictBootstrap() : undefined;
 		const restored = host ? undefined : event.reason === "fork" ? shared.profileState ?? stored(ctx) : stored(ctx);
-		const profile = defaultProfile(readProfiles(getAgentDir()));
+		// A new GUI worker receives exactly one choice over the verified RPC command.
+		// Applying the current default here could authenticate a different provider or
+		// carry its thinking level into the selected session.
+		let selection = host?.selection;
+		if (!selection && !restored && !(newGuiSession && event.reason === "startup" && isGuiPage(ctx.mode))) {
+			const profiles = readProfiles(getAgentDir());
+			const name = event.reason === "startup" ? pi.getFlag("profile") : undefined;
+			const profile = name === undefined ? defaultProfile(profiles) : profiles.profiles.find((item) => item.name === name);
+			if (name !== undefined && !profile) throw new Error(tr("profiles.invalidCommand"));
+			selection = { profile: profile ?? null, overrides: {} };
+		}
 		const controller = new ProfileSession({
 			current: () => current(ctx),
 			// Check only the chosen provider. The pinned setter uses live bounded auth
@@ -69,7 +82,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 				shared.profileState = structuredClone(state);
 				if (ctx.mode === "rpc") ctx.ui.setStatus(PROFILE_STATUS, JSON.stringify(state));
 			},
-		}, host?.selection ?? { profile: profile ?? null, overrides: {} }, restored);
+		}, selection ?? { profile: null, overrides: {} }, restored);
 		controllers.set(manager, controller);
 		shared.settleProfile = () => controller.settle();
 		disposers.set(manager, onQuestionsClosed(manager, () => { void controller.settle(); }));

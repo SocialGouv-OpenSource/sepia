@@ -16,7 +16,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
-import { ENV_GUI_HOST, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
+import { ENV_GUI_HOST, ENV_GUI_NEW_SESSION, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
+import { isDeepStrictEqual } from "node:util";
 import { readRegularBytes, readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { stageOf, ThreadChild, type Delivery, type Launch, type Stage } from "./child.ts";
@@ -998,12 +999,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A thread counts from its making until it is accepted or refused, its session's check included.
 				if (threads.size + pending.size + choosing >= MAX_THREADS) throw new GuiError(429, "threads.tooMany", { max: MAX_THREADS });
 				if (route === "/api/open" && forking.size > 0) throw new GuiError(409, OPEN_DURING_A_FORK);
-				// The thread counts while its folder is chosen too, which may wait on a look at the disk.
-				const profileId = data.profileId;
-				if (profileId !== undefined && (route === "/api/open" || typeof profileId !== "string")) throw new GuiError(400, "profiles.invalid");
- const selectedProfile = route === "/api/new" ? profiles.selection(profileId ?? null) : undefined;
-				const initialProfile = !options.controller && selectedProfile?.profile ? selectedProfile : undefined;
+				// Capture the complete choice before looking up the folder or waiting on a lock.
+				// Reopening a transcript always uses its own stored selection.
+				const { profileId, override } = data;
+				if (route === "/api/open" && (profileId !== undefined || override !== undefined)) throw new GuiError(400, "profiles.invalid");
+				const selectedProfile = route === "/api/new" ? profiles.draft(profileId, override) : undefined;
 				delete data.profileId;
+				delete data.override;
 				choosing++;
 				// The folder a thread works in, and the folder of its sessions: an added folder's, a
 				// typed path's (added once the thread is accepted), a private folder made for it, or
@@ -1066,6 +1068,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// Each child works in its thread's folder and is told it: a session of another folder runs
 				// nothing there (the permission extension). Its agent directory is the server's, by its path.
 				const childEnv: NodeJS.ProcessEnv = { ...env, [ENV_GUI_PROJECT]: folder.path, PI_CODING_AGENT_DIR: agent };
+				if (selectedProfile && !options.controller) childEnv[ENV_GUI_NEW_SESSION] = "1";
+				else delete childEnv[ENV_GUI_NEW_SESSION];
 				if (language !== undefined) childEnv.SEPIA_LANGUAGE = language;
 				// A child's error output is the server's own: its console, under the name of the thread.
     let preparedLaunch:ReturnType<Launch>|undefined;
@@ -1138,9 +1142,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				try {
 					await thread.child.trust(options.controller ? "/opt/sepia/pkg" : options.packageRoot ?? PACKAGE_ROOT);
      if(options.controller)options.controller.live(thread.folder.path,thread.file).consent(thread.child.consent);
-					if (initialProfile !== undefined) {
-						await thread.child.applyProfile(() => initialProfile);
-						if (thread.state.profile()?.ready !== true || thread.state.profile()?.problem !== null) throw new GuiError(409, "profiles.unavailable");
+					if (!options.controller && selectedProfile && (selectedProfile.profile || Object.keys(selectedProfile.overrides).length > 0)) {
+						await thread.child.applyProfile(() => selectedProfile);
+						const state = thread.state.profile();
+						if (!state?.ready || state.problem || state.pending || !isDeepStrictEqual(state.selection, selectedProfile)) throw new GuiError(409, "profiles.unavailable");
 					}
 					// A server that stopped meanwhile stopped the child: what asks it its session fails, and is answered as the stop.
 					if (opened !== undefined) await heldSession(thread, opened);
@@ -1250,7 +1255,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				};
     if(options.controller){
      const live=options.controller.live(thread.folder.path,thread.file);
-     try{await thread.child.strictProfile(apply=>live.change(chosen(),apply));}
+     try{await thread.child.strictProfile(apply=>live.change(selection ?? profiles.override(data.override, live.selection),apply));}
      catch(error){if(live.closed)await thread.child.stop();if(!(error instanceof GuiError))throw new GuiError(409,"profiles.unavailable");throw error;}
     }else await thread.child.applyProfile(chosen);
 				refresh(thread, () => noticed(thread));

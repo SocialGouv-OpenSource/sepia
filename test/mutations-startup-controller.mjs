@@ -639,7 +639,7 @@ mutations.push(
 // and the controller requires the transcript in the slot before it allocates a runtime.
 const resume = "CLI resumes a session it is given only as a transcript of the project, and never makes one";
 mutations.push(
-{"name": "A2 CLI tells the controller of a named session", "file": "supervisor/cli-start.ts", "find": "options.language,undefined,options.session!==undefined);", "replace": "options.language);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
+{"name": "A2 CLI tells the controller of a named session", "file": "supervisor/cli-start.ts", "find": "options.language,options.selection,options.session!==undefined);", "replace": "options.language,options.selection);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
 {"name": "A2 control carries the resume", "file": "supervisor/session-controller.ts", "find": "resume?{Resume:true}:{}", "replace": "{}", "expect": resume, "tests": ["test/session-controller.test.ts"]},
 {"name": "A2 control opens with the resume it is given", "file": "supervisor/session-controller.ts", "find": "language,capturedSelection,resume);", "replace": "language,capturedSelection);", "expect": resume, "tests": ["test/session-controller.test.ts"]},
 {"name": "A2 native absent transcript is read", "file": "supervisor/native-session.ts", "find": "if(Buffer.from(\"SEPIA_CONTROLLER_ABSENT\\n\").equals(report.body))return new SessionFailure(\"REFUSED\",\"SEPIA_CONTROLLER_ABSENT\");", "replace": "", "expect": resume, "tests": ["test/session-controller.test.ts"]},

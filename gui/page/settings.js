@@ -1,5 +1,5 @@
 import { studioFacts } from "/studio-data.js";
-import { profileThread, profileOverride } from "/profiles-panel.js";
+import { chooseDraftSetting, profileThread, profileOverride } from "/profiles-panel.js";
 import { grantsThread } from "/grants-panel.js";
 // The row under the composer: the selected thread's permission mode, its model and thinking
 // level, the context it uses, the tokens and the cost pi counted, and the compaction of its
@@ -117,8 +117,10 @@ export function sessionIs(session) {
 		level = profileEffective.thinking;
 	}
 	studioFacts({ model: model?.id, level: levelName(level) });
-	labelled($("model"), t("settings.model"), model ? `${model.provider}/${model.id}` : t("settings.unknown"));
-	labelled($("level"), t("settings.level"), levelName(level) ?? t("settings.unknownLevel"));
+	const initial = profileEffective?.draft;
+	const fallback = initial && profileEffective.provider ? `${profileEffective.provider} · ${t("profiles.providerOnly")}` : t(initial ? "profiles.draftDefault" : "settings.unknown");
+	labelled($("model"), t("settings.model"), model ? `${model.provider}/${model.id}` : fallback);
+	labelled($("level"), t("settings.level"), levelName(level) ?? t(initial ? "profiles.draftDefault" : "settings.unknownLevel"));
 	gaugeOf(stats?.contextUsage);
 	putText($("usage"), usageOf(stats));
 	sessionStatsAre(stats);
@@ -174,17 +176,19 @@ export function closePicker() {
 }
 
 /** Opens the choice under the row: a title, a button per choice (the current one marked), notes, and a button that closes it. */
-export function openPicker(title, choices, notes) {
+export function openPicker(title, choices, notes, controls = []) {
 	const picker = $("picker");
 	const list = make("div", { class: "choices" });
-	for (const choice of choices) {
+	const draw = (items) => list.replaceChildren(...items.map(choice => {
 		const node = button(choice.label, choice.choose);
 		set(node, "aria-current", String(choice.current));
-		list.append(node);
-	}
-	picker.replaceChildren(make("h3", {}, title), list, ...notes.map((note) => make("p", { class: "note" }, note)), button(t("settings.close"), closePicker));
+		return node;
+	}));
+	draw(choices);
+	picker.replaceChildren(make("h3", {}, title), ...controls, list, ...notes.map((note) => make("p", { class: "note" }, note)), button(t("settings.close"), closePicker));
 	set(picker, "hidden", false);
 	pickerAgain = undefined;
+	return draw;
 }
 
 /** pi's answer to a command of the row, for the thread it was sent to. */
@@ -193,7 +197,7 @@ async function asked(id, command) { return (await (await api("command", { thread
 /** The models pi holds credentials for, to choose one: pi is sent the provider and the id of the one chosen. */
 export async function chooseModel() {
 	const id = thread;
-	if (id === undefined) return;
+	if (id === undefined) return chooseDraftSetting("model");
 	const answer = await asked(id, { type: "get_available_models" });
 	if (thread !== id) return;
 	const models = (Array.isArray(answer?.models) ? answer.models : []).filter(isModel);
@@ -209,7 +213,7 @@ export async function chooseModel() {
 /** The thinking levels the current model takes, to choose one. */
 export async function chooseLevel() {
 	const id = thread;
-	if (id === undefined) return;
+	if (id === undefined) return chooseDraftSetting("thinking");
 	const answer = await asked(id, { type: "get_available_thinking_levels" });
 	if (thread !== id) return;
 	const levels = (Array.isArray(answer?.levels) ? answer.levels : []).filter((offered) => levelName(offered) !== undefined);

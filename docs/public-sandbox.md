@@ -151,7 +151,11 @@ the runtime archive, the controller's admission and the provider are judged then
 At most eight explicitly configured projects share the private `sandbox-v1` vault.
 A canonical project path maps to one stable SHA-256 slot identity; each slot admits
 one live worker. A refused concurrent attempt does not revoke the active broker.
-A headless prompt requires `--mode json -p -- <prompt>`. Its last stdout record is a
+Print CLI launches validate all configured projects and provision only the selected
+one, so different projects can run in parallel. Vault inventory contention gets up
+to 25 retries at 10 ms intervals. A busy project still refuses admission immediately
+at its own lock. A new headless prompt uses `--mode json -p -- <prompt>` or
+`--mode json -p --profile "Exact name" -- <prompt>`. Its last stdout record is a
 `sepia_result` that says how the run ended, and the CLI exits with its status
 (see [headless result](headless.md)). Resume adds `--session <file>.jsonl`
 before `--`: the file a run's record named, or a transcript the strict GUI created

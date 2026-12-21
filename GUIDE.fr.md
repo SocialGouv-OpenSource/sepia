@@ -210,7 +210,13 @@ de réglages reste possible.
 
 ## Profils et classifieur des actions
 
-Dans Réglages → Fournisseurs et modèles, crée un profil nommé avec un fournisseur et, si tu le souhaites, un modèle, un niveau de réflexion et un classifieur des actions. Choisis un profil par défaut pour les nouvelles conversations. Le bouton Profil permet d’en choisir un autre avant le premier message ; Sepia applique ce choix avant de l’envoyer.
+Dans **Réglages → Fournisseurs et modèles**, crée un profil nommé avec un fournisseur et, si tu le souhaites, un modèle, un niveau de réflexion et un classifieur des actions. Tu peux choisir un profil par défaut pour les nouvelles conversations.
+
+Dans un brouillon, choisis d’abord **Profil** ou **Sans profil** pour partir sans les réglages du profil par défaut. Choisir un profil réinitialise les autres choix du brouillon. Tu peux ensuite régler **Modèle**, **Réflexion** et **Juge** avant le premier envoi. Filtre la liste locale ou saisis directement `fournisseur/modèle`. Ces choix restent propres au brouillon, y compris si tu le mets de côté.
+
+Pour travailler en parallèle, envoie un message avec un profil « Rédaction », puis ouvre **Nouvelle session** et choisis un profil « Relecture » sur un autre fournisseur. La première conversation continue pendant la seconde. En mode ordinaire, elles peuvent travailler dans le même dossier et voient alors les mêmes fichiers. Les comptes et le catalogue des fournisseurs restent communs.
+
+En terminal, lance par exemple `pi --profile "Rédaction"` et `pi --profile "Relecture"` dans deux terminaux. Utilise le nom exact du profil enregistré. Une session reprise conserve son propre choix. Si son modèle est indisponible, l’envoi reste bloqué jusqu’à ce qu’un modèle valide soit appliqué.
 
 Chaque conversation conserve sa propre copie du profil et ses réglages de modèle, réflexion et classifieur. Ils survivent au rechargement, à la reprise et aux forks, même si le fork part avant le choix du profil. Modifier ou supprimer le profil enregistré ne change pas les conversations existantes. Enregistre les réglages de la session comme profil pour les réutiliser. Les modifications concurrentes sont vérifiées : un éditeur devenu obsolète garde ton texte et demande de recharger, sans écraser une autre modification.
 
@@ -3622,9 +3628,13 @@ Les builds ordinaires refusent `SEPIA_SANDBOX=required`, sans repli silencieux.
 Voir [le déploiement et ses limites](docs/public-sandbox.md).
 
 Dans la GUI stricte, configurez les fournisseurs et leur connexion depuis les
-réglages, puis choisissez un profil enregistré à la création d'une session. Une
-nouvelle session CLI utilise le profil par défaut. La GUI peut changer de profil
-entre deux tours au repos ; la reprise conserve le dernier choix enregistré.
+réglages, puis choisissez le profil et les réglages du brouillon. En CLI stricte,
+`SEPIA_SANDBOX=required sepia-strict --mode json -p --profile "Relecture" -- "Relis le texte"`
+crée une session avec le profil indiqué. Sans `--profile`, Sepia utilise le profil par défaut.
+Utilisez `--session` seul pour la reprise. En mode strict, les sessions parallèles
+doivent utiliser des projets distincts. Chaque projet réserve son espace de travail
+privé à une seule session active. La GUI peut changer de profil entre deux tours au repos.
+La reprise conserve le dernier choix enregistré.
 Un appel fournisseur actif ou une question d'accès en attente refuse le changement.
 
 Les credentials restent hors du worker. Les sous-agents, délégations imbriquées,

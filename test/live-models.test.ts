@@ -38,6 +38,33 @@ it('strict live profile failure revokes admission without changing its durable s
  const f=await fixture();await assert.rejects(f.live.change({profile:null,overrides:{model:'fixture/two'}},async()=>{throw new Error('lost worker');}));
  assert.equal(f.live.resolve('fixture/one'),undefined);const reopened=await f.product.prepare(f.project,f.file);assert.equal(reopened.primary,'fixture/one');reopened.revoke();
 });
+it('strict sessions retain their own profile and overrides across edits and removal of a shared profile',async()=>{
+ const f=await fixture(),file=join(f.agent,"second.jsonl"),otherProject=join(f.agent,"other");
+ const profiles=(entries:typeof f.profile[])=>writeFileSync(join(f.agent,"sepia/profiles.json"),JSON.stringify({version:1,default:entries[0]?.id??null,profiles:entries}));
+ profiles([f.profile]);
+ const live=new LiveModels(f.product,await f.product.prepare(otherProject,file));
+ try{
+  await f.live.change({profile:f.profile,overrides:{}},async()=>{});
+  const edited={...f.profile,model:"three"};
+  profiles([edited]);
+  const snapshot=f.live.selection;
+  snapshot.profile!.name="outside";
+  assert.equal(f.live.selection.profile?.name,f.profile.name);
+  await f.live.change({...f.live.selection,overrides:{thinking:"high"}},async()=>{});
+  profiles([]);
+  await live.change({...live.selection,overrides:{model:"fixture/one"}},async()=>{});
+  assert.equal(f.live.selection.profile?.model,"two");
+  assert.ok(f.live.resolve("fixture/two"));
+  assert.equal(f.live.resolve("fixture/one"),undefined);
+  f.live.revoke();
+  assert.ok(live.resolve("fixture/one"));
+  const reopened=await f.product.prepare(f.project,f.file);
+  assert.equal(reopened.primary,"fixture/two");
+  assert.equal(reopened.selection.overrides.thinking,"high");
+  await assert.rejects(f.product.candidate(reopened.record,{profile:edited,overrides:{}}));
+  reopened.revoke();
+ }finally{f.live.revoke();live.revoke();}
+});
 it('strict delegation binds opaque leases, nesting and release without exposing account fingerprints',async()=>{
  const f=await fixture();try{
   const answer=await f.control('prepare',{request:{model:'fixture/two'}});

@@ -1,8 +1,10 @@
 # Models and authority in strict sessions
 
 The public strict launcher selects a host policy before admitting a CLI or GUI
-worker. A new CLI session uses the saved default profile; GUI creation can select
-another saved profile. The profile snapshot, its chosen model and a random host
+worker. A new CLI session uses the saved default profile unless the operator supplies
+`--profile "Exact name"` before `--`. The GUI can choose a profile or skip the default,
+then override the model, thinking level and classifier for that draft. The profile
+snapshot, its chosen model and a random host
 identity are persisted in `agent/sepia/session-model-bindings.json`. Reopening the
 same project/transcript retains that selection, independently of profile edits and
 worker-authored transcript entries. A selected classifier is admitted separately.

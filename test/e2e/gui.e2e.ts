@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { FORK_DURING_A_QUESTION, FORK_DURING_A_RUN, ThreadChild } from "../../gui/child.ts";
 import { sessionFolderOf } from "../../gui/sessions.ts";
 import { ENV_GUI_PROJECT } from "../../extensions/shared/env.ts";
+import { PROFILE_ENTRY, PROFILE_STATUS, profileStateOf } from "../../extensions/shared/session-profile.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
 import { CHANGE_KEY, changeIn, markOf } from "../../extensions/shared/change.ts";
@@ -132,6 +133,104 @@ async function reaped(pids: string) {
 }
 
 describe("GUI with real pi children", { timeout: 120_000 }, () => {
+	it("applies a draft model and judge independently of an unavailable saved default", async () => {
+		const f = await fixture({ script: { lead: [{ text: "draft answered" }] } });
+		try {
+			const path = f.sandbox.project;
+			const saved = await f.api("profiles/save", { fields: { name: "Missing", provider: "missing", model: "none", thinking: "off" } });
+			assert.equal(saved.status, 200);
+			const override = { model: "fake/thinker", thinking: "high", classifier: "fakejudge/judge" };
+			const made = await f.api("new", { path, profileId: null, override });
+			assert.equal(made.status, 201);
+			const { id } = await made.json() as { id: string };
+			const stream = await events(f, id);
+			try {
+				const snapshot = await stream.until(record => record.type === "snapshot");
+				const { statuses } = snapshot.state as { statuses: { key: string; text: string }[] };
+				const status = statuses.find(entry => entry.key === PROFILE_STATUS);
+				assert.ok(status);
+				assert.deepEqual(profileStateOf(JSON.parse(status.text))?.selection, { profile: null, overrides: override });
+				// A refused second launch must leave the first worker ready to take its own message.
+				assert.equal((await f.api("new", { path })).status, 409);
+				await f.command(id, { type: "prompt", message: "first message" });
+				const reply = await stream.until(record => record.type === "message_end" && (record.message as RecordData).role === "assistant");
+				const { provider, model, content } = reply.message as RecordData;
+				assert.deepEqual([provider, model, content], ["fake", "thinker", [{ type: "text", text: "draft answered" }]]);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("runs two providers in parallel in one project and restores each session's own settings", async () => {
+		const f = await fixture({ script: { lead: [] } }, () => ["-e", path.join(REPO_ROOT, "test/fixtures/parallel-session-providers.ts")]);
+		const profiles = [
+			{ name: "North", provider: "north", model: "first", thinking: "low", classifier: "north/judge" },
+			{ name: "South", provider: "south", model: "second", thinking: "high", classifier: "south/judge" },
+		];
+		const ids: string[] = [];
+		const streams: Awaited<ReturnType<typeof events>>[] = [];
+		const observe = async (id: string, index: number) => {
+			const stream = await events(f, id);
+			streams.push(stream);
+			const snapshot = await stream.until(record => record.type === "snapshot");
+			const { statuses } = snapshot.state as { statuses: { key: string; text: string }[] };
+			const status = statuses.find(entry => entry.key === PROFILE_STATUS);
+			assert.ok(status);
+			const state = profileStateOf(JSON.parse(status.text));
+			const expected = profiles[index];
+			assert.deepEqual(state?.selection.profile, { ...expected, id: ids[index] });
+			assert.deepEqual(state?.effective, { model: `${expected.provider}/${expected.model}`, thinking: expected.thinking });
+			assert.equal(state?.ready, true);
+			return stream;
+		};
+		try {
+			for (const fields of profiles) {
+				const saved = await f.api("profiles/save", { fields });
+				assert.equal(saved.status, 200);
+				ids.push((await saved.json() as { id: string }).id);
+			}
+			const sessions = await Promise.all(ids.map(async profileId => {
+				const made = await f.api("new", { path: f.sandbox.project, profileId });
+				assert.equal(made.status, 201);
+				return await made.json() as { id: string; session: string };
+			}));
+			assert.notEqual(sessions[0].session, sessions[1].session);
+			// These dialogs originate inside the providers. Neither can finish before both have started.
+			const pending = await Promise.all(sessions.map(async ({ id }, index) => {
+				const stream = await observe(id, index);
+				await f.command(id, { type: "prompt", message: `prompt ${index}` });
+				const [question] = questions(await stream.until(record => questions(record).length > 0));
+				const { provider, model, thinking } = profiles[index];
+				assert.equal(question.title, `${provider}/${model} ${thinking}`);
+				return { stream, question };
+			}));
+			for (const [index, { id }] of sessions.entries()) {
+				const { stream, question } = pending[index];
+				assert.equal((await answer(f, id, question, { confirmed: true })).status, 200);
+				const reply = await stream.until(record => record.type === "message_end" && (record.message as RecordData).role === "assistant");
+				const { provider, model, content } = reply.message as RecordData;
+				assert.deepEqual([provider, model, content], [profiles[index].provider, profiles[index].model, [{ type: "text", text: `${profiles[index].provider} received prompt ${index}` }]]);
+				await stream.until(record => record.type === "agent_settled");
+				// Closing the first session must leave the other provider's in-flight call intact.
+				assert.equal((await f.api("end", { thread: id })).status, 200);
+			}
+			// A temporary switch through the default (North) would leave its entry in South's history.
+			const { folder } = sessionFolderOf(f.sandbox.project, f.serving.env);
+			const histories = savedIn(f).map(file => {
+				const entries = entriesOf(path.join(folder, file));
+				const applied = entries.filter(entry => entry.type === "custom" && entry.customType === PROFILE_ENTRY)
+					.map(entry => profileStateOf(entry.data)?.selection.profile?.id).filter(Boolean);
+				return new Set(applied);
+			});
+			assert.equal(histories.length, 2);
+			for (const id of ids) assert.ok(histories.some(applied => applied.size === 1 && applied.has(id)));
+			const page = pageOf(f.gui);
+			await Promise.all(sessions.map(async ({ session }, index) => observe(await page.opened(session), index)));
+		} finally {
+			await Promise.all(streams.map(stream => stream.close()));
+			await f.gui.close();
+		}
+	});
+
 	it("creates independent threads, streams a prompt and reply, switches and reaps the children", async () => {
 		const f = await fixture({ script: { lead: [{ echo: "Réponse : " }] } });
 		try {

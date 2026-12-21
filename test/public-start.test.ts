@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { it } from "node:test";
-import { deployment, invocation, refusalText } from "../supervisor/public-start.ts";
+import { deployment, invocation, publicStart, refusalText } from "../supervisor/public-start.ts";
 const model={provider:"fixture",id:"main",name:"Fixture",api:"openai-completions",baseUrl:"http://127.0.0.1:42/v1",reasoning:false,input:["text"],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
 const config=()=>({version:1,cgroup:"/sys/fs/cgroup/sepia-owned",projects:[{path:"/project",selection:["seed.txt"]}],provider:{model,credential:"fixture"}});
 it("strict public invocation accepts only bounded print sessions and GUI words",()=>{
@@ -8,6 +12,40 @@ it("strict public invocation accepts only bounded print sessions and GUI words",
  assert.deepEqual(invocation(["--mode","json","-p","--","--system-prompt x"]),{mode:"cli",prompt:"--system-prompt x"});
  const session="11111111-2222-4333-8444-555555555555.jsonl";assert.equal((invocation(["--mode","json","-p","--session",session,"--","resume"]) as any).session,session);
  for(const a of [null,[],["self","launch"],["self","gui","--port","65536"],["self","gui","--port","-1"],["self","gui","--port","01"],["--mode","rpc","-p","--","x"],["--mode","json","-p","x"],["--mode","json","-p","--","x","--no-session"],["--mode","json","-p","--","x".repeat((1<<20)+1)],["--mode","json","-p","--","a\0b"],["--mode","json","-p","--session","/tmp/session","--","x"]])assert.throws(()=>invocation(a),/SEPIA_BOOTSTRAP_REFUSED/);
+});
+
+it("strict print accepts a bounded profile name only for a new session",()=>{
+ const prefix=["--mode","json","-p","--profile"];
+ for(const profile of ["Révision technique","🌍".repeat(80)]){
+  const prompt="--session read.jsonl";
+  assert.deepEqual(invocation([...prefix,profile,"--",prompt]),{mode:"cli",profile,prompt});
+ }
+ for(const name of [""," test","test ","a\nb","x".repeat(81),null,1])
+  assert.throws(()=>invocation([...prefix,name,"--","x"]),/SEPIA_BOOTSTRAP_REFUSED/);
+ for(const tail of [["a","--session","read.jsonl","--","x"],["a","--profile","b","--","x"],["a","x"],["a","--","x".repeat((1<<20)+1)]])
+  assert.throws(()=>invocation([...prefix,...tail]),/SEPIA_BOOTSTRAP_REFUSED/);
+});
+
+it("strict print refuses unknown profiles before provisioning without echoing their name",async()=>{
+ const Data=mkdtempSync(join(tmpdir(),"sepia-print-profile-")),output=new PassThrough();
+ const Args=["--mode","json","-p","--profile","UNKNOWN_PROFILE","--","x"];
+ const failure=await publicStart({Data,Project:"/project",Language:"en",Args,Configuration:config()},output).catch(error=>error);
+ assert.match(refusalText(failure),/^SEPIA_CONTROLLER_PROFILE: .+\n$/);
+ const record=output.read().toString();
+ assert.doesNotMatch(record+refusalText(failure),/UNKNOWN_PROFILE/);
+ const result=JSON.parse(record);
+ assert.deepEqual([result.type,result.status,result.code,result.exit,result.session],["sepia_result","refused","SEPIA_CONTROLLER_PROFILE",78,null]);
+ assert.equal(existsSync(join(Data,"sandbox-v1")),false);
+});
+
+it("strict CLI validates all projects but provisions only the requested project",()=>{
+ const c=config(),other={path:"/other",selection:["index.ts"]};c.projects.push(other);
+ for(const mode of ["cli","tasks"] as const){
+  assert.deepEqual(deployment(c,other.path,mode).c.projects,[other]);
+  assert.throws(()=>deployment(c,"/missing",mode),/CONFIG_PROJECT_NOT_LISTED/);
+  assert.throws(()=>deployment({...c,projects:[other,{path:"/project",selection:["../bad"]}]},other.path,mode),/CONFIG_SELECTION/);
+ }
+ assert.deepEqual(deployment(c,other.path,"gui").c.projects,c.projects);
 });
 
 it("strict print resumes GUI transcript names through the session mapping",()=>{

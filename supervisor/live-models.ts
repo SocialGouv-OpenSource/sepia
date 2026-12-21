@@ -21,6 +21,8 @@ export class LiveModels {
  #abort=new AbortController(); #consent?:Consent; #consents=new Map<string,Promise<"session"|"project"|undefined>>();
  #languageWork=new Set<{parent:unknown;cancel:AbortController}>();
  get identity(){return this.#policy.identity;}
+ /** Quick GUI changes build on the host's committed snapshot, never a worker status. */
+ get selection():Selection{return structuredClone(this.#policy.selection);}
  budget(change?:BudgetChange){
   if(this.#revoked||this.#changing)return refused();
   return this.#policy.budget(change);

@@ -23,7 +23,9 @@ else{const send=v=>process.stdout.write(JSON.stringify(v)+'\\n');require('node:r
  const api=async(route:string,body:unknown)=>{const response=await fetch(gui.origin+"/api/"+route,{method:"POST",headers:{Origin:gui.origin,"X-Sepia-Key":gui.key,"Content-Type":"application/json"},body:JSON.stringify(body)});return {status:response.status,body:await response.json() as any};};
  try{
   const saved=await api("profiles/save",{fields:{name:"Chosen",provider:"fixture",model:"selected"}});assert.equal(saved.status,200);
-  const made=await api("new",{path:project,profileId:saved.body.id});assert.equal(made.status,201,JSON.stringify(made.body));assert.equal(selected.profile.id,saved.body.id);
+  const override={model:"alternative/model",thinking:"high",classifier:"judge/check"};
+  const made=await api("new",{path:project,profileId:saved.body.id,override});assert.equal(made.status,201,JSON.stringify(made.body));
+  assert.equal(selected.profile.id,saved.body.id);assert.equal(selected.profile.model,"selected");assert.deepEqual(selected.overrides,override);
   const thread=made.body.id,view=await api("grants/list",{thread});assert.equal(view.status,200);assert.equal(view.body.revision,1);assert.equal(hostCalls,1);
   const changed=await api("grants/change",{thread,id:"a".repeat(36),active:false,revision:0});assert.equal(changed.status,409);assert.equal(changed.body.error,"grants.conflict");
   await api("command",{thread,command:{type:"get_state"}});

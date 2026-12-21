@@ -6,9 +6,10 @@ import { mkdtempSync, writeFileSync, chmodSync, existsSync, mkdirSync, symlinkSy
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
-import { SessionController, type NativeRequest } from "../supervisor/session-controller.ts";
+import { SessionController, type NativeRequest, type SessionAuthority } from "../supervisor/session-controller.ts";
 import { spawnNativeSession, nativeFailure, SessionFailure, sessionDiagnostic } from "../supervisor/native-session.ts";
 import { startControllerCLI } from "../supervisor/cli-start.ts";
+import { publicStart } from "../supervisor/public-start.ts";
 import { HeadlessTrailer } from "../supervisor/headless-result.ts";
 import { Writable } from "node:stream";
 import { holdSession } from "../gui/sessions.ts";
@@ -56,6 +57,56 @@ it("CLI places prompt after the owned tuple and preserves failure and cancellati
  assert.equal(result.code,3);const args=JSON.parse(written!).args;assert.equal(args.at(-2),"--");assert.equal(args.at(-1),"--session=/foreign");assert.equal(args[3],"--session-dir");assert.equal(args[4],"/session");assert.ok(revoked>0);
  const aborted=new AbortController();aborted.abort();await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"cancelled",stdout:stream,stderr:stream,signal:aborted.signal}));
 });
+it("parallel strict print sessions keep distinct providers and profiles across resume",async t=>{
+ const Data=mkdtempSync(join(tmpdir(),"controller-profiles-")),agent=join(Data,"agent");
+ mkdirSync(join(agent,"sepia"),{recursive:true});
+ const profiles=[
+  {id:"pr_"+"A".repeat(22),name:"Draft",provider:"writer",model:"first",thinking:"low",classifier:"writer/check"},
+  {id:"pr_"+"B".repeat(22),name:"Final review",provider:"reviewer",model:"second",thinking:"high",classifier:"reviewer/check"},
+ ];
+ const save=(entries:typeof profiles)=>writeFileSync(join(agent,"sepia/profiles.json"),JSON.stringify({version:1,default:profiles[0]!.id,profiles:entries}));
+ save(profiles);
+ const api="openai-completions",baseUrl="https://synthetic.invalid/v1";
+ writeFileSync(join(agent,"models.json"),JSON.stringify({providers:Object.fromEntries(profiles.map(p=>[p.provider,{api,baseUrl,models:[{id:p.model,reasoning:true},{id:"check"}]}]))}));
+ writeFileSync(join(agent,"auth.json"),JSON.stringify(Object.fromEntries(profiles.map(p=>[p.provider,{type:"api_key",key:"SYNTHETIC"}]))));
+ const fallback={provider:"writer",id:"first",name:"Draft",api,baseUrl,reasoning:true,input:["text"],contextWindow:8192,maxTokens:128,cost:{input:0,output:0,cacheRead:0,cacheWrite:0}};
+ const projects=[{path:"/one",selection:[]},{path:"/two",selection:[]}];
+ const Configuration={version:1,cgroup:"/sys/fs/cgroup/fixture",projects,provider:{model:fallback,credential:"writer"}};
+ // Substitute only the native executable. The host resolves profiles, prepares
+ // its real broker and sends each worker its own public configuration.
+ const program=helper(`const data=r.Vault+'/slots/'+r.ID+'/data';
+  if(r.Operation==='provision'){fs.mkdirSync(data,{recursive:true});process.stdout.write(${binding});}
+  else {
+   const settings=JSON.parse(r.Settings),profile=JSON.parse(r.Profiles).profiles[0];
+   if(!r.Resume)fs.writeFileSync(data+'/'+r.Args[6].split('/').at(-1),'{}\\n',{flag:'wx'});
+   console.log(JSON.stringify({type:'selection',provider:settings.defaultProvider,model:settings.defaultModel,
+    thinking:profile.thinking,classifier:profile.classifier,models:JSON.parse(r.Models).models.map(m=>m.provider+'/'+m.id),
+    hasProfileFlag:r.Args.includes('--profile'),resume:!!r.Resume}));
+   console.log(JSON.stringify({type:'message_end',message:{role:'assistant',stopReason:'stop'}}));
+   console.log(JSON.stringify({type:'agent_settled'}));
+  }`);
+ const prepare=SessionController.prepare;
+ t.mock.method(SessionController,"prepare",(_program:string,authorities:readonly SessionAuthority[])=>{
+  assert.equal(authorities.length,1);
+  return prepare(program,authorities);
+ });
+ const run=async(i:number,session?:string)=>{
+  const {name,provider,model,thinking,classifier}=profiles[i]!;
+  const Args=["--mode","json","-p",...(session?["--session",session]:["--profile",name]),"--","hello"];
+  const parts:string[]=[];const output=new Writable({write(chunk,_e,done){parts.push(chunk.toString());done();}});
+  const code=await publicStart({Data,Project:projects[i]!.path,Configuration,Args,Language:"en",Runtime:{Digest:[],Size:1}},output);
+  assert.equal(code,0);
+  const records=parts.join("").trim().split("\n").map(line=>JSON.parse(line));
+  assert.deepEqual(records[0],{type:"selection",provider,model,thinking,classifier,models:[provider+"/"+model,classifier],hasProfileFlag:false,resume:!!session});
+  assert.equal(records.at(-1).status,"completed");
+  return records.at(-1).session as string;
+ };
+ const [first,second]=await Promise.all([run(0),run(1)]);
+ assert.notEqual(first,second);
+ save(profiles.slice(0,1));
+ assert.equal(await run(1,second),second);
+});
+
 it("GUI holds only mapped external sessions and keeps their ownership exclusive",async()=>{
  const agent=mkdtempSync(join(tmpdir(),"controller-hold-"));chmodSync(agent,0o700);const paths=new SessionPaths("/prepared/session","/prepared/project");
  const first=await holdSession(agent,"/prepared/session/current.jsonl",paths);assert.ok(first);
@@ -257,6 +308,9 @@ it("CLI resumes a session it is given only as a transcript of the project, and n
  assert.deepEqual(bound,[],"an identity was bound to a session that is no transcript of the directory");
  // A transcript that stands there is resumed: the worker starts with it.
  writeFileSync(join(data,"current.jsonl"),line({type:"session",version:3,id:"known"}));
+ const conflict=collect();
+ await assert.rejects(startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,"current.jsonl"),selection:{profile:null,overrides:{}},stdout:conflict.sink,stderr:conflict.sink}),{message:"SEPIA_CONTROLLER_REFUSED"});
+ assert.deepEqual(bound,[]);
  const out=collect();const result=await startControllerCLI({controller,project:request.Project,prompt:"resume",session:join(data,"current.jsonl"),stdout:out.sink,stderr:out.sink});
  assert.deepEqual([result.code,result.session,told().args.at(-3),out.records().at(-1)?.session],[0,join(data,"current.jsonl"),"/session/current.jsonl","current.jsonl"]);
  assert.deepEqual(bound,[join(data,"current.jsonl")],"a standing transcript is the one session an identity is bound to");

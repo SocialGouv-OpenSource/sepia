@@ -101,6 +101,38 @@ describe("GUI profile management", () => {
 			assert.deepEqual((await api("threads")).body.threads, []);
 		} finally { await gui.close(); }
 	});
+	it("keeps initial overrides local to their thread, with or without a saved profile", async () => {
+		const { gui, api } = await server();
+		try {
+			const override = { model: "two/other", thinking: "high", classifier: "judges/two" };
+			const first = await api("new", { private: true, override });
+			assert.equal(first.status, 201);
+			const saved = await api("profiles/save", { fields });
+			const [second, third, fourth] = await Promise.all([
+				api("new", { private: true, profileId: saved.body.id, override: { thinking: "low" } }),
+				api("new", { private: true }),
+				api("new", { private: true, profileId: null, override: { model: "independent/chat" } }),
+			]);
+			const current = async (id: string) => (await api("profile", { thread: id, override: {} })).body.profile;
+			const [a, b, c, d] = await Promise.all([first, second, third, fourth].map(({ body }) => current(body.id)));
+			assert.deepEqual(a.selection, { profile: null, overrides: override });
+			assert.deepEqual(a.effective, { model: "two/other", thinking: "high" });
+			assert.deepEqual(b.effective, { model: "fake/main", thinking: "low" });
+			assert.deepEqual(c.effective, { model: "fake/main", thinking: "off" });
+			assert.deepEqual(d.selection, { profile: null, overrides: { model: "independent/chat" } });
+			assert.deepEqual((await api("profiles")).body.profiles, [{ ...fields, id: saved.body.id }]);
+		} finally { await gui.close(); }
+	});
+	it("rejects malformed or misplaced draft overrides before creating a thread", async () => {
+		const { gui, api } = await server();
+		try {
+			for (const override of [null, [], { provider: "two" }, { model: "missing-provider" }, { classifier: "/judge" }, { thinking: "huge" }, { extra: true }]) {
+				assert.equal((await api("new", { private: true, override })).status, 400);
+			}
+			assert.equal((await api("open", { handle: "ignored", override: { model: "fake/other" } })).body.error, "profiles.invalid");
+			assert.deepEqual((await api("threads")).body.threads, []);
+		} finally { await gui.close(); }
+	});
 	it("refuses a prompt before writing when a partial profile change left the session unready", async () => {
 		const { gui, api } = await server("blocked");
 		try {

@@ -51,6 +51,12 @@ export class Profiles {
 		if (!profile && id !== null) throw new GuiError(404, "profiles.unavailable");
 		return { profile: profile ?? null, overrides: {} };
 	}
+	/** Omission follows the saved default. An explicit null starts without a profile. */
+	draft(id: unknown, override: unknown): Selection {
+		if (id !== undefined && id !== null && typeof id !== "string") throw new GuiError(400, "profiles.invalid");
+		const base = id === null ? { profile: null, overrides: {} } : this.selection(id ?? null);
+		return override === undefined ? base : this.override(override, base);
+	}
 	/** A quick change merges at execution time with the last acknowledged effective or pending choice. */
 	override(data: unknown, selection: Selection): Selection {
 		const checked = selectionOf({ profile: selection.profile, overrides: data });

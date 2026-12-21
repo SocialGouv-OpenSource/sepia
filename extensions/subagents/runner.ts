@@ -145,7 +145,7 @@ export const PASSED_ON_WITH_VALUE = ["--extension", "-e"];
  */
 export const DECIDED_FOR_THE_CHILD = [
 	"--mode", "--no-session", "--model", "--provider", "--thinking", "--tools", "-t", "--no-tools", "-nt", "--no-builtin-tools", "-nbt", "--exclude-tools", "-xt",
-	"--append-system-prompt", "--system-prompt", "--approve", "-a", "--no-approve", "-na", "--permission-mode",
+	"--append-system-prompt", "--system-prompt", "--approve", "-a", "--no-approve", "-na", "--permission-mode", "--profile",
 ];
 /** About the caller's own session, screen or credentials, or adding resources a child does without. */
 export const NOT_INHERITED = [

@@ -1492,9 +1492,16 @@ snapshot they opened: another page's changes cause a conflict rather than an ove
 and changes of the default have the same check. A session's current settings can be copied into an
 editor explicitly; saving never changes another session.
 
-The Profile control is available on a new draft. The server captures its chosen profile (or the
-saved default), proves the package's `sepia-profile` extension command, and applies that snapshot
-before accepting the new thread. An unavailable choice refuses creation without sending the draft.
+Each draft sends its own optional `profileId` and `override` to `/api/new`. Omitting the ID uses the
+saved default. An explicit `null` skips the saved profile. Overrides accept only `model` and
+`classifier` as `provider/model` references and `thinking` as a supported level. The local picker
+reads the saved profiles, custom models and built-in catalog for stored accounts. It also accepts
+typed references. Choosing a new profile clears any draft overrides.
+
+The server captures the choice before waiting on a folder. A new local worker skips reading the
+default profile and receives the captured settings through the verified `sepia-profile` command.
+An unavailable model refuses creation without sending the draft. The strict host prepares its
+own policy from the same selection. Both paths reject creation options on `/api/open`.
 A running session owns its snapshot and overrides, stored as `sepia-session-profile` custom entries.
 Reload and resume restore them; a fork keeps the current choice even when its branch predates it.
 Deleting the saved profile leaves these session copies intact.

@@ -202,7 +202,13 @@ can contain credentials. Explicit import through this settings panel remains ava
 
 ## Profiles and the action classifier
 
-In Settings → Providers & models, create a named profile with a provider and optional model, thinking level and action classifier. Select a default for new chats. The Profile control lets you choose a different profile before the first message; Sepia applies that choice before sending it.
+In **Settings → Providers & models**, create a named profile with a provider and optional model, thinking level and action classifier. You can set a default for new chats.
+
+On a new draft, use **Profile** first. Choose **No profile** to skip the saved default. Choosing a profile resets the other draft settings. You can then change the model, thinking level and classifier before sending the first message. Filter the local list or enter `provider/model` directly. Each draft keeps its own choices, even when set aside.
+
+To work in parallel, send a message using a “Writing” profile, then open **New session** and choose a “Review” profile on a different provider. The first chat keeps running. In ordinary mode both chats can work in the same folder and see the same files. Provider accounts and the model catalog remain shared.
+
+In two terminals, run `pi --profile "Writing"` and `pi --profile "Review"` using the exact names of your saved profiles. Resuming a session keeps its own selection. If its model is unavailable, Sepia blocks input until a valid model is applied.
 
 Each chat keeps its own profile snapshot and its model, thinking and classifier overrides. These survive reload, resume and forks, including a fork before the profile was selected. Editing or deleting a saved profile leaves existing chats unchanged. Use Save session as profile to reuse the current settings. Concurrent profile edits are checked: a stale editor keeps your text and asks you to reload instead of overwriting another edit.
 
@@ -3726,10 +3732,13 @@ authenticated controller and OS isolation. Ordinary builds refuse
 `SEPIA_SANDBOX=required`; they never fall back silently. See
 [deployment and limits](docs/public-sandbox.md).
 
-In the strict GUI, configure providers and login through Settings, then choose a
-saved profile when creating a session. New CLI sessions use the default profile.
-The GUI can change profiles between idle turns; reopening keeps the last committed
-choice. Active provider work or a pending access question refuses the change.
+In the strict GUI, configure providers and login through Settings, then choose the
+profile and draft settings. For strict CLI sessions, use
+`SEPIA_SANDBOX=required sepia-strict --mode json -p --profile "Review" -- "Review this text"`.
+Omitting `--profile` selects the default. Use `--session` alone to resume.
+Parallel strict sessions require separate projects. Each project's private workspace
+admits one active session. The GUI can change profiles between idle turns. Reopening
+keeps the last committed choice. Active provider work or a pending access question refuses the change.
 
 Credentials stay outside the worker. Subagents, nested delegation, background
 messages and codemode batches use host-issued access leases. New profile/account

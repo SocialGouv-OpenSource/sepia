@@ -8,17 +8,19 @@ import { once } from "node:events";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
+import type { Selection } from "../extensions/shared/session-profile.ts";
 import { modelsUntilExit } from "./owned-model-channel.ts";
 import { spawnNativeSession, nativeFailure } from "./native-session.ts";
 import type { SessionController } from "./session-controller.ts";
 import { HeadlessObserver, HeadlessTrailer } from "./headless-result.ts";
-export async function startControllerCLI(options:{controller:SessionController;project:string;prompt:string;session?:string;language?:"en"|"fr";stdout:Writable;stderr:Writable;signal?:AbortSignal;trailer?:HeadlessTrailer}):Promise<{code:number;session:string}>{
+export async function startControllerCLI(options:{controller:SessionController;project:string;prompt:string;session?:string;selection?:Selection;language?:"en"|"fr";stdout:Writable;stderr:Writable;signal?:AbortSignal;trailer?:HeadlessTrailer}):Promise<{code:number;session:string}>{
  const trailer=options.trailer??new HeadlessTrailer(options.stdout);
  const observer=new HeadlessObserver();let session:string|undefined;
  try{
  if(typeof options.prompt!=="string"||Buffer.byteLength(options.prompt)>1<<20||options.signal?.aborted)throw new Error("SEPIA_CONTROLLER_REFUSED");
  const paths=options.controller.paths(options.project);
  if(options.session!==undefined){
+  if(options.selection!==undefined)throw new Error("SEPIA_CONTROLLER_REFUSED");
   // A session named is resumed, never made. pi opens a path that is not there as a new session,
   // so a name mistyped or of another project would start one and spend a call. The session the
   // caller names is a file of the project's session directory, which the mapping says before any
@@ -32,7 +34,7 @@ export async function startControllerCLI(options:{controller:SessionController;p
  }
  session??=join(paths.sessions,randomUUID()+".jsonl");
  // A session the operator named is told so to the native side, which requires it under its admission.
- const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language,undefined,options.session!==undefined);
+ const invocation=await options.controller.open(options.project,["--mode","json","-p"],["--session-dir",paths.sessions,"--session",session],options.language,options.selection,options.session!==undefined);
  // The prompt is appended only after the fixed owner-generated path arguments.
  const packet=JSON.parse(invocation.control!.toString("utf8"));packet.Args.push("--",options.prompt);
  let child;try{child=spawnNativeSession(invocation.program,Buffer.from(JSON.stringify(packet)));}catch(error){invocation.models?.revoke();throw error;}

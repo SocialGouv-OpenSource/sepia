@@ -16,6 +16,32 @@ async function probe(session: Session): Promise<{ model: string; thinking: strin
 }
 
 describe("profiles in a real pi session", () => {
+	it("starts parallel CLI sessions with distinct named profiles without changing the default", async () => {
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const first = await addProfile(sandbox.agentDir, { name: "Quick", provider: "fake", model: "main", thinking: "off" });
+		assert.ok(first.ok);
+		assert.ok((await addProfile(sandbox.agentDir, { name: "Deep work", provider: "fake", model: "thinker", thinking: "high", classifier: "fakejudge/judge" })).ok);
+		const a = new Session(sandbox, () => true, [...extensions, "--profile", "Deep work"]);
+		const b = new Session(sandbox, () => true, [...extensions, "--profile", "Quick"]);
+		try {
+			const [deep, quick] = await Promise.all([probe(a), probe(b)]);
+			assert.equal(deep.model, "fake/thinker"); assert.equal(deep.thinking, "high");
+			assert.equal(deep.state.selection.profile?.classifier, "fakejudge/judge");
+			assert.equal(quick.model, "fake/main"); assert.equal(quick.thinking, "off");
+			assert.equal(quick.state.selection.profile?.classifier, null);
+			assert.equal(readProfiles(sandbox.agentDir).defaultId, first.id);
+		} finally { await Promise.all([a.close(), b.close()]); }
+	});
+	it("never sends a prompt on the default provider for an unknown CLI profile", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "wrong provider" }] } });
+		await addProfile(sandbox.agentDir, { name: "Quick", provider: "fake", model: "main" });
+		const session = new Session(sandbox, () => true, [...extensions, "--profile", "Not saved"]);
+		try {
+			await session.prompt("must be blocked");
+			assert.deepEqual(session.transcript.assistantTexts, []);
+			assert.ok(session.transcript.notifications.some(text => text.includes("profil")));
+		} finally { await session.close(); }
+	});
 	it("bounds a stalled profile authentication and keeps the previous model without consuming a prompt", async () => {
 		const sandbox = createSandbox({ script: { lead: [] } });
 		const session = new Session(sandbox, () => true, extensions, { saved: true });

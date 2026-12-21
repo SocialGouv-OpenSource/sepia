@@ -8,8 +8,10 @@ record of the host's own, always the last stdout record:
 {"type":"sepia_result","version":1,"status":"completed","exit":0,"stopReason":"stop","blocked":0,"records":12,"session":"<uuid>.jsonl"}
 ```
 
-The process exits with `exit`; an interrupted run's record has no `exit`, see below. No new CLI flag is involved, and the non-strict `bin/pi` path is
-unchanged (pi's own JSON mode exits 0 whatever the model did).
+The process exits with `exit`. An interrupted run's record has no `exit`, see below.
+For a new session, insert `--profile "Exact name"` before `--` to select a saved profile.
+An unknown name returns `SEPIA_CONTROLLER_PROFILE` and exit 78 before any model call.
+Use `--session` alone to resume the last saved choice.
 
 | `status` | `exit` | When |
 | --- | --- | --- |

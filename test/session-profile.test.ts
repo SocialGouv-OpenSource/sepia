@@ -254,6 +254,47 @@ describe("session profiles", () => {
 		assert.equal(resumed.state.effective.model, "anthropic/sonnet");
 		assert.deepEqual(resumed.state.selection.overrides, {});
 	});
+	it("blocks a resumed chat when pi starts on a different provider and its saved model is unavailable", async () => {
+		const h = host();
+		const selected = choice(); selected.profile!.model = null;
+		await new ProfileSession(h.api, selected).settle();
+		const stored = h.saved.at(-1)!;
+		const next = host();
+		next.api.available = async () => ["openai/a", "anthropic/b"];
+		const resumed = new ProfileSession(next.api, choice(), stored);
+		assert.equal(resumed.state.ready, false);
+		await resumed.settle();
+		assert.equal(resumed.state.problem, "unavailable");
+		assert.equal(resumed.state.ready, false);
+		assert.deepEqual(resumed.state.effective, next.api.current());
+		const retry = new ProfileSession(next.api, choice(), next.saved.at(-1)!);
+		await retry.settle();
+		assert.equal(retry.state.ready, false);
+		assert.deepEqual(next.applied, []);
+		await retry.choose({ profile: null, overrides: { model: "anthropic/b" } });
+		assert.equal(retry.state.ready, true);
+		assert.equal(retry.state.effective.model, "anthropic/b");
+	});
+	it("does not reuse readiness after a failed setter on resume", async () => {
+		const original = host(); await new ProfileSession(original.api, choice()).settle();
+		const next = host(); next.api.setModel = async () => false;
+		const resumed = new ProfileSession(next.api, choice(), original.saved.at(-1)!);
+		await resumed.settle();
+		assert.equal(resumed.state.ready, false);
+		assert.equal(resumed.state.problem, "applyFailed");
+		assert.equal(resumed.state.effective.model, "openai/a");
+	});
+	it("keeps the previous provider when a queued thinking change resumes on a different default", async () => {
+		const h = host();
+		const session = new ProfileSession(h.api, { profile: null, overrides: {} });
+		h.busy(true);
+		await session.choose({ profile: null, overrides: { thinking: "low" } });
+		const next = host();
+		await next.api.setModel("anthropic/b");
+		const resumed = new ProfileSession(next.api, choice(), h.saved.at(-1)!);
+		await resumed.settle();
+		assert.deepEqual(resumed.state.effective, { model: "openai/a", thinking: "low" });
+	});
 	it("rejects malformed saved state rather than treating it as an effective profile", async () => {
 		const h = host(); const session = new ProfileSession(h.api, choice()); await session.settle();
 		const good = h.saved.at(-1)!;

@@ -20,7 +20,8 @@ import { studioDraft, studioScope } from "/studio-data.js";
 import { closeShortcuts, offerShortcuts, shortcutKey } from "/studio-shortcuts.js";
 import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
-import { action, button, connectionSays, copyButton, error } from "/controls.js";
+import { action, button, connectionSays, copyButton, enableDraftSettings, error } from "/controls.js";
+import { closePicker, settingsFor } from "/settings.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { activateDraft, newProfileChoice } from "/draft-profile.js";
@@ -684,6 +685,7 @@ function settle(sending, outcome) {
 		touch(draft);
 	}
 	if (draft === onScreen) {
+		if (draft.home.kind === "new") enableDraftSettings(true);
 		// The field holds the draft's text already when it was edited since: it is left as it is, its caret too.
 		if ($("message").value !== draft.text) $("message").value = draft.text;
 		follow(false);
@@ -705,6 +707,8 @@ function settle(sending, outcome) {
 async function firstSend(sending, chosen) {
 	const draft = sending.draft;
 	const profile = newProfileChoice(draft);
+	closePicker();
+	enableDraftSettings(false);
 	sending.retired = new Map();
 	const choice = choose();
 	bound(sending, SEND_TIMES.making);
@@ -743,7 +747,7 @@ async function firstSend(sending, chosen) {
 	// Shown while the send, a choice, still stands (select holds it to that); else, where the draft was on
 	// screen, the screen stays a new session's draft, a new one.
 	const selected = await select(made.id, drawn(made.name), choice, true);
-	if (!selected && shown) composeFor(DRAFT);
+	if (!selected && shown) { composeFor(DRAFT); settingsFor(undefined); enableDraftSettings(true); }
 	await deliver(sending, made.id);
 }
 

@@ -3,10 +3,10 @@ import { defaultClassifierOf } from "../../extensions/shared/classifier-defaults
 // Profile defaults are copied into a session. Editing this list never edits an existing session.
 import { api } from "/api.js";
 import { action } from "/controls.js";
-import { $, make, set } from "/dom.js";
-import { chooseDraftProfile, newProfileChoice } from "/draft-profile.js";
+import { $, make } from "/dom.js";
+import { canChooseDraft, chooseDraftOverride, chooseDraftProfile, isNewDraft, newProfileChoice } from "/draft-profile.js";
 import { onLanguage, t } from "/i18n.js";
-import { openPicker, closePicker, keepPicker, profileSettings } from "/settings.js";
+import { LEVELS, openPicker, closePicker, keepPicker, profileSettings } from "/settings.js";
 
 let listing = { profiles: [], defaultId: null };
 let thread;
@@ -48,12 +48,19 @@ function accept(value) {
 }
 function drawStatus() {
 	const node = $("profile"); if (!node) return;
-	const chosen = newProfileChoice().profileId;
-	const selected = thread === undefined ? listing.profiles.find((item) => item.id === (chosen ?? listing.defaultId)) : state?.selection?.profile;
-	const missing = thread === undefined && chosen !== undefined && selected === undefined;
-	putText(node, t("profiles.selected", { name: selected?.name ?? t(missing ? "profiles.missing" : "profiles.defaultSettings") }));
-	const judge = state?.selection?.overrides.classifier ?? selected?.classifier ?? (selected ? defaultClassifierOf(selected.provider) : undefined);
-	const classifier = $("classifier"); if (classifier) { putText(classifier, t("profiles.classifier", { name: judge ?? t("profiles.providerDefault") })); set(classifier, "disabled", thread === undefined); }
+	const { profileId: chosen, override } = newProfileChoice();
+	const selected = thread === undefined ? listing.profiles.find((item) => item.id === (chosen === undefined ? listing.defaultId : chosen)) : state?.selection?.profile;
+	const missing = thread === undefined && typeof chosen === "string" && selected === undefined;
+	const fallback = chosen === null || state?.selection?.profile === null ? t("profiles.noProfile") : t(missing ? "profiles.missing" : "profiles.defaultSettings");
+	putText(node, t("profiles.selected", { name: selected?.name ?? fallback }));
+	if (thread === undefined && isNewDraft()) profileSettings({
+		draft: true, provider: selected?.provider,
+		model: override?.model ?? (selected?.model ? `${selected.provider}/${selected.model}` : null),
+		thinking: override?.thinking ?? selected?.thinking,
+	});
+	const overrides = thread === undefined ? override : state?.selection?.overrides;
+	const judge = overrides?.classifier ?? selected?.classifier ?? (selected ? defaultClassifierOf(selected.provider) : undefined);
+	const classifier = $("classifier"); if (classifier) putText(classifier, t("profiles.classifier", { name: judge ?? t("profiles.providerDefault") }));
 	const status = $("profile-state");
 	if (status) putText(status, state?.problem ? t(PROBLEMS[state.problem] ?? "profiles.problem.unavailable") : state?.pending ? t("profiles.pending") : "");
 }
@@ -70,25 +77,94 @@ async function apply(data, id = thread) {
 	if (thread === id) { accept(answer.profile); drawStatus(); }
 }
 export async function profileOverride(id, override) { await apply({ override }, id); }
+function draftChanged(profile) {
+	drawStatus();
+	for (const listener of listeners) listener(profile);
+}
 export async function chooseProfile() {
-	const id = thread, epoch = generation;
+	const id = thread, epoch = ++generation;
 	await refreshProfiles();
-	if (epoch !== generation) return;
-	openPicker(t("profiles.choose"), listing.profiles.map((profile) => ({
+	if (epoch !== generation || (id === undefined && !canChooseDraft())) return;
+	const { profileId = listing.defaultId } = newProfileChoice();
+	const choices = listing.profiles.map((profile) => ({
 		label: `${profile.name} — ${profile.provider}`,
-		current: profile.id === (id === undefined ? newProfileChoice().profileId ?? listing.defaultId : state?.selection.profile?.id),
+		current: profile.id === (id === undefined ? profileId : state?.selection.profile?.id),
 		choose: async () => {
 			if (epoch !== generation) return;
-			if (id === undefined) { if (!chooseDraftProfile(profile.id)) return; drawStatus(); for (const listener of listeners) listener(profile); }
+			if (id === undefined) { if (!chooseDraftProfile(profile.id)) return; draftChanged(profile); }
 			else await apply({ profileId: profile.id }, id);
 			if (epoch === generation) closePicker();
 		},
-	})), [t("profiles.snapshotNote")]);
+	}));
+	if (id === undefined) choices.unshift({
+		label: t("profiles.noProfile"), current: profileId === null,
+		choose: () => { if (epoch === generation && chooseDraftProfile(null)) { draftChanged(); closePicker(); } },
+	});
+	openPicker(t("profiles.choose"), choices, [t(id === undefined ? "profiles.draftProfileNote" : "profiles.snapshotNote")]);
 	keepPicker(chooseProfile);
+}
+
+/** Before the first message there is no worker. Offer local references only, leaving
+ * availability checks to session creation. A provider may use slashes in model ids. */
+const validReference = (value) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[^\s\u0000-\u001f\u007f-\u009f][^\u0000-\u001f\u007f-\u009f]{0,255}$/.test(value) && value === value.trim();
+async function localReferences() {
+	const providers = await (await api("providers")).json();
+	const models = new Set();
+	const add = (value) => { if (typeof value === "string" && validReference(value)) models.add(value); };
+	for (const profile of listing.profiles) {
+		if (profile.model) add(`${profile.provider}/${profile.model}`);
+		add(profile.classifier);
+	}
+	for (const provider of providers.custom ?? []) {
+		for (const model of provider.models ?? []) add(`${provider.id}/${model.id}`);
+	}
+	const stored = new Set((providers.builtin ?? []).filter(item => item.stored && !item.custom).map(item => item.id));
+	if (stored.size) {
+		const catalog = await (await api("providers/catalog")).json();
+		for (const provider of catalog.providers ?? []) {
+			if (stored.has(provider.id)) for (const model of provider.models ?? []) add(`${provider.id}/${model.id}`);
+		}
+	}
+	return [...models];
+}
+export async function chooseDraftSetting(field) {
+	if (!canChooseDraft()) return;
+	const epoch = ++generation;
+	const current = newProfileChoice().override?.[field];
+	const choose = (value) => {
+		if (epoch !== generation || !canChooseDraft()) return;
+		if (field !== "thinking" && value !== undefined && !validReference(value)) throw new Error(t("profiles.invalidReference"));
+		if (chooseDraftOverride(field, value)) { draftChanged(); closePicker(); }
+	};
+	const choices = [{ label: t("profiles.inherit"), current: current === undefined, choose: () => choose() }];
+	if (field === "thinking") {
+		for (const [value, label] of Object.entries(LEVELS)) choices.push({ label, current: value === current, choose: () => choose(value) });
+		openPicker(t("settings.levelTitle"), choices, [t("profiles.draftLevelNote")]);
+	} else {
+		const models = await localReferences();
+		if (epoch !== generation || !canChooseDraft()) return;
+		const judge = field === "classifier";
+		const label = t(judge ? "profiles.customJudge" : "profiles.customModel");
+		const input = make("input", { type: "text", "aria-label": label, placeholder: label, maxlength: "385", autocomplete: "off" });
+		input.value = current ?? "";
+		const apply = button(t(judge ? "profiles.useJudge" : "profiles.useModel"), () => choose(input.value.trim()));
+		const notes = [t("profiles.draftModelNote")];
+		if (judge) notes.push(t("profiles.classifierNote"));
+		const limit = 128, hidden = make("span", { class: "note" });
+		const draw = openPicker(t(judge ? "profiles.chooseClassifier" : "settings.chooseModel"), [], notes, [input, apply, hidden]);
+		input.oninput = () => {
+			const query = input.value.toLowerCase().trim();
+			const matches = models.filter(model => model.toLowerCase().includes(query));
+			putText(hidden, matches.length > limit ? t("settings.modelsHidden", { count: matches.length - limit }) : "");
+			draw([...choices, ...matches.slice(0, limit).map(model => ({ label: model, current: model === current, choose: () => choose(model) }))]);
+		};
+		input.oninput();
+	}
+	keepPicker(() => chooseDraftSetting(field));
 }
 export async function chooseClassifier() {
 	const id = thread, epoch = generation;
-	if (id === undefined) return;
+	if (id === undefined) return chooseDraftSetting("classifier");
 	const answer = await (await api("command", { thread: id, command: { type: "get_available_models" } })).json();
 	if (epoch !== generation) return;
 	const models = (answer.data?.models ?? []).filter((model) => typeof model.provider === "string" && typeof model.id === "string");
@@ -118,11 +194,17 @@ function drawList() {
 		}));
 	}
 	if (listing.notices?.length) slot.append(make("div", { role: "status" }, t("profiles.readWarning")));
-	if (state?.selection.profile) slot.append(button(t("profiles.saveSession"), () => {
-		const snapshot = state.selection.profile;
-		const current = listing.profiles.find((profile) => profile.id === snapshot.id);
-		const model = state.effective.model ?? ""; const slash = model.indexOf("/");
-		edit(current, { ...snapshot, provider: slash < 0 ? snapshot.provider : model.slice(0, slash), model: slash < 0 ? snapshot.model : model.slice(slash + 1), thinking: state.effective.thinking, classifier: state.selection.overrides.classifier ?? snapshot.classifier });
+	const owner = thread;
+	if (state?.effective.model) slot.append(button(t("profiles.saveSession"), () => {
+		if (thread !== owner || !state?.effective.model) return;
+		const { selection, effective } = state;
+		const current = listing.profiles.find(profile => profile.id === selection.profile?.id);
+		const slash = effective.model.indexOf("/");
+		edit(current, {
+			name: selection.profile?.name ?? "",
+			provider: effective.model.slice(0, slash), model: effective.model.slice(slash + 1),
+			thinking: effective.thinking, classifier: selection.overrides.classifier ?? selection.profile?.classifier,
+		});
 	}));
 }
 function edit(expected, initial = expected) {

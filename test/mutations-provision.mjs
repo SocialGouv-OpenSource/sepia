@@ -470,7 +470,7 @@ export const mutations = [
   {
     "name": "S1 provision global opener lock",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "lock, err := lockFile(root)",
+    "find": "lock, err := lockInventory(root)",
     "replace": "lock, err := root.Open(\"owner.lock\")",
     "expect": "TestProvisionGlobalLockProtectsAdmission",
     "runner": "go"
@@ -478,7 +478,7 @@ export const mutations = [
   {
     "name": "S1 provision global admission lock",
     "file": "carrier/sessiond/provision_linux.go",
-    "find": "lock, err := lockFile(v.root)",
+    "find": "lock, err := lockInventory(v.root)",
     "replace": "lock, err := v.root.Open(\"owner.lock\")",
     "expect": "TestProvisionGlobalLockProtectsAdmission",
     "runner": "go"
