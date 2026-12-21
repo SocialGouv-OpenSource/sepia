@@ -483,7 +483,10 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				variants: [{ when: "narrow", rows: [["editor"], ["create", "send", "abort"]] }] },
 			widgets: [
 				{ id: "notes", title: "Carnet", slot: "floating", scope: "thread", publish: ["topic"],
-					body: { kind: "field", label: "Sujet", key: "topic", initial: "Mars" } },
+					body: { kind: "stack", children: [
+						{ kind: "field", label: "Sujet", key: "topic", initial: "Mars" },
+						{ kind: "badge", text: "Mode étroit", when: { key: "{{narrow}}", equals: true } },
+					] } },
 				{ id: "extras", title: "Repères", slot: "actions", scope: "thread",
 					body: { kind: "split", key: "size", label: "Sujet et conseils", children: [
 						{ kind: "outlet", label: "Accueil", entries: [{ widget: "summary" }] },
@@ -532,11 +535,13 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.evaluate("(() => {const draft = document.getElementById('message'); draft.focus(); draft.setSelectionRange(2, 8, 'backward')})()");
 			await browser.viewport(420, 900);
 			await includes("#studio-switch", "Écran étroit");
+			await browser.until("!!" + element("#studio-floating .sw-badge") + "?.getClientRects().length");
 			assert.equal(await browser.evaluate("!!document.querySelector('#studio-deck .studio-widget, #studio-actions .studio-widget')"), false);
 			assert.equal(await browser.evaluate("['#message','#send','#abort'].every(s => document.querySelectorAll(s).length === 1 && document.querySelector('#studio-deck '+s))"), true);
 			assert.equal(await browser.evaluate("document.getElementById('studio-deck').scrollWidth <= 420"), true);
 			await browser.viewport(1440, 960);
 			await includes("#studio-deck", "Sur Orion");
+			await browser.until("!" + element("#studio-floating .sw-badge") + ".getClientRects().length");
 			assert.deepEqual(await browser.evaluate("(() => { const f=document.getElementById('message'); return [f === document.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection] })()"),
 				[true, 2, 8, "backward"]);
 			await click("#studio-deck #send");

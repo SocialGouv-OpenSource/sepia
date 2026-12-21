@@ -12,7 +12,7 @@ import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
-import { facts } from "/studio-data.js";
+import { facts, narrowScreen } from "/studio-data.js";
 import { slots, bindings, initialTimer, timerSeconds, deckKeys, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
@@ -41,6 +41,9 @@ function display(value) {
 }
 function live(name) {
 	switch (name) {
+		case "narrow": return narrowScreen();
+		case "running": return facts.since != null;
+		case "empty": return facts.characters == null ? undefined : !facts.characters && !facts.attachments;
 		case "time": return new Date().toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" });
 		case "date": return new Date().toLocaleDateString(language(), { day: "numeric", month: "long", weekday: "long" });
 		case "elapsed": return facts.since ? clock(Math.max(0, Math.floor((Date.now() - facts.since) / 1000))) : "—";

@@ -4,7 +4,7 @@
 import { $, focused, make, set } from "/dom.js";
 import { button } from "/controls.js";
 import { t } from "/i18n.js";
-import { facts } from "/studio-data.js";
+import { facts, narrowScreen } from "/studio-data.js";
 import { composerParts, deckKeys, widgetParents, composerContexts } from "../../extensions/shared/studio-design.ts";
 
 const partIds = {
@@ -48,8 +48,6 @@ export function mountDeck(recipe, widgets, edit) {
 	if (all.includes("attachments")) hosts.push($("studio-entry"));
 	const original = hosts.map(host => [host, [...host.children]]);
 	const field = $("message");
-	const media = recipe.variants?.some(v => v.when === "narrow") && typeof matchMedia === "function" ?
-		matchMedia("(max-width: 719px)") : undefined;
 	const contexts = [...(recipe.variants ?? []), recipe].map(part => {
 		const keys = part.rows.flat().filter(name => nodes.has(name));
 		return { ...part, form: !keys.includes("editor"), keys };
@@ -106,7 +104,7 @@ export function mountDeck(recipe, widgets, edit) {
 	function update() {
 		if (composing || mounted?.update !== update) return;
 		const matches = {
-			narrow: !!media?.matches, attachments: facts.attachments > 0, questions: facts.questions > 0,
+			narrow: narrowScreen(), attachments: facts.attachments > 0, questions: facts.questions > 0,
 			running: facts.since != null, empty: !field.value && !facts.attachments,
 		};
 		const next = contexts.find(part => !part.when || matches[part.when]);
@@ -117,9 +115,7 @@ export function mountDeck(recipe, widgets, edit) {
 		selected = next;
 		switchTo(!standard);
 	}
-	media?.addEventListener?.("change", update);
-	mounted = { restore() { media?.removeEventListener?.("change", update); restore(); },
-		switchTo, update, replaced: () => custom && selected?.form };
+	mounted = { restore, switchTo, update, replaced: () => custom && selected?.form };
 	update();
 }
 

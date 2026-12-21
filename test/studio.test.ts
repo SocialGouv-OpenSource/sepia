@@ -498,6 +498,19 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(access.reads, ["words"]);
 		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
 	});
+	it("checks and discloses each Boolean context read by an outlet, block or component", () => {
+		const context = compose(design(), { widgets: [{ id: "host", slot: "workshop", title: "Host", body: {
+			kind: "stack", children: [
+				{ kind: "outlet", label: "Draft", entries: [{ widget: "brief", when: { key: "{{empty}}", differs: true } }] },
+				{ kind: "text", text: "Writing", when: { key: "{{running}}", equals: true } },
+				{ kind: "component", key: "crop", label: "Compact", inputs: ["narrow"], script: "return h('text',null,String(data.narrow))" },
+			],
+		} }] });
+		const { composer, ...base } = source();
+		assert.deepEqual(pluginAccess(checkedPlugin({ ...base, widgets: context.widgets })).reads.sort(), ["empty", "narrow", "running"]);
+		for (const key of ["{{narrow}}", "{{empty}}", "{{running}}"]) for (const bad of [{ below: 1 }, { atLeast: 1 }, { differs: "no" }, { equals: 0 }])
+			assert.throws(() => make({ ...text("Here"), when: { key, ...bad } }), /Boolean/);
+	});
 	it("resolves named extension slots without mutating manifests or transferring data or grants", () => {
 		const { composer, ...base } = source();
 		const room = { ...base, id: "room", widgets: [

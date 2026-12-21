@@ -6,6 +6,19 @@ import { inputSources, preferenceKinds, widgetPreferences, widgetParents, deckKe
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
+// Common contexts are also available without writing a binding or a
+// Boolean literal. A manually authored condition keeps its full editor.
+const contextual = new Map([
+	["narrow", ["studio.deckWhen.narrow", { key: "{{narrow}}", equals: true }]],
+	["wide", ["studio.whenWide", { key: "{{narrow}}", equals: false }]],
+	["empty", ["studio.deckWhen.empty", { key: "{{empty}}", equals: true }]],
+	["writing", ["studio.whenWriting", { key: "{{empty}}", equals: false }]],
+	["running", ["studio.deckWhen.running", { key: "{{running}}", equals: true }]],
+	["idle", ["studio.whenIdle", { key: "{{running}}", equals: false }]],
+	["attachments", ["studio.deckWhen.attachments", { key: "{{attachments}}", atLeast: 1 }]],
+	["questions", ["studio.deckWhen.questions", { key: "{{questions}}", atLeast: 1 }]],
+]);
+
 
 function freshKey(widget, preferred) {
 	const taken = new Set([...(widget.links ?? []), ...(widget.computed ?? [])].map(item => item.key));
@@ -227,6 +240,16 @@ export function editWidget(widget, widgets, ui) {
 	}
 	function conditionEditor(fields, block) {
 		if (block.when) {
+			const selected = [...contextual].find(([, [, test]]) =>
+				Object.entries(test).every(([key, value]) => block.when[key] === value))?.[0] ?? "";
+			fields.append(select(t("studio.whenPreset"), ["", ...contextual.keys()], selected, key => {
+				block.when = key ? { ...contextual.get(key)[1] } : { key: "{{words}}", atLeast: 1 };
+				refresh();
+			}, key => t(key ? contextual.get(key)[0] : "studio.whenOther")));
+			if (selected) {
+				fields.append(click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
+				return;
+			}
 			const match = comparisons.find(key => Object.hasOwn(block.when, key));
 			const name = { equals: "studio.equals", differs: "studio.differs", atLeast: "studio.atLeast", below: "studio.below" };
 			fields.append(bound(t("studio.condition"), block.when.key, v => { block.when.key = v; }, false, "value"),

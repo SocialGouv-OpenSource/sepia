@@ -24,9 +24,10 @@ export const layoutRanges = {
 	sessionWidth: [220, 380], workshopWidth: [240, 420], chatWidth: [480, 1600], fontSize: [13, 23],
 	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24], codeSize: [12, 24],
 } as const;
+export const contextFlags = ["narrow", "running", "empty"] as const;
 export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
 	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",
-	"words", "characters", "attachments", "date", "time", "elapsed"] as const;
+	"words", "characters", "attachments", "date", "time", "elapsed", ...contextFlags] as const;
 export const shapes = ["rect", "circle", "line", "polygon", "arc"] as const;
 export type Mark = { shape: typeof shapes[number]; ink: string; points: (number | string)[]; weight?: number };
 export const insertions = ["append", "prepend", "caret", "wrap"] as const;
@@ -202,8 +203,10 @@ function condition(w: unknown, ctx: Context, path: string) {
 	check(number || (comparison === "equals" || comparison === "differs") &&
 		(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
 	const ref = binding.exec(w.key);
-	if (ref && !ref[1]) check(oneOf(ref[2], bindings), path + ".when.key");
-	else {
+	if (ref && !ref[1]) {
+		check(oneOf(ref[2], bindings), path + ".when.key");
+		if (oneOf(ref[2], contextFlags)) check(typeof expected === "boolean", path + ".when (choose a Boolean)");
+	} else {
 		const key = ref?.[2] ?? w.key;
 		check(name(key), path + ".when.key");
 		ctx.references.add(key);

@@ -222,6 +222,32 @@ ajoute son identifiant `@widget` à chacune. Si un formulaire devait masquer
 le champ pendant ta saisie, Sepia garde le composeur d’origine jusqu’à ton
 choix explicite. L’interruption reste accessible dans tous les cas.
 
+## Adapter un widget au contexte
+
+Dans l’éditeur d’un bloc ou d’un emplacement, sélectionne **Afficher sous
+condition**, puis **Contexte d’affichage**. Tu peux te baser sur la largeur
+d’écran, le brouillon, une réponse en cours, une question ou une pièce jointe.
+Sur un écran de 719 pixels CSS ou moins, cet emplacement affiche le résumé.
+Au-delà, il affiche le tableau s’il est disponible.
+
+```json
+{
+  "kind": "outlet",
+  "label": "Suivi",
+  "first": true,
+  "entries": [
+    { "widget": "resume", "when": { "key": "{{narrow}}", "equals": true } },
+    { "widget": "tableau" }
+  ]
+}
+```
+
+Les valeurs `{{narrow}}`, `{{running}}` et `{{empty}}` sont des booléens.
+Une image jointe suffit à rendre le brouillon non vide. Les programmes
+déclarent les noms utiles dans `inputs` pour les lire dans `data`. Un
+changement de contexte masque les autres branches tout en gardant les
+saisies. Pour arrêter un composant, suspends son widget.
+
 ## Relier deux widgets
 
 Demande à Sepia « Mets un champ Sujet dans une fenêtre flottante. Ajoute au

@@ -1324,6 +1324,61 @@ const clicker = [
 	" h('button',{insert:'Add '+local.topic},'Append'));",
 ].join("\n");
 
+it("Studio switches live branches using Boolean context conditions without rebuilding controls", async () => {
+	const when = { key: "{{empty}}", equals: false };
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "host", title: "Context", slot: "composer", body: { kind: "outlet", label: "Alternatives", first: true, entries: [
+			{ widget: "state", when: { key: "{{running}}", equals: true } }, { widget: "notes", when }, { widget: "intro" },
+		] } },
+		{ id: "state", title: "Running", slot: "composer", body: { kind: "text", text: "In progress" } },
+		{ id: "intro", title: "Start", slot: "composer", body: { kind: "text", text: "Suggestions" } },
+		{ id: "notes", title: "Personal", slot: "composer", body: { kind: "field", label: "Memo", key: "memo" } },
+	] });
+	const { p, commands } = await open(design);
+	const { studioFacts, studioDraft } = await p.module("studio-data.js") as {
+		studioFacts(data: object): void; studioDraft(text: string, attachments: number): void;
+	};
+	const area = fieldFor(p.element("studio-composer"), "Alternatives");
+	const displayed = () => area.children.map(child => !child.hidden);
+	studioDraft("", 0); await wait();
+	assert.deepEqual(displayed(), [false, false, true]);
+	enter(p.element("message"), "Body"); await wait();
+	assert.deepEqual(displayed(), [false, true, false]);
+	const input = fieldFor(area, "Memo");
+	enter(input, "Saved");
+	studioFacts({ since: 500 }); await wait();
+	assert.deepEqual(displayed(), [true, false, false]);
+	studioFacts({ since: undefined }); studioDraft("", 1); await wait();
+	assert.deepEqual(displayed(), [false, true, false]);
+	assert.equal(fieldFor(area, "Memo"), input);
+	assert.equal(input.value, "Saved");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio sets, edits and removes a responsive display condition using only the GUI", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "helper", title: "Helper", slot: "sidebar", body: { kind: "text", text: "Here" } }] });
+	const { p, read } = await open(design);
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar"), side = p.element("studio-sidebar");
+	await click(side, "Modifier le widget « Helper »");
+	await click(panel, "Afficher sous condition");
+	const change = (key: string) => enter(fieldFor(panel, "Contexte d’affichage"), key);
+	change("wide");
+	assert.equal(fieldFor(panel, "Contexte d’affichage").value, "wide");
+	change("empty");
+	change("");
+	assert.equal(fieldFor(panel, "Valeur de référence").value, "1");
+	change("narrow");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.widgets[0].body.when, { key: "{{narrow}}", equals: true });
+	assert.equal(byTag(side, "section").some(s => s.hidden && s.textContent === "Here"), true);
+	await click(side, "Modifier le widget « Helper »");
+	await click(panel, "Retirer la condition");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[0].body.when, undefined);
+});
+
 it("Studio conditionally embeds live widgets once, keeps their inputs and filters hidden shortcuts", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "detail", title: "Details", slot: "floating", body: { kind: "stack", children: [

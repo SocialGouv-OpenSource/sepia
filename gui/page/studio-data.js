@@ -4,6 +4,11 @@ import { inputGrants, displayedDesign, enabledWidgets } from "../../extensions/s
 
 export const facts = Object.create(null);
 let listener;
+// One page-wide breakpoint. Programs may read a Boolean with consent,
+// never viewport measurements or a user-supplied media query.
+const compact = typeof matchMedia === "function" ? matchMedia("(max-width: 719px)") : undefined;
+export const narrowScreen = () => !!compact?.matches;
+compact?.addEventListener?.("change", () => listener?.update());
 export function observeStudio(events) { listener = events; }
 let scheduled = false;
 export function studioFacts(patch) {

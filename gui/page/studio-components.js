@@ -4,7 +4,7 @@ import { focused, make, rootTheme, set } from "/dom.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { t, language } from "/i18n.js";
-import { checkedComponentResult, checkedReplacement, initialTimer } from "../../extensions/shared/studio-design.ts";
+import { checkedComponentResult, checkedReplacement, contextFlags, initialTimer } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 let worker, engine, epoch = 0, pending, sequence = Promise.resolve();
@@ -128,6 +128,7 @@ export async function testComponent(b, fields, current) {
 	}
 	for (const key of b.inputs ?? []) {
 		if (key.startsWith("local.")) input.local[key.slice(6)] = sample(fields.get(key.slice(6))?.control);
+		else if (contextFlags.includes(key)) input.data[key] = false;
 		else if (key !== "selection") input.data[key] = ["date", "time", "elapsed", "title", "model", "level", "mode", "status", "folder"].includes(key) ? "abc" : 10;
 	}
 	const cases = [input];

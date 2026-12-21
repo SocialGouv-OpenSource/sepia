@@ -64,6 +64,11 @@ rows usable when none matches. A native `timer` with `minutes`, `rest` and
 `rounds` supports a Pomodoro routine. A `split` with two children and a
 `key` lets the user resize panes.
 
+For a responsive block or outlet entry use `when` with `equals` or `differs`
+and a Boolean. `{{narrow}}` means at most 719 CSS pixels. `{{empty}}`
+considers attachments and text. `{{running}}` follows the active reply.
+Programs can declare these flags by name in `inputs`.
+
 Use `outlet.entries` for widgets in the same package or two personal widgets.
 Use `first: true` for a priority list with an optional fallback. For independent
 plugins, declare an outlet with a unique `port` and an empty `entries` list.
