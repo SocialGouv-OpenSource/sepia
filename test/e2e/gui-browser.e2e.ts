@@ -157,6 +157,36 @@ function holding(folder: string, text: string): string[] {
 	return files(folder).filter(({ bytes }) => bytes.includes(Buffer.from(text, "utf8")) || bytes.includes(Buffer.from(text, "utf16le"))).map(({ file }) => path.relative(folder, file));
 }
 
+async function studioBrowser(sandbox: Sandbox) {
+	const env = childEnvironment(sandbox);
+	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: args => {
+		const pi = piStart([...args, "--model", "fake/main"]);
+		return { program: pi.program, args: pi.args };
+	} });
+	const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+	const element = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
+	const click = async (selector: string) => browser.evaluate(element(selector) + ".click(); true");
+	const named = async (root: string, label: string) => {
+		const button = "[...document.querySelectorAll(" + JSON.stringify(root + " button") + ")].find(b => b.textContent === " + JSON.stringify(label) + ")";
+		await browser.until("!!" + button + "?.getClientRects().length && !" + button + "?.disabled");
+		await browser.evaluate(button + ".click(); true");
+	};
+	const enter = async (selector: string, text: string) => browser.evaluate("(() => { const field = " + element(selector) +
+		"; field.value = " + JSON.stringify(text) + "; field.dispatchEvent(new Event('input',{bubbles:true})); })()");
+	const answer = async (text: string) => browser.until(element("#send-label") + ".textContent === 'Envoyer' && " +
+		element("#messages") + ".textContent.includes(" + JSON.stringify(text) + ")", 45_000);
+	const rect = async (selector: string) => browser.evaluate<{ x: number; y: number; width: number; height: number }>(
+		element(selector) + ".getBoundingClientRect().toJSON()");
+	const center = async (selector: string) => {
+		const { x, y, width, height } = await rect(selector);
+		return [x + width / 2, y + height / 2] as const;
+	};
+	const choose = async (selector: string, value: string) => browser.evaluate("(() => { const field = " + element(selector) +
+		"; field.value = " + JSON.stringify(value) + "; field.dispatchEvent(new Event('change', { bubbles: true })); })()");
+	const includes = (selector: string, value: string) => browser.until(element(selector) + "?.textContent.includes(" + JSON.stringify(value) + ")", 45_000);
+	return { gui, browser, element, enter, click, named, answer, rect, center, choose, includes };
+}
+
 describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 	it("Studio GUI previews a chat-built composer, retains placement on refinement and reviews execution separately", async () => {
 		const widget = {
@@ -366,6 +396,161 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			assert.match(await browser.evaluate<string>(`document.getElementById("message").value`), /^Modifier ici\n\n.*\(composer\)/);
 		} finally { await browser.close(); await gui.close(); }
 	});
+	it("Studio guided Creator installs the public Pomodoro and its guest, checks the live window and preserves private inputs", async () => {
+		const samples = (id: string, version: string) => [
+			{ tool: "compose_ui", args: { action: "plugin_examples", changes: { language: "fr", id } } },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id, version, language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id, version } } },
+		];
+		const sandbox = createSandbox({ script: { lead: [
+			...samples("sepia-focus", "1.1.0"),
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "verify", id: "sepia-focus", version: "1.1.0" } } },
+			{ text: "Minuteur vérifié." }, ...samples("sepia-intent", "1.0.0"), { text: "Objectif intégré." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
+		const bar = "#studio-bar", panel = "#panel-studio", timer = "#studio-floating", area = "#studio-test";
+		const goal = " input[aria-label='Quel est votre objectif pour cette séance ?']";
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Installe un Pomodoro.");
+			await click("#studio-compose");
+			await named(bar, "Ajuster les dimensions");
+			const [x, y] = await center(".ss-sessions");
+			await browser.drag(x, y, x + 36, y);
+			await browser.until(element("#fils") + ".getBoundingClientRect().width === 340");
+			await named(bar, "Annuler les réglages");
+			await browser.until(element("#fils") + ".getBoundingClientRect().width === 304 && !" + element(".ss-sessions"));
+			await click("#studio-compose");
+			await named(bar, "Création guidée");
+			await choose(".sg-choices select[aria-label='Point de départ']", "timer");
+			await choose(".sg-choices select[aria-label='Résultat attendu']", "install");
+			await enter(".sg-creator textarea", "Utilise la version intégrée.");
+			await click(".sg-creator summary");
+			const reviewed = await browser.evaluate<string>(element(".sg-creator details p") + ".textContent");
+			assert.match(reviewed, /25 minutes/);
+			assert.match(reviewed, /manage_plugin.*verify/);
+			await named(bar, "Ajouter au brouillon");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "Installe un Pomodoro.\n\n" + reviewed);
+			await click("#send");
+			await includes(area, "Concentration · 1.1.0");
+			assert.equal(await browser.evaluate(element(".sf-panel")), null);
+			await named(area, "Installer, autoriser et répondre");
+			await includes(timer, "Concentration · 1/4");
+			await includes(timer, "25:00");
+			await named(area, "Relever l’état");
+			await includes(area, "Widgets montés 1/1");
+			await named(area, "Partager ce bilan");
+			await answer("Minuteur vérifié.");
+			await named(timer, "Démarrer");
+			await named(timer, "Pause");
+			await named(timer, "Passer à la pause");
+			await includes(timer, "Pause · 1/3");
+			await includes(timer, "05:00");
+			await named(timer, "Passer la pause");
+			await includes(timer, "Concentration · 2/4");
+			await enter("#message", "Ajoute aussi un objectif par fil.");
+			await click("#send");
+			await includes(area, "Cap de la séance · 1.0.0");
+			await named(area, "Installer, autoriser et répondre");
+			await answer("Objectif intégré.");
+			await browser.until("!!" + element(timer + goal));
+			await enter(timer + goal, "Essai privé");
+			assert.equal(await browser.evaluate(element("#studio-workshop" + goal)), null);
+			await click("#studio-home");
+			await named(panel, "Extensions");
+			await named(panel, "Bilan local");
+			await includes(".sp-runtime", "Widgets montés 1/1");
+			assert.doesNotMatch(await browser.evaluate<string>(element(panel) + ".textContent"), /Essai privé/);
+			await click(".sp-preferences > summary");
+			await choose(".sp-preferences select", "off");
+			await named(panel, "Enregistrer mes préférences");
+			await includes(panel, "Préférences enregistrées");
+			await browser.until("!" + element("#studio-floating .sw-text") + ".getClientRects().length");
+			await named(panel, "Mettre en pause");
+			await browser.until(element("#studio-workshop" + goal) + "?.value === 'Essai privé'");
+			assert.equal(await browser.evaluate(element(".sf-panel")), null);
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("Studio Creator installs, verifies, adapts and restores a linked workspace with separate decisions", async () => {
+		const id = "atelier";
+		const pack = (version: string, prefix: string) => ({
+			format: "sepia.plugin/1", id, name: "Atelier", version, description: "Écrire sur un sujet.",
+			composer: { rows: [["@extras"], ["editor"], ["create", "model", "send", "abort"]],
+				variants: [{ when: "narrow", rows: [["editor"], ["create", "send", "abort"]] }] },
+			widgets: [
+				{ id: "notes", title: "Carnet", slot: "floating", scope: "thread", publish: ["topic"],
+					body: { kind: "field", label: "Sujet", key: "topic", initial: "Mars" } },
+				{ id: "extras", title: "Repères", slot: "actions", scope: "thread",
+					body: { kind: "split", key: "size", label: "Sujet et conseils", children: [
+						{ kind: "outlet", label: "Accueil", entries: [{ widget: "summary" }] },
+						{ kind: "text", text: "Utilise un titre bref." },
+					] } },
+				{ id: "summary", title: "Résumé", slot: "sidebar", scope: "thread", links: [{ from: "notes", field: "topic", key: "theme" }],
+					body: { kind: "text", text: prefix + " {{local.theme}}" } },
+			],
+		});
+		const first = pack("1.0.0", "Sur"), second = pack("1.1.0", "Avec");
+		const manage = (operation: string, version = first.version) =>
+			({ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation, id, version } } });
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: first } },
+			manage("install"), manage("verify"), { text: "Atelier prêt." },
+			{ tool: "compose_ui", args: { action: "propose_plugin", changes: second } },
+			manage("install", second.version), { tool: "compose_ui", args: { action: "plugin_versions" } },
+			{ tool: "compose_ui", args: { action: "propose_version", changes: { source: "history", id, version: first.version } } },
+			manage("install"), { text: "Atelier restauré." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, includes, center } = await studioBrowser(sandbox);
+		const area = "#studio-test", field = "#studio-floating input[aria-label='Sujet']";
+		const install = () => named(area, "Installer, autoriser et répondre");
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Installe un atelier et vérifie-le.");
+			await click("#send");
+			await includes(area, "Atelier · 1.0.0");
+			assert.equal(await browser.evaluate(element(field)), null);
+			await install();
+			await includes("#studio-deck", "Sur Mars");
+			await named(area, "Relever l’état");
+			await includes(area, "Widgets montés 3/3");
+			await named(area, "Partager ce bilan");
+			await answer("Atelier prêt.");
+			const handle = "#studio-deck .sw-handle";
+			const [left, top] = await center(handle);
+			await browser.drag(left, top, left + 55, top);
+			await browser.until("Number(" + element(handle) + ".getAttribute('aria-valuenow')) > 50");
+			await enter(field, "Orion");
+			await includes("#studio-deck", "Sur Orion");
+			await enter("#message", "Change de version puis reviens à la précédente.");
+			await browser.evaluate("(() => {const draft = document.getElementById('message'); draft.focus(); draft.setSelectionRange(2, 8, 'backward')})()");
+			await browser.viewport(420, 900);
+			await includes("#studio-switch", "Écran étroit");
+			assert.equal(await browser.evaluate("!!document.querySelector('#studio-deck .studio-widget, #studio-actions .studio-widget')"), false);
+			assert.equal(await browser.evaluate("['#message','#send','#abort'].every(s => document.querySelectorAll(s).length === 1 && document.querySelector('#studio-deck '+s))"), true);
+			assert.equal(await browser.evaluate("document.getElementById('studio-deck').scrollWidth <= 420"), true);
+			await browser.viewport(1440, 960);
+			await includes("#studio-deck", "Sur Orion");
+			assert.deepEqual(await browser.evaluate("(() => { const f=document.getElementById('message'); return [f === document.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection] })()"),
+				[true, 2, 8, "backward"]);
+			await click("#studio-deck #send");
+			await includes(area, "Atelier · 1.1.0");
+			await install();
+			await includes("#studio-deck", "Avec Orion");
+			await includes(area, "Retour de 1.1.0 à 1.0.0");
+			await install();
+			await answer("Atelier restauré.");
+			await includes("#studio-deck", "Sur Orion");
+			assert.equal(await browser.evaluate(element(field) + ".value"), "Orion");
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
 	it("Studio Creator tests and repairs a plugin, moves real controls and docks a floating widget with a pointer", async () => {
 		const manifest = (script: string) => ({
 			format: "sepia.plugin/1", id: "writer", name: "Rédaction", version: "1.0.0", description: "Écrire avec un compteur de mots.",
@@ -390,29 +575,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			{ text: "Module corrigé." },
 			{ text: "Message envoyé depuis le composeur personnalisé." },
 		] } });
-		const env = childEnvironment(sandbox);
-		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: args => {
-			const pi = piStart([...args, "--model", "fake/main"]);
-			return { program: pi.program, args: pi.args };
-		} });
-		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
-		const element = (selector: string) => "document.querySelector(" + JSON.stringify(selector) + ")";
-		const click = async (selector: string) => browser.evaluate(element(selector) + ".click(); true");
-		const named = async (root: string, label: string) => {
-			const button = "[...document.querySelectorAll(" + JSON.stringify(root + " button") + ")].find(b => b.textContent === " + JSON.stringify(label) + ")";
-			await browser.until("!!" + button + "?.getClientRects().length");
-			await browser.evaluate(button + ".click(); true");
-		};
-		const enter = async (selector: string, text: string) => browser.evaluate("(() => { const field = " + element(selector) +
-			"; field.value = " + JSON.stringify(text) + "; field.dispatchEvent(new Event('input',{bubbles:true})); })()");
-		const answer = async (text: string) => browser.until(element("#send-label") + ".textContent === 'Envoyer' && " +
-			element("#messages") + ".textContent.includes(" + JSON.stringify(text) + ")", 45_000);
-		const rect = async (selector: string) => browser.evaluate<{ x: number; y: number; width: number; height: number }>(
-			element(selector) + ".getBoundingClientRect().toJSON()");
-		const center = async (selector: string) => {
-			const { x, y, width, height } = await rect(selector);
-			return [x + width / 2, y + height / 2] as const;
-		};
+		const { gui, browser, element, enter, click, named, answer, rect, center } = await studioBrowser(sandbox);
 		const floating = "#studio-floating .sf-panel", bar = "#studio-bar", panel = "#panel-studio";
 		try {
 			await browser.viewport(1440, 960);
