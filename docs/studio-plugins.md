@@ -4,6 +4,9 @@ Une extension du Studio regroupe des widgets, des actions et, si tu le souhaites
 une disposition du composeur. Tu peux demander à l’IA de la créer depuis le fil
 ou importer un manifeste local. Tout le parcours est disponible dans la GUI.
 
+Pour situer ces possibilités par rapport à DeepSeek Harness, consulte les
+[cinq parcours de personnalisation](studio-parity.md).
+
 ## Essayer l’atelier de rédaction
 
 1. Copie le JSON ci-dessous. Ouvre **Créer → Gérer les extensions → Importer ou

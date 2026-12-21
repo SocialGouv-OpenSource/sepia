@@ -1708,6 +1708,9 @@ bundled example, even when an installed plugin has the same id. A
 `propose_example` request checks the exact public id, version and language
 and uses the standard candidate validation before offering the preview.
 
+The [GUI customization comparison](../docs/studio-parity.md) maps the five
+operator workflows to examples and their checks.
+
 Plugins use [sepia.plugin/1](../docs/studio-plugins.md). `check_plugin` checks
 a candidate without changing the pending proposal. `test_plugin` offers one
 synthetic trial inside the thread. Approval runs the existing GUI worker. A
