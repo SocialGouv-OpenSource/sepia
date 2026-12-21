@@ -10,8 +10,8 @@ import { openPanel, closeSheet } from "/atelier.js";
 import { defaultDetails } from "/fold.js";
 import { closeSettings, openSettingsTab, reviewHarness } from "/settings-modal.js";
 import { connectStudio, targetWidget, studioChanged } from "/studio-panel.js";
-import { observeStudio, forgetStudioFacts, localFields, localInputs } from "/studio-data.js";
-import { listenForBlock, targetPicker } from "/studio-targets.js";
+import { creationPlan, observeStudio, forgetStudioFacts, localFields, localInputs } from "/studio-data.js";
+import { guidedRequest, listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth, widgetRuntime } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
@@ -546,6 +546,21 @@ function offerExecution(value) {
 		}));
 }
 function creatorChoices() {
+	if (creator.plan) {
+		const owner = creator;
+		const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
+		const design = preview?.design ?? comparing?.design ?? pending ?? shown();
+		return guidedRequest(design, owner.plan, text => {
+			if (creator !== owner || owner.thread !== thread || owner.revision !== current?.revision) throw new Error(t("said.studio.conflict"));
+			insert(text, undefined, undefined, prepared(design));
+			creationPlan(true);
+		}, () => {
+			if (creator !== owner || owner.thread !== thread) return;
+			owner.plan = creationPlan(true);
+			owner.revision = current?.revision;
+			banner(true);
+		}, closeCreator);
+	}
 	if (creator === "size") {
 		const origin = preview, start = shown();
 		const sizing = sizeControls(start.layout, layoutOf, patch => {
@@ -570,7 +585,13 @@ function creatorChoices() {
 		banner(true);
 	});
 	set(mode, "aria-pressed", String(coded));
-	group.append(make("strong", {}, t("studio.createWhere")),
+	const guide = button(t("studio.guideTitle"), () => {
+		if (!guide.isConnected) return;
+		creator = { plan: creationPlan(), thread, revision: current?.revision };
+		banner(true);
+	});
+	set(guide, "class", "primary");
+	group.append(make("strong", {}, t("studio.createWhere")), guide,
 		button(t("studio.pickElement"), () => { creator = "target"; banner(true); }), mode,
 		button(t("studio.createTransform"), () => create("actions", "selection")),
 		button(t("studio.creator"), () => create(undefined, "plugin")),
@@ -664,7 +685,15 @@ function banner(focusCreator = false) {
 export function wireStudio() {
 	listenForBlock(() => creator === "target" && !failedSave, targetChange, surfaces);
 	onVisibility(() => { if (!onScreen()) flushValues(); });
-	observeStudio({ select, test: offerTest, switchDraft: () => { if (!preview && current) render(); }, execution: offerExecution, refresh: revision => { void refresh(revision).catch(error); }, update: updateWidgets });
+	observeStudio({
+		select, test: offerTest, execution: offerExecution,
+		switchDraft(hasLocalInputs) {
+			if (creator.plan) { creator = false; banner(); }
+			if (hasLocalInputs && !preview && current) render();
+		},
+		refresh: revision => { void refresh(revision).catch(error); },
+		update: updateWidgets,
+	});
 	connectStudio({
 		runtime: () => !preview && { health: pluginHealth, widget: widgetRuntime },
 		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
@@ -694,7 +723,7 @@ export function wireStudio() {
 		banner(true);
 	});
 	$("studio-layout").onkeydown = $("studio-bar").onkeydown = event => {
-		if (!creator || event.key !== "Escape") return;
+		if (!creator || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
 		event.preventDefault();
 		event.stopPropagation();
 		closeCreator();

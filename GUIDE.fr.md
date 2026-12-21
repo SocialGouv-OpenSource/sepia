@@ -232,6 +232,13 @@ session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
 raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
 
+Tu peux aussi passer par **Créer → Création guidée**. Essaie **Minuteur
+de concentration** et **Fenêtre flottante**. Choisis un aperçu, trois
+variantes ou une extension réutilisable. Pour demander aussi l’installation
+et un contrôle du rendu, choisis **Extension avec proposition d’installation**.
+**Voir la demande complète** affiche les instructions. **Ajouter au brouillon**
+te laisse les modifier avant l’envoi.
+
 Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
 clique sur un bloc ou sur une zone de Sepia, par exemple la zone de rédaction.
 Le clic prépare une demande à l’IA et laisse l’action habituelle de côté.
@@ -280,7 +287,26 @@ rempli, **Relire le brouillon** prépare un message. L’envoi reste ton choix.
 **Retrouver ma composition** réaffiche le formulaire. L’interruption reste
 accessible même si tu retires sa commande de toutes les lignes.
 
+Pour adapter les commandes à la situation, choisis **Nouvelle condition**
+puis **Ajouter une disposition**. Une ligne plus courte sur écran étroit,
+le sélecteur de pièces jointes quand une image est présente ou un bouton
+bien visible pendant la réponse peuvent coexister. La première condition
+remplie l’emporte. Si tu utilises un clavier qui compose un
+caractère en plusieurs frappes, la disposition attend la fin de la saisie
+pour changer.
+
 ### Fenêtres et ancrage
+
+Avec **Créer → Ajuster les dimensions**, fais glisser les séparateurs des
+colonnes ou utilise les flèches du clavier. Ajuste la largeur de lecture,
+la hauteur du composeur et la taille du code. Vérifie le résultat avant
+de l’appliquer.
+
+Dans **Widgets → Réunir deux widgets**, choisis deux widgets personnels,
+leur disposition et leur destination. Essaie les panneaux redimensionnables
+ou les onglets. Dans l’éditeur d’un widget, **Lier des widgets** permet de
+lire un champ publié par un autre widget du même groupe. Tu peux par
+exemple reprendre le titre d’une note dans un bouton qui prépare un message.
 
 Choisis **Créer → Fenêtre flottante** ou le bouton **↗** sur un widget ancré.
 Fais glisser son titre puis le coin inférieur droit pour le redimensionner.
@@ -312,7 +338,8 @@ ces changements restent à l’essai.
    → Mes extensions**, puis **Autoriser et activer**. Pour lancer un composant
    JavaScript, clique aussi sur **Activer** sur son widget. Une seule extension
    peut piloter le composeur. Activer la suivante met la précédente en pause.
-5. Pour partager, choisis **Copier l’extension** ou **Enregistrer le fichier
+5. Pour partager, ouvre **Versions, partage et suppression**, puis choisis
+   **Copier l’extension** ou **Enregistrer le fichier
    JSON** si le navigateur le propose. **Créer avec mes widgets** prépare un
    manifeste à partir de tes propres widgets. Il contient le code, les textes
    et les valeurs initiales. Les saisies, la mémoire et les accords restent sur
@@ -322,6 +349,25 @@ ces changements restent à l’essai.
    d’une extension ou d’un de ses widgets. **Préparer une nouvelle version**
    reprend le manifeste et incrémente sa version. L’aperçu indique les nouveaux
    accès demandés. Tu peux aussi **Mettre en pause** ou **Préparer la suppression**.
+
+L’IA peut te proposer une installation dans le fil. Vérifie le nom, la
+version et les accès. **Installer, autoriser et répondre** active l’extension.
+Les composants JavaScript demandent encore ton accord. Tu peux refuser
+chaque opération. **Bilan local** dans **Mes extensions** montre les widgets
+affichés et les échecs. Si l’IA demande une vérification, tu décides
+séparément de partager les compteurs.
+
+Pour voir deux extensions coopérer, active **Cap de la séance** et saisis
+un objectif. Active **Concentration**. L’objectif rejoint le minuteur grâce
+à un emplacement nommé. Suspends **Concentration** dans **Mes extensions**
+pour retrouver l’objectif dans l’atelier. Dans **Widgets et réglages**, tu
+peux aussi suspendre un seul widget. Les préférences enregistrées localement
+restent distinctes du manifeste exporté.
+
+Dans **Versions, partage et suppression**, choisis **Conserver cette version**.
+Le **Catalogue local** permet de retrouver une version conservée ou récente,
+de comparer ses accès puis de la rétablir en pause sans changer les autres
+extensions. Le catalogue se partage aussi sous forme de fichier JSON.
 
 Le [guide du format des extensions](docs/studio-plugins.md) contient un exemple
 prêt à importer et les limites des actions disponibles.

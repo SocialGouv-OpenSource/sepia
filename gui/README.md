@@ -1582,8 +1582,9 @@ for editing the same data without a model.
 - The gallery’s `collect` and `uncollect` actions check a separate edition under
   the same lock. Keeping a template leaves pending design previews and notes
   intact. Each template bundles one widget and the transitive closure of its
-  linked views. Only the authenticated GUI sees this collection. Inserting a
-  copy or pasting widgets remaps view links when identifiers overlap and
+  linked views, embedded widgets and published input sources. Only the
+  authenticated GUI sees this collection. Inserting a copy or pasting widgets
+  remaps internal references when identifiers overlap and
   leaves the destination layout intact. Source can also read a user-selected
   JSON file locally (up to 256 KiB including whitespace). A validated design
   fills the editor only. A late read cannot overwrite a subsequent edit.
@@ -1654,6 +1655,34 @@ available independently. Floating panels use a percentage of the free space in
 the conversation. Their handles support pointer capture, directional keys and
 docking. Saving or docking reuses the normal revision check and undo history.
 
+The guided Creator stores unfinished requests by opaque draft identity in
+this window. It prepares editable instructions from local choices. Reusing an
+open slot includes its plugin and port ids. Composer variants select the first
+matching condition and park unused controls until needed. Reparenting waits
+for IME composition to finish. Preview controls, keyboard moves and resizes
+all use the ordinary design path.
+
+An `outlet` hosts up to twelve widgets with an optional first-match policy.
+Internal children share an owner. External contributions target the declared
+port of another plugin, keep their own authorizations and return to their
+original slot if the host becomes unavailable. Placement resolution builds
+a temporary render tree, checks graph depth and rejects cycles or multiple
+parents. Stored manifests stay independent. A `split` retains both subtrees
+as its separator moves. Data links require the same owner and scope at both
+ends, an explicitly published field and a local alias. The runtime exposes
+only the declared fields to an approved component.
+
+Widget switches and preferences are local. `switch_widget` modifies the
+override for a single installed widget. `configure` checks the design revision
+and the previous value for each exposed preference before committing the
+whole form. `catalog_add` and `catalog_forget` use a separate catalog edition.
+The local catalog holds at most 24 versions and 192 KiB of compact manifests.
+`plugin_versions` returns ids and versions from this catalog and recent
+history. `propose_version` previews a single package at a known version.
+An installation decision rechecks its source at commit time. A local status
+report shows placement and component results. The model receives only the
+approved aggregate report on a separate `verify` decision.
+
 Plugins use [sepia.plugin/1](../docs/studio-plugins.md). `check_plugin` checks
 a candidate without changing the pending proposal. `test_plugin` offers one
 synthetic trial inside the thread. Approval runs the existing GUI worker. A
@@ -1665,7 +1694,9 @@ the wait the process still handles ordinary events. `propose_plugin` then
 offers that same manifest for review. For a requested install, `manage_plugin`
 uses a separate GUI decision, bound to the exact pending package, proposal
 sequence and active revision. Activation, pause, removal and runtime checks
-each require their own operator decision. A check can share counts of mounted
+each require their own operator decision. A synthetic test may exercise
+one to four stateful, declared gestures with output checks or sample a
+set of independent gestures. A check can share counts of mounted
 widgets, ready components and failures together with the package activation
 status. The operator sees the report before sharing. A package owns its widgets, navigation
 links and optional composer. The page renders only approved packages. The

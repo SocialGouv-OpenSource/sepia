@@ -222,6 +222,12 @@ in the workshop or **Create a view with AI** in the session menu. **+ View**
 appears beside the tabs once a view exists. These shortcuts append to the
 current draft and keep any images. Review the text and send it when ready.
 
+For a little help, open **Create → Guided creation**. Try **Focus timer**
+in a **Floating window**. Choose one preview, three variants or a reusable
+plugin. Choose **Plugin with installation request** to ask for
+installation and a rendering check as well. **Review the full request**
+shows the instructions. **Add to draft** lets you edit them before sending.
+
 To refine an existing item, choose **Create → Pick an element** and click a
 widget block or a native area such as the composer. This click prepares
 a request for the AI and skips the usual action. The list also includes
@@ -265,7 +271,22 @@ a message for review. You decide when to send. **Use standard editor** restores
 the draft and images. **Use custom composer** returns to the form. You can
 still interrupt the run even if you leave that control out of every row.
 
+To adapt the controls to the situation, choose **New condition**, then
+**Add layout**. Try a shorter toolbar for narrow screens, an attachment
+picker when a file is present or a prominent Stop button during a reply.
+The first matching condition wins. Changes wait until the current input
+method composition ends.
+
 ### Float and dock widgets
+
+Use **Create → Adjust sizes** to drag the column dividers or move them with
+the arrow keys. Adjust the reading width, composer height and code size,
+then review the result before applying it.
+
+Under **Widgets → Group two widgets**, pick two personal widgets, a layout
+and a destination. Try resizable panes or tabs. Choose **Link widgets** in
+the widget editor to read a field published by another widget in the same
+group. For example, reuse a note title in a button that drafts a message.
 
 Choose **Create → Floating window** or **↗** on a docked widget. Drag its title
 to move it and its lower right corner to resize it. You can also use the arrow
@@ -294,7 +315,8 @@ temporary.
    and choose **Allow and enable**. Start individual JavaScript components with
    **Enable** on their widgets. Only one plugin can own the composer. Enabling
    another pauses the previous one.
-5. Share with **Copy plugin** or **Save JSON file** if your browser offers it.
+5. Open **Versions, sharing and removal**, then share with **Copy plugin**
+   or **Save JSON file** if your browser offers it.
    **Build from my widgets** creates a manifest from existing widgets. It
    includes code, text and initial values. Local input, memory and approvals
    stay on your machine. Under **Import or update**, pick a file or paste the
@@ -303,6 +325,23 @@ temporary.
    version** loads the manifest and increments the version. The preview
    shows newly requested access. Use **Pause** or **Review removal** to
    retire a plugin.
+
+AI can request installation in the conversation. Check the name, version and
+requested access. **Install, allow and reply** enables the plugin. JavaScript
+components still need approval. You can decline each operation. In **My
+plugins**, use **Check live status** to see widget placement and rendering
+failures. A request to verify the result lets you share the counts separately.
+
+To combine two plugins, enable **Session goal** and enter a goal. Enable
+**Focus time** to bring it into the timer through a named slot. Pause
+**Focus time** under **My plugins** to move the goal back to the workshop.
+Under **Widgets and settings** you can pause individual widgets. Local
+preferences stay separate from the exported manifest.
+
+Under **Versions, sharing and removal**, choose **Keep this version**. In the
+**Local catalog** you can find a saved or recent version, compare its access
+and restore it paused while keeping other plugins intact. You can also share
+the catalog as a JSON file.
 
 The [plugin format guide](docs/studio-plugins.md) includes an importable
 example and the supported actions.

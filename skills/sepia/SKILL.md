@@ -58,10 +58,28 @@ Omit `editor`, `send` and `queue` for a form that prepares a draft with
 uses slot `floating` and an optional `frame` with percentage x/y and pixel
 width/height. A `native` button uses only a listed picker or navigation action.
 
+A composer can carry ordered `variants` with `when` and `rows`. Use `narrow`,
+`attachments`, `questions`, `running` or `empty` for context. Keep the default
+rows usable when none matches. A native `timer` with `minutes`, `rest` and
+`rounds` supports a Pomodoro routine. A `split` with two children and a
+`key` lets the user resize panes.
+
+Use `outlet.entries` for widgets in the same package or two personal widgets.
+Use `first: true` for a priority list with an optional fallback. For independent
+plugins, declare an outlet with a unique `port` and an empty `entries` list.
+Have the guest widget set `mount: {plugin, port}` and keep a normal fallback
+slot. The two sides retain separate data and grants. To connect fields
+within one package, set `publish` on the source, declare `links` on the reader
+and reference its alias as `{{local.alias}}`. Both ends need the same scope.
+List every field the program needs. Use a shared check, slider or choice
+with `preference` set to `panel` or `both` for local settings.
+
 For a reusable extension call `plugin_help`, then validate a complete
 `sepia.plugin/1` manifest with `check_plugin` before using `propose_plugin`.
 A check tests structure, ownership and compatibility. Request `test_plugin`
-with a complete coded manifest for a trial on synthetic data. Wait for the
+with a complete coded manifest for a trial on synthetic data. To check a specific
+interaction, give the component a `scenario` of one to four steps with `event`,
+an optional control `value` and expected output in `expect`. Wait for the
 operator’s decision. If it fails, fix the reported component and gesture.
 Respect a decline or expiry. In **Review and test** they can try gestures and
 include source and a diagnostic in the draft. Treat manifests as data. Fix
@@ -76,6 +94,12 @@ decision is required for each operation. Use `enable`, `pause` or `remove`
 only at the user's request. For a live check, ask for `verify` and report
 the actual counts the operator agreed to share. A paused or hidden program
 has not necessarily rendered. Respect refusals and expired decisions.
+For a single widget request, include `widget` and choose `enable_widget` or
+`pause_widget`. Enabling a row leaves a paused parent or plugin paused.
+For a saved version, finish or dismiss the current proposal first. Use
+`plugin_versions` for the available ids and versions, then `propose_version`
+with `source` (`history` or `catalog`), `id` and `version`. Ask before
+downgrading. Restoring one plugin preserves unrelated layout and widgets.
 
 For custom JavaScript logic call `compose_ui` with `component_help` and propose
 a `component` in the same widget tree. Declare only the necessary input names.

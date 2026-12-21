@@ -147,6 +147,106 @@ for (const desktop of [false, true]) {
 	});
 }
 
+for (const desktop of [false, true]) {
+	it("Studio prepares a guided editable request and leaves the decision to send to the user " + (desktop ? "on desktop" : "in the browser"), async () => {
+		const design = installPlugin(blankDesign(), {
+			format: "sepia.plugin/1", id: "speech", version: "1.0.0", name: "Never quote this name", description: "Local plugin",
+			widgets: [{ id: "place", title: "Not part of the prompt", slot: "floating", body: { kind: "outlet", port: "notes", label: "Private", entries: [] } }],
+		});
+		const { p, read, commands } = await open(design, desktop);
+		const bar = p.element("studio-bar"), message = p.element("message");
+		const guide = async () => {
+			p.element("studio-compose").onclick!(); await wait();
+			await click(bar, "Création guidée");
+			return fieldFor(bar, "Point de départ");
+		};
+		const content = () => byTag(bar, "p")[0].textContent;
+		const idea = () => fieldFor(bar, "Votre idée ou vos précisions");
+		enter(message, "Confidential draft");
+		message.setSelectionRange(3, 10);
+		const recipe = await guide();
+		enter(recipe, "timer");
+		const target = fieldFor(bar, "Où l’afficher"), format = fieldFor(bar, "Résultat attendu");
+		assert.equal(target.value, "floating");
+		assert.match(content(), /25 minutes/);
+		assert.match(content(), /scope = thread/);
+		assert.doesNotMatch(content(), /Confidential|plugin_help|Never quote/);
+		enter(recipe, "deck");
+		assert.equal(target.disabled, true);
+		assert.match(content(), /composer.rows/);
+		assert.doesNotMatch(content(), /scope = /);
+		enter(recipe, "transform");
+		assert.match(content(), /component_help/);
+		enter(recipe, "metrics");
+		enter(format, "compare");
+		assert.match(content(), /changes.variants/);
+		enter(recipe, "writing");
+		assert.equal(target.disabled, false);
+		assert.equal(target.value, "page");
+		enter(target, "speech.notes");
+		enter(fieldFor(bar, "Saisies des widgets"), "shared");
+		enter(format, "package");
+		assert.match(content(), /propose_plugin/);
+		assert.doesNotMatch(content(), /manage_plugin/);
+		enter(format, "install");
+		enter(idea(), "Conserve le texte\navec un\tonglet");
+		const planned = content();
+		assert.match(planned, /mount = \{"plugin":"speech","port":"notes"\}/);
+		assert.match(planned, /scope = shared/);
+		assert.match(planned, /manage_plugin.*verify/);
+		assert.doesNotMatch(planned, /Confidential|Private|Never quote|Not part of/);
+		assert.equal(message.value, "Confidential draft");
+		const submit = find(bar, "Ajouter au brouillon");
+		submit.onclick!(); await wait();
+		assert.equal(message.value, "Confidential draft\n\n" + planned);
+		assert.match(message.value, /avec un\tonglet$/);
+		await guide();
+		assert.equal(idea().value, "");
+		enter(idea(), "Discard this plan");
+		bar.onkeydown!({ key: "Escape", isComposing: true });
+		assert.equal(idea().value, "Discard this plan");
+		bar.onkeydown!(keyOf("Escape"));
+		submit.onclick!(); await wait();
+		assert.equal(message.value, "Confidential draft\n\n" + planned);
+		assert.deepEqual(commands(), []);
+		assert.equal((await read()).revision, 1);
+	});
+}
+
+it("Studio keeps an unfinished guided request with its draft and blocks detached submit buttons", async () => {
+	const { p, commands, read } = await open();
+	const bar = p.element("studio-bar"), message = p.element("message");
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const launch = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Création guidée");
+		return fieldFor(bar, "Votre idée ou vos précisions");
+	};
+	enter(await launch(), "Private alpha");
+	const stale = find(bar, "Ajouter au brouillon");
+	composeFor("other");
+	assert.equal(bar.hidden, true);
+	enter(message, "Keep");
+	stale.onclick!(); await wait();
+	assert.equal(message.value, "Keep");
+	const second = await launch();
+	assert.equal(second.value, "");
+	enter(second, "Private beta");
+	composeFor("draft");
+	assert.equal((await launch()).value, "Private alpha");
+	await click(bar, "Effacer la demande");
+	assert.equal(fieldFor(bar, "Votre idée ou vos précisions").value, "");
+	composeFor("other");
+	assert.equal((await launch()).value, "Private beta");
+	await click(bar, "Ajouter au brouillon");
+	assert.match(message.value, /Private beta$/);
+	assert.doesNotMatch(message.value, /Private alpha/);
+	assert.equal((await launch()).value, "");
+	assert.deepEqual(commands(), []);
+	assert.doesNotMatch(JSON.stringify(await read()), /Private/);
+	assert.ok(!p.seen.some(event => /Private/.test(JSON.stringify(event.fetch?.body ?? {}))));
+});
+
 it("keeps the unsent draft and its image when asking for a page, tab or workshop tool from its region", async () => {
 	const design = compose(blankDesign(), { widgets: [{ id: "planner", slot: "page", title: "Plan", body: { kind: "text", text: "Agenda" } }] });
 	const { p, commands, read } = await open(design);

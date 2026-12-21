@@ -31,10 +31,19 @@ export function studioRevision(revision) { listener?.refresh(revision); }
 // the conversation on first send. Keep only an opaque identity, never the
 // draft, and let discarded drafts take their private values with them.
 let draft, temporary = new Map();
+// The wizard may be closed for a notification or a change of conversation.
+// Never make its free text part of a design, a proposal, or a saved setting.
+const requests = new WeakMap();
+export function creationPlan(clear = false) {
+	const fresh = () => ({ kind: "custom", slot: "workshop", idea: "" });
+	if (!draft) return fresh();
+	if (clear || !requests.has(draft)) requests.set(draft, fresh());
+	return requests.get(draft);
+}
 export function studioScope(owner) {
 	if (draft === owner) return;
 	draft = owner;
-	if (temporary.size) listener?.switchDraft();
+	listener?.switchDraft(temporary.size > 0);
 }
 export function localFields(design, grants = [], switches) {
 	const next = new Map();

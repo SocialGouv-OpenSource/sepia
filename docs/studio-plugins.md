@@ -374,6 +374,23 @@ peut prendre cette forme.
 }
 ```
 
+## Préparer une demande depuis le composeur
+
+Ouvre **Créer → Création guidée**. Choisis une idée de départ, son
+emplacement et le résultat attendu. Avec **Atelier d’écriture**, essaie
+une page à deux panneaux, puis saisis « Garde les notes à gauche et
+ajoute une liste à cocher à droite ». Choisis une extension réutilisable
+si tu veux pouvoir la partager.
+
+Ouvre **Voir la demande complète** avant **Ajouter au brouillon**. Le
+Studio ajoute le texte après ton message, sans l’envoyer. Tu peux encore
+le modifier. Si tu changes de fil avant de l’ajouter, rouvre le guide sur
+le premier fil pour la retrouver. **Effacer la demande** vide uniquement
+le guide du brouillon courant. Les saisies par fil restent dans la fenêtre jusqu’au
+rechargement. Les saisies communes sont enregistrées localement. Pour
+demander plusieurs possibilités sans installer d’extension, choisis
+**Trois variantes à comparer**.
+
 ## Créer et corriger avec l’IA
 
 **Créer → Créer une extension avec l’IA** prépare une demande. L’outil
