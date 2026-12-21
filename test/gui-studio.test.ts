@@ -1262,9 +1262,17 @@ it("Studio Creator can request a reviewed install and verify the actual window o
 	await click(bar, "Relever l’état");
 	assert.match(bar.textContent, /Widgets montés 1\/1 · Rendus réussis 1\/1 · Échecs 0/);
 	assert.ok(owner.trial);
+	const rendered = tree(floating).find(n => n.getAttribute("class")?.includes("studio-widget"))!;
+	Object.assign(rendered, { getClientRects: () => [] });
+	await click(bar, "Partager ce bilan");
+	assert.ok(owner.trial);
+	assert.match(bar.textContent, /L’affichage a changé/);
+	assert.ok(find(bar, "Partager ce bilan").disabled);
+	await click(bar, "Relever l’état");
+	assert.match(bar.textContent, /Affichés 0\/1/);
 	await click(bar, "Partager ce bilan");
 	assert.deepEqual(await checking, { status: "verified", id: bundle.id, version: bundle.version,
-		active: true, mounted: 1, ready: 1, failed: 0 });
+		active: true, mounted: 1, visible: 0, ready: 1, failed: 0 });
 	const pausing = ask("pause");
 	await click(bar, "Suspendre et répondre");
 	await pausing;

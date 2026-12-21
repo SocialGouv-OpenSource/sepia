@@ -1267,7 +1267,7 @@ it("Studio Creator applies only the pending package and returns a bounded status
 				assert.equal(snapshot.studio, undefined);
 				assert.equal((snapshot.studioTest as RecordData).operation, "verify");
 			} finally { await other.close(); }
-			const counts = { mounted: 1, ready: 0, failed: 0 };
+			const counts = { mounted: 1, visible: 1, ready: 0, failed: 0 };
 			assert.equal((await decide(2, 1, { ...counts, input: "private" })).status, 400);
 			assert.equal((await decide(2, 1, counts)).status, 200);
 			await ask("remove");

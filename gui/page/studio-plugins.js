@@ -187,6 +187,12 @@ function preferenceReview(bundle, settings) {
 	return list;
 }
 
+function liveReport(bundle, report, state) {
+	const counts = t("studio.liveCounts", { ...report, state, widgets: bundle.widgets.length, programs: programs(bundle).length });
+	if (!bundle.composer) return counts;
+	return counts + " · " + t(report.composer ? "studio.liveEditorOn" : "studio.liveEditorOff");
+}
+
 // A Creator request only describes the identified package. Approval goes
 // directly to the GUI host. The assistant receives a short, closed receipt.
 export function decisionCard(item, host) {
@@ -225,7 +231,7 @@ export function decisionCard(item, host) {
 			if (!valid()) return;
 			report = host.health(bundle);
 			const state = t(host.state().grants?.includes(bundle.id) ? "studio.pluginOn" : "studio.pluginOff");
-			putText(receipt, t("studio.liveCounts", { ...report, state, widgets: bundle.widgets.length, programs: programs(bundle).length }));
+			putText(receipt, liveReport(bundle, report, state));
 			update();
 		});
 	} else if (operation === "install") {
@@ -235,7 +241,17 @@ export function decisionCard(item, host) {
 	const approve = add({ configure: "studio.approvePreferences", install: "studio.approveInstall", enable: "studio.approveEnable", pause: "studio.approvePause",
 		remove: "studio.approveRemove", verify: "studio.shareLive",
 		enable_widget: "studio.approveWidgetOn", pause_widget: "studio.approveWidgetOff" }[operation], () => {
-		if (operation === "verify" && !report) return;
+		if (operation === "verify") {
+			if (!report || !valid()) return;
+			// Sharing must never silently substitute a new measurement.
+			const now = host.health(bundle);
+			if (Object.keys(report).some(key => report[key] !== now[key])) {
+				report = undefined;
+				putText(receipt, t("studio.measureAgain"));
+				update();
+				return;
+			}
+		}
 		return decide(operation === "verify" ? report : operation === "install" ? "activate" : "approve");
 	});
 	const decline = button(t("studio.refuseOperation"), () => decide("decline"));
@@ -379,7 +395,7 @@ function localReport(bundle, host, target) {
 	const available = new Set(enabledWidgets(visible.widgets, parents).map(w => w.id));
 	const counts = mounted.health(bundle);
 	const state = t(grants?.includes(bundle.id) ? "studio.pluginOn" : "studio.pluginOff");
-	target.replaceChildren(make("strong", {}, t("studio.liveCounts", { ...counts, state, widgets: bundle.widgets.length, programs: programs(bundle).length })));
+	target.replaceChildren(make("strong", {}, liveReport(bundle, counts, state)));
 	for (const widget of bundle.widgets) {
 		const value = mounted.widget(widget.id);
 		const label = !available.has(widget.id) ? "studio.runtimePaused" : !value.mounted ? "studio.runtimeAway" :

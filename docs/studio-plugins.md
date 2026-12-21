@@ -617,16 +617,21 @@ reste à activer dans le widget. Une modification concurrente rend la carte
 caduque. Les essais, le refus et l’expiration ne modifient pas l’installation.
 
 Pour vérifier l’interface, ouvre la vue de l’extension et choisis **Relever
-l’état**. Le bilan compte les widgets montés dans la fenêtre et les programmes
-qui ont produit un rendu ou signalé une erreur. Les pages fermées peuvent
-contenir des widgets démontés. Un programme en pause ne compte ni comme
-succès ni comme échec. **Partager ce bilan** envoie uniquement ces nombres,
-l’état d’activation, l’identifiant et la version. Tu peux aussi refuser.
+l’état**. Un widget monté est présent dans l’interface. Un onglet fermé
+ou une condition peuvent le masquer. **Affichés** compte ceux qui occupent
+une place dans la mise en page, même s’il faut faire défiler pour les voir.
+Une page fermée peut contenir des widgets démontés. Le bilan distingue
+aussi les programmes qui ont produit un rendu de ceux qui ont signalé une
+erreur. Un programme en pause ne compte ni comme succès ni comme échec.
+
+**Partager ce bilan** envoie ces compteurs, l’état d’activation, l’identifiant
+et la version. Si l’extension fournit un composeur, le bilan dit aussi s’il
+est utilisé. Si les compteurs ou ce choix ont changé, Sepia te demande de
+relire un nouveau relevé. Tu peux refuser.
 
 Les opérations de `manage_plugin` sont `install`, `enable`, `pause`, `remove`,
 `verify`, `enable_widget`, `pause_widget` et `configure`. Chacune précise
-`id` et `version` dans `changes` et attend une
-nouvelle décision dans la GUI. Pour les quatre premières, l’IA reçoit le
+`id` et `version` dans `changes` et attend une nouvelle décision dans la GUI. Pour les quatre premières, l’IA reçoit le
 résultat de la demande, l’identité de l’extension et son état d’activation.
 Un refus renvoie uniquement le statut du refus.
 

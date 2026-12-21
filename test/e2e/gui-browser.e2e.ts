@@ -606,6 +606,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await includes("#studio-deck", "Sur Mars");
 			await named(area, "Relever l’état");
 			await includes(area, "Widgets montés 3/3");
+			await includes(area, "Composeur de l’extension utilisé");
 			await named(area, "Partager ce bilan");
 			await answer("Atelier prêt.");
 			const handle = "#studio-deck .sw-handle";

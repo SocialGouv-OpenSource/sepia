@@ -3,7 +3,7 @@
 import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
-import { mountDeck, unmountDeck, updateDeck } from "/studio-deck.js";
+import { mountDeck, unmountDeck, updateDeck, usingDeck } from "/studio-deck.js";
 import { defaultFrame, floating } from "/studio-floating.js";
 import { separator } from "/studio-sizing.js";
 import { component, disposeComponents } from "/studio-components.js";
@@ -631,6 +631,7 @@ export function widgetSample(spec, layout = {}, widgets = [spec]) {
 
 // Only the current page can count connected widgets and successful renders.
 const mountedWidgets = new Map();
+let deckOwner;
 export function widgetRuntime(id) {
 	const entry = mountedWidgets.get(id);
 	const mounted = !!entry?.element.isConnected;
@@ -643,10 +644,12 @@ export function widgetRuntime(id) {
 	return report;
 }
 export function pluginHealth(bundle) {
-	const report = { mounted: 0, ready: 0, failed: 0 };
+	const report = { mounted: 0, visible: 0, ready: 0, failed: 0 };
+	if (bundle.composer) report.composer = deckOwner === bundle.id && usingDeck();
 	for (const widget of bundle.widgets) {
-		const { mounted, ready, failed } = widgetRuntime(widget.id);
+		const { mounted, visible, ready, failed } = widgetRuntime(widget.id);
 		if (mounted) report.mounted++;
+		if (visible) report.visible++;
 		report.ready += ready;
 		report.failed += failed;
 	}
@@ -694,6 +697,7 @@ export function renderWidgets(design, saved, callbacks) {
 		}
 	}
 	const deck = design.plugins?.find(p => p.composer && p.composer === design.composer);
+	deckOwner = deck?.id;
 	mountDeck(design.composer, movable, context => callbacks.edit({ deck: deck?.id ?? "", context }));
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;

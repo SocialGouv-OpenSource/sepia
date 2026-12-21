@@ -342,6 +342,8 @@ requested access. **Install, allow and reply** enables the plugin. JavaScript
 components still need approval. You can decline each operation. In **My
 plugins**, use **Check live status** to see widget placement and rendering
 failures. A request to verify the result lets you share the counts separately.
+If the plugin provides a composer, this report also shows whether you’re
+using it in this window.
 
 In **Examples**, try **Adapt with AI**. The request names the original
 example shipped with Sepia. Describe what to keep and what to change.

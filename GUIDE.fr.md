@@ -366,7 +366,8 @@ version et les accès. **Installer, autoriser et répondre** active l’extensio
 Les composants JavaScript demandent encore ton accord. Tu peux refuser
 chaque opération. **Bilan local** dans **Mes extensions** montre les widgets
 affichés et les échecs. Si l’IA demande une vérification, tu décides
-séparément de partager les compteurs.
+séparément de partager les compteurs. Si l’extension propose un composeur,
+le bilan indique aussi si tu l’utilises dans cette fenêtre.
 
 Dans **Exemples**, essaie **Adapter avec l’IA**. La demande reprend
 l’identifiant du modèle fourni avec Sepia. Décris ce que tu veux garder

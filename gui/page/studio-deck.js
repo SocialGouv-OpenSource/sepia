@@ -22,6 +22,7 @@ export function revealEditor() {
 }
 
 export function updateDeck() { mounted?.update(); }
+export function usingDeck() { return !!mounted?.custom(); }
 
 // A context change may move the native field. Let an input method finish
 // its composition first. These listeners live as long as the native field.
@@ -115,7 +116,7 @@ export function mountDeck(recipe, widgets, edit) {
 		selected = next;
 		switchTo(!standard);
 	}
-	mounted = { restore, switchTo, update, replaced: () => custom && selected?.form };
+	mounted = { restore, switchTo, update, custom: () => custom, replaced: () => custom && selected?.form };
 	update();
 }
 

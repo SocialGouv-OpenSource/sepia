@@ -1721,9 +1721,12 @@ uses a separate GUI decision, bound to the exact pending package, proposal
 sequence and active revision. Activation, pause, removal and runtime checks
 each require their own operator decision. A synthetic test may exercise
 one to four stateful, declared gestures with output checks or sample a
-set of independent gestures. A check can share counts of mounted
-widgets, ready components and failures together with the package activation
-status. The operator sees the report before sharing. A package owns its widgets, navigation
+set of independent gestures. A live check can share the counts of mounted
+widgets, widgets participating in layout, ready components and failures,
+the activation status and whether a plugin composer is in use, if supplied.
+A widget in the layout may be below the scroll position. The user sees the
+report before sharing and must measure again if it changed.
+A package owns its widgets, navigation
 links and optional composer. The page renders only approved packages. The
 authenticated GUI operation `grant` records approval separately from portable
 designs, library entries and undo history. Updates revoke access. Activating

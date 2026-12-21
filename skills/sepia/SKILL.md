@@ -110,8 +110,10 @@ unrelated pending changes. Call `manage_plugin` with `changes` containing
 `id`, the exact `version` and `operation` of `install`. A separate operator
 decision is required for each operation. Use `enable`, `pause` or `remove`
 only at the user's request. For a live check, ask for `verify` and report
-the actual counts the operator agreed to share. A paused or hidden program
-has not necessarily rendered. Respect refusals and expired decisions.
+the actual counts the operator agreed to share. A mounted widget can still
+be hidden. A visible widget may require scrolling. A plugin composer may be
+installed while the operator uses the standard editor. Respect refusals and
+expired decisions.
 For a single widget request, include `widget` and choose `enable_widget` or
 `pause_widget`. Enabling a row leaves a paused parent or plugin paused.
 For a request to change an installed plugin's exposed preferences, check

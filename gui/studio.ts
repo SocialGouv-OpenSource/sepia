@@ -636,15 +636,16 @@ export class StudioSession {
 		};
 		if (operation === "verify") {
 			if (!isRecord(decision)) return invalid();
-			exact(decision, "mounted", "ready", "failed");
-			const { mounted, ready, failed } = decision;
+			exact(decision, "mounted", "visible", "ready", "failed", ...(bundle.composer ? ["composer"] : []));
+			const { mounted, visible, ready, failed, composer } = decision;
 			const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 			const saved = read(agent);
 			check(saved);
 			const active = saved.grants?.includes(id) ?? false;
-			if (!count(mounted) || !count(ready) || !count(failed) || mounted > bundle.widgets.length ||
+			if (!count(mounted) || !count(visible) || visible > mounted || !count(ready) || !count(failed) || mounted > bundle.widgets.length ||
+				bundle.composer && (typeof composer !== "boolean" || composer && !active) ||
 				ready + failed > pluginAccess(bundle).scripts || !active && (mounted || ready || failed)) return invalid();
-			pending.finish({ status: "verified", id, version, active, mounted, ready, failed });
+			pending.finish({ status: "verified", id, version, active, mounted, visible, ready, failed, ...(bundle.composer ? { composer } : {}) });
 			return;
 		}
 		if (decision !== "approve" && !(decision === "activate" && operation === "install")) return invalid();

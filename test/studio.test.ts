@@ -428,8 +428,8 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(await yes, { status: "installed", id: "planner", version: "1.0.0", active: true });
 		await change(agent, "brief.memo", null, "private note");
 		const verify = command("verify");
-		const counts = { mounted: 1, ready: 0, failed: 0 };
-		for (const bad of [{ text: "private" }, { mounted: 2 }, { ready: 1 }, { failed: -1 }, { ready: "0" }])
+		const counts = { mounted: 1, visible: 1, composer: true, ready: 0, failed: 0 };
+		for (const bad of [{ text: "private" }, { mounted: 2 }, { mounted: 0 }, { visible: -1 }, { visible: 2 }, { composer: "draft" }, { ready: 1 }, { failed: -1 }, { ready: "0" }])
 			await assert.rejects(answer({ ...counts, ...bad }), invalid);
 		await answer(counts);
 		assert.deepEqual(await verify, { status: "verified", id: "planner", version: "1.0.0", active: true, ...counts });
