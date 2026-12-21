@@ -23,7 +23,7 @@ export function studio(lang,link) {
   const label = t('Comparer les deux interfaces','Compare both layouts')
   const selected = t(...presets.project[0])
   return `<section class="studio" id="studio" aria-labelledby="studio-title">
-    <div class="section-title"><h2 id="studio-title">${icon('spark')}${t('Le Studio, à ta façon','Your Studio, your way')}</h2>
+    <div class="section-title"><h2 id="studio-title">${icon('ink')}${t('Le Studio, à ta façon','Your Studio, your way')}</h2>
       <a href="${link}">${t('Composer mon interface','Design my workspace')} ${icon('arrow')}</a>
     </div>
     <p class="studio-lead">${t('Même session, quatre dispositions. Choisis une vue et fais glisser le curseur pour voir ce qui change.','One session, four layouts. Choose a view and drag the slider to see what changes.')}</p>

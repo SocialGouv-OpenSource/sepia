@@ -85,7 +85,7 @@ for (const lang of ['fr','en']) {
   const screenshot = `<img width="1536" height="1050" draggable="false" src="assets/interface-${lang}.webp" alt="${t('Sepia affiche les projets à gauche, une modification CSS à approuver au centre et deux agents dans l’Atelier à droite.','Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.')}">`
   const viewer = `<dialog class="viewer" aria-labelledby="viewer-title">
     <div class="viewer-bar">
-      <h2 id="viewer-title">${icon('spark')}${action}</h2>
+      <h2 id="viewer-title">${icon('ink')}${action}</h2>
       <div class="viewer-areas" role="group" aria-label="${t('Agrandir une zone', 'Zoom to an area')}">
         ${t(['Projets','Atelier','Modifications'],['Projects','Workshop','Changes']).map((name,i) =>
           `<button type="button" data-area="${i}"><span>${i+1}</span>${name}</button>`).join('')}
@@ -208,7 +208,7 @@ for (const lang of ['fr','en']) {
     </div>
   </section>
   <section class="showcase" id="interface">
-    <div class="section-title"><h2>${icon('spark')}${action}</h2>
+    <div class="section-title"><h2>${icon('ink')}${action}</h2>
       <a href="${href('guides')}#desktop">${t('Application de bureau','Desktop app')} ${icon('arrow')}</a>
     </div>
     <div class="tour">
@@ -230,7 +230,7 @@ for (const lang of ['fr','en']) {
   </section>
   ${studio(lang,href('guides')+'#studio')}
   <section class="starts">
-    <div class="section-title"><h2>${icon('spark')}${t('Guides pratiques','Hands-on guides')}</h2><a href="${href('guides')}">${t('Tous les guides','All guides')} ${icon('arrow')}</a></div>
+    <div class="section-title"><h2>${icon('ink')}${t('Guides pratiques','Hands-on guides')}</h2><a href="${href('guides')}">${t('Tous les guides','All guides')} ${icon('arrow')}</a></div>
     <div class="cards">${cards}</div>
   </section>
   <section class="shortcuts">

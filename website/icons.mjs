@@ -25,7 +25,8 @@ const icons = {
   screen: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>',
   book: '<path d="M2 4q6-2 10 1 4-3 10-1v16q-6-2-10 1-4-3-10-1zm10 1v16"/>',
   github: '<path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.8-.25.8-.56v-2.16c-3.25.71-3.94-1.38-3.94-1.38-.53-1.35-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.09 1.79 1.21 1.79 1.21 1.04 1.8 2.73 1.28 3.4.98.1-.76.4-1.28.74-1.57-2.59-.3-5.31-1.29-5.31-5.75 0-1.27.45-2.31 1.2-3.13-.12-.3-.52-1.48.12-3.09 0 0 .99-.32 3.2 1.19a11.1 11.1 0 0 1 5.85 0c2.22-1.51 3.2-1.19 3.2-1.19.64 1.61.24 2.79.12 3.09a4.5 4.5 0 0 1 1.21 3.13c0 4.47-2.73 5.45-5.33 5.74.42.37.8 1.08.8 2.18v3.16c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/>',
-  spark: '<path fill="currentColor" stroke="none" d="M10 0h4l-.6 8.5 7-5 2 3.6-7.5 4.7 8.4 3.1-1.6 4-7.9-3.8.2 8.9h-4l.2-8.9L2.3 19 .7 15l8.4-3.2L1.6 7l2-3.5 7 5Z"/>'
+  // Echo the ink drop on the mascot’s laptop. The small cutout reveals the page behind it.
+  ink: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 .5C10 5.2 3.4 10.1 3.4 15a8.6 8.6 0 1 0 17.2 0C20.6 10.1 14 5.2 12 .5ZM8.1 12.4c-2.7 3.1-1.1 7 2.5 7.7-1.6-2-2.5-4.1-2.5-7.7Z"/>'
 }
 export const icon = key => `<svg class="icon ${key}" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`
 

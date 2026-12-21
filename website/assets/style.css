@@ -100,7 +100,7 @@ article .package-actions a.btn {color:var(--on-accent);text-decoration:none}
 .starts {border-top:1px solid var(--line);padding:40px 0 64px}
 .section-title {justify-content:space-between;margin-bottom:26px}
 .section-title h2,.shortcuts h2 {font-size:36px;gap:13px}
-.spark {color:#ce751a;width:28px;height:28px}
+.ink {color:var(--amber);width:28px;height:28px}
 .section-title a,.more {font-size:15px;gap:8px;font-weight:650;width:fit-content}
 .section-title a:hover,.more:hover {color:var(--strong)}
 .cards {display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
@@ -341,7 +341,7 @@ body:has(dialog[open]) {overflow:hidden}
   .section-title {margin-bottom:20px}
   .section-title h2,.shortcuts h2 {font-size:28px;gap:8px}
   .section-title a {font-size:14px;gap:5px}
-  .section-title .spark {width:21px}
+  .section-title .ink {width:21px;height:21px}
   footer .wrap {gap:14px;flex-wrap:wrap}
   footer .brand {display:none}
   .command {display:block}
@@ -471,7 +471,7 @@ html:has(.viewer[open]) {background:color-mix(in srgb,#19150e 83%,var(--bg))}
 .viewer-bar,.viewer-bar h2,.viewer-areas {display:flex;align-items:center}
 .viewer-bar {flex:none;gap:6px;min-height:var(--toolbar);padding:8px 11px 8px 20px}
 .viewer-bar h2 {font-size:21px;gap:9px;white-space:nowrap;margin-right:auto}
-.viewer-bar .spark {width:19px;height:19px}
+.viewer-bar .ink {width:19px;height:19px}
 .viewer-bar button {min-width:40px;min-height:40px;border-radius:10px}
 .viewer-bar button:hover,.viewer-bar button[aria-pressed=true] {color:var(--accent);background:var(--soft)}
 .viewer-bar button:focus-visible {outline-offset:0}
