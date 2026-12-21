@@ -1,13 +1,16 @@
 /** The GUI host owns designs, their private control values and the undo stack.
  * A worker can only prepare a thread-local preview. No worker response carries
- * the operator's text, widget values, library, history or conversation data.
+ * the operator's text, widget values, saved manifests or conversation data.
  */
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, timerSeconds, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { bundledPlugins } from "../extensions/shared/studio-examples.ts";
+import { processLanguage } from "../extensions/shared/words.ts";
+import { textIn } from "./page/words.js";
+import { PLUGIN_TEST_MS, checkedPlugin, type PluginBundle, blankDesign, timerSeconds, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -485,6 +488,24 @@ function propose(base: Design, pending: Proposal | undefined, changes: unknown):
 	});
 	return { ...first, alternatives };
 }
+// Only examples shipped with Sepia are readable by the model. Never resolve
+// the id against installed packages or operator catalogs, even on a collision.
+function exampleList(changes: unknown, proposing = false) {
+	const input = changes === undefined && !proposing ? {} : changes;
+	if (!isRecord(input)) return invalid();
+	if (proposing) exact(input, "id", "version", "language");
+	else if (Object.keys(input).some(k => k !== "id" && k !== "language")) return invalid();
+	const language = input.language === undefined ? processLanguage() : input.language;
+	if (language !== "en" && language !== "fr") return invalid();
+	const examples = bundledPlugins(key => textIn(language, key)).map(checkedPlugin);
+	if (input.id === undefined && !proposing) return { language, examples: examples.map(bundle => ({
+		id: bundle.id, version: bundle.version, name: bundle.name, description: bundle.description, access: pluginAccess(bundle),
+	})) };
+	const example = examples.find(bundle => bundle.id === input.id);
+	if (!example || proposing && input.version !== example.version) return invalid();
+	return { language, example };
+}
+
 function candidate(saved: Store, pending: Proposal | undefined, changes: unknown) {
 	const base = pending?.design ?? saved.active.design;
 	const id = isRecord(changes) ? changes.id : undefined;
@@ -650,6 +671,10 @@ export class StudioSession {
 	exchange(agent: string, request: unknown, trialChanged: () => void = () => {}) {
 		if (isRecord(request) && (request.action === "inspect_settings" || request.action === "propose_settings"))
 			return this.execution.request(agent, request);
+		if (isRecord(request) && request.action === "plugin_examples") {
+			exact(request, "action", ...("changes" in request ? ["changes"] : []));
+			return exampleList(request.changes);
+		}
 		if (isRecord(request) && request.action === "plugin_versions") {
 			exact(request, "action");
 			const saved = read(agent);
@@ -696,7 +721,7 @@ export class StudioSession {
 		return this.proposal;
 	}
 	request(agent: string, request: unknown) {
-		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose" || request.action === "propose_plugin" || request.action === "propose_version")) return invalid();
+		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose" || request.action === "propose_plugin" || request.action === "propose_example" || request.action === "propose_version")) return invalid();
 		const proposing = request.action !== "inspect";
 		exact(request, "action", ...(proposing ? ["changes"] : []));
 		const saved = read(agent);
@@ -713,8 +738,9 @@ export class StudioSession {
 				if (source !== "catalog" && source !== "history") return invalid();
 				const item = savedPlugin(saved, source, id, version);
 				choices = { design: selectVersion(base, item), savedVersion: source };
-			} else if (request.action === "propose_plugin") {
-				choices = { design: candidate(saved, pending, request.changes).design };
+			} else if (request.action === "propose_plugin" || request.action === "propose_example") {
+				const changes = request.action === "propose_example" ? exampleList(request.changes, true).example : request.changes;
+				choices = { design: candidate(saved, pending, changes).design };
 			} else choices = propose(base, pending, request.changes);
 			this.proposal = next = { sequence: ++this.sequence, revision: saved.revision, ...choices };
 			this.expireDecision();

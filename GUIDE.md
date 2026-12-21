@@ -332,6 +332,10 @@ components still need approval. You can decline each operation. In **My
 plugins**, use **Check live status** to see widget placement and rendering
 failures. A request to verify the result lets you share the counts separately.
 
+In **Examples**, try **Adapt with AI**. The request names the original
+example shipped with Sepia. Describe what to keep and what to change.
+Any local copy you customized stays private.
+
 To combine two plugins, enable **Session goal** and enter a goal. Enable
 **Focus time** to bring it into the timer through a named slot. Pause
 **Focus time** under **My plugins** to move the goal back to the workshop.

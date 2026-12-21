@@ -74,6 +74,13 @@ and reference its alias as `{{local.alias}}`. Both ends need the same scope.
 List every field the program needs. Use a shared check, slider or choice
 with `preference` set to `panel` or `both` for local settings.
 
+Use `plugin_examples` for the public examples shipped with Sepia. Pass
+`changes` with `language` (`en` or `fr`) and an optional `id` to get its
+original manifest. A local copy with the same id may have been modified.
+For an unchanged example, use `propose_example` with `id`, `version` and
+`language` from the listing. For an adaptation, choose distinct plugin and
+widget ids unless the user requested an update to that very installation.
+
 For a reusable extension call `plugin_help`, then validate a complete
 `sepia.plugin/1` manifest with `check_plugin` before using `propose_plugin`.
 A check tests structure, ownership and compatibility. Request `test_plugin`

@@ -3,7 +3,7 @@
 import { api } from "/api.js";
 import { action, button, error } from "/controls.js";
 import { $, make, set, studioPalette, studioTokens, studioPanelOrder, onVisibility, onScreen } from "/dom.js";
-import { onLanguageChange, t } from "/i18n.js";
+import { language, onLanguageChange, t } from "/i18n.js";
 import { appendStudioDraft, clearStudioSelection, detachDesign, studioEnter, studioSelection } from "/composer.js";
 import { closeSessionMenu } from "/settings.js";
 import { openPanel, closeSheet } from "/atelier.js";
@@ -87,6 +87,10 @@ function refine() {
 	insert(t("studio.refinePrompt"), undefined, undefined, prepared(design));
 }
 function ask(slot, w, design, block, mode) {
+	if (mode === "sample") {
+		const text = t("studio.adaptExamplePrompt", { id: block.id, version: block.version, language: language() });
+		return insert(text, undefined, undefined, prepared(design));
+	}
 	if (mode === "pluginDeck") {
 		return insert(t("studio.pluginDeckPrompt", { id: block.plugin.id }), undefined, undefined, prepared(design));
 	}

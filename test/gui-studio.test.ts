@@ -1522,6 +1522,27 @@ it("Studio groups existing personal widgets into a split or tabs and restores th
 	}
 });
 
+it("Studio adapts a public example from the gallery using only its public identifiers", async () => {
+	const { p, owner, home, read, commands } = await open();
+	const message = p.element("message"), panel = p.element("panel-studio");
+	enter(message, "Keep this.");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Exemples");
+	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const samples = featuredPlugins().map(checkedPlugin);
+	for (const item of samples) {
+		const found = owner.exchange(home, { action: "plugin_examples", changes: { language: "fr", id: item.id } }) as { example: unknown };
+		assert.deepEqual(found.example, item);
+	}
+	const card = tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes("sepia-cockpit"))!;
+	await click(card, "Adapter avec l’IA");
+	assert.match(message.value, /^Keep this\.\n\n.*plugin_examples.*sepia-cockpit.*language = fr.*propose_plugin/);
+	assert.doesNotMatch(message.value, /return h\(|script:|data.words|sepia.plugin\/1/);
+	assert.equal((await read()).revision, 0);
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio moves an extension into a named slot and back without sharing inputs or pausing its guest", async () => {
 	const { p: examples } = await open();
 	const { featuredPlugins } = await examples.module("studio-plugins.js") as { featuredPlugins(): unknown[] };

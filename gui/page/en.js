@@ -2268,6 +2268,8 @@ export const EN = Object.freeze({
 	"studio.briefBundle": "Read plugin_help and prepare a versioned plugin. Validate it with check_plugin. If it contains code, request an isolated test with test_plugin and fix any errors. Explain the requested access before propose_plugin.",
 	"studio.briefReview": "Then ask for my approval to install with manage_plugin. After activation, request a rendering check with verify.",
 	"studio.clearRequest": "Clear request",
+	"studio.adaptExample": "Adapt with AI",
+	"studio.adaptExamplePrompt": "Use compose_ui to read plugin_help and inspect. Retrieve the bundled {id} example, version {version}, via plugin_examples (id = {id}, language = {language}). Adapt a copy with distinct ids. Check access and structure with check_plugin, then submit it with propose_plugin. I’d like…",
 	"studio.slot.sidebar": "Sessions sidebar",
 	"studio.slot.header": "Header",
 	"studio.slot.welcome": "Welcome area",

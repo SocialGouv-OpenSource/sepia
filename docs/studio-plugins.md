@@ -418,6 +418,21 @@ Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
 La demande reste modifiable avant envoi. Un correctif peut garder la version
 d’une proposition encore à l’essai. Une version déjà installée doit augmenter.
 
+### Partir d’un exemple intégré
+
+Dans **Extensions → Exemples**, clique sur **Adapter avec l’IA**.
+Le texte ajouté au brouillon indique l’identifiant, la version et la langue
+de l’exemple. Essaie « Garde les séances de 25 minutes, remplace le bilan
+par une liste de trois objectifs et donne-moi un aperçu. »
+
+Avec `plugin_examples`, le modèle peut consulter la liste des exemples
+livrés avec Sepia. `changes` peut contenir `language` (`fr` ou `en`) et
+`id` pour lire le manifeste public correspondant. Même si tu as modifié
+une extension du même identifiant, la réponse utilise toujours l’exemple
+fourni avec Sepia. Pour proposer directement l’original, `propose_example`
+attend `id`, `version` et `language`. La prévisualisation et la décision
+d’installation sont les mêmes que pour une création sur mesure.
+
 ## Conserver, partager et rétablir des versions
 
 Dans **Mes extensions**, ouvre **Versions, partage et suppression** puis

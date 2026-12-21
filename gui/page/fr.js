@@ -2267,6 +2267,8 @@ export const FR = Object.freeze({
 	"studio.briefBundle": "Consulte plugin_help et prépare une extension versionnée. Vérifie-la avec check_plugin. S’il y a du code, demande un essai isolé avec test_plugin et corrige toute erreur. Décris les accès avant propose_plugin.",
 	"studio.briefReview": "Demande ensuite mon accord pour installer avec manage_plugin. Après activation, demande une vérification du rendu avec verify.",
 	"studio.clearRequest": "Effacer la demande",
+	"studio.adaptExample": "Adapter avec l’IA",
+	"studio.adaptExamplePrompt": "Avec compose_ui, consulte plugin_help et inspect. Lis l’exemple intégré {id} en version {version} avec plugin_examples (id = {id}, language = {language}). Adapte une copie avec des identifiants distincts. Vérifie ses accès et sa structure avec check_plugin, puis propose-la avec propose_plugin. Je voudrais…",
 	"studio.slot.sidebar": "Barre des sessions",
 	"studio.slot.header": "En-tête",
 	"studio.slot.welcome": "Accueil du fil",

@@ -743,6 +743,7 @@ function plugins() {
 			}
 			draw();
 		},
+		adaptExample: sample => askForChanges(undefined, undefined, sample, "sample"),
 		ask: (plugin, manifest, reason) => askForChanges(undefined, undefined, { plugin, manifest, reason }, "plugin"),
 		preview(design) { host.preview(checkedDesign(design)); },
 		async authorize(id, allow) {

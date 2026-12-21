@@ -8,6 +8,45 @@ return h("stack", null,
     h("stat", {label: locale === "fr" ? "Jetons" : "Tokens"}, data.tokens ?? 0)),
   h("button", {action: "native", target: "model"}, data.model ?? "…"));`;
 
+/** Localized, editable defaults. The GUI and compose_ui build the very
+ * same examples without opening an installed plugin or personal catalog. */
+export function bundledPlugins(tr: (key: string) => string) {
+	const basis = { format: "sepia.plugin/1", version: "1.0.0" };
+	return [
+		{ ...basis, id: "sepia-focus", version: "1.1.0", name: tr("studio.focusTitle"), description: tr("studio.focusIntro"), widgets: [
+			{ id: "focus-timer", title: tr("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 416 },
+				body: { kind: "stack", children: [
+					{ kind: "timer", key: "session", label: tr("studio.focusTime"), minutes: 25, rest: 5, rounds: 4 },
+					{ kind: "check", key: "show-words", label: tr("studio.focusWords"), initial: true, preference: "panel" },
+					{ kind: "text", text: tr("studio.focusWords") + " {{words}}", when: { key: "show-words", equals: true } },
+					{ kind: "outlet", port: "notes", label: tr("studio.focusNotePort"), entries: [] },
+					{ kind: "button", label: tr("studio.focusLog"), action: "insert", text: tr("studio.focusText") },
+				] } },
+		] },
+		{ ...basis, id: "sepia-brief", name: tr("studio.briefTitle"), description: tr("studio.briefIntro"),
+			composer: { rows: [["@brief-form"], ["model", "level", "create", "abort"]] }, widgets: [
+				{ id: "brief-form", title: tr("studio.briefTitle"), slot: "composer", scope: "thread", body: { kind: "stack", children: [
+					{ kind: "field", label: tr("studio.briefSubject"), key: "subject" },
+					{ kind: "row", children: [
+						{ kind: "button", label: tr("studio.briefShort"), action: "insert", text: tr("studio.briefShort") + " · {{local.subject}}" },
+						{ kind: "button", label: tr("studio.briefDetailed"), action: "insert", text: tr("studio.briefDetailed") + " · {{local.subject}}" },
+					] },
+				] } },
+			] },
+		{ ...basis, id: "sepia-cockpit", name: tr("studio.cockpitTitle"), description: tr("studio.cockpitIntro"), widgets: [
+			{ id: "cockpit-stats", title: tr("studio.cockpitTitle"), slot: "workshop", body: {
+				kind: "component", key: "stats", label: tr("studio.cockpitTitle"), inputs: ["words", "tokens", "model"], actions: ["model"],
+				script: dashboard,
+			} },
+		] },
+		{ ...basis, id: "sepia-intent", name: tr("studio.intentTitle"), description: tr("studio.intentIntro"), widgets: [
+			{ id: "intent-field", title: tr("studio.intentTitle"), slot: "workshop", scope: "thread",
+				mount: { plugin: "sepia-focus", port: "notes" },
+				body: { kind: "field", key: "intent", label: tr("studio.intentField") } },
+		] },
+	];
+}
+
 export const readingTime = String.raw`const fr = locale === "fr";
 const words = data.words ?? 0;
 if (event === "rate") state.rate = value;

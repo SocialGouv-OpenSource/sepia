@@ -357,6 +357,10 @@ chaque opération. **Bilan local** dans **Mes extensions** montre les widgets
 affichés et les échecs. Si l’IA demande une vérification, tu décides
 séparément de partager les compteurs.
 
+Dans **Exemples**, essaie **Adapter avec l’IA**. La demande reprend
+l’identifiant du modèle fourni avec Sepia. Décris ce que tu veux garder
+et ce que tu veux changer. Ton éventuelle copie personnalisée reste privée.
+
 Pour voir deux extensions coopérer, active **Cap de la séance** et saisis
 un objectif. Active **Concentration**. L’objectif rejoint le minuteur grâce
 à un emplacement nommé. Suspends **Concentration** dans **Mes extensions**

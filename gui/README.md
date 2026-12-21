@@ -1683,6 +1683,12 @@ An installation decision rechecks its source at commit time. A local status
 report shows placement and component results. The model receives only the
 approved aggregate report on a separate `verify` decision.
 
+The GUI and `plugin_examples` use the same bilingual examples. They come
+from `extensions/shared/studio-examples.ts`. Lookup always returns the
+bundled example, even when an installed plugin has the same id. A
+`propose_example` request checks the exact public id, version and language
+and uses the standard candidate validation before offering the preview.
+
 Plugins use [sepia.plugin/1](../docs/studio-plugins.md). `check_plugin` checks
 a candidate without changing the pending proposal. `test_plugin` offers one
 synthetic trial inside the thread. Approval runs the existing GUI worker. A

@@ -2,7 +2,7 @@
 // Catalogs, the manifest editor and Creator all go through the same review.
 import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
-import { dashboard } from "../../extensions/shared/studio-examples.ts";
+import { bundledPlugins } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
 import { make, set } from "/dom.js";
 import { putText } from "/text.js";
@@ -18,42 +18,7 @@ function pack(bundle, catalog = false) {
 }
 const active = (state, draft, id) => state.grants?.includes(id) && samePlugin(state.design, draft, id);
 
-export function featuredPlugins() {
-	const basis = { format: "sepia.plugin/1", version: "1.0.0" };
-	return [
-		{ ...basis, id: "sepia-focus", version: "1.1.0", name: t("studio.focusTitle"), description: t("studio.focusIntro"), widgets: [
-			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 416 },
-				body: { kind: "stack", children: [
-					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25, rest: 5, rounds: 4 },
-					{ kind: "check", key: "show-words", label: t("studio.focusWords"), initial: true, preference: "panel" },
-					{ kind: "text", text: t("studio.focusWords") + " {{words}}", when: { key: "show-words", equals: true } },
-					{ kind: "outlet", port: "notes", label: t("studio.focusNotePort"), entries: [] },
-					{ kind: "button", label: t("studio.focusLog"), action: "insert", text: t("studio.focusText") },
-				] } },
-		] },
-		{ ...basis, id: "sepia-brief", name: t("studio.briefTitle"), description: t("studio.briefIntro"),
-			composer: { rows: [["@brief-form"], ["model", "level", "create", "abort"]] }, widgets: [
-				{ id: "brief-form", title: t("studio.briefTitle"), slot: "composer", scope: "thread", body: { kind: "stack", children: [
-					{ kind: "field", label: t("studio.briefSubject"), key: "subject" },
-					{ kind: "row", children: [
-						{ kind: "button", label: t("studio.briefShort"), action: "insert", text: t("studio.briefShort") + " · {{local.subject}}" },
-						{ kind: "button", label: t("studio.briefDetailed"), action: "insert", text: t("studio.briefDetailed") + " · {{local.subject}}" },
-					] },
-				] } },
-			] },
-		{ ...basis, id: "sepia-cockpit", name: t("studio.cockpitTitle"), description: t("studio.cockpitIntro"), widgets: [
-			{ id: "cockpit-stats", title: t("studio.cockpitTitle"), slot: "workshop", body: {
-				kind: "component", key: "stats", label: t("studio.cockpitTitle"), inputs: ["words", "tokens", "model"], actions: ["model"],
-				script: dashboard,
-			} },
-		] },
-		{ ...basis, id: "sepia-intent", name: t("studio.intentTitle"), description: t("studio.intentIntro"), widgets: [
-			{ id: "intent-field", title: t("studio.intentTitle"), slot: "workshop", scope: "thread",
-				mount: { plugin: "sepia-focus", port: "notes" },
-				body: { kind: "field", key: "intent", label: t("studio.intentField") } },
-		] },
-	].map(checkedPlugin);
-}
+export function featuredPlugins() { return bundledPlugins(t).map(checkedPlugin); }
 
 function programs(bundle) {
 	const all = [];
@@ -510,7 +475,8 @@ export function manager(draft, ui) {
 		for (const bundle of featuredPlugins()) {
 			const card = box("se-card sp-card");
 			card.append(identify(bundle), hint(bundle.description));
-			const actions = row(click(t("studio.editPackage"), () => inspect(bundle)));
+			const actions = row(click(t("studio.editPackage"), () => inspect(bundle)),
+				click(t("studio.adaptExample"), () => { check(); ui.adaptExample(bundle); }));
 			if (!installed.some(p => p.id === bundle.id)) {
 				actions.append(click(t("studio.previewInstall"), () => { check(); preview(installPlugin(draft, bundle)); }, true));
 			}

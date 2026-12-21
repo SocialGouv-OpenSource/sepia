@@ -8,6 +8,7 @@ import { strictTask, strictWorker } from "./strict-control.ts";
 import { composerParts, nativeActions, MAX_DESIGN, operations, bindings, lookChoices, colorRegions, layoutChoices, layoutRanges, panels, slots, widgetIcons, widgetSettings } from "./studio-design.ts";
 
 const PLUGINS = [
+	"Find built-in examples using plugin_examples with optional changes:{language:'en'|'fr'}. Include id to read the public sample manifest, never the installed version. For an unchanged sample use propose_example with changes:{id,version,language} as listed. Ask for approval before installation, using manage_plugin as for propose_plugin. For a variation, read the example, adapt a copy, check_plugin and propose_plugin. Preserve other widgets and avoid id collisions.",
 	"Creator mode: inspect before authoring. To create or update a local Sepia plugin use action=propose_plugin with changes containing ONE complete bundle, not a design patch.",
 	"Exact bundle: {format:'sepia.plugin/1',id:'reading',name:'Reading',version:'1.0.0',description:'Time and progress',widgets:[{id:'reading-time',title:'Reading time',slot:'floating',body:{kind:'stat',label:'Words',text:'{{words}}'}}]}. Use unique widget ids and only links within the bundle. No dependencies, network, external code or auto-send.",
 	"Optional composer:{rows:[['@reading-time'],['editor'],['model','create','send','abort']]} requires reading-time in composer or actions instead. Widgets can include isolated components. For the API call component_help. Ordinary button actions include native with a fixed target: " + nativeActions.join(", ") + ". Components must also declare actions. Use the minimum inputs and actions.",
@@ -91,7 +92,7 @@ export function registerStudioTool(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "compose_ui",
 		label: "Compose Sepia",
-		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, floating panels, versioned plugins, custom views and replaceable message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. Use plugin_help, check_plugin, test_plugin, propose_plugin and manage_plugin in Creator mode. For custom JavaScript logic use component_help. For execution preferences use inspect_settings and propose_settings. Proposals never install anything.",
+		description: "Inspect or propose changes to Sepia's own GUI, layout, theme, widgets, floating panels, versioned plugins, custom views and replaceable message composer. Call inspect for the schema, examples and current structure, then propose an incremental design. Use plugin_help, plugin_examples, check_plugin, test_plugin, propose_plugin and manage_plugin in Creator mode. For custom JavaScript logic use component_help. For execution preferences use inspect_settings and propose_settings. Proposals never install anything.",
 		promptSnippet: "Create and refine custom Sepia widgets, views, themes, layouts, composer actions and execution preferences by conversation",
 		promptGuidelines: [
 			"Only when the user explicitly wants to change Sepia execution settings, call compose_ui with inspect_settings then propose_settings. This is separate from changing the interface and requires the operator to save.",
@@ -100,8 +101,8 @@ export function registerStudioTool(pi: ExtensionAPI) {
 		exposure: "model-only",
 		executionMode: "sequential",
 		parameters: Type.Object({
-			action: Type.String({ description: "inspect or propose for interface designs, component_help for custom JavaScript logic, plugin_help, check_plugin, test_plugin, propose_plugin, plugin_versions, propose_version and manage_plugin for versioned plugins. inspect_settings or propose_settings for execution preferences." }),
-			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For check_plugin, test_plugin or propose_plugin provide the complete plugin manifest. For manage_plugin, supply operation, id, version and for a single widget also widget. For propose_version supply source, id, version. For propose, a JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset, variants or fromVariant. Get the complete schema with inspect. For propose_settings, supply a flat patch using the fields of inspect_settings." })),
+			action: Type.String({ description: "inspect or propose for interface designs, component_help for custom JavaScript logic, plugin_help, plugin_examples, propose_example, check_plugin, test_plugin, propose_plugin, plugin_versions, propose_version and manage_plugin for versioned plugins. inspect_settings or propose_settings for execution preferences." }),
+			changes: Type.Optional(Type.Object({}, { additionalProperties: true, description: "For plugin_examples optionally give language and id. For propose_example provide an exact built-in id, version and language. For check_plugin, test_plugin or propose_plugin provide the complete plugin manifest. For manage_plugin, supply operation, id, version and for a single widget also widget. For propose_version supply source, id, version. For propose, a JSON object with optional layout, widgets (upsert by id), remove (ids), edit (block changes), reset, variants or fromVariant. Get the complete schema with inspect. For propose_settings, supply a flat patch using the fields of inspect_settings." })),
 		}),
 		async execute(_id, input, signal, _update, ctx) {
 			if (!ctx.hasUI || ctx.mode !== "rpc" || isSubagent()) throw new Error("compose_ui requires a Sepia GUI thread.");
@@ -113,14 +114,14 @@ export function registerStudioTool(pi: ExtensionAPI) {
 				if (input.changes !== undefined) throw new Error("component_help takes no changes.");
 				return { content: [{ type: "text", text: COMPONENTS }], details: { proposal: false } };
 			}
-			if (!["inspect", "propose", "check_plugin", "test_plugin", "propose_plugin", "plugin_versions", "propose_version", "manage_plugin", "inspect_settings", "propose_settings"].includes(input.action)) throw new Error("Unknown compose_ui operation.");
+			if (!["inspect", "propose", "check_plugin", "test_plugin", "propose_plugin", "plugin_examples", "propose_example", "plugin_versions", "propose_version", "manage_plugin", "inspect_settings", "propose_settings"].includes(input.action)) throw new Error("Unknown compose_ui operation.");
 			const answer = await studioExchange(ctx, input, signal);
 			if (!answer || Buffer.byteLength(answer) > MAX_DESIGN + 8192) throw new Error("The Sepia GUI could not receive this design.");
 			const result = JSON.parse(answer);
 			if (result.error) throw new Error(result.error);
 			const guide = input.action === "inspect" ? GUIDE : input.action === "inspect_settings" ? EXECUTION : "";
 			const text = (guide ? guide + "\n" : "") + JSON.stringify(result);
-			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" || input.action === "propose_plugin" || input.action === "propose_version" || input.action === "propose_settings" } };
+			return { content: [{ type: "text", text }], details: { proposal: input.action === "propose" || input.action === "propose_plugin" || input.action === "propose_example" || input.action === "propose_version" || input.action === "propose_settings" } };
 		},
 	});
 }

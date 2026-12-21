@@ -144,6 +144,39 @@ describe("Studio extensions and composable message controls", () => {
 		assert.equal(session.proposal, undefined);
 		assert.equal((await read(agent)).revision, 0);
 	});
+	it("looks up bundled examples in both languages and keeps customized copies private", async () => {
+		const agent = place(), session = new StudioSession(), id = "sepia-focus";
+		const list = (changes?: unknown) => session.exchange(agent,
+			{ action: "plugin_examples", ...(changes !== undefined ? { changes } : {}) }) as {
+				language: string; examples: { id: string; name: string; version: string }[]; example: unknown;
+			};
+		const english = list({ language: "en" }), french = list({ language: "fr" });
+		assert.deepEqual(english.examples.map(e => e.id), ["sepia-focus", "sepia-brief", "sepia-cockpit", "sepia-intent"]);
+		assert.equal(list().examples.length, english.examples.length);
+		assert.equal(english.examples[0].name, "Focus time");
+		assert.equal(french.examples[0].name, "Concentration");
+		assert.doesNotMatch(JSON.stringify(english), /return h\(|"script":/);
+		const frenchClock = checkedPlugin(list({ language: "fr", id }).example);
+		const selection = { language: "fr", id, version: frenchClock.version };
+		const select = (changes: unknown) => session.request(agent, { action: "propose_example", changes });
+		for (const bad of [false, null, [], { language: "other" }, { id: "absent" }, { id, version: "1.0.0" },
+			{ id, language: "fr", source: "catalog" }]) assert.throws(() => list(bad), invalid);
+		for (const bad of [null, {}, { id }, { id, language: "en" }, { id, version: frenchClock.version },
+			{ ...selection, version: "0.0.0" }, { ...selection, language: "de" }, { ...selection, manifest: frenchClock }])
+			assert.throws(() => select(bad), invalid);
+		assert.equal(Boolean(session.proposal), false);
+		assert.doesNotMatch(JSON.stringify(select(selection)), /Concentration|Bilan/);
+		assert.deepEqual(pluginBundle(session.proposal!.design, id), frenchClock);
+		assert.equal((await read(agent)).revision, 0);
+		const another = new StudioSession();
+		await save(agent, 0, installPlugin(blankDesign(), { ...frenchClock, name: "Private replacement", description: "local text" }));
+		const reading = list({ id, language: "fr" });
+		assert.deepEqual(reading.example, frenchClock);
+		assert.doesNotMatch(JSON.stringify(reading), /Private replacement|local text/);
+		assert.throws(() => another.request(agent, { action: "propose_example", changes: selection }), /plugin.version/);
+		assert.equal(another.proposal, undefined);
+		assert.equal((await read(agent)).revision, 1);
+	});
 	const catalog = (...packages: unknown[]) => ({ format: "sepia.catalog/1", packages });
 	it("rejects malformed, ambiguous or oversized catalogs before retaining any package", () => {
 		const item = source();
