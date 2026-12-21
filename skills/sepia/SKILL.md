@@ -79,6 +79,12 @@ and reference its alias as `{{local.alias}}`. Both ends need the same scope.
 List every field the program needs. Use a shared check, slider or choice
 with `preference` set to `panel` or `both` for local settings.
 
+When the user asks only for an idea for this interface, you can offer one
+`suggest_ui` card before your final reply. Supply `changes` with `idea`
+(one plain line, up to 320 characters) and `slot`, or with `example` (the
+shipped id) and `version` from `plugin_examples`. Give the user a text
+answer. A suggestion leaves the interface and the draft unchanged.
+
 Use `plugin_examples` for the public examples shipped with Sepia. Pass
 `changes` with `language` (`en` or `fr`) and an optional `id` to get its
 original manifest. A local copy with the same id may have been modified.

@@ -14,10 +14,10 @@ import { creationPlan, observeStudio, forgetStudioFacts, localFields, localInput
 import { guidedRequest, listenForBlock, targetPicker } from "/studio-targets.js";
 import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth, widgetRuntime } from "/studio-widgets.js";
-import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
+import { previewPlugins, testCard, decisionCard, suggestionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
 import { sizeControls } from "/studio-sizing.js";
-import { blankDesign, checkedDesign, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, installPlugin, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
@@ -561,10 +561,10 @@ function creatorChoices() {
 		return guidedRequest(design, owner.plan, text => {
 			if (creator !== owner || owner.thread !== thread || owner.revision !== current?.revision) throw new Error(t("said.studio.conflict"));
 			insert(text, undefined, undefined, prepared(design));
-			creationPlan(true);
+			if (!owner.suggested) creationPlan(true);
 		}, () => {
 			if (creator !== owner || owner.thread !== thread) return;
-			owner.plan = creationPlan(true);
+			owner.plan = owner.suggested ? { kind: "custom", slot: "workshop", idea: "" } : creationPlan(true);
 			owner.revision = current?.revision;
 			banner(true);
 		}, closeCreator);
@@ -690,11 +690,37 @@ function banner(focusCreator = false) {
 	set($("studio-compose"), "aria-expanded", String(!!creator && !failedSave));
 	toFocus?.focus();
 }
+function suggest(raw, dismiss) {
+	const owner = thread;
+	function check() {
+		if (!current || failedSave || busy) throw new Error(t("said.studio.unavailable"));
+		if (proposal || preview || comparing) throw new Error(t("studio.ideaConflict"));
+	}
+	return suggestionCard(raw, {
+		current: () => owner === thread,
+		dismiss,
+		guide(plan) {
+			check();
+			creator = { suggested: true, plan, thread, revision: current.revision };
+			banner(true);
+		},
+		inspect(bundle) {
+			check();
+			if (current.design.plugins?.some(p => p.id === bundle.id)) return edit(":plugins");
+			tryDesign(installPlugin(current.design, bundle));
+		},
+		adapt(bundle) {
+			check();
+			ask(undefined, undefined, current.design, bundle, "sample");
+		},
+	});
+}
+
 export function wireStudio() {
 	listenForBlock(() => creator === "target" && !failedSave, targetChange, surfaces);
 	onVisibility(() => { if (!onScreen()) flushValues(); });
 	observeStudio({
-		select, test: offerTest, execution: offerExecution,
+		select, suggest, test: offerTest, execution: offerExecution,
 		switchDraft(hasLocalInputs) {
 			if (creator.plan) { creator = false; banner(); }
 			if (hasLocalInputs && !preview && current) render();

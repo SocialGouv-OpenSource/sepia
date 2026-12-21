@@ -1,8 +1,8 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, widgetPreferences, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { slots, checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, widgetPreferences, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
-import { bundledPlugins } from "../../extensions/shared/studio-examples.ts";
+import { bundledPlugins, creationSuggestion } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
 import { make, set } from "/dom.js";
 import { putText } from "/text.js";
@@ -130,6 +130,43 @@ function identify(bundle, previous) {
 	const version = versionLabel(bundle, previous);
 	head.append(make("strong", {}, bundle.name), make("code", {}, bundle.id + " · " + version));
 	return head;
+}
+
+// The text and identity of a saved tool result are untrusted. Resolve the
+// example from this build and never attach a model-supplied action or code.
+export function suggestionCard(raw, host) {
+	const idea = creationSuggestion(raw);
+	if (!idea) return;
+	const title = t(idea.example ? "studio.exampleTitle" : "studio.ideaTitle");
+	const frame = make("section", { "aria-label": title });
+	const card = box("sg-offer"), actions = box("sg-actions");
+	const pick = (label, run) => button(label, () => {
+		if (frame.isConnected && !frame.hidden && host.current()) run();
+	});
+	card.append(make("strong", {}, title));
+	if (idea.example) {
+		const bundle = featuredPlugins().find(p => p.id === idea.example && p.version === idea.version);
+		if (!bundle) return;
+		card.append(identify(bundle), hint(bundle.description));
+		actions.append(pick(t("studio.openExample"), () => host.inspect(bundle)),
+			pick(t("studio.adaptExample"), () => host.adapt(bundle)));
+	} else {
+		card.append(make("p", {}, idea.idea));
+		const location = make("select", { "aria-label": t("studio.guideLocation") });
+		for (const value of slots) location.append(make("option", { value }, t("studio.slot." + value)));
+		location.value = idea.slot;
+		actions.append(location, pick(t("studio.useIdea"), () => {
+			if (slots.includes(location.value)) host.guide({ kind: "custom", idea: idea.idea, slot: location.value });
+		}));
+	}
+	actions.append(pick(t("studio.ideaLater"), () => {
+		host.dismiss();
+		set(frame, "hidden", true);
+		frame.replaceChildren();
+	}));
+	card.append(actions, hint(t("studio.ideaInfo")));
+	frame.append(card);
+	return frame;
 }
 
 function preferenceReview(bundle, settings) {

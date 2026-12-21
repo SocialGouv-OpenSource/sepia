@@ -228,6 +228,11 @@ plugin. Choose **Plugin with installation request** to ask for
 installation and a rendering check as well. **Review the full request**
 shows the instructions. **Add to draft** lets you edit them before sending.
 
+For an idea, ask “Suggest a widget to compare my sessions”. If a card
+appears below the reply, choose where to put it and click **Customize
+this idea**. You can also dismiss the suggestion or open a suggested
+example in Studio.
+
 To refine an existing item, choose **Create → Pick an element** and click a
 widget block or a native area such as the composer. This click prepares
 a request for the AI and skips the usual action. The list also includes

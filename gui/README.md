@@ -1655,6 +1655,13 @@ available independently. Floating panels use a percentage of the free space in
 the conversation. Their handles support pointer capture, directional keys and
 docking. Saving or docking reuses the normal revision check and undo history.
 
+For a requested idea, `suggest_ui` returns a short plan or a reference to
+a bundled example in the tool result. The transcript rechecks it, keeps
+one per turn and waits until the final text answer before drawing it.
+The user chooses a slot and edits a separate brief, or previews an example.
+Dismissals are local to the draft identity, up to 64 per thread. No model
+request or plugin installation is triggered by rendering a card.
+
 The guided Creator stores unfinished requests by opaque draft identity in
 this window. It prepares editable instructions from local choices. Reusing an
 open slot includes its plugin and port ids. Composer variants select the first

@@ -694,6 +694,10 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 #studio-tabs { max-height: 12dvh; }
 .sc-creator { display: flex; flex: 1 1 100%; gap: 6px; flex-wrap: wrap; align-items: center; }
 .sc-creator > strong { flex: 1 1 160px; }
+.sg-offer { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); margin: 12px 0; border: 1px solid var(--edge); border-inline-start: 3px solid var(--accent); background: var(--bg-card); border-radius: 10px; padding: 12px; overflow-wrap: anywhere; }
+.sg-offer > strong { color: var(--accent); font-size: 13px; }
+.sg-offer p { margin: 0; }
+.sg-offer select { min-width: 0; max-width: 100%; padding: 6px; border-radius: 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--edge); font: inherit; }
 #studio-bar:has(.sg-creator) { max-height: 46dvh; }
 .sg-creator { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); flex: 1 1 100%; min-width: 0; }
 .sg-creator label { display: grid; align-content: end; gap: 4px; font-size: 12px; font-weight: 600; min-width: 0; }

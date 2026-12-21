@@ -32,6 +32,21 @@ export function studioTest(value) { listener?.test?.(value); }
 export function studioExecution(value) { listener?.execution(value); }
 export function studioRevision(revision) { listener?.refresh(revision); }
 
+// A dismissed recommendation stays dismissed on replay in the same window.
+// The draft identity follows a new conversation through its first send.
+const dismissed = new WeakMap();
+export function studioSuggestion(call, data) {
+	if (!draft || typeof call !== "string" || !call.length || call.length > 256 || !data) return;
+	const owner = draft;
+	if (dismissed.get(owner)?.has(call)) return;
+	return listener?.suggest?.(data, () => {
+		if (!dismissed.has(owner)) dismissed.set(owner, new Set());
+		const seen = dismissed.get(owner);
+		seen.add(call);
+		if (seen.size > 64) seen.delete(seen.values().next().value);
+	});
+}
+
 // Widget inputs with scope "thread" follow the draft object that becomes
 // the conversation on first send. Keep only an opaque identity, never the
 // draft, and let discarded drafts take their private values with them.

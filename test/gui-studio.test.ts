@@ -8,7 +8,7 @@ import { blankDesign, checkedDesign, checkedCatalog, checkedPlugin, installPlugi
 import * as quickjs from "quickjs-wasi";
 import { componentAsset } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
-import { listTransform, readingTime } from "../extensions/shared/studio-examples.ts";
+import { creationSuggestion, listTransform, readingTime } from "../extensions/shared/studio-examples.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
@@ -146,6 +146,91 @@ for (const desktop of [false, true]) {
 		assert.deepEqual(commands(), []);
 	});
 }
+
+it("Studio only accepts bounded suggestion copy or a known example at its actual version", () => {
+	const sample = { example: "sepia-focus", version: "1.1.0" };
+	assert.deepEqual(creationSuggestion(sample), sample);
+	assert.deepEqual(creationSuggestion({ slot: "floating", idea: " " + "x".repeat(319) }), { slot: "floating", idea: "x".repeat(319) });
+	for (const input of [
+		null, [], { ...sample, version: "9.0.0" }, { ...sample, example: "unknown" },
+		{ ...sample, action: "install" }, { idea: "Text", slot: "unknown" }, { slot: "page", idea: "" },
+		{ slot: "view", idea: "x".repeat(321) }, { slot: "view", idea: "x\r\ny" },
+		{ slot: "view", idea: "ambiguous\u202e" }, { slot: "page", idea: "x", script: "never" },
+	]) assert.equal(creationSuggestion(input), undefined);
+});
+
+it("Studio offers a suggestion after a completed answer, preserves an independent brief and never auto-sends", async () => {
+	const { p, read, commands } = await open(blankDesign());
+	const transcript = await p.module("transcript.js") as { runStarts(): void; runEnds(): void; drawMessage(m: unknown): void };
+	const messages = p.element("messages"), bar = p.element("studio-bar"), message = p.element("message");
+	const offers = () => tree(messages).filter(e => e.getAttribute("class") === "sg-offer");
+	const idea = { slot: "workshop", idea: "Créer <b>un panneau</b>" };
+	const sample = { example: "sepia-focus", version: "1.1.0" };
+	const tool = (id: string, value: unknown, extra = {}) => transcript.drawMessage({
+		role: "toolResult", toolCallId: id, toolName: "compose_ui", details: { suggestion: value }, content: [{ type: "text", text: "OK" }], ...extra,
+	});
+	const reply = (stopReason = "stop") => {
+		transcript.drawMessage({ role: "assistant", content: [{ type: "text", text: "Here is an idea." }], stopReason });
+		transcript.runEnds();
+	};
+	const guide = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Création guidée");
+		return fieldFor(bar, "Votre idée ou vos précisions");
+	};
+	enter(message, "Keep");
+	enter(await guide(), "Separate personal project");
+	await click(bar, "Fermer");
+	transcript.runStarts();
+	tool("a", sample);
+	tool("b", idea);
+	assert.equal(offers().length, 0);
+	reply();
+	assert.equal(offers().length, 1);
+	const card = offers()[0];
+	assert.match(card.textContent, /Créer <b>un panneau<\/b>/);
+	assert.equal(byTag(card, "b").length, 0);
+	assert.equal(fieldFor(card, "Où l’afficher").value, "workshop");
+	enter(fieldFor(card, "Où l’afficher"), "page");
+	await click(card, "Personnaliser cette idée");
+	assert.equal(fieldFor(bar, "Où l’afficher").value, "page");
+	assert.equal(fieldFor(bar, "Votre idée ou vos précisions").value, idea.idea);
+	assert.equal(message.value, "Keep");
+	enter(fieldFor(bar, "Votre idée ou vos précisions"), "New plan");
+	await click(bar, "Ajouter au brouillon");
+	assert.match(message.value, /^Keep\n\n.*compose_ui[\s\S]*\(page\)[\s\S]*New plan$/);
+	assert.doesNotMatch(message.value, /<b>|Separate personal project/);
+	assert.equal((await guide()).value, "Separate personal project");
+	await click(bar, "Fermer");
+	await click(card, "Ignorer cette suggestion");
+	transcript.runStarts();
+	tool("b", idea);
+	reply();
+	assert.equal(offers().length, 0, "dismissal survives replay");
+	transcript.runStarts();
+	tool("c", idea, { isError: true });
+	tool("d", idea, { toolName: "other" });
+	tool("e", { ...idea, code: "foreign" });
+	reply();
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("f", idea);
+	reply("aborted");
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("not-final", sample);
+	reply("toolUse");
+	assert.equal(offers().length, 0);
+	transcript.runStarts();
+	tool("g", sample);
+	reply();
+	assert.equal(offers().length, 1);
+	assert.match(offers()[0].textContent, /Concentration.*sepia-focus/);
+	await click(offers()[0], "Ouvrir dans le Studio");
+	assert.match(bar.textContent, /Installer en pause/);
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
 
 for (const desktop of [false, true]) {
 	it("Studio prepares a guided editable request and leaves the decision to send to the user " + (desktop ? "on desktop" : "in the browser"), async () => {

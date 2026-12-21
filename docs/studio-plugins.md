@@ -444,6 +444,24 @@ rechargement. Les saisies communes sont enregistrées localement. Pour
 demander plusieurs possibilités sans installer d’extension, choisis
 **Trois variantes à comparer**.
 
+Si tu veux juste une idée, demande « Suggère un widget pour suivre mes
+séances. Attends que je choisisse où le mettre. » Une suggestion peut
+apparaître sous la réponse. Choisis l’emplacement, puis **Personnaliser
+cette idée**. Tu peux modifier le texte avant de l’ajouter au brouillon.
+Ta demande commencée dans **Création guidée** reste séparée.
+
+L’IA peut aussi recommander un exemple fourni avec Sepia. **Ouvrir dans
+le Studio** ouvre un aperçu, ou le gestionnaire si l’extension est déjà
+installée. **Adapter avec l’IA** prépare une demande à partir de l’exemple.
+**Ignorer cette suggestion** masque la carte dans cette fenêtre.
+
+Pour proposer cette carte, `compose_ui` accepte `action: "suggest_ui"` et
+`changes` avec `idea` (une ligne de 320 caractères maximum) et `slot`, ou
+`example` et `version` repris de `plugin_examples`. Seule la dernière
+suggestion valide est retenue pour une réponse. Il faut une réponse
+textuelle terminée pour afficher la carte. Ouvrir la carte ne lance
+aucune génération ou installation en arrière-plan.
+
 ## Créer et corriger avec l’IA
 
 **Créer → Créer une extension avec l’IA** prépare une demande. L’outil

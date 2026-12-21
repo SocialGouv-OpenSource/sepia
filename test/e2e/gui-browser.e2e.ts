@@ -408,7 +408,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			{ tool: "compose_ui", args: { action: "manage_plugin", changes: {
 				operation: "configure", id: "sepia-focus", version: "1.1.0", settings: [{ key: "focus-timer.show-words", value: false }],
 			} } },
-			{ text: "Minuteur vérifié." }, ...samples("sepia-intent", "1.0.0"), { text: "Objectif intégré." },
+			{ text: "Minuteur vérifié." }, ...samples("sepia-intent", "1.0.0"),
+			{ tool: "compose_ui", args: { action: "suggest_ui", changes: { idea: "Comparer les séances.", slot: "view" } } },
+			{ text: "Objectif intégré." },
 		] } });
 		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
 		const bar = "#studio-bar", panel = "#panel-studio", timer = "#studio-floating", area = "#studio-test";
@@ -460,11 +462,19 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await includes(timer, "05:00");
 			await named(timer, "Passer la pause");
 			await includes(timer, "Concentration · 2/4");
-			await enter("#message", "Ajoute aussi un objectif par fil.");
+			await enter("#message", "Ajoute un objectif par fil et suggère un widget pour comparer mes séances.");
 			await click("#send");
 			await includes(area, "Cap de la séance · 1.0.0");
 			await named(area, "Installer, autoriser et répondre");
 			await answer("Objectif intégré.");
+			await includes("#messages .sg-offer", "Comparer les séances.");
+			await choose("#messages .sg-offer select", "page");
+			await named("#messages .sg-offer", "Personnaliser cette idée");
+			await browser.until(element(".sg-creator textarea") + "?.value === 'Comparer les séances.'");
+			assert.equal(await browser.evaluate(element(".sg-creator select[aria-label='Où l’afficher']") + ".value"), "page");
+			await named(bar, "Fermer");
+			await named("#messages .sg-offer", "Ignorer cette suggestion");
+			assert.equal(await browser.evaluate(element("#message") + ".value"), "");
 			await browser.until("!!" + element(timer + goal));
 			await enter(timer + goal, "Essai privé");
 			assert.equal(await browser.evaluate(element("#studio-workshop" + goal)), null);

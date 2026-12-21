@@ -1,3 +1,21 @@
+import { isRecord, slots } from "./studio-design.ts";
+
+/** Rechecked when replaying a session. A suggestion carries plain copy or
+ * a reference to a shipped example, never a package, URL or action. */
+export function creationSuggestion(input: unknown) {
+	if (!isRecord(input) || Object.keys(input).length !== 2) return;
+	if (Object.hasOwn(input, "example") && Object.hasOwn(input, "version")) {
+		const { example, version } = input;
+		if (typeof example === "string" && typeof version === "string" &&
+			bundledPlugins(() => "").some(p => p.id === example && p.version === version)) return { example, version };
+	} else if (Object.hasOwn(input, "idea") && Object.hasOwn(input, "slot")) {
+		const { idea, slot } = input;
+		if (typeof idea === "string" && idea.length <= 320 && idea.trim() &&
+			!/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(idea) && typeof slot === "string" &&
+			slots.some(name => name === slot)) return { idea: idea.trim(), slot };
+	}
+}
+
 /** Ordinary, editable component source shared by the gallery and the model's
  * component_help reference. No library or runtime access is required. */
 export const dashboard = String.raw`const words = data.words ?? 0;

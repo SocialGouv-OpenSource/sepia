@@ -239,6 +239,11 @@ et un contrôle du rendu, choisis **Extension avec proposition d’installation*
 **Voir la demande complète** affiche les instructions. **Ajouter au brouillon**
 te laisse les modifier avant l’envoi.
 
+Tu veux d’abord une idée ? Demande « Suggère un widget pour comparer
+mes séances ». Si une carte apparaît sous la réponse, choisis où afficher
+le widget et clique sur **Personnaliser cette idée**. Tu peux aussi
+**Ignorer cette suggestion** ou ouvrir un exemple dans le Studio.
+
 Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
 clique sur un bloc ou sur une zone de Sepia, par exemple la zone de rédaction.
 Le clic prépare une demande à l’IA et laisse l’action habituelle de côté.
