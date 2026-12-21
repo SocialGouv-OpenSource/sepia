@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8">
   <script>
-    try {
-      if (localStorage.getItem('sepia-docs-theme') === 'dark') document.documentElement.classList.add('dark')
-    } catch {}
+    let preference
+    try { preference = localStorage.getItem('sepia-docs-theme') } catch {}
+    const mode = ['light','dark'].includes(preference) ? preference : 'auto'
+    document.documentElement.dataset.modeChoice = mode
+    if (mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark')
+    }
   </script>
   <style>
     :root {color-scheme:light;--bg:#fbf6e4;background-color:var(--bg)}
@@ -25,6 +29,7 @@
   <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/ibm-plex-mono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/highlight.css">
   <script defer src="assets/site.js"></script>
 </head>
 <body id="top" data-page="reference">
@@ -32,16 +37,21 @@
   <header><div class="wrap bar">
     <a class="brand" href="en.html"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a><nav id="nav" aria-label="Menu"><a href="en.html">Home</a><a href="guides.html">Guides</a><a href="commands.html">Commands</a><a href="reference.html" aria-current="page">Reference</a></nav>
     <div class="tools">
-      <button class="finder" aria-label="Search" aria-keyshortcuts="Control+k Meta+k"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+      <button class="finder" aria-label="Search" aria-keyshortcuts="Control+k Meta+k"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>Search</span><span class="keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></button>
       <details class="lang"><summary><svg class="icon globe" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 12h18"/></svg>EN<svg class="icon down" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
         <a class="alternate" hreflang="fr" lang="fr" href="reference.fr.html">Français</a>
       </details>
-      <button class="theme" title="Toggle theme" aria-label="Toggle theme"><svg class="icon moon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg><svg class="icon sun" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M20 20l-1.5-1.5m0-13L20 4M4 20l1.5-1.5"/></svg></button>
+      <details class="appearance">
+        <summary class="theme" title="Choose theme" aria-label="Choose theme"><svg class="icon sun" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M20 20l-1.5-1.5m0-13L20 4M4 20l1.5-1.5"/></svg><svg class="icon moon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg><svg class="icon screen" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg></summary>
+        <div role="group" aria-label="Choose theme">
+          <button type="button" data-mode="light"><svg class="icon sun" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M20 20l-1.5-1.5m0-13L20 4M4 20l1.5-1.5"/></svg>Light<svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button><button type="button" data-mode="dark"><svg class="icon moon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>Dark<svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button><button type="button" data-mode="auto"><svg class="icon screen" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>Automatic<svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button>
+        </div>
+      </details>
       <a class="repo" href="https://github.com/SocialGouv-OpenSource/sepia" aria-label="GitHub"><svg class="icon github" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.8-.25.8-.56v-2.16c-3.25.71-3.94-1.38-3.94-1.38-.53-1.35-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.09 1.79 1.21 1.79 1.21 1.04 1.8 2.73 1.28 3.4.98.1-.76.4-1.28.74-1.57-2.59-.3-5.31-1.29-5.31-5.75 0-1.27.45-2.31 1.2-3.13-.12-.3-.52-1.48.12-3.09 0 0 .99-.32 3.2 1.19a11.1 11.1 0 0 1 5.85 0c2.22-1.51 3.2-1.19 3.2-1.19.64 1.61.24 2.79.12 3.09a4.5 4.5 0 0 1 1.21 3.13c0 4.47-2.73 5.45-5.33 5.74.42.37.8 1.08.8 2.18v3.16c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg></a>
       <a class="get-app" data-picker href="guides.html#desktop" aria-label="Download Sepia"><svg class="icon download" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span>Download</span></a>
       <button class="hamburger" aria-label="Menu" aria-expanded="false" aria-controls="nav"><svg class="icon menu" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg><svg class="icon close" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
     </div>
-  </div></header>
+  </div><div class="reading-progress" aria-hidden="true"></div></header>
   <main class="wrap" id="main"><div class="reader"><aside><details class="contents" open>
       <summary>Contents<span class="here"></span><svg class="icon down" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary><nav aria-label="Contents"><a href="#sepia--user-guide">Introduction</a><a href="#getting-started">Getting started</a><a href="#connecting-subscriptions">Connecting subscriptions</a><a href="#switching-model-or-provider-during-a-session">Switching model or provider during a session</a><a class="sub" href="#custom-endpoint">Custom endpoint</a><a href="#providers-and-imports-in-settings">Providers and imports in settings</a><a href="#profiles-and-the-action-classifier">Profiles and the action classifier</a><a href="#compose-the-interface-with-ai">Compose the interface with AI</a><a class="sub" href="#managing-shortcuts">Managing shortcuts</a><a class="sub" href="#widgets-with-custom-logic">Widgets with custom logic</a><a href="#agent-settings">Agent settings</a><a href="#permission-modes">Permission modes</a><a class="sub" href="#auto-mode">Auto mode</a><a class="sub" href="#rules">Rules</a><a href="#subagents">Subagents</a><a class="sub" href="#discussion-between-agents">Discussion between agents</a><a href="#letting-agents-use-other-profiles">Letting agents use other profiles</a><a href="#session-memory">Session memory</a><a href="#ultracode">Ultracode</a><a href="#exploration">Exploration</a><a href="#other-commands">Other commands</a><a href="#in-a-graphical-interface-pi-gui">In a graphical interface: pi-gui</a><a href="#what-leaves-the-machine">What leaves the machine</a><a href="#the-standalone-binary">The standalone binary</a><a class="sub" href="#the-launchers-language">The launcher's language</a><a class="sub" href="#the-debian-package">The Debian package</a><a href="#the-web-interface-first-version">The web interface (first version)</a><a class="sub" href="#settings">Settings</a><a class="sub" href="#the-language-of-questions-and-messages">The language of questions and messages</a><a class="sub" href="#one-interface-for-all-directories">One interface for all directories</a><a class="sub" href="#the-sessions-panel">The sessions panel</a><a class="sub" href="#a-new-session-and-its-directory">A new session and its directory</a><a class="sub" href="#no-directory">“No directory”</a><a class="sub" href="#proposed-directories-legacy-directories">Proposed directories, legacy directories</a><a class="sub" href="#panel-keys">Panel keys</a><a class="sub" href="#what-the-interface-keeps-and-where">What the interface keeps, and where</a><a class="sub" href="#saved-sessions">Saved sessions</a><a class="sub" href="#with-the-standalone-binary">With the standalone binary</a><a href="#the-desktop-application">The desktop application</a><a class="sub" href="#the-windows-language">The window's language</a><a class="sub" href="#starting-it">Starting it</a><a class="sub" href="#when-an-interface-is-already-running">When an interface is already running</a><a class="sub" href="#closing-the-window">Closing the window</a><a class="sub" href="#when-the-interface-stops">When the interface stops</a><a class="sub" href="#what-differs-from-the-browser">What differs from the browser</a><a class="sub" href="#what-the-application-keeps-and-where">What the application keeps, and where</a><a class="sub" href="#what-an-agent-cannot-do">What an agent cannot do</a><a class="sub" href="#known-limitations">Known limitations</a><a href="#maintenance">Maintenance</a><a href="#recovering-a-damaged-transcript-linux">Recovering a damaged transcript (Linux)</a><a href="#system-sandbox-status">System sandbox status</a><a href="#confined-code-navigation">Confined code navigation</a><a class="sub" href="#shared-tasks-in-ultracode">Shared tasks in Ultracode</a><a class="sub" href="#launch-a-task-in-its-own-confined-workspace">Launch a task in its own confined workspace</a><a class="sub" href="#restore-selected-files-in-the-strict-workspace">Restore selected files in the strict workspace</a><a class="sub" href="#attach-an-existing-task-directory">Attach an existing task directory</a><a class="sub" href="#inspect-and-recover-a-delegate">Inspect and recover a delegate</a><a class="sub" href="#durable-team-messages">Durable team messages</a></nav>
     </details></aside><article><section><h1 data-alt="sepia--guide-dutilisation" id="sepia--user-guide">sepia — user guide</h1>
@@ -55,13 +65,13 @@ agent can do: an <code>allow</code> rule, a tool or an MCP server.</p>
 </section><section><h2 data-alt="démarrer" id="getting-started">Getting started<a class="permalink" href="#getting-started" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
 <p id="s1-p1">pi comes with the repository: <code>package.json</code> pins its version, <code>task setup</code> installs it in
 <code>node_modules</code>, and <code>bin/pi</code> starts it.</p>
-<pre><code class="language-bash">devbox shell
+<pre><code class="language-bash"><span class="hl-keyword">devbox</span> shell
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
-<pre><code class="language-bash">task setup
+<pre><code class="language-bash"><span class="hl-keyword">task</span> setup
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
-<pre><code class="language-bash">task apply
+<pre><code class="language-bash"><span class="hl-keyword">task</span> apply
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
-<pre><code class="language-bash">task doctor
+<pre><code class="language-bash"><span class="hl-keyword">task</span> doctor
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s1-p2"><code>devbox shell</code> installs the repository&#39;s tools (node, task, ripgrep and fd; <code>devbox install</code>
 does the same without opening a shell) and puts the repository&#39;s <code>bin/</code> first on <code>PATH</code>.
@@ -97,7 +107,7 @@ version and, if a newer one exists, explains that it cannot update itself. Chang
 version through <code>task pin</code>. Outside devbox, the installed pi updates itself.</p>
 <p id="s1-p10">To make the repository&#39;s pi available everywhere, put a symbolic link to <code>bin/pi</code> in a folder
 on your <code>PATH</code>:</p>
-<pre><code class="language-bash">ln -s /path/to/repository/bin/pi ~/bin/pi
+<pre><code class="language-bash"><span class="hl-keyword">ln</span> <span class="hl-key">-s</span> <span class="hl-value">/path/to/repository/bin/pi</span> <span class="hl-value">~/bin/pi</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s1-p11">Use a symbolic link: <code>bin/pi</code> finds pi relative to its actual location. A copy or hard link
 (<code>ln</code> without <code>-s</code>) would look above the folder where you placed it. It also needs <code>node</code>
@@ -170,15 +180,15 @@ file. Explicit GUI imports show their source and destination; keys stay on the s
 <td>Fuzzy search across all models</td>
 </tr>
 <tr id="s3-p6">
-<td><code>Ctrl+P</code></td>
+<td><span class="keys"><kbd>Ctrl</kbd>+<kbd>P</kbd></span></td>
 <td>Next model in the short list; edit that list with <code>/scoped-models</code></td>
 </tr>
 <tr id="s3-p7">
-<td><code>Ctrl+S</code> in <code>/model</code></td>
+<td><span class="keys"><kbd>Ctrl</kbd>+<kbd>S</kbd></span> in <code>/model</code></td>
 <td>Save as the default model</td>
 </tr>
 <tr id="s3-p8">
-<td><code>Alt+T</code></td>
+<td><span class="keys"><kbd>Alt</kbd>+<kbd>T</kbd></span></td>
 <td>Next thinking level</td>
 </tr>
 </tbody></table></div>
@@ -223,7 +233,7 @@ a warning: pi sends it there while identifying itself as Claude Code. If writing
 fails after writing its definition, the definition is restored; a key is never left without
 its provider.</p>
 </section><section><h2 data-alt="fournisseurs-et-imports-dans-les-réglages" id="providers-and-imports-in-settings">Providers and imports in settings<a class="permalink" href="#providers-and-imports-in-settings" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
-<p id="s4-p1">Open the gear or press Ctrl+, and choose <strong>Providers &amp; models</strong>. Add a built-in provider or
+<p id="s4-p1">Open the gear or press <span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span> and choose <strong>Providers &amp; models</strong>. Add a built-in provider or
 a custom OpenAI-compatible, Anthropic-compatible or Google endpoint. Custom endpoints support
 manual model ids as well as discovery. Review each model&#39;s context window, reasoning and image
 capabilities before saving. Unknown prices are shown as unknown.</p>
@@ -294,13 +304,13 @@ can contain credentials. Explicit import through this settings panel remains ava
 <p id="s5-p7">A profile change checks only the chosen provider. Authentication during application has a ten-second budget; restoring the previous model has a separate ten-second budget. Native model choices also refuse an authentication check that has not answered within ten seconds. An unrelated provider being unavailable does not block an explicit choice.</p>
 <p id="s5-p8">The classifier uses the chat override, then the profile classifier, then the provider default (Sonnet for Anthropic). A named judge never falls back to another provider or to the conversation model: if it is unavailable, Sepia asks you about the action. The GUI names the judge before its first auto-mode run; explicitly selecting auto mode asks for confirmation too. Without a named judge, the configured classifier list and its session-model fallback apply.</p>
 </section><section><h2 data-alt="composer-linterface-avec-lia" id="compose-the-interface-with-ai">Compose the interface with AI<a class="permalink" href="#compose-the-interface-with-ai" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
-<p id="s6-p1">In the app or browser, ask in a normal conversation. For example, “Move sessions
+<div class="note example" role="note"><div class="note-label"><svg class="icon terminal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6 0h4"/></svg>Example</div><p id="s6-p1">In the app or browser, ask in a normal conversation. For example, “Move sessions
 to the right, enlarge the text and add a Topic field above my message with buttons
 for drafting a plan and a review.” <strong>Create</strong> in the message composer offers
 ten locations. For direct access, use <strong>+ Page</strong> in the session sidebar, <strong>Add</strong>
 in the workshop or <strong>Create a view with AI</strong> in the session menu. <strong>+ View</strong>
 appears beside the tabs once a view exists. These shortcuts append to the
-current draft and keep any images. Review the text and send it when ready.</p>
+current draft and keep any images. Review the text and send it when ready.</p></div>
 <p id="s6-p2">To refine an existing item, choose <strong>Create → Pick an element</strong> and click a
 widget block or a native area such as the composer. This click prepares
 a request for the AI and skips the usual action. The list also includes
@@ -330,7 +340,7 @@ for code.” <strong>Create → Compare variants</strong> prepares this request.
 <strong>Variant</strong> in the reply or during preview. Each option retains its placements
 and trial inputs in this window. <strong>Refine with AI</strong> continues from your
 selection. <strong>Apply</strong> keeps only the selected design and drops trial inputs.</p>
-<p id="s6-p9">You can also build a design with <strong>Ctrl+, → Compose the interface</strong>. Start in the
+<p id="s6-p9">You can also build a design with <strong><span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span> → Compose the interface</strong>. Start in the
 <strong>Gallery</strong> with <strong>Writing</strong>, <strong>Project tracking</strong>, <strong>Reading</strong> or
 <strong>Public speaking</strong> to preview a
 palette, a layout and new widgets alongside your existing ones. Choose
@@ -456,11 +466,11 @@ it. In <strong>Reading time</strong>, try the speed slider or turn on <strong>Si
 Copies and exports include the source. Activation and memory stay behind.</p>
 <p id="s6-p32">In <strong>Widgets</strong>, add a <strong>JavaScript component</strong> to try this example. With
 <code>words</code> as its only input, replace its source with the following code.</p>
-<pre><code class="language-js">if (event === &quot;mark&quot;) state.start = data.words ?? 0;
-const written = Math.max(0, (data.words ?? 0) - (state.start ?? 0));
-return h(&quot;row&quot;, null,
-  h(&quot;stat&quot;, { label: &quot;New words&quot; }, written),
-  h(&quot;button&quot;, { event: &quot;mark&quot; }, &quot;Start over&quot;)
+<pre><code class="language-js"><span class="hl-keyword">if</span> (event === <span class="hl-value">&quot;mark&quot;</span>) state.start = data.words ?? <span class="hl-value">0</span>;
+<span class="hl-keyword">const</span> written = Math.<span class="hl-keyword">max</span>(<span class="hl-value">0</span>, (data.words ?? <span class="hl-value">0</span>) - (state.start ?? <span class="hl-value">0</span>));
+<span class="hl-keyword">return</span> <span class="hl-keyword">h</span>(<span class="hl-value">&quot;row&quot;</span>, <span class="hl-value">null</span>,
+  <span class="hl-keyword">h</span>(<span class="hl-value">&quot;stat&quot;</span>, { <span class="hl-key">label</span>: <span class="hl-value">&quot;New words&quot;</span> }, written),
+  <span class="hl-keyword">h</span>(<span class="hl-value">&quot;button&quot;</span>, { <span class="hl-key">event</span>: <span class="hl-value">&quot;mark&quot;</span> }, <span class="hl-value">&quot;Start over&quot;</span>)
 );
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s6-p33">Try <strong>Gallery → Lists from selection</strong>. Select a few lines in the draft and
@@ -477,7 +487,7 @@ most two subagents per batch.” <strong>Create → Agent settings</strong> can 
 choose <strong>Save settings</strong>. You can also ask for a refinement or dismiss the
 suggestion. Choose a subagent profile in the local list. The agent gets neither
 its name nor its id. Applying a visual design never accepts execution settings.</p>
-<p id="s7-p2">Open <strong>Ctrl+, → Agent settings</strong> in the application or browser. In a pi terminal,
+<p id="s7-p2">Open <strong><span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span> → Agent settings</strong> in the application or browser. In a pi terminal,
 use <strong><code>/harness</code></strong>, choose a section and edit a value. <strong>Save</strong> commits the draft.
 Closing the settings discards unsaved edits. <strong>Reset</strong> or an empty numeric field
 restores the suggested default. <strong>Reload</strong> discards your draft and reads the
@@ -500,7 +510,7 @@ site permissions still apply.</li>
 <li id="s7-p7"><strong>Built-in tools</strong> switches <code>todo</code>, <code>ask_user</code> and LSP tools on or off.
 Permission prompts are independent of <code>ask_user</code>.</li>
 <li id="s7-p8"><strong>Conversation</strong> sets whether to expand details and what Enter does during a
-run. Alt+Enter uses the other delivery mode. Changes apply immediately in the
+run. <span class="keys"><kbd>Alt</kbd>+<kbd>Enter</kbd></span> uses the other delivery mode. Changes apply immediately in the
 saving window and on startup in other windows.</li>
 </ul>
 <p id="s7-p9">Projects using the same agent directory share <code>sepia/harness.json</code>. Each
@@ -509,7 +519,7 @@ strict mode use the graphical settings to edit them. The strict terminal shows
 its read-only snapshot. An unreadable or incompatible file is preserved and
 sessions use defaults.</p>
 </section><section><h2 data-alt="modes-de-permission" id="permission-modes">Permission modes<a class="permalink" href="#permission-modes" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
-<p id="s8-p1">The current mode appears in the footer. <code>Shift+Tab</code> (or <code>Alt+M</code>) switches to the next one;
+<p id="s8-p1">The current mode appears in the footer. <span class="keys"><kbd>Shift</kbd>+<kbd>Tab</kbd></span> (or <span class="keys"><kbd>Alt</kbd>+<kbd>M</kbd></span>) switches to the next one;
 <code>/permissions</code> offers all of them; <code>pi --permission-mode auto</code> starts directly in a mode.</p>
 <div class="table" tabindex="0"><table>
 <thead>
@@ -1224,10 +1234,10 @@ credentials; otherwise, it uses the session&#39;s model.</p>
 <h3 data-alt="règles" id="rules">Rules<a class="permalink" href="#rules" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
 <p id="s8-p48"><code>~/.pi/agent/sepia/permissions.json</code>:</p>
 <pre><code class="language-json">{
-  &quot;defaultMode&quot;: &quot;default&quot;,
-  &quot;allow&quot;: [&quot;bash(npm run:*)&quot;, &quot;edit(docs/**)&quot;],
-  &quot;ask&quot;: [&quot;bash(git push:*)&quot;],
-  &quot;deny&quot;: [&quot;read(**/.env)&quot;]
+  <span class="hl-key">&quot;defaultMode&quot;</span>: <span class="hl-value">&quot;default&quot;</span>,
+  <span class="hl-key">&quot;allow&quot;</span>: [<span class="hl-value">&quot;bash(npm run:*)&quot;</span>, <span class="hl-value">&quot;edit(docs/**)&quot;</span>],
+  <span class="hl-key">&quot;ask&quot;</span>: [<span class="hl-value">&quot;bash(git push:*)&quot;</span>],
+  <span class="hl-key">&quot;deny&quot;</span>: [<span class="hl-value">&quot;read(**/.env)&quot;</span>]
 }
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <div class="table" tabindex="0"><table>
@@ -1954,12 +1964,12 @@ follows the session&#39;s permission mode; its questions appear for you, prefixe
 </tbody></table></div>
 <p id="s9-p7"><code>/agents</code> lists the types and running agents. To define one, or replace a supplied type,
 create <code>~/.pi/agent/agents/&lt;nom&gt;.md</code>:</p>
-<pre><code class="language-markdown">---
-name: review
-description: Revue par un modèle d&#39;une autre famille
-tools: read, grep, find, ls, bash
-model: openai-codex/gpt-6-sol
----
+<pre><code class="language-markdown"><span class="hl-key">---</span>
+<span class="hl-key">name</span>: review
+<span class="hl-key">description</span>: Revue par un modèle d&#39;une autre famille
+<span class="hl-key">tools</span>: read, grep, find, ls, bash
+<span class="hl-key">model</span>: openai-codex/gpt-6-sol
+<span class="hl-key">---</span>
 Consignes ajoutées au prompt système de l&#39;agent.
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s9-p8"><code>model</code> runs an agent on a different provider from the session: this is how subscriptions
@@ -2165,11 +2175,11 @@ answered, each thread has its own mode and permissions, retained after a reload 
 restart, and subagents start.</p>
 <p id="s15-p2">Pi-gui is not installed on the system: it is built from its source in <code>.repos/pi-gui</code>.
 To start it:</p>
-<pre><code class="language-bash">cd .repos/pi-gui/apps/desktop &amp;&amp; PI_OFFLINE=1 corepack pnpm exec electron . --no-sandbox --disable-component-update
+<pre><code class="language-bash"><span class="hl-keyword">cd</span> <span class="hl-value">.repos/pi-gui/apps/desktop</span> <span class="hl-keyword">&amp;&amp;</span> <span class="hl-key">PI_OFFLINE</span>=<span class="hl-value">1</span> <span class="hl-keyword">corepack</span> pnpm exec electron . <span class="hl-key">--no-sandbox</span> <span class="hl-key">--disable-component-update</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s15-p3">What changes compared with the terminal:</p>
 <ul>
-<li id="s15-p4">the <code>Shift+Tab</code> and <code>Alt+M</code> shortcuts are not forwarded: change mode with <code>/mode</code> or
+<li id="s15-p4">the <span class="keys"><kbd>Shift</kbd>+<kbd>Tab</kbd></span> and <span class="keys"><kbd>Alt</kbd>+<kbd>M</kbd></span> shortcuts are not forwarded: change mode with <code>/mode</code> or
 <code>/permissions</code>; the current mode appears as text above the input area;</li>
 <li id="s15-p5">a question includes what it asks you to approve: the content of a write, the text
 of a plan, over several pages if needed, because pi-gui does not draw the call behind
@@ -2189,7 +2199,7 @@ prevent it; <code>--disable-component-update</code> disables Chromium component 
 </ul>
 </section><section><h2 data-alt="ce-qui-sort-du-poste" id="what-leaves-the-machine">What leaves the machine<a class="permalink" href="#what-leaves-the-machine" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
 <p id="s16-p1">Sepia makes sure pi contacts nobody on its own. To check:</p>
-<pre><code class="language-bash">task egress
+<pre><code class="language-bash"><span class="hl-keyword">task</span> egress
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s16-p2">starts the repository&#39;s pi twice (in a terminal, then bare in RPC mode), each startup
 under <code>strace</code> and behind its own local proxy that lets nothing out, and lists every
@@ -2255,9 +2265,9 @@ Pi also resends the last request to your provider on its own to keep its cache w
 <h3 data-alt="la-langue-du-lanceur" id="the-launchers-language">The launcher&#39;s language<a class="permalink" href="#the-launchers-language" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
 <p id="s17-p1">The standalone launcher&#39;s own messages, <code>self</code> command explanations, project-folder picker title
 and interface supervision messages follow the process language. Choose it before starting:</p>
-<pre><code class="language-bash">SEPIA_LANGUAGE=en sepia self launch
-SEPIA_LANGUAGE=fr sepia self gui
-SEPIA_LANGUAGE=system sepia self quit
+<pre><code class="language-bash"><span class="hl-key">SEPIA_LANGUAGE</span>=<span class="hl-value">en</span> <span class="hl-keyword">sepia</span> self launch
+<span class="hl-key">SEPIA_LANGUAGE</span>=<span class="hl-value">fr</span> <span class="hl-keyword">sepia</span> self gui
+<span class="hl-key">SEPIA_LANGUAGE</span>=<span class="hl-value">system</span> <span class="hl-keyword">sepia</span> self quit
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s17-p2"><code>en</code> and <code>fr</code> take precedence over the system locale. <code>system</code>, or an unset value, uses the locale
 selection shared with the interface; an unsupported environment value falls back to English.
@@ -2280,8 +2290,8 @@ processes. One-time address codes remain removed from supervision output and log
 <p id="s17-p5">The repository can produce a binary carrying everything: official Node, pi, sepia,
 ripgrep, and fd, in a store verified on every startup. It requires nothing installed,
 neither devbox nor npm.</p>
-<pre><code class="language-bash">task standalone
-.scratch/standalone/sepia
+<pre><code class="language-bash"><span class="hl-keyword">task</span> standalone
+<span class="hl-keyword">.scratch/standalone/sepia</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s17-p6"><code>task payload</code> builds what the binary carries: the tree (~300 MB, under
 <code>.scratch/payload/tree</code>), then its manifest and compressed archive (~75 MB, in
@@ -2385,8 +2395,8 @@ test starting it through its own path instead of the binary fails the gate; a te
 importing its library to call its <code>main</code>, and a pi installed elsewhere, are not seen.
 It passed in full on November 19, 2026, in about 2 hours.</p>
 <h3 data-alt="le-paquet-debian" id="the-debian-package">The Debian package<a class="permalink" href="#the-debian-package" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
-<pre><code class="language-bash">task deb                     # construit le paquet depuis les deux binaires
-sudo apt install ./.scratch/deb/sepia-code_&lt;version&gt;_&lt;arch&gt;.deb
+<pre><code class="language-bash"><span class="hl-keyword">task</span> deb                     <span class="hl-comment"># construit le paquet depuis les deux binaires</span>
+<span class="hl-keyword">sudo</span> <span class="hl-keyword">apt</span> install <span class="hl-value">./.scratch/deb/sepia-code_&lt;version&gt;_&lt;arch&gt;.deb</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s17-p22">The package is named <code>sepia-code</code>: in Ubuntu and Debian archives, <code>sepia</code> is already
 the name of an Emacs extension for Perl, with a higher version, which an update would
@@ -2474,7 +2484,7 @@ said by xdg-open, which quotes the address. If the browser cannot open it, it sa
 through the desktop (a zenity window, otherwise a notification, otherwise standard
 error), with xdg-open&#39;s status: quit sepia and run <code>sepia self gui</code> in a terminal,
 which displays the address there. The launcher waits for the server and forwards
-what it receives (Ctrl+C in a terminal, session termination); it passes its lock to
+what it receives (<span class="keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span> in a terminal, session termination); it passes its lock to
 the server, which holds it while alive, even if the launcher is killed. “Quit sepia”
 stops your user&#39;s interface, whether started by the browser launcher, desktop
 application, or a terminal, and those an earlier version started per directory
@@ -2519,7 +2529,7 @@ as does one naming them through an environment variable
 (<code>echo x &gt; &quot;$XDG_RUNTIME_DIR/sepia/…&quot;</code>, <code>&quot;$HOME/.local/share/sepia/…&quot;</code>) or making an
 interpreter write them (<code>python3 -c &#39;open(…, &quot;w&quot;)&#39;</code>); <code>acceptEdits</code> requires approval.</p>
 </section><section><h2 data-alt="linterface-web-première-version" id="the-web-interface-first-version">The web interface (first version)<a class="permalink" href="#the-web-interface-first-version" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
-<pre><code class="language-bash">node gui/server.ts
+<pre><code class="language-bash"><span class="hl-keyword">node</span> <span class="hl-value">gui/server.ts</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s18-p1">starts a local web interface with the repository (<code>--port N</code> to choose the port):
 open the full address it displays. It carries a single-use code, which the page
@@ -2641,10 +2651,10 @@ without being drawn. A pi record too long for the page that might contain a
 change is counted there; after a reconnection retaining only recent messages,
 the panel says older messages&#39; changes are not listed. There are no line
 comments or edits to the proposed content.</p>
-<p id="s18-p7">In the input area, Enter sends and Shift+Enter inserts a newline; ↑ in an empty
+<p id="s18-p7">In the input area, Enter sends and <span class="keys"><kbd>Shift</kbd>+<kbd>Enter</kbd></span> inserts a newline; ↑ in an empty
 area recalls the last message the thread received. During execution, Enter
 (or “Steer”, the name “Send” takes) sends a message pi gives the model after
-the current turn; Alt+Enter (or “Queue”) sends one it gives at the end of the
+the current turn; <span class="keys"><kbd>Alt</kbd>+<kbd>Enter</kbd></span> (or “Queue”) sends one it gives at the end of the
 execution; if execution finishes in the meantime, pi starts one with this
 message, so it is not lost. Escape interrupts execution, except when a question
 is pending: interrupting would cancel the question, and no input-area key
@@ -2669,7 +2679,7 @@ what you typed (ignoring case), Enter writes nothing: it closes the list and
 sends the message as is; the same applies when the list offers nothing or the
 cursor has left the word. Tab inserts a completion and is returned to the
 browser only when there is none. When Enter writes a path, the message is not
-sent (Alt+Enter does send it); Escape closes the list without interrupting
+sent (<span class="keys"><kbd>Alt</kbd>+<kbd>Enter</kbd></span> does send it); Escape closes the list without interrupting
 anything, wherever the cursor is. The path is written as text, <code>@chemin</code>, or
 <code>@&quot;chemin&quot;</code> if it contains whitespace (of any kind) or Chinese, Japanese, or
 Korean punctuation, as pi&#39;s editor writes it: pi reads no file as a result;
@@ -2766,7 +2776,7 @@ for input borders (WCAG accessibility level AA). A response being written
 is distinguished by a dotted border, without being faded.</p>
 <h3 data-alt="les-réglages" id="settings">Settings<a class="permalink" href="#settings" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
 <p id="s18-p14">The gear at the foot of the panel (at the bottom of the icon column in a medium-sized
-window), or Ctrl+, anywhere on the page, opens settings over the page. Their tabs
+window), or <span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span> anywhere on the page, opens settings over the page. Their tabs
 form a column: “Appearance” (the theme, above), “Language” (“System”, “English”,
 “Français”: the page immediately speaks the chosen language, without reloading, and
 the choice is saved like the theme), “Notifications” (in a browser only: in the
@@ -2860,7 +2870,7 @@ session remains if it matches any one. The filter keeps only live
 sessions and does not apply to “Needs attention”; a line says what it
 hides: “Filter: Running · 3 directories with no session matching this
 filter · Clear”.</p>
-<p id="s18-p27">The “Search everywhere…” field (Ctrl+K, at most 200 characters) searches,
+<p id="s18-p27">The “Search everywhere…” field (<span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>, at most 200 characters) searches,
 ignoring case, session titles across all directories—at most 500 files
 per directory and 2,000 overall, most recent first—and directory names:
 a directory whose name contains the search shows its first five sessions.
@@ -2883,7 +2893,7 @@ single directory, up to 200 sessions. The list refreshes itself (see
 <p id="s18-p29">When the page opens (the first time it receives its key, not on
 reconnection), once directories and threads are known, it opens on a
 new-session draft, in the directory for which the interface was started,
-otherwise the last directory used, otherwise “No directory”; Ctrl+O
+otherwise the last directory used, otherwise “No directory”; <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>
 changes it. A choice already made takes precedence: a session opened
 in the panel or through search during startup, or, in the application
 window, a clicked notification. If a “Needs attention” session is
@@ -2892,7 +2902,7 @@ draft so the question is visible. The startup draft does not take
 focus from a search typed meanwhile, or from open settings. On the
 very first startup, beside this draft the panel explains what a
 session&#39;s directory is.</p>
-<p id="s18-p30">“New session” (Alt+N) opens a draft in the displayed session&#39;s directory,
+<p id="s18-p30">“New session” (<span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span>) opens a draft in the displayed session&#39;s directory,
 or the one whose “+” you pressed, even when the page does not know it
 yet (the “Unknown directory” group: the line beneath the title then
 says “Will work in a directory the page does not know yet: the server
@@ -2933,8 +2943,8 @@ its thread). At most eight pending sends: beyond that, a send is
 refused with an explanation, and nothing is ever removed on your
 behalf. The list lives with the page: reloading loses it, like drafts.</p>
 <p id="s18-p33">The “Directory: …” button at the start of the row beneath the input
-area opens directory selection (Ctrl+O, or Alt+O if the browser keeps
-Ctrl+O): a “Filter, or type a path: ~/…” field, “Recent” (added
+area opens directory selection (<span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>, or <span class="keys"><kbd>Alt</kbd>+<kbd>O</kbd></span> if the browser keeps
+<span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>): a “Filter, or type a path: ~/…” field, “Recent” (added
 directories, last used first, the selected one checked), “Choose a
 directory…”, which focuses the field (a page cannot open the system&#39;s
 directory picker), and “No directory — a private directory, created
@@ -3080,58 +3090,58 @@ it takes goes no further:</p>
 </tr>
 </thead>
 <tbody><tr id="s18-p50">
-<td>Ctrl+,</td>
+<td><span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span></td>
 <td>settings</td>
 </tr>
 <tr id="s18-p51">
-<td>Alt+N</td>
-<td>a new session (the browser keeps Ctrl+N for its windows)</td>
+<td><span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span></td>
+<td>a new session (the browser keeps <span class="keys"><kbd>Ctrl</kbd>+<kbd>N</kbd></span> for its windows)</td>
 </tr>
 <tr id="s18-p52">
-<td>Ctrl+K</td>
+<td><span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span></td>
 <td>search all directories; Enter opens the first result</td>
 </tr>
 <tr id="s18-p53">
-<td>Alt+Shift+↓, Alt+Shift+↑</td>
+<td><span class="keys"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd></span>, <span class="keys"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd></span></td>
 <td>the next or previous “Needs attention” session, wrapping around</td>
 </tr>
 <tr id="s18-p54">
-<td>F2</td>
+<td><kbd>F2</kbd></td>
 <td>rename the directory or session focused in the panel</td>
 </tr>
 <tr id="s18-p55">
-<td>Shift+F10, Menu key</td>
+<td><span class="keys"><kbd>Shift</kbd>+<kbd>F10</kbd></span>, Menu key</td>
 <td>the “…” of the directory or session focused in the panel</td>
 </tr>
 <tr id="s18-p56">
-<td>Ctrl+O, Alt+O</td>
+<td><span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>, <span class="keys"><kbd>Alt</kbd>+<kbd>O</kbd></span></td>
 <td>select a draft&#39;s directory</td>
 </tr>
 <tr id="s18-p57">
-<td>Escape</td>
+<td><kbd>Escape</kbd></td>
 <td>closes directory selection; outside the input area, closes a panel menu, rename, or confirmation; in search, clears it or, if already empty, returns focus to the input area; it then interrupts nothing</td>
 </tr>
 <tr id="s18-p58">
-<td>↑ ↓ Home End</td>
+<td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd></td>
 <td>in the panel or “Needs attention”, move between rows; → and ← expand and collapse a directory, ← on a session moves up to its directory, Enter opens</td>
 </tr>
 </tbody></table></div>
-<p id="s18-p59">Ctrl+, opens settings anywhere on the page, including the input area.
-While open, no page key acts behind them: Ctrl+K, Ctrl+O, Alt+N,
-Alt+Shift+↓, F2… do nothing; Escape closes them without interrupting
-anything, and in the application window Ctrl+Q still quits.</p>
+<p id="s18-p59"><span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span> opens settings anywhere on the page, including the input area.
+While open, no page key acts behind them: <span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>, <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>, <span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span>,
+<span class="keys"><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd></span>, F2… do nothing; Escape closes them without interrupting
+anything, and in the application window <span class="keys"><kbd>Ctrl</kbd>+<kbd>Q</kbd></span> still quits.</p>
 <p id="s18-p60">In the input area, Escape interrupts execution as before when neither
 directory selection nor a question is open.</p>
-<p id="s18-p61">Alt+N and Alt+O are handled when the key produces the letter n or o,
+<p id="s18-p61"><span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span> and <span class="keys"><kbd>Alt</kbd>+<kbd>O</kbd></span> are handled when the key produces the letter n or o,
 or no character: a character Alt (Option on a Mac) produces with
 these keys, such as “~” or “œ”, remains text. On a layout that does
-not produce these letters (Cyrillic, for example), Alt+N and Alt+O
-are not handled: the “New session” button and Ctrl+O remain.</p>
-<p id="s18-p62">Ctrl+K and Ctrl+O are handled by the letter produced by the key,
+not produce these letters (Cyrillic, for example), <span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span> and <span class="keys"><kbd>Alt</kbd>+<kbd>O</kbd></span>
+are not handled: the “New session” button and <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span> remain.</p>
+<p id="s18-p62"><span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> and <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span> are handled by the letter produced by the key,
 or by the key&#39;s position when it produces no ASCII character (a
 Cyrillic or Greek layout): a key producing another letter or ASCII
 sign remains that letter or sign wherever it is (on a Dvorak keyboard,
-the key in K&#39;s position produces “t”, and Ctrl with it is not Ctrl+K).</p>
+the key in K&#39;s position produces “t”, and Ctrl with it is not <span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>).</p>
 <h3 data-alt="ce-que-linterface-garde-et-où" id="what-the-interface-keeps-and-where">What the interface keeps, and where<a class="permalink" href="#what-the-interface-keeps-and-where" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
 <ul>
 <li id="s18-p63"><code>&lt;dossier d&#39;agent&gt;/sepia/gui-folders.json</code> (0600): added directories,
@@ -3276,7 +3286,7 @@ new session would run in another directory stops the thread.
 The page does not revert files the model changed, archives
 no session, and deletes only “No directory” sessions (see above).</p>
 <h3 data-alt="avec-le-binaire-autonome" id="with-the-standalone-binary">With the standalone binary<a class="permalink" href="#with-the-standalone-binary" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
-<pre><code class="language-bash">sepia self gui              # ou : sepia self gui --port 8080
+<pre><code class="language-bash"><span class="hl-keyword">sepia</span> self gui              <span class="hl-comment"># ou : sepia self gui --port 8080</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s18-p74">run from any directory (the one a new session will propose),
 starts the same interface from the binary&#39;s store, one per
@@ -3302,7 +3312,7 @@ store and says “sepia: an interface is already running
 for agent directory &lt;agent directory&gt; (pid N), in the
 browser, a terminal, or the desktop application—one per
 agent directory. Add this directory from its page:
-‘Directory’, then type &lt;directory&gt;. Or quit it: Ctrl+C
+‘Directory’, then type &lt;directory&gt;. Or quit it: <span class="keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span>
 in its terminal, ‘Quit sepia’, or close the desktop
 application window.” The lock is under
 <code>$XDG_RUNTIME_DIR/sepia/gui-&lt;empreinte du dossier d&#39;agent&gt;/</code>
@@ -3335,7 +3345,7 @@ says so, and the server terminal explains why.</li>
 runs: open threads continue; a new thread is refused,
 and the page says to restart the interface with
 <code>sepia self gui</code>.</li>
-<li id="s18-p79">Ctrl+C (SIGINT) or SIGTERM stops threads then the
+<li id="s18-p79"><span class="keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span> (SIGINT) or SIGTERM stops threads then the
 server, which exits with status 130 or 143; a starting
 thread or ongoing command receives “The server is stopping.”</li>
 <li id="s18-p80">A thread whose pi ended while a process it left
@@ -3381,8 +3391,8 @@ the interface&#39;s settings reject an unknown choice. Operating-system errors a
 lines keep their source&#39;s language.</p>
 <h3 data-alt="la-démarrer" id="starting-it">Starting it<a class="permalink" href="#starting-it" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
 <p id="s19-p5">Use the “sepia” shortcut installed by the package, or run this in a terminal:</p>
-<pre><code class="language-bash">sepia-desktop                    # the window
-sepia-desktop ~/project ../other # the window, with these folders proposed
+<pre><code class="language-bash"><span class="hl-keyword">sepia-desktop</span>                    <span class="hl-comment"># the window</span>
+<span class="hl-keyword">sepia-desktop</span> <span class="hl-value">~/project</span> <span class="hl-value">../other</span> <span class="hl-comment"># the window, with these folders proposed</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s19-p6">Each named folder is proposed in the page, in the banner “A program of your account (the shortcut,
 or another one) proposes the folder … —”, with “Add” and “Ignore”. At most eight folders may
@@ -3452,7 +3462,7 @@ moment—it is starting, or has stopped and the window is asking whether to rest
 or the lock&#39;s path while no server has written it yet.</li>
 </ul>
 <h3 data-alt="fermer-la-fenêtre" id="closing-the-window">Closing the window<a class="permalink" href="#closing-the-window" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h3>
-<p id="s19-p17">The window&#39;s close button and Ctrl+Q close the application and its interface. If a session is
+<p id="s19-p17">The window&#39;s close button and <span class="keys"><kbd>Ctrl</kbd>+<kbd>Q</kbd></span> close the application and its interface. If a session is
 working or waiting for your answer, the application first asks: “N session(s) are working or
 waiting for your answer. Quitting will stop them. Quit?” A thread counts as working while it is
 opening, running a turn or compacting; while agents started in the background may still work;
@@ -3497,15 +3507,15 @@ no scripts and follow the chosen theme and language.</p>
 gives none, the page says “The window did not receive its key: close sepia and open it again.”
 A window page missing the application&#39;s bindings says “The window does not have its bindings:
 reinstall sepia.” and does nothing else.</li>
-<li id="s19-p27"><strong>Keyboard shortcuts.</strong> Ctrl+N also opens a new session; Alt+N remains available, and the page
-shows Ctrl+N beside “New session”. Ctrl+Q closes the application, with the question described
+<li id="s19-p27"><strong>Keyboard shortcuts.</strong> <span class="keys"><kbd>Ctrl</kbd>+<kbd>N</kbd></span> also opens a new session; <span class="keys"><kbd>Alt</kbd>+<kbd>N</kbd></span> remains available, and the page
+shows <span class="keys"><kbd>Ctrl</kbd>+<kbd>N</kbd></span> beside “New session”. <span class="keys"><kbd>Ctrl</kbd>+<kbd>Q</kbd></span> closes the application, with the question described
 under “Closing the window”. Both work without Shift or Alt, using the letter the key produces,
-and using its physical position only when it produces no ASCII character, like Ctrl+K and Ctrl+O.
+and using its physical position only when it produces no ASCII character, like <span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> and <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>.
 On AZERTY, Ctrl with the key labelled A stays in the input and closes nothing; Ctrl with the key
 labelled Q closes the window. On a Russian keyboard, Ctrl with the key in Q&#39;s position closes it.
 On Greek or Hebrew keyboards, the key in Q&#39;s position produces an ASCII sign (“;” or “/”), and
-no key produces q: Ctrl+Q closes nothing there. Use the window&#39;s button instead. Ctrl+N, Ctrl+K
-and Ctrl+O remain available, as their keys produce Greek or Hebrew letters.</li>
+no key produces q: <span class="keys"><kbd>Ctrl</kbd>+<kbd>Q</kbd></span> closes nothing there. Use the window&#39;s button instead. <span class="keys"><kbd>Ctrl</kbd>+<kbd>N</kbd></span>, <span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>
+and <span class="keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span> remain available, as their keys produce Greek or Hebrew letters.</li>
 <li id="s19-p28"><strong>Notifications</strong> come from the application, not the browser: Settings has no “Notifications”
 tab and asks for no permission. Titles and messages are the same as in the browser (“sepia ·
 Thread N · &lt;folder&gt;”, “A question waits for your answer.”…), under Sepia&#39;s name and icon.
@@ -3539,10 +3549,10 @@ manager onto the input is added to the message, as in the browser. The window ob
 drop itself and reads the file: at most 50 MiB, an image recognized by its first bytes, four
 per message. The page receives only a hidden address. A link dropped there is refused, as in
 the browser.</li>
-<li id="s19-p33"><strong>Pasting an image.</strong> Ctrl+V in the input, with an image on the clipboard—a screenshot, for
-example—adds it to the message. The window reads the clipboard on your Ctrl+V; the page receives
+<li id="s19-p33"><strong>Pasting an image.</strong> <span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span> in the input, with an image on the clipboard—a screenshot, for
+example—adds it to the message. The window reads the clipboard on your <span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span>; the page receives
 nothing itself. This happens once per press, even if you hold the key down. Pasting through the
-right-click menu adds no image, and two quick Ctrl+V presses for a large image add only one.
+right-click menu adds no image, and two quick <span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span> presses for a large image add only one.
 What a drop or paste brings is kept for 10 seconds, for the page alone and for one use.</li>
 <li id="s19-p34"><strong>Unchanged:</strong> copying and pasting text. The window cannot be made smaller than 720 × 480 px,
 the width below which the page switches to one column.</li>
@@ -3589,7 +3599,7 @@ from the application, so nothing opens;</li>
 <li id="s19-p42">call the application&#39;s eight functions: a key code, the folder dialog, a notification,
 opening an HTTP(S) address, the theme, opening in the browser, images from a drop or paste,
 and the language. The application checks every argument again. This could take an image
-from a real drop or real Ctrl+V before the input does, once and within 10 seconds. It cannot
+from a real drop or real <span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span> before the input does, once and within 10 seconds. It cannot
 fabricate one: a drag started by the page is ignored by the window, and a fabricated key
 event is not a keyboard key;</li>
 <li id="s19-p43">read and write the clipboard, read the window&#39;s position, size and state, the screens,
@@ -3627,7 +3637,7 @@ stops that server.</p>
 <li id="s19-p53"><p><strong>Status 143.</strong> <code>self quit</code>, session logout and any other SIGTERM received by the server look
 alike: the window closes without asking, and only the log says who requested it. SIGTERM or
 SIGINT received by the application itself, including logout, makes Wails write
-“Ctrl+C detected. Shutting down...” on standard error, which the session log keeps.</p>
+“<span class="keys"><kbd>Ctrl</kbd>+<kbd>C</kbd></span> detected. Shutting down...” on standard error, which the session log keeps.</p>
 </li>
 <li id="s19-p54"><p><strong>The reopening socket answers any program running as your user.</strong> It can propose a folder,
 which only your click adds, or make the application quit, which it could also do with a signal.</p>
@@ -3650,23 +3660,23 @@ to the server. Rendering has only been observed on a virtual screen, without a g
 </li>
 </ul>
 </section><section><h2 data-alt="maintenance" id="maintenance">Maintenance<a class="permalink" href="#maintenance" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
-<pre><code class="language-bash">task update:models
+<pre><code class="language-bash"><span class="hl-keyword">task</span> update:models
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s20-p1">refreshes the model catalogs for providers you are signed in to, using the repository&#39;s pi.
 With no connected provider, pi contacts nobody and still replies “Model catalogs refreshed”:
 sign in first (<code>/login</code>).</p>
-<pre><code class="language-bash">task pin -- 1.6.0
+<pre><code class="language-bash"><span class="hl-keyword">task</span> pin <span class="hl-key">--</span> <span class="hl-value">1.6.0</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s20-p2">changes the pi version pinned by the repository (<code>-- latest</code> selects the latest release):
 <code>package.json</code>, its lockfile and <code>node_modules</code> follow. The repository&#39;s pi no longer updates
 itself. After a version change, <code>task check</code> tells you whether sepia still holds. Neither
 command reapplies the configuration; that is <code>task apply</code>. A pi installed on your machine
 updates through <code>pi update</code> run outside a devbox shell: inside one, <code>pi</code> is the repository&#39;s pi.</p>
-<pre><code class="language-bash">task check
+<pre><code class="language-bash"><span class="hl-keyword">task</span> check
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s20-p3">runs the repository&#39;s complete check: types, unit tests and real pi sessions driven by a
 scripted model.</p>
-<pre><code class="language-bash">task test:real
+<pre><code class="language-bash"><span class="hl-keyword">task</span> test:real
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s20-p4">runs seven sessions against a real model: a requested write, <code>plan</code> mode, <code>auto</code> mode with
 its classifier, a subagent, <code>web_fetch</code>, model switching and navigation by the <code>browser</code>
@@ -3698,8 +3708,8 @@ and the command exits with status 1.</p>
 </section><section><h2 data-alt="récupérer-une-transcription-endommagée-linux" id="recovering-a-damaged-transcript-linux">Recovering a damaged transcript (Linux)<a class="permalink" href="#recovering-a-damaged-transcript-linux" aria-label="Link to this section"><svg class="icon link" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></a></h2>
 <p id="s21-p1">Builds carrying the session durability patch use atomic publication for new or rewritten transcripts and synchronize appended records. A failed write or sync stops that writer from appending again until the session is reopened. Reopening rejects malformed JSON, unsupported formats and invalid current-format parent links. A file appearing in history is only a listing, not a successful recovery. The explicit <code>--pi=system</code> escape uses an external runtime and does not carry this storage guarantee.</p>
 <p id="s21-p2">If a transcript cannot reopen, preserve it and export its intact prefix into a <strong>new</strong> file in a private directory:</p>
-<pre><code class="language-sh">store=&quot;$(sepia self path)&quot;
-&quot;$store/node&quot; &quot;$store/pkg/bin/session-recover.mjs&quot; /path/damaged.jsonl /path/recovered.jsonl
+<pre><code class="language-sh"><span class="hl-key">store</span>=<span class="hl-value">&quot;$(sepia self path)&quot;</span>
+<span class="hl-keyword">&quot;$store/node&quot;</span> <span class="hl-value">&quot;$store/pkg/bin/session-recover.mjs&quot;</span> <span class="hl-value">/path/damaged.jsonl</span> <span class="hl-value">/path/recovered.jsonl</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s21-p3">The destination must not exist. Recovery leaves the source unchanged, assigns a new session ID and reports the first omitted line. Review the result before resuming: records after the damaged line are not recovered, and model/tool activity may have occurred after the last saved record. An interrupted no-clobber publication can leave a temporary hard link; recovery can export that owned file without removing either original link. This operation restores conversation data, not workspace files or external actions. It requires a build that includes <code>session-recover.mjs</code>; it does not change an already installed older build.</p>
 <p id="s21-p4">These writes assume one logical writer on a local Linux filesystem that honors flushes. They do not make a GUI event or RPC answer a durable execution acknowledgement, guarantee storage hardware, or provide a system sandbox. Durable command recovery and universal session ownership are separate work.</p>
@@ -3900,10 +3910,10 @@ another session replaces it, so review before restarting. Changes to the
 original project, isolated task files and conversation history are outside
 this operation.</p>
 <p id="s23-p23">From the configured project directory, the equivalent commands are</p>
-<pre><code class="language-sh">sepia-strict self checkpoints enable --confirm
-# Run and end a strict session, then inspect the JSON preview.
-sepia-strict self checkpoints review
-sepia-strict self checkpoints restore REVISION --confirm=FILE_ID,FILE_ID
+<pre><code class="language-sh"><span class="hl-keyword">sepia-strict</span> self checkpoints enable <span class="hl-key">--confirm</span>
+<span class="hl-comment"># Run and end a strict session, then inspect the JSON preview.</span>
+<span class="hl-keyword">sepia-strict</span> self checkpoints review
+<span class="hl-keyword">sepia-strict</span> self checkpoints restore REVISION <span class="hl-key">--confirm</span>=<span class="hl-value">FILE_ID,FILE_ID</span>
 </code><button type="button" class="copy-btn" aria-label="Copy" title="Copy"><svg class="icon copy" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/></svg><svg class="icon check" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg></button></pre>
 <p id="s23-p24">Substitute the latest <code>revision</code> and the selected <code>changes[].id</code> values.
 After a conflict, review and select again. To discard the previous image
@@ -3945,9 +3955,18 @@ permissions and budgets. Inspect uncertain effects first. Nothing is resent on r
 See <a href="https://github.com/SocialGouv-OpenSource/sepia/blob/main/docs/ultracode-messages.md">the message contract</a> for precise receipt boundaries.</p>
 </section></article></div></main>
   <footer><div class="wrap"><a class="brand" href="en.html"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a><span>v0.1.0 · <a href="https://github.com/SocialGouv-OpenSource/sepia/blob/main/LICENSE">MIT</a></span><a href="https://github.com/SocialGouv-OpenSource/sepia">GitHub <svg class="icon diagonal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  <img class="sleepy" loading="lazy" src="assets/sepia-sleep.webp" alt="">
   <a href="#top" class="up">Back to top <svg class="icon up" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></a></div></footer>
-  <dialog class="search-dialog" aria-label="Search"><div class="query"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" autocomplete="off" placeholder="Search the documentation…" aria-label="Search" autofocus>
-    <button aria-label="Close" class="dismiss"><svg class="icon close" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div><div class="hits"></div>
+  <dialog class="search-dialog" aria-label="Search">
+    <div class="query"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" role="combobox" aria-controls="results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" placeholder="Search the documentation…" aria-label="Search" autofocus>
+    <button aria-label="Close" class="dismiss"><svg class="icon close" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div>
+    <div class="scopes" role="group" aria-label="Filter results">
+      <button data-scope="all" aria-pressed="true">All</button><button data-scope="guides" aria-pressed="false">Guides</button><button data-scope="commands" aria-pressed="false">Commands</button><button data-scope="reference" aria-pressed="false">Reference</button>
+    </div>
+    <div class="hits" role="listbox" id="results" aria-label="Results"></div>
+    <div class="palette-help"><span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span><span><kbd>Esc</kbd> Close</span></div>
+    <template class="empty-search"><div class="no-results"><img src="assets/sepia-empty.webp" alt=""><b>No results</b><p>Try another word or broaden your search.</p></div></template>
+    <template data-glyph="book"><svg class="icon book" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4q6-2 10 1 4-3 10-1v16q-6-2-10 1-4-3-10-1zm10 1v16"/></svg></template><template data-glyph="terminal"><svg class="icon terminal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6 0h4"/></svg></template><template data-glyph="pages"><svg class="icon pages" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="13" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10M10 8h7m-7 4h5"/></svg></template><template data-glyph="arrow"><svg class="icon arrow" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></template>
   </dialog>
   <dialog class="platform-picker" aria-labelledby="download-title">
     <div class="picker-head"><h2 id="download-title">Download Sepia</h2>
