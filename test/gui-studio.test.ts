@@ -1131,6 +1131,76 @@ it("Studio conditionally embeds live widgets once, keeps their inputs and filter
 	assert.equal(byTag(disabled.p.element("studio-shortcuts"), "button").length, 0);
 });
 
+it("Studio counts focus and break intervals across suspension without automatically starting one", async ctx => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pomo", title: "Focus", slot: "floating",
+		body: { kind: "timer", label: "Pomodoro", key: "timer", minutes: 25, rest: 5, rounds: 2 } }] });
+	const { p, read, commands } = await open(design);
+	const { updateWidgets } = await p.module("studio-widgets.js") as { updateWidgets(): void };
+	const area = p.element("studio-floating");
+	let now = Date.now();
+	ctx.mock.method(Date, "now", () => now);
+	const tick = (seconds: number) => { now += seconds * 1000; updateWidgets(); };
+	assert.match(area.textContent, /Concentration · 1\/2.*25:00/);
+	await click(area, "Démarrer");
+	tick(60);
+	assert.match(area.textContent, /24:00/);
+	await click(area, "Pause");
+	tick(3600);
+	assert.match(area.textContent, /24:00/);
+	await click(area, "Reprendre");
+	tick(-300);
+	assert.match(area.textContent, /24:00/);
+	tick(3600);
+	assert.match(area.textContent, /Concentration · 1\/2.*00:00/);
+	await click(area, "Démarrer la pause");
+	assert.match(area.textContent, /Pause · 1\/1.*05:00/);
+	tick(300);
+	await click(area, "Démarrer la séance");
+	assert.match(area.textContent, /Concentration · 2\/2.*25:00/);
+	tick(1501);
+	assert.match(area.textContent, /Série terminée.*00:00/);
+	await click(area, "Nouvelle série");
+	tick(31);
+	assert.match(area.textContent, /24:29/);
+	await click(area, "Passer à la pause");
+	tick(60);
+	assert.match(area.textContent, /05:00/);
+	await click(area, "Passer la pause");
+	assert.match(area.textContent, /Concentration · 2\/2.*25:00/);
+	await click(area, "Réinitialiser");
+	assert.match(area.textContent, /Concentration · 1\/2.*25:00/);
+	assert.deepEqual((await read()).values["pomo.timer"], { phase: 0, seconds: 1500, until: 0 });
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio edits a simple timer into a custom series and back with native settings", async () => {
+	const design = compose(blankDesign(), { widgets: [{ id: "pomo", title: "Focus", slot: "composer",
+		body: { kind: "timer", label: "Pomodoro", key: "timer", minutes: 25 } }] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	await click(slot, "Démarrer");
+	await click(slot, "Pause");
+	await click(slot, "Modifier le widget « Focus »");
+	enter(fieldFor(panel, "Alterner travail et pauses"), "on");
+	enter(fieldFor(panel, "Nombre de séances (2 à 12)"), "3");
+	enter(fieldFor(panel, "Pause en minutes (1 à 240)"), "8");
+	await click(panel, "Aperçu");
+	await click(slot, "Passer à la pause");
+	assert.match(slot.textContent, /Pause · 1\/2.*08:00/);
+	await click(bar, "Appliquer");
+	const body = (await read()).design.widgets[0].body;
+	assert.equal(body.rest, 8);
+	assert.equal(body.rounds, 3);
+	assert.equal((await read()).values["pomo.timer"], undefined);
+	await click(slot, "Modifier le widget « Focus »");
+	enter(fieldFor(panel, "Alterner travail et pauses"), "off");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[0].body.rest, undefined);
+	assert.equal((await read()).design.widgets[0].body.rounds, undefined);
+	assert.doesNotMatch(slot.textContent, /Passer à la pause/);
+});
+
 it("Studio adds, edits and releases a widget slot in the graphical editor", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "shell", title: "Home", slot: "composer", body: { kind: "text", text: "Start" } },

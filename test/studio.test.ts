@@ -950,6 +950,28 @@ describe("operator-owned GUI designs", () => {
 		await assert.rejects(save(agent, 0, blankDesign()), stale);
 		assert.deepEqual((await read(agent)).values, { "brief.memo": "saved", "brief.enabled": true });
 	});
+	it("stores a Pomodoro at the current phase only and rejects impossible intervals", async () => {
+		const agent = place();
+		const cycle = { kind: "timer", label: "Focus", key: "time", minutes: 25, rest: 5, rounds: 4 };
+		const plain = { kind: "timer", label: "Focus", key: "time", minutes: 25 };
+		for (const bad of [{ ...plain, rest: 3 }, { ...plain, rounds: 3 }, ...[0, 241, 1.5].map(rest => ({ ...cycle, rest })),
+			...[1, 13, 2.5].map(rounds => ({ ...cycle, rounds }))]) assert.throws(() => make(bad));
+		await save(agent, 0, make(cycle));
+		const saved = { phase: 1, seconds: 300, until: 123000 };
+		await change(agent, "brief.time", null, saved);
+		for (const bad of [{ seconds: 1, until: 0 }, { ...saved, seconds: 301 }, { ...saved, until: -1 }, { ...saved, note: "stray" },
+			...[-1, 1.5, 7, "0"].map(phase => ({ ...saved, phase }))]) {
+			await assert.rejects(change(agent, "brief.time", saved, bad), invalid);
+		}
+		const final = { phase: 6, seconds: 1500, until: 0 };
+		await change(agent, "brief.time", saved, final);
+		assert.deepEqual((await read(agent)).values["brief.time"], final);
+		const moved = compose(make(cycle), { layout: { density: "compact" } });
+		assert.deepEqual((await save(agent, 1, moved)).values["brief.time"], final);
+		assert.deepEqual((await save(agent, 2, make({ ...cycle, minutes: 30 }))).values, {});
+		assert.deepEqual((await save(agent, 3, make(plain))).values, {});
+		await assert.rejects(change(agent, "brief.time", null, final, 4), invalid);
+	});
 	it("validates all persisted control types and limits the history", async () => {
 		const agent = place();
 		const body: Block = { kind: "row", children: [

@@ -4,7 +4,7 @@ import { focused, make, rootTheme, set } from "/dom.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { t, language } from "/i18n.js";
-import { checkedComponentResult, checkedReplacement } from "../../extensions/shared/studio-design.ts";
+import { checkedComponentResult, checkedReplacement, initialTimer } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 let worker, engine, epoch = 0, pending, sequence = Promise.resolve();
@@ -88,7 +88,7 @@ export async function testComponent(b, fields, current) {
 	const input = { data: {}, local: {}, state: {}, locale: "fr", theme: "light", event: null };
 	function sample(field) {
 		switch (field?.kind) {
-			case "timer": return { seconds: field.minutes * 60, until: 0 };
+			case "timer": return initialTimer(field);
 			case "checklist": return [{ text: "abc", done: false }];
 			case "check": return true;
 			case "counter": return 2;

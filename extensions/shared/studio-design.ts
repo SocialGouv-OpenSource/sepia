@@ -43,11 +43,19 @@ export type Block = {
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
-	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
+	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number; rest?: number; rounds?: number;
 	height?: number; marks?: Mark[]; script?: string; inputs?: string[]; actions?: string[];
 	position?: typeof insertions[number]; suffix?: string; shortcut?: string;
 	tone?: string; when?: Condition;
 };
+// Even phases are work intervals. The last interval has no trailing break.
+export function timerSeconds(block: Block, phase = 0) {
+	return (phase % 2 ? block.rest! : block.minutes!) * 60;
+}
+export function initialTimer(block: Block, phase = 0) {
+	const seconds = timerSeconds(block, phase);
+	return block.rounds ? { phase, seconds, until: 0 } : { seconds, until: 0 };
+}
 export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
 	"script", "report", "bell", "image", "gauge", "clock"] as const;
 export const lookChoices = {
@@ -365,8 +373,12 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 		case "timer":
 			control();
-			allowed.push("minutes");
+			allowed.push("minutes", "rest", "rounds");
 			check(int(x.minutes, 1, 1440), path + ".minutes");
+			if ("rest" in x || "rounds" in x) {
+				check(int(x.rest, 1, 240), path + ".rest (1..240 minutes)");
+				check(int(x.rounds, 2, 12), path + ".rounds (2..12 work intervals)");
+			}
 			break;
 	}
 	only(x, allowed, path);

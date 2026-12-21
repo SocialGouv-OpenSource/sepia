@@ -147,6 +147,31 @@ ou importer un manifeste local. Tout le parcours est disponible dans la GUI.
   ouverte. Seul l’utilisateur peut y répondre. Un composant déclare les cibles
   dans `actions`. Un bouton autonome demande un accord pour chaque clic.
 
+## Installer un Pomodoro flottant
+
+Dans **Créer → Gérer les extensions → Exemples**, choisis **Concentration**.
+Tu peux aussi donner cette consigne à l’IA dans le fil.
+
+> Prépare un Pomodoro flottant avec quatre séances de 25 minutes et cinq
+> minutes de pause entre elles. Demande-moi de l’installer, puis vérifie
+> que le widget est monté.
+
+Le bloc suivant suffit pour le minuteur.
+
+```json
+{ "kind": "timer", "key": "session", "label": "Séance", "minutes": 25, "rest": 5, "rounds": 4 }
+```
+
+Dans l’éditeur, active **Alterner travail et pauses** pour régler les durées.
+`minutes` vaut de 1 à 1 440. Pour une série, renseigne à la fois `rest`
+(1 à 240 minutes) et `rounds` (2 à 12 séances). La dernière séance clôt la
+série. Le bouton de passage prépare la phase suivante sans démarrer le
+compte à rebours. Une phase terminée reste à zéro jusqu’à ton prochain clic.
+
+Un minuteur partagé conserve son échéance quand tu fermes la fenêtre.
+Modifier les durées ou le nombre de séances réinitialise la série. Comme
+pour les autres contrôles, un aperçu ne modifie pas les valeurs enregistrées.
+
 ## Adapter le composeur au contexte
 
 Dans **Créer → Composeur**, ajoute une disposition automatique. Choisis ses

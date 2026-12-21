@@ -21,10 +21,10 @@ const active = (state, draft, id) => state.grants?.includes(id) && samePlugin(st
 export function featuredPlugins() {
 	const basis = { format: "sepia.plugin/1", version: "1.0.0" };
 	return [
-		{ ...basis, id: "sepia-focus", name: t("studio.focusTitle"), description: t("studio.focusIntro"), widgets: [
-			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 310, height: 258 },
+		{ ...basis, id: "sepia-focus", version: "1.1.0", name: t("studio.focusTitle"), description: t("studio.focusIntro"), widgets: [
+			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 320 },
 				body: { kind: "stack", children: [
-					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25 },
+					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25, rest: 5, rounds: 4 },
 					{ kind: "text", text: t("studio.focusWords") + " {{words}}" },
 					{ kind: "button", label: t("studio.focusLog"), action: "insert", text: t("studio.focusText") },
 				] } },

@@ -54,7 +54,7 @@ export function localFields(design, grants = [], switches) {
 			// meaning, program or grants starts it fresh in every conversation.
 			const owner = design.plugins?.find(p => p.widgets.includes(w.id))?.id;
 			const active = block.kind === "component" && available.has(w.id);
-			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.items, block.script, block.actions, grant, owner, active]);
+			const id = JSON.stringify([block.kind, block.label, block.min, block.max, block.minutes, block.rest, block.rounds, block.items, block.script, block.actions, grant, owner, active]);
 			const previous = temporary.get(key);
 			next.set(key, previous?.id === id ? previous : { id, values: new WeakMap() });
 		}

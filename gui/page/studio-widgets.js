@@ -12,11 +12,14 @@ import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { facts } from "/studio-data.js";
-import { slots, bindings, deckKeys, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
+import { slots, bindings, initialTimer, timerSeconds, deckKeys, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-const remaining = value => value.until ? Math.max(0, Math.ceil((value.until - Date.now()) / 1000)) : value.seconds;
+// A suspended page catches up on the next tick. A clock moved backwards
+// cannot lengthen a session beyond the amount recorded when it started.
+const remaining = (value, now = Date.now()) => value.until ?
+	Math.min(value.seconds, Math.max(0, Math.ceil((value.until - now) / 1000))) : value.seconds;
 function initial(b) {
 	switch (b.kind) {
 		case "check": return b.initial ?? false;
@@ -24,7 +27,7 @@ function initial(b) {
 		case "slider": return b.initial ?? b.min;
 		case "choice": return b.initial ?? b.items[0];
 		case "checklist": return (b.items ?? []).map(text => ({ text, done: false }));
-		case "timer": return { seconds: b.minutes * 60, until: 0 };
+		case "timer": return initialTimer(b);
 		default: return b.initial ?? "";
 	}
 }
@@ -268,6 +271,55 @@ function widget(w, saved, actions, listeners) {
 			}));
 		});
 	}
+	function countdown(parent, b, get, save) {
+		const row = box("sw-row");
+		const amount = make("span", { class: "sw-amount" });
+		const reset = button(t("studio.zero"), () => save(initialTimer(b)));
+		const last = (b.rounds - 1) * 2;
+		const next = phase => phase === last ? 0 : phase + 1;
+		const toggle = button("", () => {
+			const now = Date.now();
+			let state = get(), seconds = remaining(state, now);
+			if (!seconds) {
+				state = initialTimer(b, b.rounds ? next(state.phase) : 0);
+				seconds = state.seconds;
+			}
+			save({ ...state, seconds, until: state.until > now ? 0 : now + seconds * 1000 });
+		});
+		parent.append(make("strong", {}, b.label));
+		if (!b.rounds) {
+			reactive.push(() => {
+				putText(amount, display(get()));
+				putText(toggle, t(get().until > Date.now() ? "studio.pause" : "studio.start"));
+			});
+			row.append(amount, toggle, reset);
+			parent.append(row);
+			return;
+		}
+		const top = box("sw-row sw-cycle"), label = make("span");
+		top.append(label, amount);
+		parent.append(top);
+		const duration = () => timerSeconds(b, get().phase);
+		bar(parent, () => duration() - remaining(get()), duration);
+		const skip = button("", () => {
+			const state = get();
+			if (state.phase < last) save(initialTimer(b, state.phase + 1));
+		});
+		row.append(toggle, skip, reset);
+		parent.append(row);
+		reactive.push(() => {
+			const state = get(), phase = state.phase;
+			const seconds = remaining(state), rest = phase % 2, done = !seconds && phase === last;
+			const current = Math.floor(phase / 2) + 1;
+			putText(label, done ? t("studio.cycleDone") : rest ? t("studio.cycleRest", { current, total: b.rounds - 1 }) :
+				t("studio.cycleFocus", { current, rounds: b.rounds }));
+			putText(amount, clock(seconds));
+			putText(toggle, t(done ? "studio.cycleRestart" : !seconds ? (rest ? "studio.cycleBeginWork" : "studio.cycleBeginRest") :
+				state.until ? "studio.pause" : seconds < duration() ? "studio.cycleResume" : "studio.start"));
+			set(skip, "hidden", !seconds || phase === last);
+			putText(skip, t(rest ? "studio.cycleSkipRest" : "studio.cycleSkipWork"));
+		});
+	}
 	function control(parent, b) {
 		const get = () => values.get(b.key), save = value => put(b.key, value);
 		if (b.kind === "check") {
@@ -291,27 +343,18 @@ function widget(w, saved, actions, listeners) {
 			});
 			label.append(row, slider);
 			parent.append(label);
-		} else if (b.kind === "timer" || b.kind === "counter") {
+		} else if (b.kind === "timer") countdown(parent, b, get, save);
+		else if (b.kind === "counter") {
 			const row = box("sw-row");
 			const amount = make("span", { class: "sw-amount" });
 			reactive.push(() => putText(amount, display(get())));
-			if (b.kind === "timer") {
-				const playing = () => get().until > Date.now();
-				const start = button("", () => {
-					const seconds = remaining(get()) || b.minutes * 60;
-					save({ seconds, until: playing() ? 0 : Date.now() + seconds * 1000 });
-				});
-				reactive.push(() => putText(start, t(playing() ? "studio.pause" : "studio.start")));
-				row.append(amount, start, button(t("studio.zero"), () => save(initial(b))));
-			} else {
-				const step = by => save(Math.min(99999, Math.max(-99999, get() + by)));
-				const down = button("−", () => step(-1)), up = button("+", () => step(1));
-				set(down, "aria-label", t("studio.decrease", { label: b.label }));
-				set(up, "aria-label", t("studio.increase", { label: b.label }));
-				actions.track?.(b, up);
-				actions.track?.(b, down, "-");
-				row.append(down, amount, up);
-			}
+			const step = by => save(Math.min(99999, Math.max(-99999, get() + by)));
+			const down = button("−", () => step(-1)), up = button("+", () => step(1));
+			set(down, "aria-label", t("studio.decrease", { label: b.label }));
+			set(up, "aria-label", t("studio.increase", { label: b.label }));
+			actions.track?.(b, up);
+			actions.track?.(b, down, "-");
+			row.append(down, amount, up);
 			parent.append(make("strong", {}, b.label), row);
 		} else {
 			const label = make("label", { class: "sw-input" }, b.label);

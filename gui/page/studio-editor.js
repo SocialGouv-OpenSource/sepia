@@ -235,7 +235,16 @@ export function editWidget(widget, widgets, ui) {
 		if ("label" in block) fields.append(input(t("studio.label"), block.label, v => { block.label = v; }));
 		if ("key" in block) fields.append(input(t("studio.fieldKey"), block.key, v => { block.key = v; }));
 		if (block.kind === "grid") fields.append(select(t("studio.columns"), ["1", "2", "3", "4"], String(block.columns), v => { block.columns = Number(v); }));
-		if (block.kind === "timer") fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }));
+		if (block.kind === "timer") {
+			fields.append(input(t("studio.minutes"), block.minutes, v => { block.minutes = Number(v); }),
+				onOff(t("studio.pomodoro"), "rounds" in block, enabled => {
+					if (enabled) { block.rest = 5; block.rounds = 4; }
+					else { delete block.rest; delete block.rounds; }
+					refresh();
+				}));
+			if ("rounds" in block) fields.append(input(t("studio.rest"), block.rest, v => { block.rest = Number(v); }),
+				input(t("studio.rounds"), block.rounds, v => { block.rounds = Number(v); }));
+		}
 		if (block.kind === "drawing") {
 			fields.append(input(t("studio.sceneHeight"), block.height, v => { block.height = Number(v); }));
 			node.append(make("p", { class: "note" }, t("studio.sceneHint")));

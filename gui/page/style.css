@@ -773,6 +773,10 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 .sw-stat { display: grid; padding: 9px 10px; gap: 5px; background: var(--bg-side); border-radius: var(--ui-radius, 8px); }
 .sw-stat strong, .sw-amount { font-size: var(--sw-text, 18px); font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
 .sw-amount { min-width: 2em; text-align: center; }
+.sw-cycle { justify-content: space-between; color: var(--fg-dim); }
+.sw-cycle .sw-amount { font-size: var(--sw-text, 24px); letter-spacing: -.025em; }
+.sw-timer > .sw-track { margin: 4px 0 10px; }
+.sw-timer > .sw-track + .sw-row > button:first-child { color: var(--accent); background: var(--accent-quiet); font-weight: 650; }
 .sw-badge span { display: inline-block; font-size: var(--sw-text, 12px); background: var(--accent-quiet); color: var(--accent); border-radius: var(--ui-radius, 6px); padding: 3px 7px; }
 .sw-tone-accent { color: var(--accent); }
 .sw-tone-muted, .sw-stat span, .sw-input { color: var(--fg-dim); }

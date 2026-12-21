@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, timerSeconds, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -64,9 +64,13 @@ function fits(block: Block | undefined, value: unknown) {
 		case "choice": return typeof value === "string" && block.items?.includes(value);
 		case "checklist": return Array.isArray(value) && value.length <= 40 && value.every(row =>
 			isRecord(row) && Object.keys(row).length === 2 && text(row.text, 160) && !!row.text.trim() && typeof row.done === "boolean");
-		case "timer": return isRecord(value) && Object.keys(value).length === 2 && typeof value.seconds === "number" &&
-			Number.isSafeInteger(value.seconds) && value.seconds >= 0 && value.seconds <= block.minutes! * 60 &&
-			typeof value.until === "number" && Number.isSafeInteger(value.until) && value.until >= 0 && value.until <= 8.64e15;
+		case "timer": {
+			if (!isRecord(value) || Object.keys(value).length !== (block.rounds ? 3 : 2)) return false;
+			const phase = block.rounds ? value.phase : 0;
+			return typeof phase === "number" && Number.isSafeInteger(phase) && phase >= 0 && phase <= ((block.rounds ?? 1) - 1) * 2 &&
+				typeof value.seconds === "number" && Number.isSafeInteger(value.seconds) && value.seconds >= 0 && value.seconds <= timerSeconds(block, phase) &&
+				typeof value.until === "number" && Number.isSafeInteger(value.until) && value.until >= 0 && value.until <= 8.64e15;
+		}
 		default: return false;
 	}
 }
@@ -182,6 +186,7 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 		if (!next || old?.kind !== next.kind || !fits(next, value)) continue;
 		// Updated plugins may reuse an id for a field with a different meaning.
 		if (plugin && old.label !== next.label) continue;
+		if (next.kind === "timer" && (old.minutes !== next.minutes || old.rest !== next.rest || old.rounds !== next.rounds)) continue;
 		// Activation is never portable. Editing code or the granted inputs
 		// creates a new component, even if it has the same control key.
 		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs) || !same(old.actions, next.actions) ||
