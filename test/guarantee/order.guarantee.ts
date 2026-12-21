@@ -579,16 +579,27 @@ number=0
 script=
 while IFS= read -r line; do
 	if [[ "$line" == $'\\036' ]]; then
+		# Several jobs can finish between waits. Bash 5.2 may not report
+		# those completions to wait -n, so count live jobs before dispatch.
+		while :; do
+			jobs -rp > "$dir/running" || exit 1
+			mapfile -t running < "$dir/running" || exit 1
+			(( \${#running[@]} < ${JOBS} )) && break
+			wait -n || wait
+		done
 		one "$number" "$script" &
 		number=$((number + 1))
 		script=
-		(( number % ${JOBS} == 0 )) && wait
 	else
 		script+="$line"$'\\n'
 	fi
 done
 wait
-for ((at = 0; at < number; at++)); do printf 'LINE\\n'; cat "$dir/$at.log"; done
+# Read the small marker logs in input order without starting a cat for each.
+for ((at = 0; at < number; at++)); do
+	log=$(<"$dir/$at.log") || exit 1
+	printf 'LINE\\n%s\\n' "$log"
+done
 `;
 
 /** What a bash did with a line: for each mark, how many times it started, where the log has its first start and its last end. */

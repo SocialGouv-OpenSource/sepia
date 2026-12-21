@@ -13,7 +13,7 @@ export const LEASES = spawnSync("/usr/bin/python3", ["-c", "pass"]).status === 0
  * anything else breaks it first (a reader of the file may come before the one the test is
  * watching for). It prints "leased" once it holds the lease.
  */
-export const leased = async (file: string, release: number): Promise<{ broken: () => boolean; end: () => void }> => {
+export const leased = async (file: string, release: number): Promise<{ broken: () => boolean; end: () => Promise<void> }> => {
 	const script = [
 		"import fcntl, os, signal, sys, time",
 		"fd = os.open(sys.argv[1], os.O_RDONLY)",
@@ -32,6 +32,7 @@ export const leased = async (file: string, release: number): Promise<{ broken: (
 		"time.sleep(60)",
 	].join("\n");
 	const holder = spawn("/usr/bin/python3", ["-c", script, file, String(release)], { stdio: ["ignore", "pipe", "inherit"] });
+	const closed = new Promise<void>((resolve) => holder.once("close", () => resolve()));
 	let said = "";
 	holder.stdout.setEncoding("utf8");
 	await new Promise<void>((resolve, reject) => {
@@ -41,5 +42,5 @@ export const leased = async (file: string, release: number): Promise<{ broken: (
 		});
 		holder.on("exit", (code) => reject(new Error(`the holder of the lease ended (${code}) before it held one: ${said}`)));
 	});
-	return { broken: () => said.includes("broken"), end: () => holder.kill("SIGKILL") };
+	return { broken: () => said.includes("broken"), end: () => { holder.kill("SIGKILL"); return closed; } };
 };

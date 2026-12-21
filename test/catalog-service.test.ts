@@ -13,7 +13,6 @@ import {MonorepoIndex} from '../extensions/lsp/monorepo-index.ts';
 import {SourceIndex} from '../extensions/lsp/source-index.ts';
 import {CatalogResume} from '../extensions/lsp/catalog-resume.ts';
 import {leased,LEASES} from './fixtures/lease-holder.ts';
-import {setTimeout as delay} from 'node:timers/promises';
 const signal=()=>new AbortController().signal;
 function fixture(count=5){
  const base=mkdtempSync(join(tmpdir(),'sepia-catalog-service-')),root=join(base,'project'),folder=join(base,'catalog');mkdirSync(root);
@@ -215,8 +214,7 @@ it('catalog service never persists an omission a write lease caused: a restart a
    // The host's catalog holds the lease omission: it hands it to no worker, which builds its own.
    const first=f.start();const during=await f.either(first.bridge);assert.deepEqual(during.omissions,[{path:'leased.ts',reason:'unreadable',kind:'root'}]);
    assert.ok(f.classics()>0,'the worker built its own catalog');assert.equal(first.index.holdsTransient(),true,'the worker keeps its own lease omission transient');
-  }finally{holder.end();}
-  await delay(1200);
+  }finally{await holder.end();}
   // The restart: a new host service and worker, the same store and workspace identity, the file untouched.
   const used=f.classics();const second=f.start();const after=await f.refresh(second.bridge);assert.equal(after.omitted,0);assert.equal((await second.index.search('',0,()=>true)).total,4);assert.equal(f.classics(),used);
   const answer:any=await second.index.references('leased.ts',0,0,0,()=>true,async()=>({result:[]}));assert.equal(answer.notIndexed,undefined);
