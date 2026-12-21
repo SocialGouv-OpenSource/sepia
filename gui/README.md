@@ -1662,6 +1662,13 @@ The user chooses a slot and edits a separate brief, or previews an example.
 Dismissals are local to the draft identity, up to 64 per thread. No model
 request or plugin installation is triggered by rendering a card.
 
+The arrangement board edits independent personal widgets in a local
+history of up to 32 changes. Pointer drops, keyboard reordering and
+location buttons produce a validated design. Pairing uses the same
+two-outlet group as the widget editor. Plugin rows, outlets already in
+use and composer-reserved widgets stay outside this operation. Only
+previewing and explicitly applying a change can update the saved design.
+
 The guided Creator stores unfinished requests by opaque draft identity in
 this window. It prepares editable instructions from local choices. Reusing an
 open slot includes its plugin and port ids. Composer variants select the first

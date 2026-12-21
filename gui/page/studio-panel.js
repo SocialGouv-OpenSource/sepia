@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, checkedCatalog, inputSources, pluginPorts, widgetParents, widgetPreferences, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, pluginPorts, widgetParents, widgetPreferences, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -14,6 +14,7 @@ import { editWidget, settingsLabel } from "/studio-editor.js";
 import { manager, permissions } from "/studio-plugins.js";
 import { deckEditor, releasePart } from "/studio-deck.js";
 import { frameEditor } from "/studio-floating.js";
+import { pairCandidates, widgetGroup } from "/studio-arrange.js";
 
 let packageEditor, deckOwner, deckContext;
 const deckChips = new Map();
@@ -372,10 +373,7 @@ function orderWidgets(w, offset) {
 function grouping() {
 	const panel = make("details", { class: "se-card" });
 	panel.append(make("summary", {}, t("studio.groupPair")));
-	const occupied = widgetParents(draft.widgets);
-	const reserved = new Set([...(draft.plugins ?? []).flatMap(p => p.widgets), ...deckKeys(draft.composer)
-		.filter(key => key.startsWith("@")).map(key => key.slice(1))]);
-	const pool = draft.widgets.filter(w => !w.mount && !occupied.has(w.id) && !reserved.has(w.id) && w.slot !== "view" && w.slot !== "page");
+	const pool = pairCandidates(draft);
 	if (pool.length < 2) {
 		panel.append(hint(t("studio.noPair")));
 		return panel;
@@ -391,15 +389,7 @@ function grouping() {
 	panel.append(hint(t("studio.pairHelp")), line, click(t("studio.pairBuild"), () => {
 		if (first === second) return note(t("studio.samePair"));
 		const items = [first, second].map(id => choices.get(id));
-		const name = w => [...w.title.trim()].slice(0, 18).join("").trim();
-		const captions = items.map(name);
-		const children = items.map((w, index) => ({ kind: "outlet", label: captions[index], entries: [{ widget: w.id }] }));
-		const label = captions.join(" · ");
-		const body = { kind, children };
-		if (kind === "split") Object.assign(body, { key: "width", label, initial: 50 });
-		if (kind === "tabs") body.items = captions;
-		const host = { id: nextId("pair"), title: label, slot, body };
-		if (slot === "floating") host.frame = { x: 50, y: 30, width: 680, height: 420 };
+		const host = widgetGroup(nextId("pair"), items, kind, slot);
 		checkedDesign({ ...draft, widgets: [...draft.widgets, host] });
 		add(host);
 	}, true));

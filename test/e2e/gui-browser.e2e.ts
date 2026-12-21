@@ -396,6 +396,70 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			assert.match(await browser.evaluate<string>(`document.getElementById("message").value`), /^Modifier ici\n\n.*\(composer\)/);
 		} finally { await browser.close(); await gui.close(); }
 	});
+	it("Studio arranges the user's widgets without moving a plugin and links the writing desk to the draft", async () => {
+		const sandbox = createSandbox({ script: { lead: [
+			{ tool: "compose_ui", args: { action: "propose", changes: { widgets: [
+				{ id: "p", slot: "sidebar", title: "Plan", body: { kind: "text", text: "Premier texte" } },
+				{ id: "q", slot: "header", title: "Notes", body: { kind: "text", text: "Second texte" } },
+			] } } },
+			{ text: "Deux widgets à placer." },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id: "sepia-desk", version: "1.0.0", language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id: "sepia-desk", version: "1.0.0" } } },
+			{ text: "Bureau installé." },
+		] } });
+		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
+		const bar = "#studio-bar", deck = "#studio-deck", view = "#studio-view";
+		try {
+			await browser.viewport(1440, 960);
+			await browser.navigate(gui.url);
+			await browser.until(OPENED);
+			await browser.until("!document.getElementById('message').disabled");
+			await enter("#message", "Propose deux widgets.");
+			await click("#send");
+			await answer("Deux widgets à placer.");
+			await named(bar, "Aperçu");
+			await named(bar, "Appliquer");
+			await includes(bar, "Interface enregistrée");
+			await enter("#message", "Installe aussi le bureau de rédaction.");
+			await click("#send");
+			await includes("#studio-test", "Bureau de rédaction · 1.0.0");
+			await named("#studio-test", "Installer, autoriser et répondre");
+			await answer("Bureau installé.");
+			await includes(deck, "Cadrer le texte");
+			await click("#studio-compose");
+			await named(bar, "Organiser les widgets");
+			assert.equal(await browser.evaluate("document.querySelectorAll('.sa-chip').length"), 2);
+			const source = ".sa-chip[aria-label='Plan · p']", other = ".sa-chip[aria-label='Notes · q']";
+			await browser.drag(...await center(source), ...await center(other));
+			await browser.until(element(source) + ".nextElementSibling === " + element(other));
+			await named(bar, "Annuler");
+			await browser.until(element(source) + ".parentElement !== " + element(other) + ".parentElement");
+			await choose(".sa-board select", "tabs");
+			await browser.drag(...await center(other), ...await center(source));
+			await includes(".sa-zones", "Plan · Notes");
+			await named(bar, "Aperçu");
+			await named("#studio-sidebar .sw-tabs", "Notes");
+			await named(bar, "Appliquer");
+			await includes(bar, "Interface enregistrée");
+			await named(deck, "Cadrer le texte");
+			await enter(view + " [aria-label='Sujet']", "Le retour des martinets");
+			await enter(view + " [aria-label='Pour qui écris-tu ?']", "Les voisins");
+			await enter(view + " [aria-label='Notes personnelles']", "Note de travail privée");
+			await choose(view + " select[aria-label='Format']", "Lettre");
+			await includes(view, "Public · Les voisins");
+			await named(deck, "Préparer le plan");
+			const message = element("#message") + ".value";
+			const draft = await browser.evaluate<string>(message);
+			assert.match(draft, /^Prépare un plan[\s\S]*Le retour des martinets[\s\S]*Les voisins[\s\S]*Lettre$/);
+			assert.doesNotMatch(draft, /Note de travail privée/);
+			await browser.viewport(390, 844);
+			await includes("#studio-switch", "Écran étroit");
+			assert.equal(await browser.evaluate(element(deck + " .studio-widget")), null);
+			assert.equal(await browser.evaluate(message), draft);
+			assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= 390"), true);
+			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
 	it("Studio guided Creator installs the public Pomodoro and its guest, checks the live window and preserves private inputs", async () => {
 		const samples = (id: string, version: string) => [
 			{ tool: "compose_ui", args: { action: "plugin_examples", changes: { language: "fr", id } } },

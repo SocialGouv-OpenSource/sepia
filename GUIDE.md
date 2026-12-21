@@ -240,6 +240,12 @@ inactive views and collapsed groups. The draft identifies the area or the
 block’s type and position. Its displayed contents stay private. Choose
 **Close** to exit the picker.
 
+With an independent personal widget, open **Create → Arrange widgets**.
+Drag the widget to a location or click it and then the destination.
+You can also group two widgets as tabs, try a different order with the
+up and down arrows, or undo a move. Check the **Preview** before you
+choose **Apply**.
+
 For custom behaviour choose **Create → JavaScript widget** and a location,
 for example **Above composer**. Describe the result in your own words, such as
 “Estimate reading time at two speeds and let me switch between them on click.”

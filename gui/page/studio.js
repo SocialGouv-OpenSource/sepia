@@ -17,6 +17,7 @@ import { renderWidgets, updateWidgets, showConversation, pluginHealth, widgetRun
 import { previewPlugins, testCard, decisionCard, suggestionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
 import { sizeControls } from "/studio-sizing.js";
+import { arrangeWidgets, independentWidgets } from "/studio-arrange.js";
 import { blankDesign, checkedDesign, installPlugin, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
@@ -553,7 +554,22 @@ function offerExecution(value) {
 			if (execution === value && thread === review.thread) offerExecution();
 		}));
 }
+function organize() {
+	const start = shown(), origin = preview;
+	const owner = {};
+	owner.board = arrangeWidgets(start, design => {
+		if (creator !== owner || busy || origin !== preview || start !== shown()) throw new Error(t("said.studio.conflict"));
+		if (origin) {
+			origin.design = design;
+			creator = false;
+			render();
+		} else tryDesign(design);
+	}, closeCreator);
+	creator = owner;
+	banner(true);
+}
 function creatorChoices() {
+	if (creator.board) return creator.board;
 	if (creator.plan) {
 		const owner = creator;
 		const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
@@ -613,7 +629,10 @@ function creatorChoices() {
 		const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
 		insert(t("studio.variantsPrompt"), undefined, undefined, prepared(preview?.design ?? comparing?.design ?? pending));
 	}), button(t("studio.whole"), () => create()), button(t("harness.title"), () => insert(t("harness.prompt"))));
-	if (current && (preview || !proposal && !comparing)) places.unshift(button(t("studio.sizeTitle"), () => { creator = "size"; banner(true); }));
+	if (current && (preview || !proposal && !comparing)) {
+		places.unshift(button(t("studio.sizeTitle"), () => { creator = "size"; banner(true); }));
+		if (independentWidgets(shown()).length) places.unshift(button(t("studio.arrange"), organize));
+	}
 	places.push(button(t("studio.browse"), () => { creator = false; banner(); edit(); }));
 	return { mode, items: [group, hint, ...places] };
 }

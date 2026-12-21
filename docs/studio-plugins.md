@@ -424,6 +424,29 @@ et les valeurs en cours restent dans la GUI. La réponse après acceptation
 indique la version, l’identifiant et le nombre de réglages appliqués.
 Cette opération laisse le manifeste et les autorisations intacts.
 
+## Réorganiser des widgets sans modifier le fil
+
+Ouvre **Créer → Organiser les widgets**. Ce choix apparaît dès qu’un
+widget personnel est libre. Les onze emplacements sont représentés par
+leur nom. Les widgets réservés à un composeur, intégrés dans un groupe,
+rattachés à un emplacement nommé ou fournis par une extension gardent
+leur propriétaire. Pour partir d’une extension, utilise **Dupliquer**.
+
+- Clique sur un widget et sur le nom d’un emplacement pour l’y placer à
+  la fin. Tu peux aussi faire glisser le widget sur le nom.
+- Pour le placer avant un autre, glisse-le sur cet autre widget.
+  Au clavier, utilise les flèches haut et bas pour changer l’ordre.
+- Pour les réunir, sélectionne un widget, choisis **Réunir · Onglets**
+  ou une autre disposition, puis clique sur le second widget. Le groupe
+  apparaît à la place du second. Les vues et les pages restent autonomes.
+- **Annuler** et **Rétablir** parcourent les modifications locales.
+  **Fermer** les abandonne. **Aperçu** te laisse essayer le résultat avant
+  **Appliquer**. Tu peux encore comparer avec la disposition d’origine.
+
+Si tu démarres depuis un aperçu, les gestes ne modifient que cet aperçu.
+La suppression ultérieure d’un groupe dans **Widgets** libère ses enfants
+à leurs emplacements précédents.
+
 ## Composer une vue avec deux widgets
 
 Ouvre **Widgets → Réunir deux widgets** dans les réglages de l’interface.

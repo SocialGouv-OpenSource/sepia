@@ -943,6 +943,106 @@ it("Studio composer restores the drag markers on cancellation and accepts only t
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio arranges independent widgets by pointer and keyboard, cancels cleanly and only changes the store on Apply", async () => {
+	const base = compose(blankDesign(), { widgets: [
+		{ id: "p", slot: "sidebar", order: 10, title: "Plan", body: { kind: "field", key: "subject", label: "Subject" } },
+		{ id: "q", slot: "sidebar", order: 10, title: "Notes", body: { kind: "text", text: "Notes" } },
+		{ id: "r", slot: "header", order: -10, title: "Review", body: { kind: "text", text: "Review" } },
+		{ id: "reserved", slot: "actions", title: "Deck", body: { kind: "text", text: "Tools" } },
+	], composer: { rows: [["@reserved"], ["editor", "send"]] } });
+	const design = installPlugin(base, pluginManifest());
+	const { p, commands, read } = await open(design);
+	const bar = p.element("studio-bar");
+	const show = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Organiser les widgets");
+	};
+	const method = () => fieldFor(bar, "Geste sur un widget");
+	const chip = (label: string) => fieldFor(bar, label);
+	const slots = () => tree(bar).filter(node => node.getAttribute("class") === "sa-lane");
+	const order = (i: number) => byTag(slots()[i], "button").slice(1).map(node => node.textContent);
+	await show();
+	assert.equal(slots().length, 11);
+	assert.deepEqual(order(0), ["Plan", "Notes"]);
+	assert.doesNotMatch(bar.textContent, /Deck|reserved/);
+	chip("Plan · p").onkeydown!(keyOf("ArrowDown"));
+	assert.deepEqual(order(0), ["Notes", "Plan"]);
+	await click(bar, "Annuler");
+	assert.deepEqual(order(0), ["Plan", "Notes"]);
+	await click(bar, "Rétablir");
+	assert.deepEqual(order(0), ["Notes", "Plan"]);
+	const pointer = { pointerId: 31, button: 0, clientX: 35, clientY: 10 };
+	const source = chip("Notes · q") as ElementDouble &
+		Record<"onpointerdown" | "onpointermove" | "onpointerup" | "onpointercancel" | "onlostpointercapture", (e: typeof pointer) => void>;
+	const anchor = chip("Review · r");
+	for (const node of byTag(bar, "button")) {
+		Object.assign(node, { getBoundingClientRect: () => ({ top: 0, bottom: 20, left: node === anchor ? 90 : 0, right: node === anchor ? 140 : 60 }) });
+	}
+	Object.assign(source, { setPointerCapture() {} });
+	const end = { ...pointer, clientX: 110 };
+	for (const event of ["escape", "cancel", "lost", "commit"]) {
+		source.onpointerdown(pointer);
+		source.onpointermove(end);
+		source.onpointerup({ ...end, pointerId: 7 });
+		assert.equal(anchor.getAttribute("class"), "sa-chip sa-drop");
+		if (event === "escape") source.onkeydown!(keyOf("Escape"));
+		if (event === "cancel") source.onpointercancel(end);
+		if (event === "lost") source.onlostpointercapture(end);
+		source.onpointerup(end);
+		assert.equal(anchor.getAttribute("class"), "sa-chip");
+		if (event !== "commit") assert.deepEqual(order(0), ["Notes", "Plan"]);
+	}
+	assert.deepEqual(order(0), ["Plan"]);
+	assert.deepEqual(order(1), ["Notes", "Review"]);
+	await click(bar, "Placer à la fin · Atelier");
+	assert.deepEqual(order(1), ["Review"]);
+	assert.deepEqual(order(7), ["Notes"]);
+	enter(method(), "tabs");
+	await click(bar, "Plan · p");
+	assert.deepEqual(order(0), ["Plan · Notes"]);
+	assert.deepEqual(order(7), []);
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Aperçu");
+	const sidebar = p.element("studio-sidebar");
+	assert.ok(fieldFor(sidebar, "Subject"));
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design;
+	assert.deepEqual(saved.widgets.find(w => w.id === "pair")?.body.items, ["Plan", "Notes"]);
+	assert.deepEqual(saved.composer, design.composer);
+	assert.deepEqual(saved.plugins, design.plugins);
+	assert.equal(saved.widgets.find(w => w.id === "q")?.slot, "workshop");
+	await click(bar, "Annuler");
+	assert.deepEqual((await read()).design, design);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio keeps a referenced view intact on an impossible move and can discard a private layout", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "view", title: "Focus", slot: "view", body: { kind: "text", text: "Read" } },
+		{ id: "call", title: "Launcher", slot: "actions", body: { kind: "button", label: "Go", action: "view", target: "view" } },
+	] });
+	const { p, read } = await open(design);
+	const bar = p.element("studio-bar");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	await click(bar, "Focus · view");
+	await click(bar, "Placer à la fin · En-tête");
+	assert.equal(find(bar, "Aperçu").disabled, true);
+	assert.equal(find(bar, "Annuler").disabled, true);
+	enter(fieldFor(bar, "Geste sur un widget"), "split");
+	await click(bar, "Launcher · call");
+	assert.match(bar.textContent, /deux widgets distincts/);
+	enter(fieldFor(bar, "Geste sur un widget"), "move");
+	await click(bar, "Launcher · call");
+	await click(bar, "Placer à la fin · En-tête");
+	assert.equal(find(bar, "Aperçu").disabled, false);
+	await click(bar, "Fermer");
+	assert.deepEqual((await read()).design, design);
+	assert.equal(p.element("studio-header").children.length, 0);
+});
+
 it("Studio actions leave a global page intact on refusal and reveal the picker after consent", async () => {
 	const design = compose(blankDesign(), { widgets: [{
 		id: "launcher", title: "Dashboard", slot: "page",
