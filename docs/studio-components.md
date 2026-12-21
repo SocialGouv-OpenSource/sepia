@@ -163,6 +163,47 @@ avant toute modification. L’opérateur peut conserver l’original ou applique
 annuler le remplacement. Une nouvelle saisie, un changement de conversation ou
 la suspension du composant invalide la proposition.
 
+## Tester une suite de gestes
+
+Dans l’éditeur d’un bloc **Composant JavaScript**, **Tester ce composant en
+isolation** exécute la source sur des données fictives. Le test standard
+essaie jusqu’à quatre interactions indépendantes. Pour vérifier ce qui se
+passe au deuxième clic, ajoute des étapes dans **Scénario de test**.
+Chaque étape cible un événement disponible dans le résultat précédent.
+Le scénario remplace les essais indépendants pour ce composant.
+
+Le compteur ci-dessous doit afficher exactement `1` puis `2`. Essaie de
+changer la deuxième attente pour vérifier que l’erreur signale l’étape 2.
+
+```json
+{
+  "kind": "component",
+  "key": "count",
+  "label": "Compteur",
+  "script": "if(event==='next') state.n=(state.n??0)+1; return h('row',null,h('button',{event:'next'},'Ajouter'),h('text',null,String(state.n??0)))",
+  "scenario": [
+    { "event": "next", "expect": "1" },
+    { "event": "next", "expect": "2" }
+  ]
+}
+```
+
+- Pour un bouton, saisis l’identifiant d’événement. Une transformation
+  reçoit toujours la sélection fictive `abc`.
+- Pour un contrôle, indique sa clé et une nouvelle valeur `value` compatible.
+  Un compteur se déplace d’une unité. Un curseur reste dans ses limites.
+- `expect` vérifie le texte complet d’un bloc de texte, de code, d’un titre,
+  d’un badge, d’une statistique ou de la sélection transformée. Tu peux
+  l’omettre pour vérifier uniquement l’exécution.
+- Un scénario contient une à quatre étapes. Le test conserve la mémoire
+  entre ces étapes et la détruit à la fin. Il n’insère rien dans le
+  brouillon et n’appelle aucun bouton natif de Sepia.
+
+Le scénario accompagne le code dans l’export. N’y mets que des données
+fictives. Au cours d’un essai demandé par l’IA, Sepia renvoie la catégorie
+`event` si le geste est indisponible ou `expectation` si le résultat diffère.
+Les sorties du composant restent locales.
+
 ## Vérification et cycle de vie
 
 - **Code JS** présente la source et les entrées. **Essayer le code** utilise une

@@ -936,6 +936,71 @@ it("Studio Creator can request a reviewed install and verify the actual window o
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio follows a synthetic scenario with memory and rejects actions absent from the last view", async () => {
+	const components = componentBrowser();
+	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);
+	const bar = p.element("studio-test");
+	const script =
+		"if(event===null) state.ignored=true; else if(state.ignored) throw Error('render memory');" +
+		"if(selection!==null) return selection.toUpperCase();" +
+		"if(event==='copies'||event==='double') state[event]=value;" +
+		"const n=state.copies??2; return h('stack',null," +
+		"h('slider',{key:'copies',label:'Copies',min:1,max:10,initial:n})," +
+		"h('check',{key:'double',label:'Double',initial:!!state.double})," +
+		"h('button',{transform:'upper'},'Upper')," +
+		"h('stat',{label:'Total'},state.double?n*2:n))";
+	const run = async (scenario: unknown[]) => {
+		const pending = owner.exchange(home, { action: "test_plugin", changes: {
+			...pluginManifest(), widgets: [{ id: "events", slot: "floating", title: "Events", body: {
+				kind: "component", key: "test", label: "Test", inputs: ["selection"], script, scenario,
+			} }],
+		} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+		assert.match(bar.textContent, /Scénario de test/);
+		await click(bar, "Tester et répondre à l’IA");
+		return pending;
+	};
+	const start = { event: "copies", value: 4, expect: "4" };
+	enter(p.element("message"), "Never use my text.");
+	assert.deepEqual(await run([start, { event: "double", value: true, expect: "8" }, { event: "upper", expect: "ABC" },
+		{ event: "copies", value: 5, expect: "10" }]), { status: "passed" });
+	assert.equal(components.calls.length, 5);
+	assert.doesNotMatch(JSON.stringify(components.calls.map(call => call.input)), /Never use/);
+	assert.deepEqual(await run([start, { event: "double", value: true, expect: "unexpected" }]),
+		{ status: "failed", component: 1, gesture: 2, problem: "expectation" });
+	for (const invalid of [{ event: "unknown" }, { event: "copies", value: 11 }, { event: "double", value: false }, { event: "upper", value: "private" }])
+		assert.deepEqual(await run([invalid]), { status: "failed", component: 1, gesture: 1, problem: "event" });
+	assert.equal(p.element("message").value, "Never use my text.");
+	assert.deepEqual((await read()).design, blankDesign());
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio lets a user author, run and fix a sequence in the widget editor", async () => {
+	const components = componentBrowser();
+	const script = "if(event==='next') state.n=(state.n??0)+1; return h('row',null,h('button',{event:'next'},'Next'),h('text',null,String(state.n??0)))";
+	const { p, read } = await open(compose(blankDesign(), { widgets: [{ id: "counter", title: "Count", slot: "composer", body: {
+		kind: "component", key: "number", label: "Clicks", script,
+	} }] }), false, components);
+	const panel = p.element("panel-studio");
+	await click(p.element("studio-composer"), "Modifier le widget « Count »");
+	await click(panel, "Ajouter une étape");
+	enter(fieldFor(panel, "Texte exact attendu 1 (facultatif)"), "1");
+	await click(panel, "Ajouter une étape");
+	enter(fieldFor(panel, "Texte exact attendu 2 (facultatif)"), "0");
+	assert.equal(components.calls.length, 0);
+	await click(panel, "Tester ce composant en isolation");
+	await until(() => panel.textContent.includes("Étape 2"));
+	assert.deepEqual((await read()).values, {});
+	enter(fieldFor(panel, "Texte exact attendu 2 (facultatif)"), "2");
+	assert.doesNotMatch(panel.textContent, /Étape 2/);
+	await click(panel, "Tester ce composant en isolation");
+	await until(() => panel.textContent.includes("Test réussi"));
+	assert.equal(components.calls.length, 6);
+	await click(panel, "Aperçu");
+	await click(p.element("studio-bar"), "Appliquer");
+	assert.deepEqual((await read()).design.widgets[0].body.scenario, [{ event: "next", expect: "1" }, { event: "next", expect: "2" }]);
+	assert.deepEqual((await read()).values, {});
+});
+
 it("Studio Creator asks before running a program and reports only a validated test receipt", async () => {
 	const components = componentBrowser();
 	const { p, owner, home, commands, read } = await open(blankDesign(), false, components);

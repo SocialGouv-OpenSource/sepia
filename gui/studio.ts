@@ -635,9 +635,16 @@ export class StudioSession {
 		exact(report, "status", "component", "problem", "gesture", ...("line" in report ? ["line"] : []));
 		const bound = (x: unknown, min: number, max: number) => typeof x === "number" && Number.isInteger(x) && x >= min && x <= max;
 		if (status !== "failed" || typeof problem !== "string" ||
-			!["syntax", "failed", "limit", "output", "unavailable"].includes(problem) ||
+			!["syntax", "failed", "limit", "output", "unavailable", "event", "expectation"].includes(problem) ||
 			!bound(component, 1, pluginAccess(pending.offer.bundle).scripts) || !bound(gesture, 0, 4) ||
 			("line" in report && !bound(line, 1, 12000))) return invalid();
+		if (problem === "event" || problem === "expectation") {
+			const scripts: Block[] = [];
+			const collect = (b: Block) => { if (b.kind === "component") scripts.push(b); b.children?.forEach(collect); };
+			for (const widget of pending.offer.bundle.widgets) collect(widget.body);
+			const steps = scripts[Number(component) - 1]?.scenario;
+			if (!steps || !bound(gesture, 1, steps.length) || "line" in report) return invalid();
+		}
 		pending.finish({ status, component, problem, gesture, ...(line ? { line } : {}) });
 	}
 	exchange(agent: string, request: unknown, trialChanged: () => void = () => {}) {
@@ -716,7 +723,7 @@ export class StudioSession {
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
 			kind: b.kind, key: b.key, preference: b.preference, first: b.first, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
-			inputs: b.inputs, actions: b.actions, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
+			inputs: b.inputs, actions: b.actions, steps: b.scenario?.length, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",

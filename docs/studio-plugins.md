@@ -341,7 +341,9 @@ test** termine la demande. Elle expire après 90 secondes sans réponse.
 **Tester en isolation** exécute les [composants JavaScript](studio-components.md)
 avec des valeurs fictives, dans le moteur du Studio. Le test vérifie le premier
 rendu et jusqu’à quatre interactions par composant, y compris les transformations
-d’une sélection fictive. Pour essayer les autres branches, ouvre l’aperçu.
+d’une sélection fictive. Un [scénario de test](studio-components.md#tester-une-suite-de-gestes)
+permet de vérifier une séquence précise avec mémoire entre les étapes.
+Pour essayer les autres branches, ouvre l’aperçu.
 Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
 La demande reste modifiable avant envoi. Un correctif peut garder la version
 d’une proposition encore à l’essai. Une version déjà installée doit augmenter.

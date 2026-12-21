@@ -42,6 +42,7 @@ type Condition = { key: string } & Partial<Record<typeof comparisons[number], st
 export type Block = {
 	entries?: { widget: string; when?: Condition }[]; first?: boolean;
 	preference?: "panel" | "both";
+	scenario?: { event: string; value?: string | number | boolean; expect?: string }[];
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
@@ -308,7 +309,17 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 			break;
 		case "component":
 			control();
-			allowed.push("script", "inputs", "actions");
+			allowed.push("script", "inputs", "actions", "scenario");
+			if ("scenario" in x) {
+				check(Array.isArray(x.scenario) && x.scenario.length > 0 && x.scenario.length <= 4, path + ".scenario (1..4 steps)");
+				for (const [i, step] of x.scenario.entries()) {
+					const at = path + ".scenario[" + i + "]";
+					check(isRecord(step) && name(step.event), at + ".event");
+					only(step, ["event", "value", "expect"], at);
+					if ("value" in step) check(typeof step.value === "boolean" || int(step.value, -99999, 99999) || label(step.value, 120), at + ".value");
+					if ("expect" in step) check(string(step.expect, 160) && !!step.expect.trim(), at + ".expect");
+				}
+			}
 			if ("actions" in x) check(Array.isArray(x.actions) && x.actions.length <= nativeActions.length &&
 				new Set(x.actions).size === x.actions.length && x.actions.every(item => oneOf(item, nativeActions)), path + ".actions");
 			check(++ctx.components <= 6, path + " (max 6 components)");
@@ -996,7 +1007,7 @@ export function pluginAccess(bundle: PluginBundle) {
 		else if (isRecord(value)) Object.values(value).forEach(scan);
 	}
 	function visit(block: Block) {
-		const { script, children, ...fields } = block;
+		const { script, scenario, children, ...fields } = block;
 		scan(fields);
 		// Conditions also accept a bare local key. Actions on a local control
 		// name their target directly instead of using a template binding.

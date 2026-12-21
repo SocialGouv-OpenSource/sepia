@@ -8,7 +8,7 @@ import { checkedPlugin, checkedCatalog, inputSources, widgetParents, widgetPrefe
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
-import { codeDetails } from "/studio-components.js";
+import { codeDetails, testComponent } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
 import { manager, permissions } from "/studio-plugins.js";
@@ -540,10 +540,13 @@ function edit() {
 		await copy(JSON.stringify(bundle(), null, 2));
 		note(t("controls.copied"), true);
 	});
+	const trialReports = new Set();
 	const sampleBox = make("div", { class: "se-sample", inert: true });
 	const container = group("se-render");
 	container.append(make("strong", {}, t("studio.sample")), sampleBox);
 	sample = () => {
+		for (const report of trialReports) putText(report, "");
+		trialReports.clear();
 		try {
 			checkedDesign(draft);
 			const state = host.state();
@@ -564,6 +567,20 @@ function edit() {
 			blockPalette: (block, parents) => palette(block, () =>
 				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
+			async testBlock(block, report) {
+				if (!report.isConnected) return;
+				checkedDesign(draft);
+				const code = JSON.stringify(draft);
+				const valid = () => report.isConnected && active && code === JSON.stringify(draft);
+				putText(report, t("studio.jsLoading"));
+				set(report, "class", "note");
+				const result = await testComponent(structuredClone(block), inputSources(w, draft.widgets), valid);
+				if (!report.isConnected) return;
+				if (!valid()) { putText(report, t("studio.scenarioChanged")); return; }
+				set(report, "class", result ? "sp-error" : "se-success");
+				putText(report, result?.reason ?? t("studio.stepsPassed"));
+				trialReports.add(report);
+			},
 			shareCode: (path, block) => askForChanges(w.slot, w, { kind: block.kind, path, script: block.script }),
 			preview: () => {
 				if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));

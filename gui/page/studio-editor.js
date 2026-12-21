@@ -79,6 +79,47 @@ function connections(widget, widgets, ui) {
 	return section;
 }
 
+function scenarioEditor(block, ui) {
+	const { group, row, click, select, input, onOff, refresh } = ui;
+	const section = group("se-block");
+	const steps = block.scenario ?? [];
+	section.append(make("strong", {}, t("studio.scenario")), make("p", { class: "note" }, t("studio.scenarioHelp")));
+	for (const [index, step] of steps.entries()) {
+		const n = index + 1, line = group("se-fields");
+		const kind = typeof step.value;
+		line.append(input(t("studio.stepEvent", { n }), step.event, value => { step.event = value; }),
+			select(t("studio.stepValueKind", { n }), ["undefined", "string", "boolean", "number"], kind, value => {
+				if (value === "undefined") delete step.value;
+				else step.value = value === "string" ? "" : value === "number" ? 1 : true;
+				refresh();
+			}, key => t(({ undefined: "studio.stepClick", boolean: "studio.stepCheck", number: "studio.stepNumber", string: "studio.stepChoice" })[key])));
+		if (kind === "boolean") line.append(onOff(t("studio.stepValue", { n }), step.value, value => { step.value = value; }));
+		else if (kind !== "undefined") line.append(input(t("studio.stepValue", { n }), step.value,
+			value => { step.value = kind === "number" ? Number(value) : value; }));
+		line.append(input(t("studio.stepExpect", { n }), step.expect ?? "", value => {
+			if (value) step.expect = value; else delete step.expect;
+		}));
+		const commands = row();
+		if (index) commands.append(click(t("studio.up"), () => { move(steps, index, index - 1); refresh(); }));
+		if (n < steps.length) commands.append(click(t("studio.down"), () => { move(steps, index, index + 1); refresh(); }));
+		commands.append(click(t("studio.removeStep", { n }), () => {
+			steps.splice(index, 1);
+			if (!steps.length) delete block.scenario;
+			refresh();
+		}));
+		section.append(line, commands);
+	}
+	const actions = row();
+	if (steps.length < 4) actions.append(click(t("studio.addStep"), () => {
+		block.scenario = [...steps, { event: "next" }];
+		refresh();
+	}));
+	const report = make("p", { class: "note" });
+	actions.append(click(t("studio.trySteps"), () => ui.testBlock(block, report)));
+	section.append(actions, report);
+	return section;
+}
+
 export function editWidget(widget, widgets, ui) {
 	const { row, group, input, select, click, refresh, option, onOff } = ui;
 	function references(mode, calculation) {
@@ -377,7 +418,7 @@ export function editWidget(widget, widgets, ui) {
 			}
 			if (selected.includes("selection")) editor.append(make("p", { class: "note" }, t("studio.selectionHelp")));
 			editor.append(input(t("studio.jsCode"), block.script, value => { block.script = value; }, true),
-				make("p", { class: "note" }, t("studio.jsHelp")),
+				make("p", { class: "note" }, t("studio.jsHelp")), scenarioEditor(block, ui),
 				row(click(t("studio.preview"), ui.preview, true), click(t("studio.jsShare"), () => ui.shareCode(path, block))),
 				make("p", { class: "note" }, t("studio.jsShareHint")));
 			node.append(editor);

@@ -81,7 +81,35 @@ function diagnostic(b, result, field) {
 	return t(Object.hasOwn(errors, result?.error) ? errors[result.error] : "studio.jsError.output") + line + location;
 }
 
-// Test the initial view and a bounded sample of its gestures in fresh VMs.
+// Resolve the next gesture against the last checked view, just as a user
+// would. A scenario cannot synthesize a call to a hidden script operation.
+function scenarioInput(view, step) {
+	if (view.target === step.event && !("value" in step)) {
+		if (view.action === "event") return { event: step.event };
+		if (view.action === "transform") return { event: step.event, selection: "abc" };
+	}
+	if (view.key === step.event && "value" in step) {
+		const { event, value } = step;
+		const allowed = view.kind === "check" ? typeof value === "boolean" && value !== (view.initial ?? false) :
+			view.kind === "choice" ? view.items.includes(value) && value !== (view.initial ?? view.items[0]) :
+			view.kind === "slider" ? Number.isSafeInteger(value) && value >= view.min && value <= view.max :
+			view.kind === "counter" && Number.isSafeInteger(value) && Math.abs(value - (view.initial ?? 0)) === 1;
+		if (allowed) return { event, value };
+	}
+	for (const child of view.children ?? []) {
+		const found = scenarioInput(child, step);
+		if (found) return found;
+	}
+}
+function containsOutput(view, expected) {
+	return (["heading", "text", "badge", "stat", "code"].includes(view.kind) && view.text === expected) ||
+		view.children?.some(child => containsOutput(child, expected)) || false;
+}
+function stepFailure(gesture, problem) {
+	return { gesture, problem, reason: t(problem === "event" ? "studio.stepUnavailable" : "studio.stepUnexpected", { gesture }) };
+}
+
+// Test an explicit sequence or sample gestures independently in fresh VMs.
 // A trial receives no saved input, live facts, selection or host callbacks.
 export async function testComponent(b, fields, current) {
 	// Keep even the locale and theme independent of the operator's settings.
@@ -103,6 +131,7 @@ export async function testComponent(b, fields, current) {
 		else if (key !== "selection") input.data[key] = ["date", "time", "elapsed", "title", "model", "level", "mode", "status", "folder"].includes(key) ? "abc" : 10;
 	}
 	const cases = [input];
+	let view, state = {};
 	for (const [gesture, test] of cases.entries()) {
 		const result = await evaluate(b.script, test, current);
 		if (!current()) return;
@@ -112,14 +141,37 @@ export async function testComponent(b, fields, current) {
 			return { gesture, line, problem: failure.error, reason: diagnostic(b, failure) };
 		}
 		try {
-			if (test.selection) { checkedReplacement(result.json); continue; }
-			const { view } = checkedComponentResult(result.json, b.inputs?.includes("selection"), b.actions);
+			let replacement;
+			if (test.selection) replacement = checkedReplacement(result.json);
+			else {
+				const parsed = checkedComponentResult(result.json, b.inputs?.includes("selection"), b.actions);
+				view = parsed.view;
+				// Rendering never commits state. Only a deliberate event does.
+				if (test.event !== null) state = parsed.state;
+			}
+			if (b.scenario) {
+				const expected = b.scenario[gesture - 1]?.expect;
+				if (expected && (test.selection ? replacement !== expected : !containsOutput(view, expected)))
+					return stepFailure(gesture, "expectation");
+				const step = b.scenario[gesture];
+				if (!step) return;
+				const action = scenarioInput(view, step);
+				if (!action) return stepFailure(gesture + 1, "event");
+				cases.push({ ...input, state, ...action });
+				continue;
+			}
 			if (test !== input) continue;
 			function gestures(block) {
 				if (cases.length >= 5) return;
 				if (block.action === "transform") cases.push({ ...input, event: block.target, selection: "abc" });
 				if (block.action === "event") cases.push({ ...input, event: block.target });
-				if (block.key) cases.push({ ...input, event: block.key, value: sample(block) });
+				if (block.key) {
+					const value = block.kind === "check" ? !block.initial :
+						block.kind === "slider" ? (block.initial === block.max ? block.min : block.max) :
+						block.kind === "counter" ? (block.initial === 99999 ? 99998 : (block.initial ?? 0) + 1) :
+						block.items.find(v => v !== (block.initial ?? block.items[0]));
+					if (value !== undefined) cases.push({ ...input, event: block.key, value });
+				}
 				block.children?.forEach(gestures);
 			}
 			gestures(view);
@@ -143,6 +195,8 @@ export function codeDetails(b, fields) {
 		make("p", { class: "note" }, t("studio.jsScope")),
 		make("p", { class: "note" }, t("studio.jsReads", { keys: reads.join(", ") || t("studio.jsNone") })),
 		make("pre", { class: "sc-script" }, b.script));
+	if (b.scenario) details.append(make("strong", {}, t("studio.scenario")),
+		make("pre", { class: "sc-script" }, JSON.stringify(b.scenario, null, 2)));
 	if (b.actions?.length) details.append(make("p", { class: "note" }, t("studio.nativeReads", { actions: b.actions.map(key => t("studio.native." + key)).join(", ") })));
 	return details;
 }

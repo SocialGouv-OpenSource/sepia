@@ -99,6 +99,21 @@ describe("Studio extensions and composable message controls", () => {
 		assert.equal(session.proposal, pending);
 		assert.deepEqual(await read(agent), saved);
 	});
+	it("bounds each synthetic sequence and binds failures to a declared step", async () => {
+		const block = { kind: "component", key: "code", label: "Test", script: "return h('button',{event:'next'},'Next')" };
+		const step = { event: "next", expect: "1" };
+		for (const scenario of [[], [step, step, step, step, step], [{ event: "!" }], [{ ...step, value: [] }],
+			[{ ...step, expect: " " }], [{ ...step, value: 10.1 }], [{ ...step, expect: "a".repeat(161) }], [{ ...step, script: "x" }]])
+			assert.throws(() => make({ ...block, scenario }));
+		const agent = place(), session = new StudioSession();
+		const pack = { ...source(), widgets: make({ ...block, scenario: [step] }).widgets };
+		const waiting = session.exchange(agent, { action: "test_plugin", changes: pack });
+		const error = { status: "failed", component: 1, gesture: 1, problem: "expectation" };
+		for (const patch of [{ gesture: 0 }, { gesture: 2 }, { line: 42 }, { text: "payload" }])
+			assert.throws(() => session.answerTest(1, { ...error, ...patch }), invalid);
+		session.answerTest(1, error);
+		assert.deepEqual(await waiting, error);
+	});
 	it("requires an exact Creator test receipt, scoped to the current request, with no free text or access to saved values", async () => {
 		const agent = place(), session = new StudioSession();
 		let shown = 0;
