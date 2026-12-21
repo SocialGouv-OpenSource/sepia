@@ -1,7 +1,7 @@
 // One strip per page, browser or desktop. The server owns the threads. Hiding a tab here
 // neither ends a thread nor removes its row, notifications, or unsent text from the page.
 import { markOf } from "/attention.js";
-import { DRAFT } from "/composer.js";
+import { DRAFT, newDraftFolder } from "/composer.js";
 import { action } from "/controls.js";
 import { $, focused, icon, make, set } from "/dom.js";
 import { canChooseDraft } from "/draft-profile.js";
@@ -11,7 +11,6 @@ import { openDraft, select, selectedThread } from "/threads.js";
 import { nameOf } from "/triage.js";
 
 let list, add, close;
-let draft;
 let live = new Map();
 const hidden = new Set();
 // /new and /open can answer before attention lists the thread.
@@ -26,8 +25,7 @@ export function conversationsChanged(threads, gone) {
 	draw();
 }
 
-export function conversationOpened(id, name, continuing) {
-	if (continuing) draft = undefined;
+export function conversationOpened(id, name) {
 	if (!live.has(id)) unlisted.set(id, name);
 	hidden.delete(id);
 	draw(true);
@@ -40,15 +38,17 @@ export function conversationEnded(id) {
 	draw();
 }
 
-export function draftOpened(folder) {
-	draft = folder;
-	hidden.delete(DRAFT);
-	draw(true);
+export function draftChanged(opened = false) {
+	if (opened) hidden.delete(DRAFT);
+	draw(opened);
 }
 
 function show(id) {
 	if (id === selectedThread()) return;
-	if (id === DRAFT) return openDraft(draft, false, false);
+	if (id === DRAFT) {
+		const draft = newDraftFolder();
+		return draft && openDraft(draft, false, false);
+	}
 	const thread = live.get(id);
 	if (thread) return select(id, nameOf(thread));
 	if (unlisted.has(id)) return select(id, unlisted.get(id));
@@ -56,6 +56,7 @@ function show(id) {
 
 function start() {
 	if (selectedThread() === DRAFT && canChooseDraft()) { $("message").focus(); return; }
+	const draft = newDraftFolder();
 	if (draft && selectedThread() !== DRAFT) return openDraft(draft);
 	newSession();
 }
@@ -93,7 +94,7 @@ function navigate(event, id) {
 	else buttons.get(ids[next]).focus();
 }
 
-function tab(id, selected, first) {
+function tab(id, selected, first, draft) {
 	let node = buttons.get(id);
 	if (!node) {
 		node = make("button", { type: "button", role: "tab", "aria-controls": "conversation-panel" });
@@ -127,13 +128,14 @@ function describe(button, title) {
 
 function draw(reveal = false) {
 	if (!list) return;
+	const draft = newDraftFolder();
 	const ids = [...live.keys(), ...unlisted.keys()];
 	if (draft) ids.push(DRAFT);
 	const shown = ids.filter(id => !hidden.has(id));
 	const selected = selectedThread();
 	const first = shown.includes(selected) ? selected : shown[0];
 	const previous = buttons;
-	buttons = new Map(shown.map(id => [id, tab(id, selected, first)]));
+	buttons = new Map(shown.map(id => [id, tab(id, selected, first, draft)]));
 	// A change of status must leave keyboard focus and horizontal scrolling alone.
 	if (previous.size !== buttons.size || [...previous.keys()].some((id, i) => shown[i] !== id)) {
 		const active = focused();

@@ -592,7 +592,7 @@ describe("the transcript of the page", () => {
 	});
 	it("stops drawing a snapshot once another thread is selected, or its thread is ended", async () => {
 		const snapshot = (mark: string) => `${JSON.stringify({ type: "snapshot", dialogs: [], state: NO_STATE, permissionCommand: "permissions", exited: false, events: Array.from({ length: 1000 }, (_, index) => ({ type: "message_end", message: { role: "user", content: `${mark}${index}` } })) })}\n`;
-		// Thread B's stream stays open and sends nothing: what is drawn after it is selected is A's.
+		// Thread B sends no snapshot. Switching to it must clear A and stop all later slices.
 		let opened = 0;
 		const p = await page("#code", (url, body) => {
 			if (url === "/api/key") return { status: 200, body: { key: "k" } };
@@ -609,6 +609,7 @@ describe("the transcript of the page", () => {
 		p.threadRow(0).onclick!();
 		await until(() => p.element("messages").children.length > 0);
 		p.threadRow(1).onclick!();
+		await until(() => p.element("messages").children.length === 0);
 		await stays();
 		p.threadRow(0).onclick!();
 		await until(() => p.element("messages").textContent.includes("c0"));

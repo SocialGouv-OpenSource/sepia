@@ -14,7 +14,7 @@ import { PROFILE_STATUS } from "../extensions/shared/session-profile.ts";
 import { SessionLinks, type LinkEndpoint } from "./session-links.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
@@ -202,6 +202,8 @@ interface Thread {
 	name: string;
 	/** The number of its name, which the page draws. */
 	number: number;
+	/** Public routing label for the current conversation, renewed on a successful fork. */
+	address: string;
 	/** The folder the thread works in, which its child is started in and told, and the folder of its sessions. */
 	folder: ThreadFolder;
 	/** The thread's child, once the thread holds its session file. */
@@ -564,6 +566,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	// Links are symmetric. A change can affect several tabs, including in other
 	// pages. The ordinary attention comparison only publishes changed entries.
 	const links = new SessionLinks(() => { for (const thread of threads.values()) noticed(thread); });
+	// Restored model context can contain addresses from another server. Start each
+	// instance in a fresh range and never reuse a label, even after a thread ends.
+	let nextAddress = randomInt(1_000_000_000_000, 2 ** 48);
+	const newAddress = () => `session-${nextAddress++}`;
 	const attentionWithLinks = (thread: Thread): RecordData => {
 		const entry = attentionOf(thread);
 		if (links.active(thread.id)) entry.linked = true;
@@ -573,7 +579,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		if (options.controller || ending || threads.get(thread.id) !== thread || forking.has(thread) || !thread.child.messaging) return;
 		const state = thread.state.profile();
 		if (!state?.ready || state.pending || state.problem || !state.effective.model) return;
-		return { id: thread.id, address: `session-${thread.number}`, model: state.effective.model, title: titleOf(thread), folder: thread.folder.path };
+		return { id: thread.id, address: thread.address, model: state.effective.model, title: titleOf(thread), folder: thread.folder.path };
 	};
 	const endpoints = () => [...threads.values()].flatMap(thread => endpoint(thread) ?? []);
 	const exchange = async (thread: Thread, request: unknown) => {
@@ -635,6 +641,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		}
 		const before = thread.child.file;
 		if (held.file === before) return;
+		links.forget(thread.id);
+		thread.address = newAddress();
 		const { sessions, path: folderPath } = thread.folder;
 		if (held.file === undefined || !sessions.holds(held.file) || !sessions.ofTheFolder(held.file, folderPath) || (before !== undefined && !sessions.ofTheFolder(before, folderPath))) {
 			await thread.child.stop();
@@ -712,7 +720,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (object(command) && command.type === "prompt" && thread.state.profile()?.ready === false) throw new GuiError(409, "profiles.unavailable");
 			const fork = object(command) && command.type === "fork";
 			if (fork && forking.has(thread)) throw new GuiError(409, "fork.already");
-			if (fork) { links.forget(thread.id); forking.add(thread); thread.forkKept = []; }
+			if (fork) { forking.add(thread); thread.forkKept = []; }
 			try {
 				const sent = thread.child.forksSent;
 				let answer: unknown;
@@ -1085,7 +1093,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, address: newAddress(), name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.

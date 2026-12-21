@@ -232,20 +232,26 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 	});
 
 	it("exchanges attributed messages between two linked sessions on different providers and stops on unlink", async () => {
-		const f = await fixture({ script: { lead: [
-			{ tool: "session_message", args: {} },
-			{ tool: "session_message", args: { to: "session-2", message: "review the blue patch" } },
-			{ text: "waiting for review" },
-			{ echo: "reply received: " },
-			{ tool: "session_message", args: { to: "session-2", message: "after unlink" } },
-			{ text: "retry finished" },
-		] } }, () => ["-e", path.join(REPO_ROOT, "test/fixtures/session-message-provider.ts")]);
+		const f = await fixture({ script: {} }, () => ["-e", path.join(REPO_ROOT, "test/fixtures/session-message-provider.ts")]);
 		const streams: Awaited<ReturnType<typeof events>>[] = [];
 		try {
-			const sender = await f.newThread();
 			const made = await f.api("new", { path: f.sandbox.project, profileId: null, override: { model: "correspondent/reviewer" } });
 			assert.equal(made.status, 201);
 			const receiver = (await made.json() as { id: string }).id;
+			const view = await f.api("session-links", { thread: receiver });
+			assert.equal(view.status, 200);
+			const to = (await view.json() as { current: { address: string } }).current.address;
+			assert.match(to, /^session-\d+$/);
+			// Each worker reads the sandbox script once when it starts.
+			writeFileSync(f.sandbox.env.SEPIA_FAKE_SCRIPT!, JSON.stringify({ lead: [
+				{ tool: "session_message", args: {} },
+				{ tool: "session_message", args: { to, message: "review the blue patch" } },
+				{ text: "waiting for review" },
+				{ echo: "reply received: " },
+				{ tool: "session_message", args: { to, message: "after unlink" } },
+				{ text: "retry finished" },
+			] }));
+			const sender = await f.newThread();
 			const unlinked = await f.newThread();
 			const source = await events(f, sender);
 			streams.push(source);
@@ -256,27 +262,28 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				assert.equal(links.status, 200);
 				const { revision, current, peers } = await links.json() as { revision: number; current: RecordData; peers: RecordData[] };
 				const peer = peers.find(item => item.id === receiver);
-				assert.deepEqual([current.address, current.model, peer?.address, peer?.model, peer?.linked],
-					["session-1", "fake/main", "session-2", "correspondent/reviewer", !linked]);
+				assert.deepEqual([current.model, peer?.address, peer?.model, peer?.linked],
+					["fake/main", to, "correspondent/reviewer", !linked]);
 				const response = await f.api("session-links", { thread: sender, peer: receiver, revision, linked, confirm: true });
 				assert.equal(response.status, 200);
+				return String(current.address);
 			};
-			await change(true);
+			const from = await change(true);
+			assert.notEqual(from, to);
 			await f.command(sender, { type: "prompt", message: "Ask for review. Private note: sender-only." });
 			const listed = await source.until(record => record.type === "message_end" && (record.message as RecordData).role === "toolResult");
 			const visible = JSON.stringify((listed.message as RecordData).content);
-			assert.match(visible, /session-2/);
-			assert.doesNotMatch(visible, /session-3/);
+			assert.deepEqual(visible.match(/session-\d+/g), [to]);
 			await source.until(record => record.type === "agent_settled");
 			const incoming = (record: RecordData) => record.type === "message_end" && (record.message as RecordData).customType === "sepia-session-message";
 			const request = await target.until(incoming);
-			assert.match(String((request.message as RecordData).content), /session-1[\s\S]*review the blue patch/);
+			assert.match(String((request.message as RecordData).content), new RegExp(from + "[\\s\\S]*review the blue patch"));
 			const [dialog] = questions(await target.until(record => questions(record).length > 0));
 			assert.equal(dialog.title, "Reply ready");
 			const at = source.records.length;
 			assert.equal((await answer(f, receiver, dialog, { confirmed: true })).status, 200);
 			const reply = await source.until(incoming, at);
-			assert.match(String((reply.message as RecordData).content), /session-2[\s\S]*blue patch reviewed/);
+			assert.match(String((reply.message as RecordData).content), new RegExp(to + "[\\s\\S]*blue patch reviewed"));
 			await Promise.all([source.until(record => record.type === "agent_settled", at), target.until(record => record.type === "agent_settled")]);
 			const echoed = await source.until(record => record.type === "message_end" && (record.message as RecordData).role === "assistant", at);
 			assert.equal((echoed.message as RecordData).provider, "fake");

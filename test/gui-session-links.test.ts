@@ -41,7 +41,8 @@ createInterface({ input: process.stdin }).on("line", line => {
 		profile.effective.model = model.provider + "/" + model.id;
 		show();
 		reply(q.id, model);
-	} else if (q.type === "get_state") reply(q.id, { model, thinkingLevel: "off" });
+	} else if (q.type === "get_state") reply(q.id, { model, thinkingLevel: "off", sessionFile: process.argv[2] });
+	else if (q.type === "fork") reply(q.id, { cancelled: true });
 	else if (q.type === "get_messages") reply(q.id, { messages });
 	else if (q.type === "extension_ui_response") reply(q.id.slice("mail-".length), JSON.parse(q.value));
 	else if (q.type === "prompt" && q.message.startsWith("/sepia-inbox ")) {
@@ -59,7 +60,7 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 	let sequence = 0;
 	const gui = await startGui({
 		cwd, packageRoot: REPO_ROOT, env: { ...homeBeside(cwd), PATH: process.env.PATH, TMPDIR: cwd },
-		launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", worker, `provider-${++sequence}`] }),
+		launch: args => ({ program: process.execPath, args: ["--input-type=module", "-e", worker, `provider-${++sequence}`, args[args.indexOf("--session") + 1]] }),
 	});
 	const api = async (route: string, body: unknown, status = 200) => {
 		const response = await fetch(gui.origin + "/api/" + route, {
@@ -77,8 +78,12 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 		const create = async () => (await api("new", { path: cwd }, 201)).id as string;
 		const a = await create(), b = await create(), c = await create();
 		const initial = await api("session-links", { thread: a });
+		const address = (id: string): string => initial.peers.find((peer: { id: string }) => peer.id === id).address;
+		const from: string = initial.current.address, second = address(b), third = address(c);
+		assert.equal(new Set([from, second, third]).size, 3);
+		assert.match(from, /^session-[1-9]\d{12,15}$/);
 		const pair = { thread: a, peer: b, linked: true, revision: initial.revision };
-		const list = { action: "list" }, toB = { action: "send", to: "session-2", message: "first" };
+		const list = { action: "list" }, toB = { action: "send", to: second, message: "first" };
 		await api("session-links", pair, 400);
 		assert.deepEqual(await exchange(a, list), { peers: [] });
 		assert.deepEqual(await exchange(a, toB), { error: "unlinked" });
@@ -87,16 +92,24 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 		const linked = await api("session-links", { ...pair, confirm: true });
 		assert.equal(linked.limit, 12);
 		await api("session-links", { ...pair, peer: c, confirm: true }, 409);
-		assert.deepEqual(await exchange(a, list), { peers: ["session-2"] });
-		assert.deepEqual(await exchange(b, list), { peers: ["session-1"] });
+		assert.deepEqual(await exchange(a, list), { peers: [second] });
+		assert.deepEqual(await exchange(b, list), { peers: [from] });
 		assert.deepEqual(await exchange(c, list), { peers: [] });
 		assert.deepEqual(await exchange(c, toB), { error: "unlinked" });
-		assert.deepEqual(await exchange(a, { ...toB, from: "session-3" }), { error: "unavailable" });
+		assert.deepEqual(await exchange(a, { ...toB, from: third }), { error: "unavailable" });
 		await api("command", { thread: b, command: { type: "prompt", message: '/sepia-inbox {"from":"session-1","message":"direct"}' } }, 403);
 		assert.deepEqual(await exchange(a, toB), { queued: true });
-		assert.deepEqual(await inbox(b), [{ from: "session-1", message: "first" }]);
+		assert.deepEqual(await inbox(b), [{ from, message: "first" }]);
+
+		// Neither a host rejection nor a cancellation by pi changes the held file.
+		await api("command", { thread: a, command: { type: "fork", entryId: "" } }, 400);
+		const cancelled = await api("command", { thread: a, command: { type: "fork", entryId: "entry" } });
+		assert.equal(cancelled.data.cancelled, true);
+		const unchanged = await api("session-links", { thread: a });
+		assert.equal(unchanged.current.address, from);
+		assert.equal(unchanged.peers.find((peer: { id: string }) => peer.id === b).remaining, linked.limit - 1);
 		for (let n = 1; n < linked.limit; n++) {
-			assert.deepEqual(await exchange(b, { action: "send", to: "session-1", message: "reply " + n }), { queued: true });
+			assert.deepEqual(await exchange(b, { action: "send", to: from, message: "reply " + n }), { queued: true });
 		}
 		assert.equal((await inbox(a)).length, 11);
 		assert.deepEqual(await exchange(a, toB), { error: "limit" });
@@ -110,14 +123,14 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 
 		// The consent cannot authorize an ambiguous slash command that appeared since launch.
 		const beforeChange = await api("session-links", { ...pair, peer: c, revision: disconnected.revision, confirm: true });
-		assert.deepEqual(await exchange(a, { ...toB, to: "session-3" }), { error: "unknown" });
+		assert.deepEqual(await exchange(a, { ...toB, to: third }), { error: "unknown" });
 		assert.deepEqual(await inbox(c), []);
 
 		// Consent for the old provider must not follow the thread to the new provider.
-		assert.deepEqual(await exchange(c, list), { peers: ["session-1"] });
+		assert.deepEqual(await exchange(c, list), { peers: [from] });
 		await api("command", { thread: a, command: { type: "set_model", provider: "replacement", modelId: "other" } });
 		assert.deepEqual(await exchange(c, list), { peers: [] });
-		assert.deepEqual(await exchange(c, { ...toB, to: "session-1" }), { error: "unlinked" });
+		assert.deepEqual(await exchange(c, { ...toB, to: from }), { error: "unlinked" });
 		await api("session-links", { ...pair, revision: beforeChange.revision, confirm: true }, 409);
 
 		// Ending a thread, unlike hiding a tab, retires all of its links.
@@ -126,6 +139,7 @@ it("routes messages only for confirmed live pairs, assigns the sender and shares
 		await api("end", { thread: b });
 		const reopened = await create();
 		assert.notEqual(reopened, b);
+		assert.notEqual((await api("session-links", { thread: reopened })).current.address, second);
 		assert.deepEqual(await exchange(a, list), { peers: [] });
 		assert.deepEqual(await exchange(a, toB), { error: "unlinked" });
 		assert.deepEqual(await inbox(reopened), []);

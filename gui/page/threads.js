@@ -11,7 +11,7 @@ import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
 import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
-import { conversationEnded, conversationOpened, conversationsChanged, draftOpened } from "/conversation-tabs.js";
+import { conversationEnded, conversationOpened, conversationsChanged, draftChanged } from "/conversation-tabs.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, DRAFT, leftBehind, putDraft, retellSends, runningIs, sayLeft, threadGone } from "/composer.js";
@@ -393,11 +393,15 @@ export async function select(id, name, choice = choose(), continuing = false) {
 	if (!stands(choice, continuing)) return false;
 	controller?.abort();
 	stopDrawing();
-	clearPreview(); drawQueue(queueOf(undefined));
+	// A language refresh may still be waiting for its snapshot. Neither its scroll position
+	// nor any messages or statuses may follow the reader into a different thread.
+	if (selected !== id) { scrolledTo = undefined; clearTranscript(); }
+	else clearPreview();
+	drawQueue(queueOf(undefined));
 	selected = id; studioThread(id); forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
-	conversationOpened(id, selectedName, continuing);
+	conversationOpened(id, selectedName);
 	follow(id);
 	return true;
 }
@@ -455,7 +459,7 @@ function worksIn(folder) {
 
 /** What the bar says of a draft: its folder and « Nouvelle session », and where it will work. */
 export function draftShown(draft) {
-	draftOpened(draft);
+	draftChanged(true);
 	crumb(draft.label, NEW_SESSION);
 	if (draft.where === null || draft.where === undefined) putText($("where"), draft.works);
 	else $("where").replaceChildren(make("span", {}, t("threads.willWorkIn")), make("span", { class: "path literal" }, draft.where));

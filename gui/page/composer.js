@@ -21,6 +21,7 @@ import { closeShortcuts, offerShortcuts, shortcutKey } from "/studio-shortcuts.j
 import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
 import { action, button, connectionSays, copyButton, enableDraftSettings, error } from "/controls.js";
+import { draftChanged } from "/conversation-tabs.js";
 import { closePicker, settingsFor } from "/settings.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
@@ -96,6 +97,15 @@ let fresh;
 const loose = new Set();
 /** The draft the composer shows; the field writes to it, and to nothing else. */
 let onScreen;
+
+/** The folder the draft tab can return to. A first send left running in the background
+ * belongs to its own future thread. Opening a new draft then starts in the current folder. */
+export function newDraftFolder() {
+	if (!fresh) return;
+	if (fresh === onScreen) return draftChoice();
+	if (!fresh.send) return fresh.folder;
+}
+
 /** Every send under way. */
 const pending = new Set();
 /** The last text each thread took, which Up gives back. */
@@ -692,6 +702,9 @@ function settle(sending, outcome) {
 		showImages();
 		// What did not end well is said where the user looks, as it happens: the line under the composer keeps it.
 		if (outcome.kind === "unsent" || outcome.kind === "uncertain") error(outcome.said !== undefined ? drawn(outcome.said) : stateOf(draft));
+	} else if (draft === fresh) {
+		// A failed creation makes this parked draft available again unless a newer one took its place.
+		draftChanged();
 	}
 	drawSending();
 }

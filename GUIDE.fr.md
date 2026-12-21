@@ -218,7 +218,7 @@ Pour faire dialoguer deux agents principaux dans la même interface en mode ordi
 
 1. Dans la première, ouvre **Session → Sessions liées** et choisis la seconde.
 2. Vérifie les deux dossiers et les deux modèles. Clique sur **Autoriser les échanges**. Le symbole **↔** signale les sessions qui peuvent s’écrire.
-3. Utilise l’adresse affichée dans le menu. Par exemple, demande « Envoie le résumé de ton diagnostic à session-2 avec session_message et demande-lui de te répondre avec ses objections. »
+3. Utilise l’adresse affichée dans le menu. Par exemple, demande « Avec session_message, envoie le résumé de ton diagnostic au seul agent lié et demande-lui de te répondre avec ses objections. » Les adresses changent à la réouverture et à la création d’une branche.
 
 Chaque message contient le texte choisi par l’agent et l’adresse de la session émettrice. L’autre agent peut le lire et répondre, même si son onglet est masqué. Les messages peuvent donc transmettre des informations à un autre fournisseur et déclencher des appels payants. Une liaison ne partage automatiquement ni l’historique ni les permissions. Les échanges sont limités à 12 messages au total par liaison et à 4 096 octets UTF-8 par message.
 

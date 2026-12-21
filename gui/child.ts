@@ -445,6 +445,8 @@ export class ThreadChild {
 	private async forward(command: RecordData, delivery?: Delivery): Promise<unknown> {
   if(this.strictChanging&&command.type!=="abort")throw new GuiError(409,"profiles.unavailable");
 		if (!this.ready) throw new GuiError(409, "thread.unchecked");
+		// A private inbox command can start a turn before pi acknowledges it.
+		if (this.receiving && (command.type === "prompt" || command.type === "compact")) throw new GuiError(409, "links.unavailable");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
 		if (command.type === "compact" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);
 		if (command.type === "fork" && this.running()) throw new GuiError(409, FORK_DURING_A_RUN);
@@ -532,7 +534,7 @@ export class ThreadChild {
 		return name && commands.filter(entry => entry.name === name).length === 1 ? name : undefined;
 	}
 
-	get messaging(): boolean { return this.ready && !this.closing && !!this.inboxCommand && !!this.exchange; }
+	get messaging(): boolean { return this.ready && !this.closing && !this.refreshing && !!this.inboxCommand && !!this.exchange; }
 
 	private async outgoing(record: RecordData): Promise<void> {
 		if (typeof record.id !== "string") return;
@@ -550,14 +552,20 @@ export class ThreadChild {
 		finally { this.exchanging = false; }
 	}
 
+	/** A running turn can queue a follow-up. A prompt in preflight or a pending
+	 * compaction cannot safely race a command that might start a new turn. */
+	private canReceive(): boolean {
+		return this.messaging && !this.checkingRuntime && !this.awaitingRuntime && !this.dialogs.waiting
+			&& !this.promptUnanswered && !this.compacting() && ![...this.pending.values()].some(waiter => waiter.type === "compact");
+	}
+
 	/** Recheck the link after the asynchronous command lookup, right before dispatch. */
 	async receive(mail: SessionMail, allowed: () => boolean): Promise<void> {
-		if (!this.messaging || this.receiving || this.checkingRuntime || this.awaitingRuntime || this.dialogs.waiting || this.compacting())
-			throw new GuiError(409, "links.unavailable");
+		if (this.receiving || !this.canReceive()) throw new GuiError(409, "links.unavailable");
 		this.receiving = true;
 		try {
 			const command = this.ownedInbox(await this.request({ type: "get_commands" }, 1500, "inbox"));
-			if (!command || command !== this.inboxCommand || !this.messaging || this.dialogs.waiting || this.compacting() || !allowed())
+			if (!command || command !== this.inboxCommand || !this.canReceive() || !allowed())
 				throw new GuiError(409, "links.unavailable");
 			this.inboxFailed = false;
 			const answer = await this.request({ type: "prompt", message: `/${command} ${JSON.stringify(mail)}` }, 2000, "inbox");

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as contract from "./fixtures/gui-l9a-api.ts";
-import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
+import { type Answer, cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 const first = contract.threads[0];
 const second = contract.threads[4];
 const threads = [first, second];
 const snapshot = { type: "snapshot", threads, folders: contract.folders };
+const empty = { type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false };
 
 async function until(ready: () => boolean) {
 	for (const deadline = Date.now() + 2000; !ready(); await new Promise(resolve => setTimeout(resolve, 5))) {
@@ -14,15 +15,17 @@ async function until(ready: () => boolean) {
 	}
 }
 
-async function view(desktop = false) {
+async function view(desktop = false, reply?: (url: string, data: unknown) => ReturnType<Answer> | undefined) {
 	const app = desktopWindow();
 	const feed = new Feed();
-	const p = await page(desktop ? "" : "#code", url => {
+	const p = await page(desktop ? "" : "#code", (url, data) => {
+		const answer = reply?.(url, data);
+		if (answer) return answer;
 		if (url === "/api/key") return { status: 200, body: { key: "k" } };
 		if (url === "/api/attention") { feed.push(snapshot); return { status: 200, body: feed }; }
 		if (url === "/api/folders") return { status: 200, body: contract.folders };
 		if (url === "/api/sessions") return { status: 200, body: contract.sessions };
-		if (url === "/api/events") return { status: 200, body: JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false }) + "\n" };
+		if (url === "/api/events") return { status: 200, body: JSON.stringify(empty) + "\n" };
 		if (url === "/api/new") return { status: 200, body: contract.answers.made };
 		return { status: 200, body: {} };
 	}, undefined, undefined, cookieJar(), { languages: ["en"], ...(desktop ? { protocol: "wails:", go: app.go, runtime: app.runtime } : {}) });
@@ -42,7 +45,93 @@ function key(tab: ElementDouble, key: string) {
 	return prevented;
 }
 
+async function creatingInBackground() {
+	const { promise, resolve } = Promise.withResolvers<Awaited<ReturnType<Answer>>>();
+	const ui = await view(false, url => url === "/api/new" ? promise : undefined);
+	const { p, tabs, current, write, calls, message } = ui;
+	const panel = await p.module("panel.js") as { newSession(folder: string): void };
+	const folders = await p.module("folders.js") as { draftChoice(): { choice: unknown } };
+	panel.newSession("private");
+	write("private send");
+	p.element("composer").onsubmit!({ preventDefault() {} });
+	await until(() => calls("/api/new").length === 1);
+	tabs()[0].onclick!();
+	await until(() => current()?.textContent === first.title && !message.disabled);
+	return { ...ui, folders, resolve };
+}
+
 describe("conversation tabs", () => {
+	it("clears the previous transcript immediately while the new stream waits and discards a pending language scroll restore", async () => {
+		const oldLanguageRefresh = new Feed();
+		const next = new Feed();
+		const { p, tabs, current, calls, message } = await view(false, (url, data) => {
+			if (url !== "/api/events") return;
+			const { thread, language } = data as { thread: string; language: string };
+			if (thread === second.id) return { status: 200, body: next };
+			if (language === "fr") return { status: 200, body: oldLanguageRefresh };
+		});
+		p.event({ type: "message_end", message: { role: "assistant", content: "previous answer" } });
+		p.event({ type: "assistant_preview", blocks: ["previous preview"] });
+		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "test", statusText: "previous status" });
+		const sections = ["messages", "active", "status"].map(id => p.element(id));
+		assert.ok(sections.every(section => section.textContent.includes("previous")));
+		const scroll = Object.assign(p.element("scroll"), { scrollTop: 437, scrollHeight: 900, clientHeight: 300 });
+		p.element("language-fr").onclick!();
+		await until(() => calls("/api/events").length === 2);
+		tabs()[1].onclick!();
+		await until(() => calls("/api/events").length === 3);
+		assert.equal(current()?.textContent, second.title);
+		assert.ok(message.disabled);
+		assert.deepEqual(sections.map(section => section.textContent), ["", "", ""]);
+		scroll.scrollHeight = 1200;
+		oldLanguageRefresh.push({ ...empty, events: [{ type: "message_end", message: { role: "assistant", content: "late" } }] });
+		next.push({ ...empty, events: [{ type: "message_end", message: { role: "assistant", content: "new answer" } }] });
+		await until(() => !message.disabled);
+		assert.match(sections[0].textContent, /new answer/);
+		assert.doesNotMatch(sections[0].textContent, /previous|late/);
+		assert.equal(scroll.scrollTop, 1200);
+	});
+
+	it("retires a draft created in the background without selecting its thread or reusing its folder on +", async () => {
+		const { tabs, current, add, write, calls, message, folders, resolve } = await creatingInBackground();
+		write("still here");
+		resolve({ status: 200, body: contract.answers.made });
+		await until(() => calls("/api/command").length === 1);
+		assert.equal(current()?.textContent, first.title);
+		assert.equal(message.value, "still here");
+		assert.ok(!tabs().some(node => node.textContent === "draft"));
+		add.onclick!();
+		await until(() => current()?.textContent === "draft");
+		assert.deepEqual(folders.draftChoice().choice, { folder: first.folder });
+		assert.equal(message.value, "");
+	});
+
+	it("starts a separate draft in the current folder while creation waits, preserving it when the older send succeeds", async () => {
+		const { current, add, write, calls, message, folders, resolve } = await creatingInBackground();
+		add.onclick!();
+		await until(() => current()?.textContent === "draft");
+		assert.deepEqual(folders.draftChoice().choice, { folder: first.folder });
+		write("new draft");
+		resolve({ status: 200, body: contract.answers.made });
+		await until(() => calls("/api/command").length === 1);
+		assert.equal(current()?.textContent, "draft");
+		assert.equal(message.value, "new draft");
+		assert.deepEqual(folders.draftChoice().choice, { folder: first.folder });
+	});
+
+	it("restores the parked draft with its original folder after a failed creation", async () => {
+		const { tabs, current, calls, message, folders, resolve } = await creatingInBackground();
+		assert.equal(tabs().length, 2);
+		resolve({ status: 409, body: { error: "profiles.unavailable", params: {} } });
+		await until(() => tabs().length === 3);
+		assert.equal(current()?.textContent, first.title);
+		tabs()[2].onclick!();
+		await until(() => current()?.textContent === "draft");
+		assert.deepEqual(folders.draftChoice().choice, { private: true });
+		assert.equal(message.value, "private send");
+		assert.deepEqual(calls("/api/command"), []);
+	});
+
 	for (const desktop of [false, true]) it(`keeps both composers and both sessions when switching, hiding and reopening tabs in the ${desktop ? "desktop window" : "browser"}`, async () => {
 		const { p, current, tabs, close, feed, calls, write, message } = await view(desktop);
 		assert.deepEqual(tabs().map(node => node.textContent), [first.title, second.title]);

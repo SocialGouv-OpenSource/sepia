@@ -210,7 +210,7 @@ To let two lead agents collaborate in the same GUI in ordinary mode, start two s
 
 1. Open **Session → Linked sessions** in the first conversation and choose the second.
 2. Check both folders and models, then select **Allow two-way messages**. **↔** marks tabs that can exchange messages.
-3. Use the address shown in the menu. For example, ask “Use session_message to send your findings to session-2 and ask it to reply with any objections.”
+3. Use the address shown in the menu. For example, ask “Use session_message to send your findings to the only linked agent and ask it to reply with any objections.” Addresses change when reopening or forking a conversation.
 
 The other agent receives the text sent and the sending session’s address. It can respond even when its tab is hidden. Messages can send information to another provider and start paid turns. Linking does not automatically share either history or permissions. Each link allows 12 messages total in both directions, up to 4,096 UTF-8 bytes per message.
 
