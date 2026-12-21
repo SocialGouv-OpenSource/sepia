@@ -5,7 +5,7 @@ import { text as p } from "./presentation.ts";
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withModelDeadline } from "./model-deadline.ts";
 import { defaultProfile, readProfiles } from "./profiles.ts";
-import { ENV_GUI_NEW_SESSION, isGuiPage, isSubagent } from "./env.ts";
+import { ENV_GUI_NEW_SESSION, guiProject, isSubagent } from "./env.ts";
 import { tr } from "./words.ts";
 import { notify } from "./dialogs.ts";
 import { enterSession, hasQuestions, onQuestionsClosed } from "./state.ts";
@@ -54,7 +54,7 @@ export function sessionProfiles(pi: ExtensionAPI): void {
 		// Applying the current default here could authenticate a different provider or
 		// carry its thinking level into the selected session.
 		let selection = host?.selection;
-		if (!selection && !restored && !(newGuiSession && event.reason === "startup" && isGuiPage(ctx.mode))) {
+		if (!selection && !restored && !(newGuiSession && event.reason === "startup" && ctx.mode === "rpc" && guiProject())) {
 			const profiles = readProfiles(getAgentDir());
 			const name = event.reason === "startup" ? pi.getFlag("profile") : undefined;
 			const profile = name === undefined ? defaultProfile(profiles) : profiles.profiles.find((item) => item.name === name);
