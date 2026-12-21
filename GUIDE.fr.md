@@ -255,7 +255,9 @@ Dès qu’un widget personnel est libre, ouvre **Créer → Organiser les
 widgets**. Fais-le glisser vers un emplacement, ou clique sur le widget
 puis sur la destination. Tu peux aussi réunir deux widgets en onglets,
 essayer un autre ordre au clavier avec les flèches haut et bas, ou
-annuler un déplacement. Vérifie l’**Aperçu** avant **Appliquer**.
+annuler un déplacement. Fais glisser un onglet vers un autre groupe
+pour l’y placer. **Dissocier** rend aux widgets leurs emplacements
+d’origine. Vérifie l’**Aperçu** avant **Appliquer**.
 
 Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
 un emplacement, par exemple **Au-dessus du message**. Décris le résultat en

@@ -448,9 +448,10 @@ Cette opération laisse le manifeste et les autorisations intacts.
 
 Ouvre **Créer → Organiser les widgets**. Ce choix apparaît dès qu’un
 widget personnel est libre. Les onze emplacements sont représentés par
-leur nom. Les widgets réservés à un composeur, intégrés dans un groupe,
-rattachés à un emplacement nommé ou fournis par une extension gardent
-leur propriétaire. Pour partir d’une extension, utilise **Dupliquer**.
+leur nom. Les groupes simples ont leur propre zone. Les widgets réservés
+au composeur, les placements conditionnels, les emplacements nommés et
+les extensions gardent leurs propres règles. Pour partir d’une extension,
+utilise **Dupliquer**.
 
 - Clique sur un widget et sur le nom d’un emplacement pour l’y placer à
   la fin. Tu peux aussi faire glisser le widget sur le nom.
@@ -459,6 +460,15 @@ leur propriétaire. Pour partir d’une extension, utilise **Dupliquer**.
 - Pour les réunir, sélectionne un widget, choisis **Réunir · Onglets**
   ou une autre disposition, puis clique sur le second widget. Le groupe
   apparaît à la place du second. Les vues et les pages restent autonomes.
+- Dans une zone de groupe, utilise les flèches pour réordonner les onglets.
+  Glisse un widget vers le titre d’un autre groupe pour l’y ajouter. Tu peux
+  aussi le sélectionner puis cliquer sur ce titre au clavier. Une rangée
+  de deux volets garde sa largeur quand tu en sors un widget. Dépose un
+  autre widget sur le titre pour occuper le volet libre. Un groupe peut
+  contenir jusqu’à huit onglets ou deux volets.
+- **Dissocier** retire un groupe simple de premier niveau et rend ses
+  emplacements d’origine aux widgets. Un groupe imbriqué peut d’abord
+  être déplacé sur un emplacement de premier niveau.
 - **Annuler** et **Rétablir** parcourent les modifications locales.
   **Fermer** les abandonne. **Aperçu** te laisse essayer le résultat avant
   **Appliquer**. Tu peux encore comparer avec la disposition d’origine.

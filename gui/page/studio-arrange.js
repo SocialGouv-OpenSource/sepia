@@ -18,13 +18,79 @@ export function independentWidgets(design) {
 }
 export function pairCandidates(design) { return independentWidgets(design).filter(canNest); }
 
+// Show only plain, unconditional outlets. A scripted widget, a port or a
+// conditional child keeps its own placement rules in the outline editor.
+const caption = w => [...w.title.trim()].slice(0, 18).join("").trim();
+const pane = w => ({ kind: "outlet", label: caption(w), entries: [{ widget: w.id }] });
+const groupName = children => children.slice(0, 2).map(child => child.label).join(" · ") +
+	(children.length > 2 ? " +" + (children.length - 2) : "");
+function lanes(design) {
+	const zones = new Map(slots.map(slot => [slot, { key: slot, items: [] }]));
+	const home = new Map(), index = new Map(design.widgets.map(w => [w.id, w]));
+	function add(zone, w) {
+		zone.items.push(w);
+		home.set(w.id, zone);
+		const body = w.body;
+		if (!["tabs", "split", "row", "stack"].includes(body.kind) || body.when || !body.children.every(b =>
+			b.kind === "outlet" && !b.when && !b.port && !b.first && !b.look && b.entries.length <= 1 &&
+			b.entries.every(entry => !entry.when && !index.get(entry.widget).mount))) return;
+		const group = { key: "@" + w.id, host: w, items: [] };
+		zones.set(group.key, group);
+		for (const child of body.children) if (child.entries.length) add(group, index.get(child.entries[0].widget));
+	}
+	for (const w of independentWidgets(design).sort(byOrder)) add(zones.get(w.slot), w);
+	return { zones, home, index };
+}
+
+// Move an entire outlet with its tab caption when reordering. On extraction
+// a split retains both panes and its saved width. A vacancy can be filled
+// again, without deleting a host or changing its other children's data.
+function changePanes(host, edit) {
+	const { children, items } = host.body;
+	const old = groupName(children);
+	const panes = children.map((child, i) => ({ child, tab: items?.[i] }));
+	edit(panes);
+	host.body.children = panes.map(p => p.child);
+	if (items) host.body.items = panes.map(p => p.tab);
+	if (host.title === old) host.title = groupName(host.body.children);
+	if (host.body.label === old) host.body.label = groupName(host.body.children);
+}
+const holds = id => p => p.child.entries[0]?.widget === id;
+const vacant = p => !p.child.entries.length;
+const seat = w => ({ child: pane(w), tab: caption(w) });
+function takeOut(host, id) {
+	changePanes(host, panes => {
+		const i = panes.findIndex(holds(id));
+		if (host.body.kind === "split" || panes.length === 1) {
+			const label = t("studio.emptyPane");
+			panes[i] = { child: { kind: "outlet", entries: [], label }, tab: label };
+		} else panes.splice(i, 1);
+	});
+}
+function insert(host, w, before) {
+	changePanes(host, panes => {
+		const from = panes.findIndex(holds(w.id));
+		const moved = from >= 0 ? panes.splice(from, 1)[0] : seat(w);
+		const empty = panes.findIndex(vacant);
+		if (from < 0 && empty >= 0) {
+			if (!before) { panes[empty] = moved; return; }
+			panes.splice(empty, 1);
+		}
+		const at = before ? panes.findIndex(holds(before)) : panes.length;
+		panes.splice(at, 0, moved);
+	});
+}
+function canDissolve(host) {
+	return Object.keys(host).every(k => ["id", "slot", "title", "body", "frame", "order"].includes(k)) &&
+		Object.keys(host.body).every(k => ["kind", "children", "items", "key", "label", "initial"].includes(k));
+}
+
 export function widgetGroup(id, items, kind, slot) {
-	const captions = items.map(w => [...w.title.trim()].slice(0, 18).join("").trim());
-	const children = items.map((w, index) => ({ kind: "outlet", label: captions[index], entries: [{ widget: w.id }] }));
-	const label = captions.join(" · ");
+	const children = items.map(pane);
+	const label = groupName(children);
 	const body = { kind, children };
 	if (kind === "split") Object.assign(body, { key: "width", label, initial: 50 });
-	if (kind === "tabs") body.items = captions;
+	if (kind === "tabs") body.items = items.map(caption);
 	const host = { id, title: label, slot, body };
 	if (slot === "floating") host.frame = { x: 50, y: 30, width: 680, height: 420 };
 	return host;
@@ -32,25 +98,43 @@ export function widgetGroup(id, items, kind, slot) {
 
 // At a card, insert before it. At a region, append. No renumbering:
 // equal orders remain stable through the normal sort used by the renderer.
-function move(base, id, slot, before, kind) {
+function move(base, id, key, before, kind) {
 	const next = structuredClone(base);
-	const pool = independentWidgets(next);
-	const item = pool.find(w => w.id === id);
-	const target = before && pool.find(w => w.id === before && w.slot === slot);
-	if (!item || (before && !target) || item === target || !slots.includes(slot)) return;
+	const { home, zones, index } = lanes(next);
+	const from = home.get(id), to = zones.get(key), item = index.get(id);
+	if (!from || !to || (before && home.get(before) !== to) || id === before) return;
+	if (kind === "dissolve") {
+		if (to.host !== item || from.host || !canDissolve(item)) return;
+		next.widgets.splice(next.widgets.indexOf(item), 1);
+		const design = checkedDesign(next);
+		return { design, selected: to.items[0]?.id ?? independentWidgets(design)[0]?.id };
+	}
+	for (let owner = to.host; owner; owner = home.get(owner.id).host) if (owner === item) return;
+	const target = before && index.get(before);
 	let placed;
 	if (kind === "move") {
 		placed = item;
-		placed.slot = slot;
+		if (to.host && !canNest(item)) return;
+		if (to.host && from !== to) {
+			const limit = { tabs: 8, split: 2 }[to.host.body.kind] ?? 24;
+			if (to.items.length >= limit) return { error: t("studio.groupFull", { n: limit }) };
+		}
+		if (from.host && from !== to) takeOut(from.host, item.id);
+		if (to.host) {
+			insert(to.host, item, before);
+			return { design: checkedDesign(next), selected: item.id };
+		}
+		placed.slot = key;
 		next.widgets.splice(next.widgets.indexOf(item), 1);
 	} else {
 		if (!target || !canNest(item) || !canNest(target)) return;
+		if (from.host) takeOut(from.host, item.id);
 		let name = "pair", suffix = 1;
-		while (next.widgets.some(w => w.id === name)) name = "pair-" + (++suffix);
-		placed = widgetGroup(name, [target, item], kind, slot);
+		while (index.has(name)) name = "pair-" + (++suffix);
+		placed = widgetGroup(name, [target, item], kind, target.slot);
+		if (to.host) changePanes(to.host, panes => { panes[panes.findIndex(holds(before))] = seat(placed); });
 	}
-	const peers = next.widgets.filter(w => w.slot === slot).sort(byOrder);
-	const anchor = target || peers.at(-1);
+	const anchor = target || next.widgets.filter(w => w.slot === key).sort(byOrder).at(-1);
 	if (anchor?.order === undefined) delete placed.order;
 	else placed.order = anchor.order;
 	next.widgets.splice(target ? next.widgets.indexOf(target) : next.widgets.length, 0, placed);
@@ -89,7 +173,7 @@ export function arrangeWidgets(source, commit, close) {
 		if (!board.isConnected) return;
 		try {
 			const entry = move(current().design, id, slot, before, kind);
-			if (!entry) { putText(status, t("studio.arrangeUnavailable")); return; }
+			if (!entry || entry.error) { putText(status, entry?.error ?? t("studio.arrangeUnavailable")); return; }
 			if (JSON.stringify(entry.design) === JSON.stringify(current().design)) return;
 			edits.splice(at + 1, edits.length, entry);
 			if (edits.length > 33) edits.splice(1, 1);
@@ -108,16 +192,19 @@ export function arrangeWidgets(source, commit, close) {
 	function draw(focusSelection) {
 		clear();
 		const state = current();
-		const pool = independentWidgets(state.design).sort(byOrder);
-		const chosen = pool.find(w => w.id === state.selected);
+		const { zones, home, index } = lanes(state.design);
+		const chosen = index.get(state.selected);
+		const zoneName = zone => zone.host ? t("studio.groupZone", { kind: t("studio.kind." + zone.host.body.kind), name: zone.host.title })
+			: t("studio.slot." + zone.key);
 		const grouping = method.value !== "move";
 		set(undo, "disabled", at === 0);
 		set(redo, "disabled", at === edits.length - 1);
 		set(preview, "disabled", JSON.stringify(state.design) === JSON.stringify(source));
 		set(method, "disabled", !chosen);
-		const active = chosen ? t("studio.arrangeSelected", { name: title(chosen), slot: t("studio.slot." + chosen.slot) }) + " " : "";
+		const active = chosen ? t("studio.arrangeSelected", { name: title(chosen), slot: zoneName(home.get(chosen.id)) }) + " " : "";
 		putText(status, active + t(grouping ? "studio.arrangeTogether" : "studio.arrangeHelp") +
-			(pool.length < state.design.widgets.length ? " " + t("studio.arrangeManaged") : ""));
+			(zones.size > slots.length && !grouping ? " " + t("studio.arrangeGroupHelp") : "") +
+			(home.size < state.design.widgets.length ? " " + t("studio.arrangeManaged") : ""));
 		const destinations = [];
 		let focus;
 		grid.replaceChildren();
@@ -126,18 +213,19 @@ export function arrangeWidgets(source, commit, close) {
 			const rect = item.node.getBoundingClientRect();
 			return e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
 		});
-		for (const slot of slots) {
-			const lane = box("sa-lane");
-			const end = button(t("studio.slot." + slot), () => {
+		for (const zone of zones.values()) {
+			const { key: slot, items: peers, host } = zone;
+			const lane = box(host ? "sa-lane sa-group" : "sa-lane");
+			const end = button(zoneName(zone), () => {
 				if (end.isConnected && chosen && !grouping) drop(chosen.id, slot);
 			});
 			set(end, "disabled", grouping || !chosen);
 			set(end, "class", "sa-area");
-			set(end, "aria-label", t("studio.arrangeTo", { slot: t("studio.slot." + slot) }));
+			set(end, "aria-label", host ? t("studio.intoGroup", { name: title(host) }) :
+				t("studio.arrangeTo", { slot: t("studio.slot." + slot) }));
 			lane.append(end);
 			destinations.push({ node: end, css: "sa-area", slot });
 			grid.append(lane);
-			const peers = pool.filter(w => w.slot === slot);
 			peers.forEach((widget, index) => {
 				const node = button(widget.title, () => {
 					if (!node.isConnected) return;
@@ -192,6 +280,13 @@ export function arrangeWidgets(source, commit, close) {
 					if (drag?.node === node && drag.id === e.pointerId) { skipClick = true; clear(); }
 				};
 			});
+			if (host && !home.get(host.id).host && canDissolve(host)) {
+				const dissolve = button(t("studio.dissolve"), () => {
+					if (dissolve.isConnected) drop(host.id, slot, undefined, "dissolve");
+				});
+				set(dissolve, "aria-label", t("studio.dissolveGroup", { name: title(host) }));
+				lane.append(dissolve);
+			}
 		}
 		if (focusSelection) focus?.focus();
 	}

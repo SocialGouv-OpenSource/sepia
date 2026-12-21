@@ -437,6 +437,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await choose(".sa-board select", "tabs");
 			await browser.drag(...await center(other), ...await center(source));
 			await includes(".sa-zones", "Plan · Notes");
+			await browser.evaluate(element(".sa-group") + ".scrollIntoView({block:'center'})");
+			await browser.drag(...await center(other), ...await center(source));
+			await browser.until(element(other) + ".nextElementSibling === " + element(source));
+			await named(bar, "Annuler");
+			await browser.until(element(source) + ".nextElementSibling === " + element(other));
 			await named(bar, "Aperçu");
 			await named("#studio-sidebar .sw-tabs", "Notes");
 			await named(bar, "Appliquer");

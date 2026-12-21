@@ -1018,6 +1018,87 @@ it("Studio arranges independent widgets by pointer and keyboard, cancels cleanly
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio moves tabs between groups, preserves a split and its labels, and only ungroups on request", async () => {
+	const outlet = (widget: string) => ({ kind: "outlet", label: widget, entries: [{ widget }] });
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "tabs", title: "Carnet", slot: "sidebar", body: { kind: "tabs", items: ["A", "B"], children: [outlet("plan"), outlet("notes")] } },
+		{ id: "panes", title: "Édition", slot: "workshop", body: { kind: "split", label: "Taille", key: "width", initial: 42, children: [outlet("date"), outlet("review")] } },
+		...["plan", "notes", "date", "review"].map(id => ({
+			id, title: id.toUpperCase(), slot: "header", body: { kind: "field", key: "text", label: id },
+		})),
+	] });
+	const { p, read, commands } = await open(design);
+	const bar = p.element("studio-bar");
+	const notebook = "Placer dans le groupe · Carnet · tabs", panes = "Placer dans le groupe · Édition · panes";
+	const children = (label: string) => byTag(fieldFor(bar, label).parentElement!, "button")
+		.filter(node => node.getAttribute("class") === "sa-chip").map(node => node.textContent);
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	assert.deepEqual(children(notebook), ["PLAN", "NOTES"]);
+	fieldFor(bar, "NOTES · notes").onkeydown!(keyOf("ArrowUp"));
+	assert.deepEqual(children(notebook), ["NOTES", "PLAN"]);
+	await click(bar, "NOTES · notes");
+	await click(bar, panes);
+	assert.match(bar.textContent, /accueille déjà 2/);
+	assert.deepEqual(children(panes), ["DATE", "REVIEW"]);
+	await click(bar, "DATE · date");
+	await click(bar, notebook);
+	assert.deepEqual(children(notebook), ["NOTES", "PLAN", "DATE"]);
+	assert.deepEqual(children(panes), ["REVIEW"]);
+	await click(bar, "PLAN · plan");
+	await click(bar, panes);
+	assert.deepEqual(children(panes), ["PLAN", "REVIEW"]);
+	await click(bar, "Dissocier le groupe · Carnet · tabs");
+	assert.doesNotMatch(bar.textContent, /Carnet/);
+	const header = fieldFor(bar, "Placer à la fin · En-tête").parentElement!;
+	assert.deepEqual(byTag(header, "button").slice(1).map(node => node.textContent), ["NOTES", "DATE"]);
+	await click(bar, "Annuler");
+	assert.deepEqual(children(notebook), ["NOTES", "DATE"]);
+	await click(bar, "Aperçu");
+	assert.deepEqual((await read()).design, design);
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design.widgets;
+	assert.deepEqual(saved[0].body.items, ["B", "DATE"]);
+	assert.deepEqual(saved[1].body.children?.map(child => child.entries?.[0].widget), ["plan", "review"]);
+	assert.equal(saved[1].body.key, "width");
+	assert.equal(saved[1].body.initial, 42);
+	assert.deepEqual(saved.slice(2), design.widgets.slice(2));
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio nests a new group at a child, refuses a placement cycle and leaves conditional slots alone", async () => {
+	const outlet = (widget: string) => ({ kind: "outlet", label: widget, entries: [{ widget }] });
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "parent", title: "Group", slot: "sidebar", body: { kind: "row", children: [outlet("one"), outlet("two")] } },
+		{ id: "guard", title: "Priority", slot: "header", body: { kind: "stack", children: [{ ...outlet("fallback"), first: true }] } },
+		...["one", "two", "three", "fallback"].map(id => ({
+			id, title: id.toUpperCase(), slot: "header", body: { kind: "text", text: id },
+		})),
+	] });
+	const { p, read } = await open(design);
+	const bar = p.element("studio-bar");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Organiser les widgets");
+	assert.doesNotMatch(bar.textContent, /FALLBACK/);
+	await click(bar, "THREE · three");
+	enter(fieldFor(bar, "Geste sur un widget"), "tabs");
+	await click(bar, "ONE · one");
+	const nested = "Placer dans le groupe · ONE · THREE · pair";
+	assert.ok(fieldFor(bar, nested));
+	await click(bar, "Group · parent");
+	await click(bar, nested);
+	assert.match(bar.textContent, /deux widgets distincts/);
+	assert.ok(fieldFor(bar, nested));
+	await click(bar, "Aperçu");
+	await click(bar, "Appliquer");
+	await until(() => bar.textContent.includes("Annuler"));
+	const saved = (await read()).design.widgets;
+	assert.deepEqual(saved[0].body.children?.map(child => child.entries?.[0].widget), ["pair", "two"]);
+	assert.deepEqual(saved.find(w => w.id === "pair")?.body.items, ["ONE", "THREE"]);
+	assert.deepEqual(saved[1], design.widgets[1]);
+});
+
 it("Studio keeps a referenced view intact on an impossible move and can discard a private layout", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "view", title: "Focus", slot: "view", body: { kind: "text", text: "Read" } },
