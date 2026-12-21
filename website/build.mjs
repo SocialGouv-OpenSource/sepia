@@ -57,6 +57,21 @@ for (const lang of ['fr','en']) {
     session: { art:1, section:'permission-modes' }
   }
   const search = t('Rechercher','Search')
+  const action = t('Sepia en action','Sepia in action')
+  const expand = t('Agrandir la capture','Expand the screenshot')
+  const screenshot = `<img width="1536" height="1050" draggable="false" src="assets/interface-${lang}.webp" alt="${t('Sepia affiche les projets à gauche, une modification CSS à approuver au centre et deux agents dans l’Atelier à droite.','Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.')}">`
+  const viewer = `<dialog class="viewer" aria-labelledby="viewer-title">
+    <div class="viewer-bar">
+      <h2 id="viewer-title">${icon('spark')}${action}</h2>
+      <div class="viewer-areas" role="group" aria-label="${t('Agrandir une zone', 'Zoom to an area')}">
+        ${t(['Projets','Atelier','Modifications'],['Projects','Workshop','Changes']).map((name,i) =>
+          `<button type="button" data-area="${i}"><span>${i+1}</span>${name}</button>`).join('')}
+      </div>
+      <button type="button" data-zoom aria-pressed="false" aria-label="Zoom" title="${expand}">${icon('zoom')}${icon('fit')}</button>
+      <button type="button" class="viewer-close" aria-label="${t('Fermer','Close')}" title="${t('Fermer','Close')}" autofocus>${icon('close')}</button>
+    </div>
+    <div class="viewer-frame" tabindex="0" role="group" aria-label="${t('Capture de l’application','Application screenshot')}">${screenshot}</div>
+  </dialog>`
   const entries = []
   const copy = `<button type="button" class="copy-btn" aria-label="${t('Copier','Copy')}" title="${t('Copier','Copy')}">${icon('copy')}${icon('check')}</button>`
   const code = str => `<pre><code>${escape(str)}</code>${copy}</pre>`
@@ -140,10 +155,10 @@ for (const lang of ['fr','en']) {
   <main class="wrap" id="main">${content}</main>
   <footer><div class="wrap">${brand}<span>v${version} · <a href="${github}/blob/main/LICENSE">MIT</a></span><a href="${github}">GitHub ${icon('diagonal')}</a>
   <a href="#top" class="up">${t('Haut de page','Back to top')} ${icon('up')}</a></div></footer>
-  <dialog aria-label="${search}"><div class="query">${icon('search')}<input type="search" autocomplete="off" placeholder="${t('Rechercher dans la documentation…','Search the documentation…')}" aria-label="${search}" autofocus>
+  <dialog class="search-dialog" aria-label="${search}"><div class="query">${icon('search')}<input type="search" autocomplete="off" placeholder="${t('Rechercher dans la documentation…','Search the documentation…')}" aria-label="${search}" autofocus>
     <button aria-label="${t('Fermer','Close')}" class="dismiss">${icon('close')}</button></div><div class="hits"></div>
   </dialog>
-  ${platformPicker}
+  ${platformPicker}${key === 'home' ? '\n  ' + viewer : ''}
   <div role="status" class="feedback"></div>
 </body></html>`)
   }
@@ -164,15 +179,16 @@ for (const lang of ['fr','en']) {
     <div class="mascot"><img src="assets/sepia.webp" width="1536" height="1024" alt="${t('Une seiche au sourire en coin, casque ambré et café à la main.', 'A sly cuttlefish in amber headphones with coffee and a laptop.')}" fetchpriority="high"></div>
   </section>
   <section class="showcase" id="interface">
-    <div class="section-title"><h2>${icon('spark')}${t('Sepia en action','Sepia in action')}</h2>
+    <div class="section-title"><h2>${icon('spark')}${action}</h2>
       <a href="${href('guides')}#desktop">${t('Application de bureau','Desktop app')} ${icon('arrow')}</a>
     </div>
     <div class="tour">
       <figure>
-        <a class="shot" href="assets/interface-${lang}.webp" aria-label="${t('Agrandir la capture','Expand the screenshot')}">
-          <img width="1536" height="1050" src="assets/interface-${lang}.webp" alt="${t('Sepia affiche les projets à gauche, une modification CSS à approuver au centre et deux agents dans l’Atelier à droite.','Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.')}">
+        <a class="shot" href="assets/interface-${lang}.webp" aria-label="${expand}">
+          ${screenshot}
+          <span class="shot-expand">${icon('expand')}</span>
         </a>
-        <figcaption>${t('Session de démonstration','Demo session')} · <a href="assets/interface-${lang}.webp">${t('Agrandir','Full size')} ${icon('diagonal')}</a></figcaption>
+        <figcaption>${t('Session de démonstration','Demo session')} · <a href="assets/interface-${lang}.webp">${t('Agrandir','Enlarge')} ${icon('expand')}</a></figcaption>
       </figure>
       <div class="stops">
         ${[
@@ -195,21 +211,22 @@ for (const lang of ['fr','en']) {
   </section>`)
   function reader(toc, body, title) {
     return `<div class="reader"><aside><details class="contents" open>
-      <summary>${title} ${icon('down')}</summary><nav aria-label="${title}">${toc}</nav>
+      <summary>${title}<span class="here"></span>${icon('down')}</summary><nav aria-label="${title}">${toc}</nav>
     </details></aside><article>${body}</article></div>`
   }
-  const quickToc = guides.map(({title,id},i) => `<a href="#${id}"><small>0${i+1}</small> ${title}</a>`).join('')
+  const permalink = id => `<a class="permalink" href="#${id}" aria-label="${t('Lien vers cette section','Link to this section')}">${icon('link')}${icon('check')}</a>`
+  const quickToc = guides.map(({title,id},i) => `<a href="#${id}" data-short="${topics[id].title || 'Terminal'}"><small>0${i+1}</small> ${title}</a>`).join('')
   const quickBody = guides.map(({title, id, intro, steps, note}) => {
     const link = href('guides')+'#'+id
     entries.push([pages.guides,title,link,intro])
     return `<section>
-      <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}</h2><p class="lead">${intro}</p>
+      <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}${permalink(id)}</h2><p class="lead">${intro}</p>
 ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-picker href="${install}">${t('Autres systèmes','Other platforms')} ${icon('down')}</a></div>` : ''}
       ${steps.map(({title:step,text,code:str},j) => {
         const anchor = id+'-'+(j+1)
         entries.push([title,step,href('guides')+'#'+anchor, text+' '+(str??'')])
         const introText = escape(text).replace('Devbox', '<a href="https://www.jetify.com/devbox">Devbox</a>')
-        return `<h3 id="${anchor}" data-alt="${anchor}"><span class="number">${j+1}</span> ${step}</h3>
+        return `<h3 id="${anchor}" data-alt="${anchor}"><span class="number">${j+1}</span> ${step}${permalink(anchor)}</h3>
           <p>${introText}</p>${str?code(str):''}`
       }).join('')}
       <p class="note">${icon('spark')}<span>${escape(note)}</span></p>
@@ -237,7 +254,7 @@ ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-p
             alt = into.children[children.findIndex(item => item.id === anchor)]?.id ?? alt
             entries.push([title,group,link+anchor,''])
           }
-          return all.replace(' id=',` data-alt="${alt}" id=`)
+          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${depth === '1' ? '' : permalink(anchor)}</h${depth}>`
         }
         const text = textOf(content)
         if (text.length < 10) return all

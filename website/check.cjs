@@ -7,6 +7,76 @@ const widths = [375, 768, 1440];
 const errors = new Set();
 const resources = new Map();
 
+async function checkViewer(tab, fail) {
+  const viewer = tab.locator('dialog.viewer[open]');
+  const search = tab.locator('dialog.search-dialog[open]');
+  const zoom = viewer.locator('button[data-zoom]');
+  const image = img => img.evaluate(({ src, alt }) => ({ src, alt }));
+  const shot = await image(tab.locator('.shot img'));
+  if (!shot.alt.trim() || !new URL(shot.src).pathname.endsWith('.webp')) {
+    fail('missing screenshot description or WebP source');
+  }
+  for (const selector of ['.shot', 'figcaption a']) {
+    const link = tab.locator(selector);
+    if (!await link.evaluate((a, src) => a.matches('a[href]') && a.href === src, shot.src)) {
+      fail(selector + ' must link directly to the screenshot');
+      continue;
+    }
+    await link.click();
+    if (!await viewer.isVisible()) return fail(selector + ' did not open the viewer');
+    const enlarged = await image(viewer.locator('img'));
+    if (enlarged.src !== shot.src || enlarged.alt !== shot.alt) fail(selector + ' changed the image or alt text');
+    if (await zoom.getAttribute('aria-pressed') !== 'false') fail('viewer did not open at fit size');
+    for (const expected of ['true', 'false']) {
+      await zoom.click();
+      if (await zoom.getAttribute('aria-pressed') !== expected) fail('zoom did not switch to ' + expected);
+    }
+    await tab.keyboard.press('/');
+    if (await search.count() || !await viewer.isVisible()) return fail('search shortcut interrupted the viewer');
+    if (selector === '.shot') await tab.keyboard.press('Escape');
+    else await viewer.locator('.viewer-close').click();
+    await viewer.waitFor({ state: 'detached' });
+    if (!await link.evaluate(a => document.activeElement === a)) fail('viewer did not restore focus to ' + selector);
+  }
+  await tab.locator('[data-spot="0"]').click();
+  await tab.locator('.shot').click();
+  if (!await viewer.isVisible()) return fail('highlighted screenshot did not open');
+  if (await viewer.locator('[data-area="0"]').getAttribute('aria-pressed') !== 'true') fail('lost the highlighted area');
+  await viewer.locator('[data-area="1"]').click();
+  const frame = viewer.locator('.viewer-frame');
+  if (!await frame.evaluate(el => el.scrollLeft > 0)) fail('workshop zoom did not pan');
+  await tab.mouse.click(1, 1);
+  await viewer.waitFor({ state: 'detached' });
+  // Confirm the shortcut still works once the viewer is closed.
+  await tab.keyboard.press('/');
+  if (!await search.isVisible()) return fail('search shortcut unavailable after closing the viewer');
+  await search.locator('.hits a').first().waitFor();
+  await tab.keyboard.press('Escape');
+  await search.waitFor({ state: 'detached' });
+}
+
+async function checkReading(tab, fail) {
+  const link = tab.locator('article h3[id] .permalink').first();
+  const target = await link.evaluate(a => a.parentElement.id);
+  await tab.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copiedUrl = text; } } });
+  });
+  await link.click();
+  const url = new URL(tab.url());
+  url.hash = target;
+  if (await tab.evaluate(() => window.copiedUrl) !== url.href) fail('incorrect section link');
+  await tab.goto(url.href);
+  await tab.waitForFunction(() => document.querySelector('.contents [aria-current="location"]'));
+  if (!await link.evaluate(a => a.parentElement.getBoundingClientRect().top >= document.querySelector('aside').getBoundingClientRect().bottom - 1)) {
+    fail('mobile table of contents covers the heading');
+  }
+  await tab.locator('.contents summary').click();
+  await tab.keyboard.press('Escape');
+  if (!await tab.locator('.contents summary').evaluate(e => !e.parentElement.open && document.activeElement === e)) {
+    fail('mobile table of contents did not dismiss and restore focus');
+  }
+}
+
 async function check(base) {
   function local(url) {
     return url.origin === base.origin && !url.username && !url.password &&
@@ -144,6 +214,12 @@ async function check(base) {
             if (!local(url)) { fail('non-local asset'); continue; }
             url.hash = '';
             resources.set(url.href, source);
+          }
+          if (file === 'index.html' || file === 'en.html') {
+            await checkViewer(tab, fail).catch(() => fail('screenshot viewer interaction failed'));
+          }
+          if (width === 375 && /^(guides|reference)/.test(file)) {
+            await checkReading(tab, fail).catch(() => fail('mobile section navigation failed'));
           }
           console.log((errors.size === before ? 'OK' : 'FAIL') + ' ' + source +
             ' width=' + report.extent + ' ids=' + report.anchors.length + ' links=' + report.hrefs.length);

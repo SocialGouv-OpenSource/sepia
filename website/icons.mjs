@@ -1,6 +1,10 @@
 const icons = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+  link: '<path d="m9 15 6-6m-2.5 8.5-2 2a4.25 4.25 0 0 1-6-6l3.25-3.25a4.25 4.25 0 0 1 4.5-1m-.5 5.5a4.25 4.25 0 0 0 4.5-1l3.25-3.25a4.25 4.25 0 0 0-6-6l-2 2"/>',
+  zoom: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/>',
+  fit: '<path d="M9 4v5H4m11-5v5h5m-5 11v-5h5M9 20v-5H4"/>',
   arrow: '<path d="M3 12h17m-7-7 7 7-7 7"/>',
   up: '<path d="M12 21V3m-7 7 7-7 7 7"/>',
   diagonal: '<path d="M5 19 19 5M6 5h13v13"/>',

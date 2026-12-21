@@ -12,6 +12,12 @@ Publish and verify each release asset before enabling its link. The preview tag 
 
 The page head restores the theme and paints the document background before any external asset loads. Keep that initialization synchronous. The browser checks exercise the platform picker and reload the pages with the deferred script withheld.
 
+## Screenshots and navigation
+
+The home page screenshot and its caption open a native dialog. Both links point to the original WebP when JavaScript is unavailable. The app screenshots share a 1536 × 1050 layout. If that layout changes, update the highlighted regions in [style.css](assets/style.css) and the corresponding zoom centers in [site.js](assets/site.js). Test the three focus areas in each language.
+
+Guide and reference headings include links to individual sections. Keep their IDs stable when editing titles so that shared links keep working.
+
 ## Edit
 
 - Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.

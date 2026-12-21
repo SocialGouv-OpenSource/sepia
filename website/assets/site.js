@@ -63,8 +63,11 @@ function selectSystem(system) {
   $('.choose-os').hidden = Boolean(system)
   $('.architecture-note').hidden = detected !== 'Linux' || linuxX64
 }
+function modifiedClick(event) {
+  return event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0
+}
 function openPicker(event) {
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  if (modifiedClick(event)) return
   event.preventDefault()
   closeMenus()
   selectSystem(choice)
@@ -106,6 +109,11 @@ if (contents) {
   contents.addEventListener('click',event => {
     if (media.matches && event.target.closest('a')) contents.open = false
   })
+  document.addEventListener('keydown',event => {
+    if (event.key !== 'Escape' || !media.matches || !contents.open || $('dialog[open]')) return
+    contents.open = false
+    contents.querySelector('summary').focus({preventScroll:true})
+  })
 }
 const headings = all('[data-alt]')
 let current
@@ -117,9 +125,14 @@ function trackHeading() {
   if (!contents) return
   const item = active && (contents.querySelector(`[href="#${active.id}"]`) ||
     contents.querySelector(`[href="#${active.closest('section')?.querySelector('h2')?.id}"]`))
-  contents.querySelector('.active')?.classList.remove('active')
+  const previous = contents.querySelector('.active')
+  previous?.classList.remove('active')
+  previous?.removeAttribute('aria-current')
+  const here = $('.here')
+  if (here) here.textContent = item?.dataset.short || item?.textContent.trim() || ''
   if (item) {
     item.classList.add('active')
+    item.setAttribute('aria-current','location')
     const aside = $('aside')
     if (!media.matches && (item.offsetTop < aside.scrollTop || item.offsetTop + item.offsetHeight > aside.scrollTop + aside.clientHeight)) {
       aside.scrollTop = item.offsetTop - aside.clientHeight / 3
@@ -138,22 +151,44 @@ if (headings.length) {
 }
 
 let timer
+function notify(message) {
+  const feedback = $('.feedback')
+  feedback.textContent = message
+  clearTimeout(timer)
+  timer = setTimeout(() => { feedback.textContent = '' },2400)
+}
+for (const link of all('.permalink')) {
+  link.title = t('Copier le lien','Copy link')
+  link.setAttribute('aria-label',link.title + ' · ' + link.parentElement.textContent.trim())
+  link.onclick = async event => {
+    if (modifiedClick(event) || !navigator.clipboard) return
+    event.preventDefault()
+    try {
+      const url = new URL(link.href)
+      url.search = ''
+      await navigator.clipboard.writeText(url.href)
+      link.classList.add('copied')
+      notify(t('Lien copié !','Link copied!'))
+      setTimeout(() => link.classList.remove('copied'),1600)
+    } catch {
+      location.hash = link.hash
+      notify(t('Le lien est dans la barre d’adresse.','The link is in the address bar.'))
+    }
+  }
+}
 for (const button of all('.copy-btn')) {
   button.onclick = async () => {
     const code = button.parentElement.querySelector('code')
-    const feedback = $('.feedback')
     try {
       await navigator.clipboard.writeText(code.textContent.trimEnd())
       button.classList.add('copied')
-      feedback.textContent = t('Copié !','Copied!')
+      notify(t('Copié !','Copied!'))
       setTimeout(() => button.classList.remove('copied'),1600)
     } catch {
       const selection = getSelection()
       selection.selectAllChildren(code)
-      feedback.textContent = t('Texte sélectionné. Copie-le avec ton clavier.', 'Text selected. Copy it using your keyboard.')
+      notify(t('Texte sélectionné. Copie-le avec ton clavier.', 'Text selected. Copy it using your keyboard.'))
     }
-    clearTimeout(timer)
-    timer = setTimeout(() => { feedback.textContent = '' },2400)
   }
 }
 const filter = $('.filter input')
@@ -166,7 +201,7 @@ if (filter) {
   addEventListener('hashchange', () => { filter.value = ''; filter.oninput(); document.querySelector('.command:target')?.scrollIntoView() })
 }
 
-const dialog = $('dialog:not(.platform-picker)')
+const dialog = $('.query').closest('dialog')
 const hits = $('.hits')
 const query = $('.query input')
 let index
@@ -243,13 +278,83 @@ query.onkeydown = event => {
 }
 addEventListener('keydown', event => {
   if (event.key === 'Escape') closeMenus()
-  if (picker.open) return
+  if (picker.open || viewer?.open) return
   if ((event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) ||
       (event.key === '/' && !event.target.matches('input,textarea'))) {
     event.preventDefault()
     search()
   }
 })
+
+const viewer = $('.viewer')
+if (viewer?.showModal) {
+  const frame = $('.viewer-frame')
+  const zoom = $('[data-zoom]')
+  const areas = all('[data-area]')
+  // Centers of the three highlighted areas in the bilingual 1536 × 1050 screenshots.
+  const centers = [[.1,.34],[.89,.25],[.49,.67]]
+  function magnify(on, [x,y] = [.5,.5], area = null) {
+    viewer.classList.toggle('magnified',on)
+    zoom.setAttribute('aria-pressed',String(on))
+    zoom.title = on ? t('Vue d’ensemble','Fit image') : t('Agrandir la capture','Expand the screenshot')
+    for (const button of areas) button.setAttribute('aria-pressed',String(button === area))
+    const left = frame.scrollWidth * x - frame.clientWidth / 2
+    // Keep the start of the diff visible even on narrow screens.
+    frame.scrollTo(area?.dataset.area === '2' ? Math.min(left,frame.scrollWidth * .225) : left,
+      frame.scrollHeight * y - frame.clientHeight / 2)
+  }
+  for (const link of all('.shot, .tour figcaption a')) {
+    link.setAttribute('aria-haspopup','dialog')
+    link.onclick = event => {
+      if (modifiedClick(event)) return
+      event.preventDefault()
+      closeMenus()
+      link.focus({preventScroll:true})
+      viewer.showModal()
+      const area = $('.shot').dataset.focus
+      if (areas[area]) magnify(true,centers[area],areas[area])
+      else magnify(false)
+    }
+  }
+  $('.viewer-close').onclick = () => viewer.close()
+  viewer.onclick = event => { if (event.target === viewer) viewer.close() }
+  zoom.onclick = () => magnify(!viewer.classList.contains('magnified'))
+  for (const button of areas) {
+    button.onclick = () => {
+      if (button.getAttribute('aria-pressed') === 'true') magnify(false)
+      else magnify(true,centers[button.dataset.area],button)
+    }
+  }
+  // Touch uses native scrolling. Mouse users can drag without losing the point they zoomed to.
+  let drag, moved
+  frame.onpointerdown = event => {
+    moved = false
+    if (event.pointerType !== 'mouse' || event.button !== 0 || !viewer.classList.contains('magnified')) return
+    drag = {x:event.clientX, y:event.clientY, left:frame.scrollLeft, top:frame.scrollTop}
+    frame.setPointerCapture(event.pointerId)
+  }
+  frame.onpointermove = event => {
+    if (!drag) return
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y
+    if (Math.abs(dx) + Math.abs(dy) > 4) moved = true
+    if (moved) frame.scrollTo(drag.left - dx, drag.top - dy)
+  }
+  frame.onlostpointercapture = () => { drag = null }
+  frame.onclick = event => {
+    if (moved) return
+    const rect = frame.getBoundingClientRect()
+    magnify(!viewer.classList.contains('magnified'),[(event.clientX - rect.left) / rect.width,(event.clientY - rect.top) / rect.height])
+  }
+  viewer.onkeydown = event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === '+' || event.key === '-') magnify(event.key === '+')
+    if (event.target === frame && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault()
+      zoom.click()
+    }
+  }
+  window.addEventListener('pageshow', event => { if (event.persisted && viewer.open) viewer.close() })
+}
 
 const stops = all('.stops button')
 for (const stop of stops) {
