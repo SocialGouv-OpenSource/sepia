@@ -47,6 +47,7 @@
 		"/studio-versions.js",
 		"/studio-deck.js",
 		"/studio-floating.js",
+		"/studio-sizing.js",
 		"/studio-targets.js",
 		"/studio-widgets.js",
 		"/studio-panel.js",

@@ -16,6 +16,7 @@ import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
+import { sizeControls } from "/studio-sizing.js";
 import { blankDesign, checkedDesign, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
@@ -23,7 +24,7 @@ let current, thread, proposal, execution, preview, comparing, harnessDetails = f
 const waiting = new Map(), trials = new Map(), pickers = new Map();
 let selected = 0, placements = new Map();
 let saveTimer, failedSave = false, editNumber = 0;
-let lastLayout, notice, pendingSaves = Promise.resolve(), refreshAfter, lastRevision = 0;
+let lastLayout, disposeSize, notice, pendingSaves = Promise.resolve(), refreshAfter, lastRevision = 0;
 const shown = () => preview?.design ?? current?.design ?? blankDesign();
 const panelID = key => key === "budget" ? "budget-panel" : "p-" + key;
 const widgetIn = (design, id) => design.widgets.find(w => w.id === id);
@@ -44,6 +45,7 @@ function layoutOf(layout) {
 	const classes = Object.keys(layoutChoices).filter(k => layout[k]).map(k => "ui-" + k + "-" + layout[k]);
 	if (layout.radius !== undefined) classes.push("ui-radius");
 	if (layout.fontSize !== undefined) classes.push("ui-fontSize");
+	if (layout.codeSize !== undefined) classes.push("ui-codeSize");
 	set($("studio-layout"), "class", classes.join(" "));
 	studioTokens(layout, studioColors(layout));
 	for (const [name, ids] of Object.entries(surfaces)) {
@@ -544,6 +546,20 @@ function offerExecution(value) {
 		}));
 }
 function creatorChoices() {
+	if (creator === "size") {
+		const origin = preview, start = shown();
+		const sizing = sizeControls(start.layout, layoutOf, patch => {
+			if (start !== shown() || origin !== preview || busy) return;
+			const next = compose(start, { layout: patch });
+			if (origin) {
+				origin.design = next;
+				creator = false;
+				render();
+			} else tryDesign(next);
+		}, closeCreator);
+		disposeSize = sizing.dispose;
+		return sizing;
+	}
 	if (creator === "target") return targetPicker(shown(), targetChange, closeCreator);
 	// All entry points prepare a draft. In particular the selection shortcut
 	// never reads the selected text and does not ask a provider to transform it.
@@ -568,6 +584,7 @@ function creatorChoices() {
 		const pending = proposal && proposal.revision === current?.revision ? placedDesign() : undefined;
 		insert(t("studio.variantsPrompt"), undefined, undefined, prepared(preview?.design ?? comparing?.design ?? pending));
 	}), button(t("studio.whole"), () => create()), button(t("harness.title"), () => insert(t("harness.prompt"))));
+	if (current && (preview || !proposal && !comparing)) places.unshift(button(t("studio.sizeTitle"), () => { creator = "size"; banner(true); }));
 	places.push(button(t("studio.browse"), () => { creator = false; banner(); edit(); }));
 	return { mode, items: [group, hint, ...places] };
 }
@@ -577,6 +594,12 @@ function closeCreator() {
 	$("studio-compose").focus();
 }
 function banner(focusCreator = false) {
+	if (disposeSize) {
+		disposeSize();
+		disposeSize = undefined;
+		layoutOf(shown().layout);
+		if (creator === "size") creator = false;
+	}
 	updateDecision?.();
 	pickers.clear();
 	offer();
@@ -669,7 +692,7 @@ export function wireStudio() {
 		creator = "blocks";
 		banner(true);
 	});
-	$("studio-bar").onkeydown = event => {
+	$("studio-layout").onkeydown = $("studio-bar").onkeydown = event => {
 		if (!creator || event.key !== "Escape") return;
 		event.preventDefault();
 		event.stopPropagation();

@@ -16,13 +16,13 @@ export const colorRegions = ["composer", "conversation", "sessions", "workshop",
 type RegionColors = Partial<Record<typeof colorRegions[number], Palette>>;
 export const layoutChoices = {
 	sessions: ["left", "right"], sidebar: ["open", "rail"], workshop: ["open", "rail", "hidden"],
-	font: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
+	font: ["system", "serif", "mono", "rounded"], codeFont: ["system", "serif", "mono", "rounded"], density: ["compact", "normal", "airy"],
 	messages: ["plain", "bubbles", "cards"], align: ["left", "split"], composer: ["bottom", "top"],
 	hints: ["show", "hide"], enter: ["send", "newline"], tools: ["default", "folded", "expanded"],
 } as const;
 export const layoutRanges = {
 	sessionWidth: [220, 380], workshopWidth: [240, 420], chatWidth: [480, 1600], fontSize: [13, 23],
-	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24],
+	radius: [0, 24], composerHeight: [44, 220], composerFont: [13, 24], codeSize: [12, 24],
 } as const;
 export const bindings = ["title", "folder", "model", "level", "mode", "status", "tasks", "done", "progress", "files",
 	"added", "removed", "context", "tokens", "capacity", "cost", "compactions", "agents", "commands", "questions",

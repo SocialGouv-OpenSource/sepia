@@ -293,7 +293,7 @@ export function studioTokens(layout, colors) {
 	studioPalette(document.documentElement, colors);
 	const root = document.documentElement.style;
 	if (!root) return;
-	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont"]) {
+	for (const k of ["sessionWidth", "workshopWidth", "chatWidth", "fontSize", "radius", "composerHeight", "composerFont", "codeSize"]) {
 		const n = layout[k];
 		if (Number.isSafeInteger(n) && n >= 0 && n <= 1600) root.setProperty("--ui-" + k, n + "px");
 		else root.removeProperty("--ui-" + k);

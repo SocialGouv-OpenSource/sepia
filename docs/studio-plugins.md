@@ -172,6 +172,27 @@ Un minuteur partagé conserve son échéance quand tu fermes la fenêtre.
 Modifier les durées ou le nombre de séances réinitialise la série. Comme
 pour les autres contrôles, un aperçu ne modifie pas les valeurs enregistrées.
 
+## Ajuster les dimensions en direct
+
+Ouvre **Créer → Ajuster les dimensions**. Sur un grand écran, fais glisser
+les séparations des panneaux ouverts. Les touches gauche et droite les
+déplacent d’un pixel, ou de dix avec **Maj**. **Entrée** rétablit leur largeur
+de départ. Les poignées suivent la position des panneaux si tu as inversé
+les colonnes.
+
+Les curseurs règlent aussi la largeur du fil, la hauteur du composeur, les
+arrondis et les tailles de texte. La prévisualisation garde les changements
+provisoires. Vérifie le résultat avant **Appliquer**. **Dimensions par défaut**
+ne change ni les polices ni les couleurs. L’éditeur **Disposition** propose
+également une police et une taille distinctes pour le code des réponses.
+
+L’IA peut proposer ces réglages avec `compose_ui`. Par exemple, cette
+modification respecte les autres dimensions.
+
+```json
+{ "layout": { "sessionWidth": 270, "workshopWidth": 365, "codeFont": "mono", "codeSize": 16 } }
+```
+
 ## Adapter le composeur au contexte
 
 Dans **Créer → Composeur**, ajoute une disposition automatique. Choisis ses

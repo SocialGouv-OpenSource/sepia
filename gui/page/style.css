@@ -709,6 +709,23 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 }
 .se-codeTag { justify-self: start; color: var(--accent); background: var(--accent-quiet); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
 #studio-bar { background: var(--bg-raise); max-height: 23dvh; border-left: 3px solid var(--accent); }
+.ss-sliders { display: grid; width: 100%; gap: 8px 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr)); }
+.ss-dimension { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 6px; align-items: end; }
+.ss-dimension strong { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ss-dimension input { grid-column: 1 / -1; width: 100%; min-width: 0; cursor: ew-resize; }
+#studio-bar:has(.ss-sliders) { max-height: 36dvh; }
+@media (min-width: 1200px) {
+	#main:has(#question[hidden]) #studio-layout:has(.ss-handle) { display: block; position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+	.ss-handle { position: absolute; top: 10%; bottom: 10%; width: 20px; cursor: col-resize; pointer-events: auto; touch-action: none; user-select: none; display: grid; justify-content: center; }
+	.ss-handle::before { content: ""; border-left: 4px solid var(--accent); border-radius: 6px; }
+	.ss-handle:is(:hover, :focus-visible, :active) { outline: 2px solid var(--accent); border-radius: 6px; }
+	.ss-sessions { left: calc(var(--ui-a, 304px) - 10px); }
+	.ss-workshop { right: calc(var(--ui-b, 340px) - 10px); }
+	.ui-sessions-right .ss-sessions { left: auto; right: calc(var(--ui-a, 304px) - 10px); }
+	.ui-sessions-right .ss-workshop { right: auto; left: calc(var(--ui-b, 340px) - 10px); }
+	#main:has(#sheet[aria-pressed="false"]) .ui-sidebar-rail .ss-sessions,
+	#main:has(#rail-toggle[aria-pressed="false"]) .ss-workshop { display: none; }
+}
 #studio-bar button, #studio-tabs button { padding: 5px 9px; font-size: 12px; overflow-wrap: anywhere; }
 #studio-bar button[aria-pressed="true"], #studio-tabs button[aria-pressed="true"], .se-row button[aria-pressed="true"], .sw-tabs button[aria-pressed="true"] { background: var(--accent-quiet); border-color: var(--accent); }
 .studio-summary { flex: 1 1 180px; min-width: 0; display: grid; gap: 3px; }
@@ -969,6 +986,11 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 #main:has(.ui-align-split) .msg-user { margin-left: 12%; }
 #main:has(.ui-align-split) .prose { margin-right: 7%; }
 #main:has(.ui-fontSize) :is(.prose, .msg-user pre, .prose p, .prose li, .prose blockquote) { font-size: var(--ui-fontSize, 15px); }
+#main:has(.ui-codeSize) .prose :is(pre, code) { font-size: var(--ui-codeSize, 13px); }
+#main:has(.ui-codeFont-system) .prose :is(pre, code) { font-family: system-ui, sans-serif; }
+#main:has(.ui-codeFont-serif) .prose :is(pre, code) { font-family: Georgia, "Noto Serif", serif; }
+#main:has(.ui-codeFont-mono) .prose :is(pre, code) { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; }
+#main:has(.ui-codeFont-rounded) .prose :is(pre, code) { font-family: ui-rounded, "Nunito", system-ui, sans-serif; }
 #main:has(.ui-font-serif) :is(.prose, .msg-user pre, #message) { font-family: Georgia, "Noto Serif", serif; }
 #main:has(.ui-font-mono) :is(.prose, .msg-user pre, #message) { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; }
 #main:has(.ui-font-rounded) :is(.prose, .msg-user pre, #message) { font-family: ui-rounded, "Nunito", system-ui, sans-serif; }

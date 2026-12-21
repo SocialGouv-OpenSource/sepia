@@ -2684,6 +2684,77 @@ it("uses the color wells or exact values on one widget and inherits the page's o
 	assert.deepEqual((await read()).design, design);
 });
 
+it("Studio previews native dimensions without saving them, resizes mirrored columns and resets only the requested sizes", async () => {
+	const design = compose(blankDesign(), { layout: { sessions: "right", codeFont: "serif", radius: 11 },
+		widgets: [{ id: "scratch", title: "Scratch", slot: "composer", body: { kind: "field", label: "Keep", key: "text" } }] });
+	const { p, commands, read } = await open(design);
+	const marker = p.element("studio-layout"), bar = p.element("studio-bar"), message = p.element("message");
+	const dimensions = async () => {
+		p.element("studio-compose").onclick!(); await wait();
+		await click(bar, "Ajuster les dimensions");
+	};
+	const pane = () => fieldFor(bar, "Largeur des sessions");
+	const memo = fieldFor(p.element("studio-composer"), "Keep");
+	enter(memo, "Note");
+	enter(message, "Keep my draft");
+	await dimensions();
+	assert.equal(find(bar, "Prévisualiser ces dimensions").disabled, true);
+	assert.equal(marker.children.length, 2);
+	const [sessions, workshop] = marker.children;
+	assert.equal(sessions.getAttribute("aria-valuenow"), "304");
+	sessions.onkeydown!(keyOf("ArrowLeft"));
+	assert.equal(pane().value, "305");
+	workshop.onkeydown!({ ...keyOf("ArrowRight"), shiftKey: true });
+	assert.equal(fieldFor(bar, "Largeur de l’atelier").value, "350");
+	enter(fieldFor(bar, "Taille du code"), "18");
+	assert.match(marker.className, /ui-codeSize/);
+	assert.equal(fieldFor(p.element("studio-composer"), "Keep"), memo);
+	await click(bar, "Annuler les réglages");
+	assert.equal(marker.children.length, 0);
+	assert.doesNotMatch(marker.className, /ui-codeSize/);
+	assert.deepEqual((await read()).design, design);
+	await dimensions();
+	sessions.onkeydown!(keyOf("ArrowLeft"));
+	assert.equal(pane().value, "304");
+	enter(pane(), "360");
+	assert.equal(marker.children[0].getAttribute("aria-valuenow"), "360");
+	enter(fieldFor(bar, "Taille du code"), "18");
+	await click(bar, "Prévisualiser ces dimensions");
+	assert.equal(marker.children.length, 0);
+	assert.match(marker.className, /ui-codeSize/);
+	assert.equal((await read()).revision, 1);
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { ...design.layout, sessionWidth: 360, codeSize: 18 });
+	assert.equal(fieldFor(p.element("studio-composer"), "Keep").value, "Note");
+	await dimensions();
+	await click(bar, "Dimensions par défaut");
+	assert.equal(pane().value, "304");
+	await click(bar, "Prévisualiser ces dimensions");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { sessions: "right", codeFont: "serif" });
+	assert.equal(message.value, "Keep my draft");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio adjusts a chat preview in place, keeping its trial inputs and existing proposal", async () => {
+	const { p, read, propose } = await open();
+	const design = compose(blankDesign(), { layout: { fontSize: 15 }, widgets: [
+		{ id: "note", title: "Draft", slot: "sidebar", body: { kind: "field", key: "text", label: "Temporary" } },
+	] });
+	const bar = p.element("studio-bar");
+	propose(design);
+	await click(bar, "Aperçu");
+	enter(fieldFor(p.element("studio-sidebar"), "Temporary"), "Not persistent");
+	p.element("studio-compose").onclick!(); await wait();
+	await click(bar, "Ajuster les dimensions");
+	enter(fieldFor(bar, "Taille du texte"), "20");
+	await click(bar, "Prévisualiser ces dimensions");
+	assert.equal(fieldFor(p.element("studio-sidebar"), "Temporary").value, "Not persistent");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.layout, { fontSize: 20 });
+	assert.deepEqual((await read()).values, {});
+});
+
 it("previews and resets native area palettes independently and shows each change in review", async () => {
 	const design = compose(blankDesign(), { layout: { paper: "#fffdec", darkPaper: "#272512" } });
 	const { p, read } = await open(design);

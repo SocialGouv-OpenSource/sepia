@@ -897,7 +897,7 @@ describe("composable GUI data", () => {
 		let tree: unknown = text("OK");
 		for (let i = 0; i < 6; i++) tree = { kind: "stack", children: [tree] };
 		assert.throws(() => make(tree));
-		for (const layout of [{ fontSize: 24 }, { sessionWidth: 12.5 }, { placeholder: "\u001b[0m" }, { panels: ["todo", "todo"] },
+		for (const layout of [{ fontSize: 24 }, { codeFont: "url" }, { codeSize: 25 }, { sessionWidth: 12.5 }, { placeholder: "\u001b[0m" }, { panels: ["todo", "todo"] },
 			{ paper: "#f00" }, { accent: "url(file)" }, { theme: "bad" }, { messages: "hidden" }, { question: false },
 			JSON.parse('{"__proto__":{"bad":true}}')]) assert.throws(() => compose(blankDesign(), { layout }));
 		assert.throws(() => checkedDesign({ ...design(), permissions: {} }));

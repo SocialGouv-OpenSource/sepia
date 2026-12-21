@@ -5,6 +5,7 @@ import { navigation, widgetTitle } from "/studio-nav.js";
 import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
 import { mountDeck, unmountDeck, updateDeck } from "/studio-deck.js";
 import { defaultFrame, floating } from "/studio-floating.js";
+import { separator } from "/studio-sizing.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
@@ -165,56 +166,16 @@ function connections(widgets, saved) {
 // reaches the store. A cancelled gesture also leaves dependent widgets alone.
 function splitPanes(parent, block, draw, read, save, reactive) {
 	const panes = box("sw-panes"), left = box("sw-left"), right = box("sw-right");
-	const handle = make("div", { class: "sw-handle", role: "separator", "aria-orientation": "vertical",
-		"aria-label": t("studio.splitHandle", { label: block.label }), "aria-valuemin": "20", "aria-valuemax": "80",
-		tabindex: save ? "0" : "-1" });
+	const handle = separator({
+		css: "sw-handle", label: t("studio.splitHandle", { label: block.label }),
+		low: 20, high: 80, initial: block.initial ?? 50, read, save,
+		paint: value => barWidth(left, value), units: () => 100 / panes.getBoundingClientRect().width,
+	});
 	left.append(draw(block.children[0], 0));
 	right.append(draw(block.children[1], 1));
-	panes.append(left, handle, right);
+	panes.append(left, handle.node, right);
 	parent.append(panes);
-	const limit = value => Math.max(20, Math.min(80, Math.round(value)));
-	let drag, shown;
-	function paint(value) {
-		if (value === shown) return;
-		shown = value;
-		barWidth(left, value);
-		set(handle, "aria-valuenow", String(value));
-	}
-	reactive.push(() => paint(drag?.ratio ?? read()));
-	if (!save) return;
-	function end(commit) {
-		const { pointer, ratio } = drag;
-		drag = undefined;
-		if (handle.hasPointerCapture?.(pointer)) handle.releasePointerCapture(pointer);
-		if (commit && handle.isConnected && ratio !== read()) save(ratio);
-		else paint(read());
-	}
-	handle.onpointerdown = event => {
-		if (drag || event.button !== 0 || !handle.isConnected) return;
-		const width = panes.getBoundingClientRect().width;
-		if (!width) return;
-		handle.focus({ preventScroll: true });
-		handle.setPointerCapture(event.pointerId);
-		drag = { pointer: event.pointerId, x: event.clientX, width, start: read(), ratio: read() };
-		event.preventDefault();
-	};
-	handle.onpointermove = event => {
-		if (!drag || drag.pointer !== event.pointerId || !handle.isConnected) return;
-		drag.ratio = limit(drag.start + 100 * (event.clientX - drag.x) / drag.width);
-		paint(drag.ratio);
-	};
-	handle.onpointerup = event => { if (drag?.pointer === event.pointerId) end(true); };
-	handle.onpointercancel = handle.onlostpointercapture = event => { if (drag?.pointer === event.pointerId) end(false); };
-	handle.onkeydown = event => {
-		if (event.altKey || event.ctrlKey || event.metaKey || !handle.isConnected) return;
-		const step = event.shiftKey ? 10 : 1;
-		const keys = { ArrowLeft: read() - step, ArrowRight: read() + step, Home: 20, End: 80, Enter: block.initial ?? 50 };
-		if (drag ? event.key !== "Escape" : !Object.hasOwn(keys, event.key)) return;
-		event.preventDefault();
-		event.stopPropagation();
-		if (drag) end(false);
-		else if (limit(keys[event.key]) !== read()) save(limit(keys[event.key]));
-	};
+	reactive.push(handle.update);
 }
 
 function widget(w, saved, actions, listeners) {
