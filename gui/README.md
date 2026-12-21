@@ -1732,9 +1732,14 @@ report before sharing and must measure again if it changed.
 A package owns its widgets, navigation
 links and optional composer. The page renders only approved packages. The
 authenticated GUI operation `grant` records approval separately from portable
-designs, library entries and undo history. Updates revoke access. Activating
-another composer pauses the previously active composer plugin. Moving a
-floating widget preserves the approval. A trial runs in the existing worker
+designs, library entries and undo history. Updates revoke access. One
+default composer plugin can be active alongside conditional composers or
+plugins whose widgets alone are enabled. The local `composerModes` table
+uses reverse grant order for conditional priority. A plugin manifest cannot
+set that order. The first matching plugin with a usable layout wins, then
+the default plugin or the personal layout. A new default pauses the old
+default owner. Reserved controls in an inactive layout are detached until
+needed again. Moving a floating widget preserves the approval. A trial runs in the existing worker
 with synthetic inputs and returns a bounded diagnosis. Actual code activation
 is separate from plugin approval. The page maps a `native` action to a closed
 set of picker and navigation gestures, with explicit component declarations

@@ -10,7 +10,7 @@ import { readRegularBytes } from "../extensions/shared/regular-file.ts";
 import { bundledPlugins } from "../extensions/shared/studio-examples.ts";
 import { processLanguage } from "../extensions/shared/words.ts";
 import { textIn } from "./page/words.js";
-import { PLUGIN_TEST_MS, checkedPlugin, type PluginBundle, blankDesign, timerSeconds, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, checkedPlugin, type PluginBundle, blankDesign, timerSeconds, composerContexts, type ComposerModes, type ComposerMode, type PluginInfo, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -22,6 +22,7 @@ type Store = {
 	catalog?: Catalog;
 	/** Application-local grants never travel with a design or an undo entry. */
 	grants?: string[];
+	composerModes?: ComposerModes;
 	switches?: Record<string, boolean>;
 	version: 1; revision: number; active: Workspace; past: Workspace[]; future: Workspace[];
 	library: { name: string; design: Design }[];
@@ -138,7 +139,7 @@ function read(agent: string): Store {
 		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
 			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
 			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
-		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []), ...("switches" in x ? ["switches"] : []), ...("catalog" in x ? ["catalog"] : []));
+		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []), ...("composerModes" in x ? ["composerModes"] : []), ...("switches" in x ? ["switches"] : []), ...("catalog" in x ? ["catalog"] : []));
 		const catalog = "catalog" in x ? savedCatalog(x.catalog) : undefined;
 		const gallery = "gallery" in x ? checkedGallery(x.gallery) : undefined;
 		const names = new Set<string>();
@@ -150,10 +151,19 @@ function read(agent: string): Store {
 		});
 		const active = workspace(x.active);
 		const grants = x.grants;
+		const composerModes: ComposerModes = {};
+		if ("composerModes" in x) {
+			if (!isRecord(x.composerModes) || !Array.isArray(grants)) return unavailable();
+			for (const [id, mode] of Object.entries(x.composerModes)) {
+				const plugin = active.design.plugins?.find(p => p.id === id);
+				if (!plugin || !grants.includes(id) || !validMode(plugin, mode)) return unavailable();
+				composerModes[id] = mode;
+			}
+		}
 		if ("grants" in x) {
 			if (!Array.isArray(grants) || new Set(grants).size !== grants.length ||
 				grants.some(id => !active.design.plugins?.some(p => p.id === id)) ||
-				(active.design.plugins ?? []).filter(p => p.composer && grants.includes(p.id)).length > 1) return unavailable();
+				(active.design.plugins ?? []).filter(p => p.composer && grants.includes(p.id) && !composerModes[p.id]).length > 1) return unavailable();
 		}
 		const switches = x.switches;
 		if ("switches" in x) {
@@ -162,12 +172,14 @@ function read(agent: string): Store {
 				if (typeof enabled !== "boolean" || !active.design.plugins?.some(p => p.widgets.includes(id))) return unavailable();
 			}
 		}
-		return { version: 1, revision: x.revision, active, switches: switches as Store["switches"], grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery, catalog };
+		return { version: 1, revision: x.revision, active, composerModes: Object.keys(composerModes).length ? composerModes : undefined,
+			switches: switches as Store["switches"], grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery, catalog };
 	} catch { return unavailable(); }
 }
 function view(state: Store) {
 	const versions = historyVersions(state).map(({ id, version }) => ({ id, version }));
 	return { ...state.active, ...(versions.length ? { versions } : {}), ...(state.catalog ? { catalog: state.catalog } : {}), ...(state.grants ? { grants: state.grants } : {}),
+		...(state.composerModes ? { composerModes: state.composerModes } : {}),
 		...(state.switches ? { switches: state.switches } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
 function sameGrant(key: string, inputs: string[] | undefined, before: Design, after: Design) {
@@ -200,19 +212,37 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();
 	return { design: to.design, values };
 }
-function grant(state: Store, id: unknown, allow: unknown) {
+function validMode(plugin: PluginInfo, mode: unknown): mode is ComposerMode {
+	return !!plugin.composer && (mode === "widgets" && plugin.widgets.length > 0 || composerContexts.some(choice => choice === mode));
+}
+function grant(state: Store, id: unknown, allow: unknown, mode?: unknown) {
 	const plugin = state.active.design.plugins?.find(p => p.id === id);
 	if (!plugin || typeof allow !== "boolean") return invalid();
 	const grants = new Set(state.grants);
+	// An agent can request activation but cannot reorder or broaden an
+	// existing local choice without a separate, explicit decision.
+	if (allow && grants.has(plugin.id) && mode === undefined) return;
+	const modes = { ...state.composerModes };
+	delete modes[plugin.id];
+	grants.delete(plugin.id);
+	if (mode !== undefined) {
+		if (!allow || !plugin.composer) return invalid();
+		if (validMode(plugin, mode)) modes[plugin.id] = mode;
+		else if (mode !== "default") return invalid();
+	}
 	if (allow) {
-		// Only one package can take over the composer at a time.
-		if (plugin.composer) for (const p of state.active.design.plugins ?? []) if (p.composer) grants.delete(p.id);
+		// Only one default takeover. Conditional composers keep their
+		// grants and the most recently prioritized match wins.
+		if (plugin.composer && !modes[plugin.id]) {
+			for (const p of state.active.design.plugins ?? []) if (p.composer && !modes[p.id]) grants.delete(p.id);
+		}
 		grants.add(plugin.id);
-	} else grants.delete(plugin.id);
+	}
 	state.grants = [...grants];
+	state.composerModes = Object.keys(modes).length ? modes : undefined;
 }
 function availableWidgets(state: Store) {
-	const displayed = displayedDesign(state.active.design, state.grants ?? [], state.switches);
+	const displayed = displayedDesign(state.active.design, state.grants ?? [], state.switches, state.composerModes);
 	return new Set(enabledWidgets(displayed.widgets).map(w => w.id));
 }
 function suspendPaused(state: Store) {
@@ -294,8 +324,8 @@ function change(state: Store, data: Record<string, unknown>) {
 			break;
 		}
 		case "grant": {
-			exact(data, "action", "revision", "id", "allow");
-			grant(state, data.id, data.allow);
+			exact(data, "action", "revision", "id", "allow", ...("mode" in data ? ["mode"] : []));
+			grant(state, data.id, data.allow, data.mode);
 			break;
 		}
 		case "save": {
@@ -385,8 +415,13 @@ function change(state: Store, data: Record<string, unknown>) {
 		const keep = widgetSwitches(previousDesign, state.active.design, state.switches);
 		state.switches = Object.keys(keep).length ? keep : undefined;
 	}
-	if (state.grants && previousDesign !== state.active.design)
+	if (state.grants && previousDesign !== state.active.design) {
 		state.grants = state.grants.filter(id => samePlugin(previousDesign, state.active.design, id));
+		if (state.composerModes) {
+			for (const id of Object.keys(state.composerModes)) if (!state.grants.includes(id)) delete state.composerModes[id];
+			if (!Object.keys(state.composerModes).length) delete state.composerModes;
+		}
+	}
 	suspendPaused(state);
 	if (!Number.isSafeInteger(++state.revision)) unavailable();
 }
@@ -544,7 +579,7 @@ function candidate(saved: Store, pending: Proposal | undefined, changes: unknown
 
 type Decision = {
 	operation: "install" | "enable" | "pause" | "remove" | "verify" | "enable_widget" | "pause_widget" | "configure";
-	revision: number; proposal?: number; widget?: string;
+	revision: number; proposal?: number; widget?: string; mode?: ComposerMode | "default";
 	settings?: Pick<PreferenceChange, "key" | "value">[];
 };
 /** A worker cannot install, publish, clear or read a pending preview's contents. */
@@ -590,14 +625,20 @@ export class StudioSession {
 		if (!isRecord(changes)) return invalid();
 		const { id, version, operation } = changes;
 		const row = operation === "enable_widget" || operation === "pause_widget";
-		exact(changes, "operation", "id", "version", ...(row ? ["widget"] : operation === "configure" ? ["settings"] : []));
+		exact(changes, "operation", "id", "version", ...(row ? ["widget"] : operation === "configure" ? ["settings"] : []),
+			...("mode" in changes && (operation === "enable" || operation === "install") ? ["mode"] : []));
 		if (typeof id !== "string" || typeof version !== "string" ||
 			!(row || operation === "configure" || operation === "install" || operation === "enable" || operation === "pause" || operation === "remove" || operation === "verify")) return invalid();
 		const saved = read(agent);
 		const pending = operation === "install" ? this.proposal : undefined;
 		const design = pending?.design ?? saved.active.design;
-		if (!design.plugins?.some(p => p.id === id && p.version === version))
-			throw new Error("Invalid compose_ui field: id/version (inspect the current version first)");
+		const plugin = design.plugins?.find(p => p.id === id && p.version === version);
+		if (!plugin) throw new Error("Invalid compose_ui field: id/version (inspect the current version first)");
+		let mode: Decision["mode"];
+		if ("mode" in changes) {
+			if (!plugin.composer || changes.mode !== "default" && !validMode(plugin, changes.mode)) return invalid();
+			mode = changes.mode;
+		}
 		const bundle = pluginBundle(design, id);
 		if (operation === "install") {
 			// A single-package decision must never approve unrelated pending edits.
@@ -616,7 +657,7 @@ export class StudioSession {
 			if (typeof widget !== "string" || !bundle.widgets.some(w => w.id === widget)) return invalid();
 			return this.askDecision(bundle, changed, { operation, widget, revision: saved.revision });
 		}
-		return this.askDecision(bundle, changed, { operation, revision: saved.revision, proposal: pending?.sequence });
+		return this.askDecision(bundle, changed, { operation, revision: saved.revision, proposal: pending?.sequence, ...(mode ? { mode } : {}) });
 	}
 	/** Only the authenticated GUI can settle a management request. The worker
 	 * supplies no approval, program state, replacement design or receipt text. */
@@ -624,7 +665,7 @@ export class StudioSession {
 		const pending = this.testing;
 		if (!pending || pending.offer.sequence !== sequence || !pending.offer.operation ||
 			pending.offer.revision !== revision) return conflict();
-		const { bundle, operation, proposal, widget } = pending.offer;
+		const { bundle, operation, proposal, widget, mode } = pending.offer;
 		const { id, version } = bundle;
 		if (decision === "decline") { pending.finish({ status: "declined" }); return; }
 		const current = () => this.testing === pending && (proposal === undefined || this.proposal?.sequence === proposal);
@@ -675,12 +716,12 @@ export class StudioSession {
 				// The package approval and install are one atomic file update.
 				// Updated programs always start paused, even on immediate activation.
 				if (decision === "activate") {
-					grant(state, id, true);
+					grant(state, id, true, mode);
 					suspendPaused(state);
 				}
 			} else if (widget) {
 				change(state, { action: "switch_widget", id, widget, enabled: operation === "enable_widget", revision });
-			} else change(state, { action: "grant", id, allow: operation === "enable", revision });
+			} else change(state, { action: "grant", id, allow: operation === "enable", revision, ...(mode ? { mode } : {}) });
 		});
 		if (operation === "configure") {
 			pending.finish({ status: "configured", id, version, count: pending.changeset!.length });
@@ -689,7 +730,8 @@ export class StudioSession {
 		if (proposal !== undefined && this.proposal?.sequence === proposal) this.proposal = undefined;
 		const status = operation === "remove" ? "removed" : operation === "install" ? "installed" :
 			operation === "enable" || operation === "enable_widget" ? "enabled" : "paused";
-		pending.finish({ status, id, version, ...(widget ? { widget } : {}), active: result.grants?.includes(id) ?? false });
+		const active = result.grants?.includes(id) ?? false;
+		pending.finish({ status, id, version, ...(widget ? { widget } : {}), ...(active && mode ? { mode } : {}), active });
 		return result;
 	}
 	answerTest(sequence: unknown, report: unknown) {

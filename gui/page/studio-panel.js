@@ -12,7 +12,7 @@ import { codeDetails, testComponent } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
 import { manager, permissions } from "/studio-plugins.js";
-import { deckEditor, releasePart } from "/studio-deck.js";
+import { deckEditor, releasePart, usingDeck } from "/studio-deck.js";
 import { frameEditor } from "/studio-floating.js";
 import { pairCandidates, widgetGroup } from "/studio-arrange.js";
 
@@ -164,7 +164,7 @@ function loadDraft() {
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
 	deckContext = target?.context;
-	deckOwner = target?.deck ?? draft.plugins?.find(p => p.composer && state?.grants?.includes(p.id))?.id ?? "";
+	deckOwner = target?.deck ?? draft.plugins?.find(p => p.composer && usingDeck(p.id))?.id ?? "";
 	revision = state?.revision;
 	owner = host.owner();
 	source = undefined;
@@ -600,7 +600,7 @@ function deck() {
 	const plugins = draft.plugins ?? [];
 	const plugin = plugins.find(p => p.id === deckOwner);
 	const state = host.state();
-	const current = plugins.find(p => p.composer && state.grants?.includes(p.id) && samePlugin(state.design, draft, p.id));
+	const current = plugins.find(p => p.composer && usingDeck(p.id) && samePlugin(state.design, draft, p.id));
 	const choose = [];
 	if (plugins.length) choose.push(select(t("studio.deckOwner"), ["", ...plugins.map(p => p.id)], plugin?.id ?? "",
 		id => { deckOwner = id; deckContext = undefined; draw(); }, id => {
@@ -724,7 +724,7 @@ function plugins() {
 	const screen = status;
 	const valid = () => active && screen === status && revision === host.state().revision && owner === host.owner();
 	return manager(draft, {
-		row, click, input, onOff, host, note, valid, preferences, source: packageEditor,
+		row, click, input, select, onOff, host, note, valid, preferences, source: packageEditor,
 		importFile: () => importFile(true),
 		editDeck: id => { deckOwner = id; deckContext = undefined; goTo("deck"); },
 		editWidget: id => goTo("edit", id),
@@ -743,8 +743,8 @@ function plugins() {
 		adaptExample: sample => askForChanges(undefined, undefined, sample, "sample"),
 		ask: (plugin, manifest, reason) => askForChanges(undefined, undefined, { plugin, manifest, reason }, "plugin"),
 		preview(design) { host.preview(checkedDesign(design)); },
-		async authorize(id, allow) {
-			await host.change("grant", { id, allow });
+		async authorize(id, allow, mode) {
+			await host.change("grant", { id, allow, ...(mode ? { mode } : {}) });
 			if (active && status === screen) { loadDraft(); draw(); }
 		},
 	});

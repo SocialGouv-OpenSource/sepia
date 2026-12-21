@@ -18,11 +18,14 @@ export function unmountDeck() {
 	mounted = undefined;
 }
 export function revealEditor() {
+	// An insertion may have filled an empty draft. Let the next matching
+	// composer take over before forcing a manual return to the native field.
+	mounted?.update();
 	if (mounted?.replaced()) mounted.switchTo(false);
 }
 
 export function updateDeck() { mounted?.update(); }
-export function usingDeck() { return !!mounted?.custom(); }
+export function usingDeck(id) { return !!mounted?.customFor(id); }
 
 // A context change may move the native field. Let an input method finish
 // its composition first. These listeners live as long as the native field.
@@ -36,24 +39,27 @@ addEventListener("compositionend", event => {
 	queueMicrotask(updateDeck);
 }, true);
 
-export function mountDeck(recipe, widgets, edit) {
-	if (!recipe) return;
+export function mountDeck(decks, widgets, edit) {
+	if (!decks.length) return;
 	const home = $("studio-standard"), deck = $("studio-deck"), tools = $("studio-switch");
 	const nodes = new Map(Object.entries(partIds).map(([name, id]) => [name, $(id)]));
 	for (const [id, element] of widgets) nodes.set("@" + id, element);
 	const hosts = [home, $("studio-tools"), $("settings"), $("studio-composer"), $("studio-actions")];
-	const all = deckKeys(recipe);
-	const adaptive = !!recipe.variants?.length;
+	const all = [...new Set(decks.flatMap(item => deckKeys(item.composer)))];
+	const adaptive = decks.some(item => item.when || item.composer.variants?.length);
 	const reserved = adaptive ? all.filter(key => key.startsWith("@") && nodes.has(key)) : [];
 	const inactive = make("section", { hidden: true });
 	if (all.includes("attachments")) hosts.push($("studio-entry"));
 	const original = hosts.map(host => [host, [...host.children]]);
 	const field = $("message");
-	const contexts = [...(recipe.variants ?? []), recipe].map(part => {
-		const keys = part.rows.flat().filter(name => nodes.has(name));
-		return { ...part, form: !keys.includes("editor"), keys };
-	}).filter(part => !part.form || part.keys.some(key => key.startsWith("@")));
-	let custom = false, standard = false, selected;
+	// Match an operator-selected owner first, then that owner's variants.
+	// Unsupported forms fall through to the next owner or the native field.
+	const contexts = decks.flatMap(({ id, name, when: gate, composer }) =>
+		[...(composer.variants ?? []), composer].map(part => {
+			const keys = part.rows.flat().filter(key => nodes.has(key));
+			return { ...part, id, name, gate, form: !keys.includes("editor"), keys };
+		})).filter(part => !part.form || part.keys.some(key => key.startsWith("@")));
+	let custom = false, standard = false, initialized = false, selected;
 	function restore() {
 		if (custom || inactive.children.length) for (const [host, children] of original) host.replaceChildren(...children);
 		custom = false;
@@ -65,9 +71,20 @@ export function mountDeck(recipe, widgets, edit) {
 		const previous = focused();
 		const selection = previous === field ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : undefined;
 		const scroll = field.scrollTop;
+		function refocus(taken) {
+			if (previous?.isConnected && (!taken || previous !== field)) previous.focus?.({ preventScroll: true });
+			if (selection && !taken) {
+				field.setSelectionRange(...selection);
+				field.scrollTop = scroll;
+			}
+		}
 		restore();
-		if (!selected) return;
-		const { form, keys, rows, when } = selected;
+		if (!selected) {
+			inactive.replaceChildren(...reserved.map(key => nodes.get(key)));
+			refocus(false);
+			return;
+		}
+		const { form, keys, rows, when, gate, id, name } = selected;
 		standard = !active;
 		custom = active;
 		const flip = button(t(!custom ? "studio.customEditor" : form ? "studio.standardEditor" : "studio.deckReset"), () => {
@@ -75,14 +92,15 @@ export function mountDeck(recipe, widgets, edit) {
 			switchTo(!custom);
 			if (custom && form) tools.children[0]?.focus(); else field.focus();
 		});
-		const change = button(t("studio.editDeck"), () => { if (change.isConnected) edit(when); });
+		const change = button(t("studio.editDeck"), () => { if (change.isConnected) edit({ deck: id, context: when }); });
 		set(change, "class", "sd-edit");
 		tools.append(flip, change);
 		// Inactive context widgets are kept intact outside the live tree.
 		// They must not leak into their original slot or register a shortcut.
 		inactive.replaceChildren(...reserved.filter(key => !custom || !keys.includes(key)).map(key => nodes.get(key)));
 		if (custom) {
-			if (when) tools.append(make("span", { class: "note sd-context" }, t("studio.deckWhen." + when)));
+			if (gate) tools.append(make("span", { class: "note sd-context" }, name + " · " + t("studio.deckWhen." + gate)));
+			if (when && when !== gate) tools.append(make("span", { class: "note sd-context" }, t("studio.deckWhen." + when)));
 			set(home, "class", form ? "sd-home sd-taken" : "sd-home");
 			for (const parts of rows) {
 				const row = make("div", { class: "sd-row" });
@@ -96,11 +114,7 @@ export function mountDeck(recipe, widgets, edit) {
 			if (!keys.includes("abort")) tools.append(nodes.get("abort"));
 			if (form && (field.value || facts.attachments)) tools.append(make("span", { class: "note" }, t("studio.draftKept")));
 		}
-		if (previous?.isConnected && (!custom || !form || previous !== field)) previous.focus?.({ preventScroll: true });
-		if (selection && (!custom || !form)) {
-			field.setSelectionRange(...selection);
-			field.scrollTop = scroll;
-		}
+		refocus(custom && form);
 	}
 	function update() {
 		if (composing || mounted?.update !== update) return;
@@ -108,15 +122,16 @@ export function mountDeck(recipe, widgets, edit) {
 			narrow: narrowScreen(), attachments: facts.attachments > 0, questions: facts.questions > 0,
 			running: facts.since != null, empty: !field.value && !facts.attachments,
 		};
-		const next = contexts.find(part => !part.when || matches[part.when]);
-		if (next === selected) return;
+		const next = contexts.find(part => (!part.gate || matches[part.gate]) && (!part.when || matches[part.when]));
+		if (initialized && next === selected) return;
 		// Never hide the editor while someone is writing in it. Their explicit
 		// return to the standard editor also wins over later context changes.
-		if (selected && !selected.form && next?.form && focused() === field) standard = true;
+		if (initialized && !selected?.form && next?.form && focused() === field) standard = true;
+		initialized = true;
 		selected = next;
 		switchTo(!standard);
 	}
-	mounted = { restore, switchTo, update, custom: () => custom, replaced: () => custom && selected?.form };
+	mounted = { restore, switchTo, update, customFor: id => custom && selected?.id === id, replaced: () => custom && selected?.form };
 	update();
 }
 

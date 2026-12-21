@@ -179,8 +179,8 @@ pour les autres contrôles, un aperçu ne modifie pas les valeurs enregistrées.
 
 Dans **Créer → Gérer les extensions → Exemples**, choisis **Bureau
 de rédaction**. Installe l’extension puis autorise-la. Si une autre
-extension contrôle le composeur, Sepia la met en pause pour donner la
-place au bureau.
+extension fournit déjà le composeur par défaut, Sepia te prévient.
+Sélectionne une condition pour garder les deux extensions actives.
 
 1. Clique sur **Cadrer le texte** ou choisis la vue **Bureau de rédaction**.
    Renseigne **Sujet**, **Pour qui écris-tu ?** et **Format**. Le second
@@ -251,6 +251,40 @@ quand elle disparaît. Pour le garder visible dans plusieurs dispositions,
 ajoute son identifiant `@widget` à chacune. Si un formulaire devait masquer
 le champ pendant ta saisie, Sepia garde le composeur d’origine jusqu’à ton
 choix explicite. L’interruption reste accessible dans tous les cas.
+
+### Faire cohabiter plusieurs composeurs
+
+Dans **Créer → Gérer les extensions → Mes extensions**, le menu **Utiliser
+le composeur de…** règle l’activation d’une extension sur cet appareil.
+
+- **Par défaut** réserve la disposition de base à cette extension. Sepia
+  annonce le nom de celle qui serait mise en pause.
+- Une condition comme **Brouillon vide** active le composeur uniquement dans
+  ce contexte. Les autres widgets de l’extension restent disponibles.
+  Les contrôles réservés à ses lignes restent en mémoire, hors de la page
+  et des raccourcis tant qu’ils ne sont pas utilisés.
+- **Widgets seulement** laisse les widgets à leurs emplacements habituels.
+  Choisis ce mode pour garder un tableau et utiliser un autre composeur.
+
+Pour une extension déjà active, valide avec **Appliquer ce choix**. La liste
+**Priorité des composeurs** montre l’ordre de sélection. La condition la plus
+récemment validée passe en tête. **Donner la priorité à…** permet de choisir
+la première sans toucher aux autres réglages. Sepia retient le premier
+composeur compatible, puis applique ses variantes internes. Si aucun ne
+correspond, tu retrouves le composeur par défaut ou ta propre disposition.
+
+Par exemple, utilise **Préparer une demande** pour les brouillons vides et
+**Bureau de rédaction** le reste du temps. Le formulaire te prépare un texte.
+Quand le message contient du texte, les outils de rédaction prennent la
+suite. Revenir volontairement au champ d’origine reste prioritaire.
+
+Tu peux aussi demander « Active le formulaire uniquement quand mon
+brouillon est vide ». L’IA peut proposer `mode: "empty"` dans une demande
+`manage_plugin` d’installation ou d’activation. Les autres choix sont
+`narrow`, `questions`, `running`, `attachments`, `widgets` et `default`.
+La carte présente ce choix avant ta décision. Installer en pause n’active
+aucune règle. La mise en pause, la mise à jour et la suppression retirent
+la priorité locale. Le manifeste exporté ne la contient pas.
 
 ## Adapter un widget au contexte
 

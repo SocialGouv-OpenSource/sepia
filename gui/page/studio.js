@@ -18,7 +18,7 @@ import { previewPlugins, testCard, decisionCard, suggestionCard } from "/studio-
 import { revealEditor } from "/studio-deck.js";
 import { sizeControls } from "/studio-sizing.js";
 import { arrangeWidgets, independentWidgets } from "/studio-arrange.js";
-import { blankDesign, checkedDesign, installPlugin, compose, compareVersions, deckKeys, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, installPlugin, compose, compareVersions, deckKeys, composerChain, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
@@ -187,13 +187,15 @@ function render(openView) {
 		...(preview.grants ?? []),
 	] : current?.grants ?? [];
 	const switches = preview ? widgetSwitches(current.design, full, current.switches) : current?.switches;
-	const design = displayedDesign(full, grants, switches);
+	const modes = testingDeck ? undefined : current?.composerModes;
+	const design = displayedDesign(full, grants, switches, modes);
 	layoutOf(design.layout);
 	const local = preview ? undefined : localInputs(current?.values ?? {});
 	const values = preview ? preview.values : local.values;
 	const origin = preview, owner = current;
 	const valid = () => origin === preview && current === owner && full === shown();
 	renderWidgets(design, values, {
+		chain: composerChain(full, grants, modes),
 		navOwner: full, openView, targetChange, preview: !!origin, selection: studioSelection, clearSelection: clearStudioSelection, insert, focus, edit, create, closeSheet, settings: openSettingsTab,
 		native(key, widget) {
 			const selected = thread;
@@ -262,7 +264,7 @@ function accept(state) {
 	checkedDesign(state.design);
 	failedSave = false;
 	current = state;
-	localFields(state.design, state.grants, state.switches);
+	localFields(state.design, state.grants, state.switches, state.composerModes);
 	lastRevision = state.revision;
 	if (proposal && proposal.revision !== state.revision) resetVariants();
 	preview = comparing = undefined;

@@ -118,6 +118,11 @@ the actual counts the operator agreed to share. A mounted widget can still
 be hidden. A visible widget may require scrolling. A plugin composer may be
 installed while the operator uses the standard editor. Respect refusals and
 expired decisions.
+For an explicit composer routing request, pass `mode` in a `manage_plugin`
+install or enable request. Choose a context, `widgets` to leave the editor
+alone, or `default` to replace the previous default plugin and pause it.
+The last approved condition wins when several match. Keep the rule outside
+the package and never infer it from a private draft.
 For a single widget request, include `widget` and choose `enable_widget` or
 `pause_widget`. Enabling a row leaves a paused parent or plugin paused.
 For a request to change an installed plugin's exposed preferences, check

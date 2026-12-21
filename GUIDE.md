@@ -328,8 +328,10 @@ temporary.
    the model. A standalone widget asks before each native gesture.
 4. **Install paused** saves the plugin. Open **Manage plugins → My plugins**
    and choose **Allow and enable**. Start individual JavaScript components with
-   **Enable** on their widgets. Only one plugin can own the composer. Enabling
-   another pauses the previous one.
+   **Enable** on their widgets. A new default composer pauses the previous
+   default plugin. To keep both active, choose a condition like **Empty draft**
+   or **Widgets only**. Use **Give … priority** to decide between matching
+   conditions.
 5. Open **Versions, sharing and removal**, then share with **Copy plugin**
    or **Save JSON file** if your browser offers it.
    **Build from my widgets** creates a manifest from existing widgets. It

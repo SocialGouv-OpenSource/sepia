@@ -764,6 +764,84 @@ it("Studio composer moves native controls and requires a separate click for each
 	assert.deepEqual(commands(), []);
 });
 
+it("Studio keeps two plugins active, orders their matching composers and returns to a personal layout", async () => {
+	const speaker = { ...pluginManifest(), composer: { rows: [["editor", "model"]] } };
+	const review = { ...pluginManifest(), id: "reader", name: "Reader", composer: { rows: [["@action"], ["editor", "level"]] },
+		widgets: [{ id: "action", title: "Next item", slot: "actions", body: { kind: "field", key: "next", label: "Item" } }] };
+	const layout = compose(blankDesign(), { composer: { rows: [["editor", "create", "send"]] } });
+	const { p, read, commands } = await open(installPlugin(installPlugin(layout, speaker), review));
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const panel = p.element("panel-studio"), deck = p.element("studio-deck"), toggle = p.element("studio-switch");
+	const card = (id: string) => tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes(id))!;
+	const show = async () => {
+		p.element("studio-home").onclick!();
+		await wait();
+		await click(panel, "Extensions");
+	};
+	await show();
+	enter(fieldFor(panel, "Utiliser le composeur de Speech"), "empty");
+	await click(card("speech-panel"), "Autoriser et activer");
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	enter(fieldFor(panel, "Utiliser le composeur de Reader"), "questions");
+	await click(card("Next item"), "Autoriser et activer");
+	await until(() => panel.textContent.includes("Donner la priorité à Speech"));
+	assert.deepEqual((await read()).grants, ["speech", "reader"]);
+	assert.doesNotMatch(p.element("studio-actions").textContent, /Next item/);
+	assert.doesNotMatch(deck.textContent, /Next item/);
+	studioFacts({ questions: 1 });
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	enter(fieldFor(deck, "Item"), "Keep during switching");
+	studioFacts({ questions: 0 });
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	studioFacts({ questions: 1 });
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	assert.equal(fieldFor(deck, "Item").value, "Keep during switching");
+	await click(panel, "Donner la priorité à Speech");
+	await until(() => toggle.textContent.includes("Speech · Brouillon vide"));
+	assert.deepEqual((await read()).grants, ["reader", "speech"]);
+	enter(fieldFor(panel, "Utiliser le composeur de Speech"), "widgets");
+	await click(card("speech-panel"), "Appliquer ce choix");
+	await until(() => toggle.textContent.includes("Reader · Question en attente"));
+	assert.ok(fieldFor(p.element("studio-floating"), "Topic"));
+	assert.deepEqual((await read()).composerModes, { reader: "questions", speech: "widgets" });
+	studioFacts({ questions: 0 });
+	await until(() => tree(deck).includes(p.element("studio-compose")));
+	assert.doesNotMatch(toggle.textContent, /Speech|Reader/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio discloses a conversation's composer condition and keeps a focused native draft and its selection across fallback", async () => {
+	const pack = { ...pluginManifest(), composer: { rows: [["editor", "model"]] } };
+	const { p, read, owner, home, commands } = await open(installPlugin(blankDesign(), pack));
+	const { studioFacts } = await p.module("studio-data.js") as { studioFacts(input: unknown): void };
+	const { focused } = await p.module("dom.js") as { focused(): ElementDouble };
+	const card = p.element("studio-test"), field = p.element("message"), deck = p.element("studio-deck");
+	p.element("studio-entry").replaceChildren(field, p.element("images"));
+	const ask = () => owner.exchange(home, { action: "manage_plugin", changes: {
+		operation: "enable", id: pack.id, version: pack.version, mode: "running",
+	} }, () => p.event({ type: "studio_test", trial: owner.trial }));
+	const no = ask();
+	assert.match(card.textContent, /Composeur à l’activation · Réponse en cours/);
+	await click(card, "Refuser la demande");
+	assert.deepEqual(await no, { status: "declined" });
+	assert.equal((await read()).grants, undefined);
+	const yes = ask();
+	await click(card, "Autoriser, activer et répondre");
+	assert.deepEqual(await yes, { status: "enabled", id: "speech", version: "1.0.0", active: true, mode: "running" });
+	assert.equal(deck.children.length, 0);
+	enter(field, "Long draft");
+	field.focus();
+	field.setSelectionRange(2, 6);
+	studioFacts({ since: 500 });
+	await until(() => tree(deck).includes(p.element("model")));
+	assert.equal(focused(), field);
+	studioFacts({ since: null });
+	await until(() => !deck.children.length);
+	assert.deepEqual([field.value, field.selectionStart, field.selectionEnd], ["Long draft", 2, 6]);
+	assert.equal(focused(), field);
+	assert.deepEqual(commands(), []);
+});
+
 it("Studio adapts composer controls in order without losing focus, selection, images or the user's fallback", async () => {
 	const design = compose(blankDesign(), { composer: { rows: [["editor"], ["create", "send"]], variants: [
 		{ when: "attachments", rows: [["attachments"], ["editor"], ["level", "send"]] },

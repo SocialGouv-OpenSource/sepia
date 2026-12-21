@@ -353,8 +353,11 @@ ces changements restent à l’essai.
    widget indépendant demande ton accord à chaque clic.
 4. **Installer en pause** enregistre l’extension. Ouvre **Gérer les extensions
    → Mes extensions**, puis **Autoriser et activer**. Pour lancer un composant
-   JavaScript, clique aussi sur **Activer** sur son widget. Une seule extension
-   peut piloter le composeur. Activer la suivante met la précédente en pause.
+   JavaScript, clique aussi sur **Activer** sur son widget. Avec **Par défaut**,
+   un nouveau composeur met en pause l’extension qui fournissait le précédent.
+   Pour garder les deux, choisis une condition comme **Brouillon vide** ou
+   **Widgets seulement**. **Donner la priorité à…** détermine quelle extension
+   l’emporte si plusieurs conditions sont remplies.
 5. Pour partager, ouvre **Versions, partage et suppression**, puis choisis
    **Copier l’extension** ou **Enregistrer le fichier
    JSON** si le navigateur le propose. **Créer avec mes widgets** prépare un

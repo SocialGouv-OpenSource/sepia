@@ -7,7 +7,7 @@ import * as quickjs from "quickjs-wasi";
 import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
 import { CSP } from "../gui/security.ts";
-import { checkedCatalog, checkedPlugin, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedPlugin, composerChain, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -507,7 +507,77 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual((await grant(agent, 5, false)).grants, []);
 		assert.deepEqual((await studioRequest(agent, { action: "redo", revision: 6 })).grants, []);
 	});
-	it("activates only one plugin composer, pauses its programs and rejects edits while paused", async () => {
+	it("routes conditional plugin composers separately from activation and keeps the priority local", async () => {
+		const agent = place(), session = new StudioSession();
+		const other = { ...source(), id: "reader", name: "Reader", widgets: [], composer: { rows: [["editor", "send"]] } };
+		const layout = compose(blankDesign(), { composer: { rows: [["editor", "model"]] } });
+		const design = installPlugin(installPlugin(layout, source()), other);
+		await save(agent, 0, design);
+		const apply = (revision: number, id: string, mode: unknown, allow = true) =>
+			studioRequest(agent, { action: "grant", id, mode, revision, allow });
+		for (const mode of [null, true, [], {}, "widget", "active", ""]) await assert.rejects(apply(1, "planner", mode), invalid);
+		await assert.rejects(apply(1, "reader", "widgets"), invalid);
+		await assert.rejects(apply(1, "planner", "empty", false), invalid);
+		await apply(1, "reader", "default");
+		const installed = await apply(2, "planner", "empty");
+		assert.deepEqual(installed.grants, ["reader", "planner"]);
+		assert.deepEqual(installed.composerModes, { planner: "empty" });
+		const shown = (state: typeof installed) => displayedDesign(state.design, state.grants!, state.switches, state.composerModes);
+		assert.deepEqual(shown(installed).composer, other.composer);
+		assert.deepEqual(shown(installed).widgets, design.widgets);
+		assert.deepEqual((await read(agent)).composerModes, installed.composerModes);
+		assert.doesNotMatch(JSON.stringify(pluginBundle(installed.design, "planner")), /composerModes|empty/);
+		assert.doesNotMatch(JSON.stringify(session.request(agent, { action: "inspect" })), /composerModes|grants/);
+		const next = await apply(3, "reader", "running");
+		assert.deepEqual(shown(next).composer, layout.composer);
+		const order = (state: typeof installed) => composerChain(state.design, state.grants!, state.composerModes).map(p => p.id);
+		assert.deepEqual(order(next), ["reader", "planner"]);
+		await assert.rejects(apply(3, "planner", "empty"), stale);
+		const reordered = await apply(4, "planner", "empty");
+		assert.deepEqual(order(reordered), ["planner", "reader"]);
+		const only = await apply(5, "planner", "widgets");
+		assert.deepEqual(order(only), ["reader"]);
+		assert.deepEqual(shown(only).widgets, design.widgets);
+		await grant(agent, 6, false);
+		assert.deepEqual((await read(agent)).composerModes, { reader: "running" });
+		const updated = await save(agent, 7, installPlugin(design, { ...other, version: "2.0.0" }));
+		assert.equal(updated.composerModes, undefined);
+		assert.deepEqual(updated.grants, []);
+		assert.equal((await studioRequest(agent, { action: "undo", revision: 8 })).composerModes, undefined);
+	});
+	it("ties a requested composer condition to its approval and never silently broadens it", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const propose = () => session.request(agent, { action: "propose_plugin", changes: pack });
+		const ask = (operation: string, mode?: unknown) => session.exchange(agent, {
+			action: "manage_plugin", changes: { operation, id: pack.id, version: pack.version, ...(mode !== undefined ? { mode } : {}) },
+		});
+		const decide = (answer: string) => session.decide(agent, session.trial!.sequence, session.trial!.revision, answer);
+		propose();
+		assert.throws(() => ask("install", "any"));
+		const installing = ask("install", "questions");
+		assert.equal(session.trial?.mode, "questions");
+		const state = await decide("activate");
+		assert.deepEqual(state?.composerModes, { planner: "questions" });
+		assert.deepEqual(await installing, { status: "installed", id: pack.id, version: pack.version, mode: "questions", active: true });
+		for (const action of ["remove", "pause", "verify"]) assert.throws(() => ask(action, "running"));
+		const denial = ask("enable", "default");
+		await decide("decline");
+		assert.deepEqual(await denial, { status: "declined" });
+		const existing = ask("enable");
+		await decide("approve");
+		assert.deepEqual(await existing, { status: "enabled", id: pack.id, version: pack.version, active: true });
+		assert.deepEqual((await read(agent)).composerModes, { planner: "questions" });
+		const changed = ask("enable", "widgets");
+		await decide("approve");
+		assert.deepEqual(await changed, { status: "enabled", id: pack.id, version: pack.version, active: true, mode: "widgets" });
+		assert.deepEqual((await read(agent)).composerModes, { planner: "widgets" });
+		const raw = JSON.parse(readFileSync(file(agent), "utf8"));
+		for (const composerModes of [{ other: "empty" }, { planner: "unknown" }, [], null]) {
+			writeFileSync(file(agent), JSON.stringify({ ...raw, composerModes }));
+			await assert.rejects(read(agent));
+		}
+	});
+	it("activates only one default plugin composer, pauses its programs and rejects edits while paused", async () => {
 		const agent = place();
 		const item = { ...source(), widgets: make({ kind: "component", key: "code", label: "Example", script: "return 1" }).widgets };
 		const other = { ...source(), id: "other", widgets: [], composer: { rows: [["editor", "send"]] } };

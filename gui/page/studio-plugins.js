@@ -1,6 +1,6 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { slots, checkedCatalog, checkedDesign, checkedPlugin, deckKeys, displayedDesign, enabledWidgets, inputSources, widgetParents, widgetPreferences, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { slots, checkedCatalog, checkedDesign, checkedPlugin, deckKeys, composerContexts, composerChain, displayedDesign, enabledWidgets, inputSources, widgetParents, widgetPreferences, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
 import { bundledPlugins, creationSuggestion } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
@@ -257,6 +257,9 @@ export function decisionCard(item, host) {
 	const decline = button(t("studio.refuseOperation"), () => decide("decline"));
 	controls.append(decline);
 	card.append(title);
+	const usage = hint("");
+	const activation = bundle.composer && (operation === "install" || operation === "enable");
+	if (activation) card.append(usage);
 	if (operation === "configure") card.append(preferenceReview(bundle, item.settings));
 	card.append(rollback, review, note, receipt, controls);
 	function update() {
@@ -270,9 +273,12 @@ export function decisionCard(item, host) {
 			set(rollback, "hidden", !warning);
 			access.replaceChildren(permissions(bundle, true, old));
 			if (selected) access.append(hint(t("studio.switchScope")));
-			if ((operation === "enable" || operation === "install") && bundle.composer &&
-				state.design.plugins?.some(p => p.id !== bundle.id && p.composer && state.grants?.includes(p.id)))
-				access.append(hint(t("studio.switchPlugin")));
+			if (activation) {
+				const current = item.mode ?? (operation === "enable" ? state.composerModes?.[bundle.id] : undefined) ?? "default";
+				const detail = operation === "enable" && !item.mode && state.grants?.includes(bundle.id)
+					? t("studio.keepMode") : modeHint(current, state, bundle.id);
+				putText(usage, t("studio.approveMode", { mode: modeLabel(current) }) + " " + detail);
+			}
 		}
 		const usable = valid();
 		if (!usable) { report = undefined; putText(receipt, ""); }
@@ -389,8 +395,8 @@ function localReport(bundle, host, target) {
 		target.replaceChildren(hint(t("studio.livePreview")));
 		return;
 	}
-	const { design, grants, switches } = host.state();
-	const visible = displayedDesign(design, grants ?? [], switches);
+	const { design, grants, switches, composerModes } = host.state();
+	const visible = displayedDesign(design, grants ?? [], switches, composerModes);
 	const parents = widgetParents(visible.widgets);
 	const available = new Set(enabledWidgets(visible.widgets, parents).map(w => w.id));
 	const counts = mounted.health(bundle);
@@ -408,6 +414,37 @@ function localReport(bundle, host, target) {
 		target.append(item);
 	}
 	target.append(hint(t("studio.runtimeHint")));
+}
+
+// These choices change local activation only. The package cannot set a
+// priority or place instructions in the picker via its manifest.
+function defaultRival(state, id) {
+	return state.design.plugins?.find(p => p.id !== id && p.composer &&
+		state.grants?.includes(p.id) && !state.composerModes?.[p.id]);
+}
+function modeLabel(mode) {
+	return mode === "default" ? t("studio.defaultMode") : mode === "widgets" ? t("studio.justWidgets") : t("studio.deckWhen." + mode);
+}
+function modeHint(mode, state, id) {
+	const rival = mode === "default" && defaultRival(state, id);
+	return rival ? t("studio.replaceDeck", { name: rival.name }) :
+		t(mode === "widgets" ? "studio.justWidgetsHint" : mode === "default" ? "studio.defaultHint" : "studio.routeHint");
+}
+function composerPicker(card, plugin, enabled, state, ui, apply) {
+	const original = state.composerModes?.[plugin.id] ?? "default";
+	const modes = ["default", ...composerContexts, ...(plugin.widgets.length ? ["widgets"] : [])];
+	const warning = hint("");
+	let chosen = original;
+	const save = ui.click(t("studio.saveMode"), () => apply(chosen));
+	function sync(mode) {
+		chosen = mode;
+		set(save, "disabled", chosen === original);
+		putText(warning, modeHint(mode, state, plugin.id));
+	}
+	const pick = ui.select(t("studio.useComposer", { name: plugin.name }), modes, chosen, sync, modeLabel);
+	card.append(ui.row(pick, ...(enabled ? [save] : [])), warning);
+	sync(chosen);
+	return () => chosen;
 }
 
 export function manager(draft, ui) {
@@ -436,6 +473,21 @@ export function manager(draft, ui) {
 	const versionsUI = { ...ui, check, inspect, identify, permissions, share, tryItem };
 	if (tab === "catalog") return [...list, ...catalogPanel(draft, versionsUI)];
 	if (tab === "installed") {
+		const chain = composerChain(state.design, state.grants ?? [], state.composerModes);
+		if (chain.length && clean()) {
+			const order = box("se-card");
+			order.append(make("strong", {}, t("studio.routeOrder")), hint(t("studio.routeOrderHint")));
+			chain.forEach(({ id, name, when }, index) => {
+				const line = row(make("span", {}, (index + 1) + ". " + name + " · " + t("studio.deckWhen." + when)));
+				if (index) line.append(click(t("studio.deckFirst", { name }), async () => {
+					check();
+					if (!clean()) return note(t("said.studio.conflict"));
+					await authorize(id, true, when);
+				}));
+				order.append(line);
+			});
+			list.push(order);
+		}
 		const entries = new Map(), empty = make("section", { hidden: true });
 		empty.append(hint(t("studio.noMatch")));
 		if (installed.length > 1) list.push(input(t("studio.findPlugin"), "", text => {
@@ -458,9 +510,11 @@ export function manager(draft, ui) {
 			card.append(identify(bundle, previous), hint(p.description),
 				make("strong", {}, t(enabled ? "studio.pluginOn" : !current ? "studio.pluginPending" : "studio.pluginOff")),
 				permissions(bundle));
-			if (p.composer && !enabled && state.design.plugins?.some(item => item.composer && state.grants?.includes(item.id))) {
-				card.append(hint(t("studio.switchPlugin")));
-			}
+			const mode = p.composer && current && composerPicker(card, p, enabled, state, ui, async choice => {
+				check();
+				if (!clean()) return note(t("said.studio.conflict"));
+				await authorize(p.id, true, choice);
+			});
 			if (bundle.widgets.length) {
 				const group = make("details", { class: "sp-review", open: source.widgets === p.id });
 				group.append(make("summary", {}, t("studio.widgetOptions", { count: bundle.widgets.length })),
@@ -487,7 +541,7 @@ export function manager(draft, ui) {
 			if (current) actions.append(click(t(enabled ? "studio.disablePlugin" : "studio.enablePlugin"), async () => {
 				check();
 				if (!clean()) return note(t("said.studio.conflict"));
-				await authorize(p.id, !enabled);
+				await authorize(p.id, !enabled, enabled || !mode || mode() === "default" ? undefined : mode());
 			}, !enabled));
 			else actions.append(click(t("studio.preview"), () => { check(); preview(draft); }, true));
 			if (programs(bundle).length) actions.append(tryItem(() => bundle, result));

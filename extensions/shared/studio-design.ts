@@ -1066,13 +1066,27 @@ export function enabledWidgets(widgets: Widget[], parents = widgetParents(widget
 	const enabled = (w: Widget): boolean => w.enabled !== false && (!parents.has(w.id) || enabled(parents.get(w.id)!.host));
 	return widgets.filter(enabled);
 }
-export function displayedDesign(design: Design, grants: readonly string[], switches?: Record<string, boolean>): Design {
+/** Operator-only choices. A plugin cannot put itself in front of other
+ * composers, opt in a second plugin or export any of these choices. */
+export type ComposerMode = typeof composerContexts[number] | "widgets";
+export type ComposerModes = Record<string, ComposerMode>;
+export function composerChain(design: Design, grants: readonly string[], modes?: ComposerModes) {
+	const chain: { id: string; name: string; when: typeof composerContexts[number]; composer: ComposerDeck }[] = [];
+	if (modes) for (const id of [...grants].reverse()) {
+		const when = modes[id];
+		if (!when || when === "widgets") continue;
+		const plugin = design.plugins?.find(p => p.id === id);
+		if (plugin?.composer) chain.push({ id, name: plugin.name, when, composer: plugin.composer });
+	}
+	return chain;
+}
+export function displayedDesign(design: Design, grants: readonly string[], switches?: Record<string, boolean>, modes?: ComposerModes): Design {
 	if (!design.plugins?.length) return design;
 	const hidden = new Set<string>();
 	let composer = design.composer;
 	for (const plugin of design.plugins) {
 		if (!grants.includes(plugin.id)) plugin.widgets.forEach(id => hidden.add(id));
-		else if (plugin.composer) composer = plugin.composer;
+		else if (plugin.composer && !modes?.[plugin.id]) composer = plugin.composer;
 	}
 	const widgets = design.widgets.filter(w => !hidden.has(w.id)).map(w =>
 		switches && Object.hasOwn(switches, w.id) ? { ...w, enabled: switches[w.id] } : w);

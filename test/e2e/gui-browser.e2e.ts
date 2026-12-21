@@ -406,6 +406,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			{ tool: "compose_ui", args: { action: "propose_example", changes: { id: "sepia-desk", version: "1.0.0", language: "fr" } } },
 			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id: "sepia-desk", version: "1.0.0" } } },
 			{ text: "Bureau installé." },
+			{ tool: "compose_ui", args: { action: "propose_example", changes: { id: "sepia-brief", version: "1.0.0", language: "fr" } } },
+			{ tool: "compose_ui", args: { action: "manage_plugin", changes: { operation: "install", id: "sepia-brief", version: "1.0.0", mode: "empty" } } },
+			{ text: "Formulaire activé pour les nouveaux brouillons." },
 		] } });
 		const { gui, browser, element, enter, click, named, answer, center, choose, includes } = await studioBrowser(sandbox);
 		const bar = "#studio-bar", deck = "#studio-deck", view = "#studio-view";
@@ -462,6 +465,21 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			assert.equal(await browser.evaluate(element(deck + " .studio-widget")), null);
 			assert.equal(await browser.evaluate(message), draft);
 			assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= 390"), true);
+			await browser.viewport(1440, 960);
+			await includes(deck, "Cadrer le texte");
+			await enter("#message", "Active le formulaire pour les brouillons vides.");
+			await click("#send");
+			await includes("#studio-test", "Composeur à l’activation · Brouillon vide");
+			await named("#studio-test", "Installer, autoriser et répondre");
+			await answer("Formulaire activé pour les nouveaux brouillons.");
+			await includes("#studio-switch", "Préparer une demande · Brouillon vide");
+			await enter(deck + " [aria-label='Sujet de la demande']", "Les martinets");
+			await named(deck, "En bref");
+			await includes(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(message), "En bref · Les martinets");
+			assert.equal(await browser.evaluate("document.activeElement === " + element("#message")), true);
+			await named(deck, "Cadrer le texte");
+			assert.equal(await browser.evaluate(element(view + " [aria-label='Notes personnelles']") + ".value"), "Note de travail privée");
 			assert.equal(await browser.evaluate(element("#error") + ".textContent"), "");
 		} finally { await browser.close(); await gui.close(); }
 	});

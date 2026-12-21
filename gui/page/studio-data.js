@@ -65,9 +65,9 @@ export function studioScope(owner) {
 	draft = owner;
 	listener?.switchDraft(temporary.size > 0);
 }
-export function localFields(design, grants = [], switches) {
+export function localFields(design, grants = [], switches, modes) {
 	const next = new Map();
-	const available = new Set(enabledWidgets(displayedDesign(design, grants, switches).widgets).map(w => w.id));
+	const available = new Set(enabledWidgets(displayedDesign(design, grants, switches, modes).widgets).map(w => w.id));
 	for (const w of design.widgets) {
 		if (w.scope !== "thread") continue;
 		const controls = new Map();

@@ -651,7 +651,6 @@ export function widgetSample(spec, layout = {}, widgets = [spec]) {
 
 // Only the current page can count connected widgets and successful renders.
 const mountedWidgets = new Map();
-let deckOwner;
 export function widgetRuntime(id) {
 	const entry = mountedWidgets.get(id);
 	const mounted = !!entry?.element.isConnected;
@@ -665,7 +664,7 @@ export function widgetRuntime(id) {
 }
 export function pluginHealth(bundle) {
 	const report = { mounted: 0, visible: 0, ready: 0, failed: 0 };
-	if (bundle.composer) report.composer = deckOwner === bundle.id && usingDeck();
+	if (bundle.composer) report.composer = usingDeck(bundle.id);
 	for (const widget of bundle.widgets) {
 		const { mounted, visible, ready, failed } = widgetRuntime(widget.id);
 		if (mounted) report.mounted++;
@@ -699,7 +698,12 @@ export function renderWidgets(design, saved, callbacks) {
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
-	const reserved = new Set(deckKeys(design.composer));
+	const decks = [...(callbacks.chain ?? [])];
+	if (design.composer) {
+		const owner = design.plugins?.find(p => p.composer === design.composer);
+		decks.push({ id: owner?.id ?? "", composer: design.composer });
+	}
+	const reserved = new Set(decks.flatMap(item => deckKeys(item.composer)));
 	for (const w of widgets) {
 		const embedded = reserved.has("@" + w.id);
 		const fixed = embedded || ["page", "view", "floating"].includes(w.slot);
@@ -716,9 +720,7 @@ export function renderWidgets(design, saved, callbacks) {
 			$("studio-" + w.slot).append(element);
 		}
 	}
-	const deck = design.plugins?.find(p => p.composer && p.composer === design.composer);
-	deckOwner = deck?.id;
-	mountDeck(design.composer, movable, context => callbacks.edit({ deck: deck?.id ?? "", context }));
+	mountDeck(decks, movable, callbacks.edit);
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;
 	if (tree.active.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
