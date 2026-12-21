@@ -11,7 +11,7 @@ Résultats du 21 décembre 2026 pour la branche `codex/desktop-cross-platform`, 
 | macOS Apple Silicon | `Sepia-macOS-arm64.dmg` | HFS+ UDZO, Mach-O arm64, manifeste du moteur extrait conforme | Montage, installation et fenêtre sur Mac à tester | Exécutables ad hoc, aucun Developer ID, aucune notarisation |
 | macOS Intel | `Sepia-macOS-x64.dmg` | HFS+ UDZO, Mach-O x86_64, manifeste du moteur extrait conforme | Montage, installation et fenêtre sur Mac à tester | Exécutables ad hoc, aucun Developer ID, aucune notarisation |
 | Windows x64 | `Sepia-Windows-x64.exe` | NSIS Unicode x64 et PE32+ x64, manifeste installé conforme | Installation dans `C:\Applis été\Sepia` et désinstallation sous Wine 9. Dossier privé refusé sous Wine. Windows réel à tester | Installeur sans signature Authenticode de Sepia |
-| Linux x64 | Paquet Wails existant, géré séparément | Tests ciblés Go et Node, contrôle TypeScript | Démarrage du moteur de contrôle, projet accentué, définition de deux modèles et restauration des préférences. Fenêtre Wails complète hors de cette série | Inchangé |
+| Linux x64 | Paquet Wails existant, géré séparément | Tests ciblés Go et Node, contrôle TypeScript | Deux sessions Pi réelles, lecture dans le projet, deux modèles simulés, reprise et fermeture réussies sur le moteur de contrôle. Fenêtre Wails complète hors de cette série | Inchangé |
 
 Chaque fichier a un compagnon `.sha384`. Les noms sont réservés, sans URL de publication. Les sommes contrôlent une copie par rapport à une référence de confiance. Elles ne prouvent pas l’identité de l’éditeur. Aucun workflow ne démarre ici, aucun téléversement, aucun secret de signature et aucun déploiement.
 
@@ -94,7 +94,15 @@ Remplacer `XXXXXX` par le suffixe affiché. Les 119 tests d’interface, de chem
 
 Le test de perte brutale du superviseur a aussi réussi sur Linux. Un processus témoin conserve le côté écriture d’un tube anonyme. Après arrêt forcé du superviseur isolé, le test exige la fin du tube en moins de cinq secondes. Le même test est inclus dans la qualification native.
 
-Le mode `--startup` vérifie le moteur, le projet, les origines, le code à usage unique et les réglages sans démarrer d’agent. Sans cette option, le scénario nécessite le créneau de qualification Pi. Ne pas confondre ce montage de test avec le binaire Wails Linux.
+Le mode `--startup` vérifie le moteur, le projet, les origines, le code à usage unique et les réglages sans démarrer d’agent. Le contrôle complet sans cette option a réussi le 21 décembre vers 17 h 39 à Paris, sur un cœur, sous le verrou de qualification et dans un espace réseau limité à la boucle locale. Il utilise le moteur assemblé avec les adaptateurs du système hôte Linux et le proxy de bureau, sans lancer de fenêtre. La commande portable du scénario reste la même dans les runners.
+
+```sh
+node desktop/native/smoke.mjs "$resources"
+```
+
+Les deux processus Pi ont utilisé des modèles synthétiques distincts du même fournisseur local. L’agent a lu le fichier accentué du projet avec l’outil de lecture. L’essai a vérifié le refus d’ouverture en double, le rejet des anciens identifiants après redémarrage, la restauration du modèle et des messages et la fermeture du moteur. Il ne valide pas les adaptateurs de stockage macOS et Windows ni la fenêtre Electron.
+
+Les trois paquets contiennent les sources applicatives du commit local `b0cbeae`. Les commits suivants précisent les tests et la documentation. Les avancées concurrentes de `main` ne sont pas incluses. Les sommes des paquets produits dans cette session se trouvent dans `.scratch/desktop/SHA384SUMS`.
 
 ## Limites et frontières de confiance
 
