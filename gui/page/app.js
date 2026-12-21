@@ -1,3 +1,4 @@
+import { showSessionLinks } from "/session-links.js";
 import { showTaskWorkspaces } from "/task-workspaces.js";
 import { chooseProfile, chooseClassifier, onProfileChosen, refreshProfiles } from "/profiles-panel.js";
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
@@ -9,6 +10,7 @@ import { code as codeOfTheWindow, DESKTOP, IN_THE_WINDOW, UNBOUND } from "/deskt
 import { askPermission, showPermission } from "/attention.js";
 import { nextFailed, nextWaiting, toggleRail, toggleSheet, wireWorkshop } from "/atelier.js";
 import { action, connectionSays, enabled, error } from "/controls.js";
+import { wireConversationTabs } from "/conversation-tabs.js";
 import { toQuestion } from "/dialogs.js";
 import { $, icon, set } from "/dom.js";
 import { beginHarness } from "/harness-panel.js";
@@ -62,6 +64,7 @@ $("memory").onclick = () => {
 		return api("command", { thread, command: { type: "prompt", message: "/memory" } });
 	})();
 };
+$("session-links").onclick = action(() => { closeSessionMenu(); return showSessionLinks(); });
 $("task-workspaces").onclick = action(() => { closeSessionMenu(); return showTaskWorkspaces(); });
 $("compact").onclick = action(() => { closeSessionMenu(); return askCompact(); });
 $("more").onclick = action(toggleRow);
@@ -112,6 +115,7 @@ function begin(code) {
 		void beginPanel().catch(error);
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();
+		wireConversationTabs();
 		set($("new"), "disabled", false);
 		connectionSays(() => t("app.ready"));
 		// The page opens on a new session, unless something else is to be shown first.

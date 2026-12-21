@@ -38,6 +38,8 @@ export interface Browser {
 	evaluate<T = unknown>(expression: string): Promise<T>;
 	/** Until an expression of the page is true. */
 	until(expression: string, ms?: number): Promise<void>;
+	/** Move focus with Chromium's own keyboard traversal. */
+	pressTab(): Promise<void>;
 	navigate(url: string): Promise<void>;
 	/** A script run in each document the page opens from now on, before any script of the document's own. */
 	beforeEachDocument(source: string): Promise<void>;
@@ -52,6 +54,8 @@ export interface Browser {
 	hover(x: number, y: number): Promise<void>;
 	/** Every cookie the browser keeps, as it keeps it. */
 	cookies(): Promise<{ name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string }[]>;
+	/** A primary-button drag with a real pointer capture and an intermediate move. */
+	drag(x: number, y: number, endX: number, endY: number): Promise<void>;
 	screenshot(file: string): Promise<void>;
 	/** Closes the browser as a user does, so that it writes its profile, and waits for it to end. */
 	close(): Promise<void>;
@@ -128,6 +132,11 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 	let closed = false;
 	return {
 		profile, evaluate, until,
+		async pressTab() {
+			const tab = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 };
+			await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...tab });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...tab });
+		},
 		async navigate(url) { await page.send("Page.navigate", { url }); await until(`location.href.startsWith(${JSON.stringify(new URL(url).origin)}) && document.readyState === "complete"`); },
 		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },
@@ -142,6 +151,16 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 		async viewport(width, height) { await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); },
 		async hover(x, y) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); },
 		async cookies() { return (await whole.send("Storage.getCookies")).cookies as Awaited<ReturnType<Browser["cookies"]>>; },
+		async drag(x, y, endX, endY) {
+			await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+			try {
+				for (const t of [0.5, 1]) await page.send("Input.dispatchMouseEvent", {
+					type: "mouseMoved", x: x + t * (endX - x), y: y + t * (endY - y), button: "left", buttons: 1,
+				});
+			} finally {
+				await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: endX, y: endY, button: "left", clickCount: 1 });
+			}
+		},
 		async screenshot(file) { const shot = await page.send("Page.captureScreenshot", { format: "png" }); (await import("node:fs")).writeFileSync(file, Buffer.from(String(shot.data), "base64")); },
 		async close() {
 			if (closed) return;

@@ -9,6 +9,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { desktopPlatform } from "../permissions/desktop.ts";
 import { StringDecoder } from "node:string_decoder";
 import type { Message } from "@earendil-works/pi-ai";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
@@ -65,6 +67,17 @@ export interface RegisteredCommand {
  * failed to load); what it registered does.
  */
 export function loadedPermissions(commands: readonly RegisteredCommand[], packageRoot: string): boolean {
+	if (desktopPlatform) {
+		// Native applications load the bundled entry itself, never a project
+		// extension that merely registered the command under a similar path.
+		const expected = path.join(packageRoot, "extensions", "permissions", "index.ts");
+		return commands.some(entry => {
+			try {
+				return /^permissions(?::\d+)?$/.test(entry.name) && path.isAbsolute(entry.path)
+					&& fs.realpathSync.native(entry.path) === fs.realpathSync.native(expected);
+			} catch { return false; }
+		});
+	}
 	const real = (file: string): string => {
 		try {
 			return fs.realpathSync(file);
@@ -104,6 +117,22 @@ function processFacts(): ProcessFacts {
 		isPi: process.env.PI_CODING_AGENT === "true",
 		title: process.title,
 	};
+}
+
+// On Windows a windowless Pi may have no console title. A desktop worker
+// re-enters only the installed launcher via its own absolute Node runtime.
+const bundledLauncher = fileURLToPath(new URL("../../bin/pi", import.meta.url));
+
+function desktopWorker(): boolean {
+	return desktopPlatform && process.env.PI_CODING_AGENT === "true"
+		&& process.argv[1] !== undefined && path.isAbsolute(process.argv[1])
+		&& path.resolve(process.argv[1]) === bundledLauncher;
+}
+
+function childInvocation(args: string[]): { command: string; args: string[] } {
+	if (!desktopPlatform) return piInvocation(args);
+	if (!desktopWorker() || !path.isAbsolute(process.execPath)) throw new Error("Missing packaged Pi runtime");
+	return { command: process.execPath, args: [bundledLauncher, ...args] };
 }
 
 /**
@@ -243,7 +272,9 @@ export function passedOn(argv: readonly string[], cwd: string): string[] {
 }
 
 /** Whether this process is pi itself, whose command line is then pi's. */
-export function runsAsPi(facts: Pick<ProcessFacts, "isPi" | "title"> = { isPi: process.env.PI_CODING_AGENT === "true", title: process.title }): boolean {
+export function runsAsPi(facts?: Pick<ProcessFacts, "isPi" | "title">): boolean {
+	if (facts === undefined && desktopWorker()) return true;
+	facts ??= { isPi: process.env.PI_CODING_AGENT === "true", title: process.title };
 	return facts.isPi && /^pi(?:-rpc)?$/.test(facts.title);
 }
 
@@ -274,15 +305,17 @@ export class AgentProcess {
 	}
 
 	start(): void {
-		const invocation = this.options.command
-			? { command: this.options.command, args: this.options.args }
-			: piInvocation(this.options.args);
 		let child: ChildProcess;
+		let invocation: { command: string; args: string[] };
 		try {
+			invocation = this.options.command
+				? { command: this.options.command, args: this.options.args }
+				: childInvocation(this.options.args);
 			child = this.options.transport ? this.options.transport() : spawn(invocation.command, invocation.args, {
 				cwd: this.options.cwd,
 				env: this.options.env,
 				shell: false,
+				windowsHide: true,
 				stdio: ["pipe", "pipe", "pipe"],
 			});
 		} catch (error) {

@@ -4,19 +4,25 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, pluginPorts, widgetParents, widgetPreferences, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
-import { codeDetails } from "/studio-components.js";
+import { codeDetails, testComponent } from "/studio-components.js";
 import { widgetSample } from "/studio-widgets.js";
 import { editWidget, settingsLabel } from "/studio-editor.js";
+import { manager, permissions } from "/studio-plugins.js";
+import { deckEditor, releasePart, usingDeck } from "/studio-deck.js";
+import { frameEditor } from "/studio-floating.js";
+import { pairCandidates, widgetGroup } from "/studio-arrange.js";
 
+let packageEditor, deckOwner, deckContext;
+const deckChips = new Map();
 let host, draft, target, active, status, sample, controls = [], page = "gallery", source, revision, owner, locked = false;
 export function connectStudio(service) { host = service; }
 export function targetWidget(id) { target = id; }
 export function studioControls() { return controls; }
-export function closeStudio() { active = false; sample = undefined; controls = []; colorPickers = []; draft = undefined; source = undefined; target = undefined; }
+export function closeStudio() { deckChips.clear(); active = false; packageEditor = undefined; sample = undefined; controls = []; colorPickers = []; draft = undefined; source = undefined; target = undefined; }
 const group = name => make("div", { class: name });
 const row = (...items) => { const r = group("se-row"); r.append(...items); return r; };
 const panel = () => $("panel-studio");
@@ -153,9 +159,12 @@ function select(label, options, value, onEdit, text = v => v) {
 const onOff = (name, value, edit) => select(name, ["on", "off"], value ? "on" : "off", v => edit(v === "on"), option);
 function loadDraft() {
 	colorRegion = "";
+	packageEditor = { text: "", tab: "installed", fromDraft: false };
 	filterText = filterSlot = filterKind = "";
 	const state = host.state();
 	draft = structuredClone(host.draft() ?? blankDesign());
+	deckContext = target?.context;
+	deckOwner = target?.deck ?? draft.plugins?.find(p => p.composer && usingDeck(p.id))?.id ?? "";
 	revision = state?.revision;
 	owner = host.owner();
 	source = undefined;
@@ -169,7 +178,8 @@ export function studioChanged() {
 export function showStudio() {
 	if (active) return;
 	active = true;
-	page = target === ":review" ? "review" : target ? "edit" : "gallery";
+	page = target === ":plugins" ? "plugins" : target === ":review" ? "review" :
+		target?.deck !== undefined ? "deck" : target ? "edit" : "gallery";
 	loadDraft();
 	draw();
 	if (!host.state()) void host.refresh().catch(() => { if (active) note(t("said.studio.unavailable")); });
@@ -190,12 +200,42 @@ function add(widget) {
 	draft.widgets.push(added);
 	goTo("edit", added.id);
 }
+function duplicate(widget) {
+	// A personal copy cannot continue to depend on a plugin that may be paused
+	// or removed. Copy the linked views and rewrite their local ids as well.
+	if (draft.plugins?.some(p => p.widgets.includes(widget.id)) || [...widgetParents(draft.widgets).values()].some(entry => entry.host === widget))
+		return paste(widgetBundle(checkedDesign(draft), widget.id));
+	add(widget);
+}
 function paste(source) {
 	const at = draft.widgets.length;
 	draft = appendWidgets(draft, source);
 	goTo("edit", draft.widgets[at].id);
 }
+function setPlacement(w, slot) {
+	if (slot !== "composer" && slot !== "actions") releasePart(draft, w.id);
+	w.slot = slot;
+}
+function releaseWidget(w) {
+	const entry = widgetParents(draft.widgets).get(w.id);
+	if (entry) entry.outlet.entries = entry.outlet.entries.filter(item => item.widget !== w.id);
+}
+function placement(w, redraw = true) {
+	const parent = widgetParents(draft.widgets).get(w.id);
+	const allowed = w.mount ? slots.filter(slot => !["view", "page"].includes(slot)) : slots;
+	if (!parent) return select(t(w.mount ? "studio.mountFallback" : "studio.place"), allowed, w.slot, v => {
+		setPlacement(w, v);
+		if (redraw) draw();
+	}, v => t("studio.slot." + v));
+	return row(hint(t("studio.nestedLabel", { child: w.title, host: parent.host.title })),
+		click(t("studio.editParent"), () => goTo("edit", parent.host.id)),
+		click(t("studio.releaseWidget"), () => { releaseWidget(w); draw(); }));
+}
 function remove(widget) {
+	const owner = draft.plugins?.find(p => p.widgets.includes(widget.id));
+	if (owner) return note(t("studio.pluginOwner", { name: owner.name }));
+	releaseWidget(widget);
+	releasePart(draft, widget.id);
 	// References remain explicit. A deleted view is never silently retargeted.
 	draft.widgets = draft.widgets.filter(w => w !== widget);
 	goTo("widgets");
@@ -203,6 +243,16 @@ function remove(widget) {
 function review() {
 	const base = host.state().design;
 	const list = [make("h3", {}, t("studio.diff"))];
+	if (JSON.stringify(draft.composer) !== JSON.stringify(base.composer)) {
+		const describeRows = rows => rows.map(parts => parts.map(key => key.startsWith("@") ? key : t("studio.part." + key)).join(" · ")).join(" / ");
+		list.push(make("strong", {}, t("studio.deckReview")), hint(draft.composer ? describeRows(draft.composer.rows) : t("studio.deckDefault")));
+		for (const part of draft.composer?.variants ?? [])
+			list.push(hint(t("studio.deckWhen." + part.when) + " · " + describeRows(part.rows)));
+	}
+	for (const p of draft.plugins ?? []) if (!samePlugin(base, draft, p.id)) {
+		list.push(make("strong", {}, p.name + " · " + p.version), hint(p.description), permissions(pluginBundle(draft, p.id), false));
+	}
+	for (const p of base.plugins ?? []) if (!draft.plugins?.some(entry => entry.id === p.id)) list.push(make("strong", {}, "− " + p.name));
 	for (const k of new Set([...Object.keys(base.layout), ...Object.keys(draft.layout)])) {
 		const before = base.layout[k], after = draft.layout[k];
 		if (JSON.stringify(before) === JSON.stringify(after)) continue;
@@ -225,11 +275,18 @@ function review() {
 		if (JSON.stringify(w) === JSON.stringify(previous)) continue;
 		const item = group("se-card");
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
-			select(t("studio.place"), slots, w.slot, v => { w.slot = v; }, v => t("studio.slot." + v)));
+			placement(w, false));
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
+		if (previous?.mount && JSON.stringify(w.mount) !== JSON.stringify(previous.mount))
+			item.append(hint("− " + t("studio.contribution", { widget: w.id, ...previous.mount })));
+		if (w.mount) item.append(hint(t("studio.contribution", { widget: w.id, ...w.mount })));
+		if (w.publish?.length) item.append(hint(t("studio.published", { fields: w.publish.join(", ") })));
+		for (const link of w.links ?? []) item.append(hint(t(link.adjust ? "studio.adjustLabel" : "studio.linkLabel", { ...link, to: w.id })));
 		function describe(block) {
-			if (block.kind === "component") item.append(codeDetails(block, w.body));
+			if (block.port) item.append(hint(t("studio.opensPort", { port: block.port })));
+			for (const entry of block.entries ?? []) item.append(hint(t("studio.nestedLabel", { child: entry.widget, host: w.id })));
+			if (block.kind === "component") item.append(codeDetails(block, inputSources(w, draft.widgets)));
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
 				const destination = block.action === "settings" ? settingsLabel(block.target) : block.text ?? block.target ?? "";
@@ -311,10 +368,113 @@ function orderWidgets(w, offset) {
 	});
 	draw();
 }
+// Keep the originals and their field identities. Removing the host later
+// returns both children to their own slots.
+function grouping() {
+	const panel = make("details", { class: "se-card" });
+	panel.append(make("summary", {}, t("studio.groupPair")));
+	const pool = pairCandidates(draft);
+	if (pool.length < 2) {
+		panel.append(hint(t("studio.noPair")));
+		return panel;
+	}
+	const choices = new Map(pool.map(w => [w.id, w]));
+	let first = pool[0].id, second = pool[1].id, kind = "split", slot = "view";
+	const line = group("se-fields");
+	const title = id => choices.get(id).title + " · " + id;
+	line.append(select(t("studio.pairFirst"), choices.keys(), first, value => { first = value; }, title),
+		select(t("studio.pairSecond"), choices.keys(), second, value => { second = value; }, title),
+		select(t("studio.pairKind"), ["split", "tabs", "stack", "row"], kind, value => { kind = value; }, key => t("studio.kind." + key)),
+		select(t("studio.pairSlot"), slots, slot, value => { slot = value; }, key => t("studio.slot." + key)));
+	panel.append(hint(t("studio.pairHelp")), line, click(t("studio.pairBuild"), () => {
+		if (first === second) return note(t("studio.samePair"));
+		const items = [first, second].map(id => choices.get(id));
+		const host = widgetGroup(nextId("pair"), items, kind, slot);
+		checkedDesign({ ...draft, widgets: [...draft.widgets, host] });
+		add(host);
+	}, true));
+	return panel;
+}
+
+// The installed extension and the widget share these exact controls. Stage
+// changes here until Apply, then commit the form against the values displayed.
+function preferences(card, scope, id, widgets) {
+	const entries = widgets.map(w => [w, widgetPreferences(w)]).filter(([, list]) => list.length);
+	if (!entries.length) return;
+	const state = host.state(), screen = status;
+	const applied = () => state === host.state() && owner === host.owner() && revision === state.revision &&
+		JSON.stringify(draft) === JSON.stringify(state.design);
+	const form = make("details", { class: "sp-review sp-preferences" });
+	form.append(make("summary", {}, t("studio.preferences")));
+	card.append(form);
+	if (!applied()) { form.append(hint(t("studio.prefApplyFirst"))); return; }
+	form.append(hint(t("studio.prefHelp")));
+	const edits = new Map(), reset = [];
+	const record = (key, before, value) => {
+		if (before === value) edits.delete(key);
+		else edits.set(key, { key, before, value });
+		set(save, "disabled", edits.size === 0);
+	};
+	for (const [widget, options] of entries) {
+		const fields = group("se-fields");
+		if (scope === "plugin") form.append(make("strong", {}, widget.title));
+		for (const block of options) {
+			const key = widget.id + "." + block.key, before = state.values[key] ?? null;
+			const fallback = block.initial ?? (block.kind === "check" ? false : block.kind === "choice" ? block.items[0] : block.min);
+			const value = before ?? fallback;
+			const write = next => record(key, before, next);
+			let field, restore;
+			if (block.kind === "slider") {
+				const label = make("label", { class: "se-label" }, block.label);
+				const meter = make("strong");
+				field = make("input", { type: "range", "aria-label": block.label, min: String(block.min), max: String(block.max) });
+				const show = () => putText(meter, field.value + " (" + block.min + " – " + block.max + ")");
+				field.value = String(value);
+				show();
+				field.oninput = () => { write(Number(field.value)); show(); };
+				label.append(field, meter);
+				fields.append(label);
+				controls.push(field);
+				restore = () => { field.value = String(fallback); show(); };
+			} else {
+				const toggle = block.kind === "check";
+				const entry = toggle ? onOff(block.label, value, write) : select(block.label, block.items, value, write);
+				field = entry.children[0];
+				fields.append(entry);
+				restore = () => { field.value = toggle ? (fallback ? "on" : "off") : fallback; };
+			}
+			reset.push(() => { restore(); record(key, before, null); });
+		}
+		form.append(fields);
+	}
+	const save = click(t("studio.prefSave"), async () => {
+		if (!edits.size) return;
+		if (!active || status !== screen || !applied()) return note(t("said.studio.conflict"));
+		const changes = [...edits.values()];
+		await host.change("configure", { scope, id, changes });
+		if (active && status === screen && host.state().revision === state.revision + 1 &&
+			changes.every(entry => (host.state().values[entry.key] ?? null) === entry.value)) {
+			loadDraft();
+			draw();
+			note(t("studio.prefSaved"), true);
+		}
+	}, true);
+	set(save, "disabled", true);
+	const actions = row(save, click(t("studio.prefDefaults"), () => { for (const restore of reset) restore(); }));
+	if (scope === "plugin") actions.append(click(t("studio.configAI"), () => {
+		if (!active || status !== screen || !applied()) return note(t("said.studio.conflict"));
+		if (edits.size) return note(t("studio.preferenceFirst"));
+		const plugin = draft.plugins.find(item => item.id === id);
+		askForChanges(undefined, undefined, plugin, "preferences");
+	}));
+	form.append(actions);
+}
+
 function widgets() {
 	const nodes = [row(click(t("studio.custom"), () => add({ id: "widget", title: t("studio.newTitle"), slot: "workshop", body: { kind: "stack", children: [{ kind: "text", text: t("studio.sampleText") }] } }), true),
 		click(t("studio.ask"), () => askForChanges(filterSlot || "workshop")))];
 	if (!draft.widgets.length) return [...nodes, hint(t("studio.noWidgets"))];
+	nodes.push(grouping());
 	const search = make("input", { "aria-label": t("studio.searchWidgets"), placeholder: t("studio.searchWidgets"), autocomplete: "off", maxlength: "100" });
 	search.value = filterText;
 	controls.push(search);
@@ -349,13 +509,14 @@ function widgets() {
 		const peers = sorted.filter(entry => entry.slot === w.slot);
 		const index = peers.indexOf(w);
 		const commands = row(click(t("studio.modify"), () => goTo("edit", w.id)),
-			click(t("studio.duplicate"), () => add(w)), click(t("studio.remove"), () => remove(w)));
+			click(t("studio.duplicate"), () => duplicate(w)), click(t("studio.remove"), () => remove(w)));
 		if (index > 0) commands.append(click(t("studio.up"), () => orderWidgets(w, -1)));
 		if (index + 1 < peers.length) commands.append(click(t("studio.down"), () => orderWidgets(w, 1)));
-		const fields = row(select(t("studio.place"), slots, w.slot, v => { w.slot = v; draw(); }, v => t("studio.slot." + v)),
+		const fields = row(placement(w),
 			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; update(); }));
 		if (["view", "page"].includes(w.slot)) fields.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		item.append(caption, fields, commands);
+		if (!draft.plugins?.some(p => p.widgets.includes(w.id))) preferences(item, "widget", w.id, [w]);
 		card.append(item);
 		list.push({ w, card, scripted });
 		nodes.push(card);
@@ -366,6 +527,8 @@ function widgets() {
 function edit() {
 	const w = draft.widgets.find(widget => widget.id === target);
 	if (!w) return widgets();
+	const ownerOf = widget => draft.plugins?.find(p => p.widgets.includes(widget.id));
+	const plugin = ownerOf(w);
 	const bundle = () => widgetBundle(checkedDesign(draft), w.id);
 	const change = click(t("studio.askEdit"), () => askForChanges(w.slot, w));
 	const back = click(t("studio.widgets"), () => goTo("widgets"));
@@ -379,13 +542,18 @@ function edit() {
 		await copy(JSON.stringify(bundle(), null, 2));
 		note(t("controls.copied"), true);
 	});
+	const trialReports = new Set();
 	const sampleBox = make("div", { class: "se-sample", inert: true });
 	const container = group("se-render");
 	container.append(make("strong", {}, t("studio.sample")), sampleBox);
 	sample = () => {
+		for (const report of trialReports) putText(report, "");
+		trialReports.clear();
 		try {
 			checkedDesign(draft);
-			sampleBox.replaceChildren(widgetSample(w, draft.layout));
+			const state = host.state();
+			const paused = plugin && (!state.grants?.includes(plugin.id) || !samePlugin(state.design, draft, plugin.id));
+			sampleBox.replaceChildren(paused ? hint(t("studio.samplePaused")) : widgetSample(w, draft.layout, draft.widgets));
 		} catch (error) {
 			sampleBox.replaceChildren(hint(error?.field ? t("studio.badField", { field: error.field }) : t("said.studio.invalid")));
 		}
@@ -393,12 +561,33 @@ function edit() {
 	sample();
 	return [row(change, back),
 		row(saved, copyWidget), hint(t("studio.collectHint")), container,
+		...(w.slot === "floating" ? frameEditor(w, { group, input, hint }) : []),
 		make("strong", {}, t("studio.widgetColors")), palette(w, () => slotColors(draft.layout, w.slot)),
-		editWidget(w, draft.widgets, {
-			row, group, input, select, click, refresh: draw, option, onOff,
+		editWidget(w, draft.widgets.filter(entry => ownerOf(entry) === plugin), {
+			row, group, input, select, click, refresh: draw, option, onOff, placement,
+			plugin: plugin?.id,
+			ports() {
+				// Keep an unfinished port name editable, including duplicates.
+				try { return pluginPorts(draft); } catch { return new Map(); }
+			},
+			recipe: (plugin ?? draft).composer, editChild: id => goTo("edit", id),
 			blockPalette: (block, parents) => palette(block, () =>
 				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
+			async testBlock(block, report) {
+				if (!report.isConnected) return;
+				checkedDesign(draft);
+				const code = JSON.stringify(draft);
+				const valid = () => report.isConnected && active && code === JSON.stringify(draft);
+				putText(report, t("studio.jsLoading"));
+				set(report, "class", "note");
+				const result = await testComponent(structuredClone(block), inputSources(w, draft.widgets), valid);
+				if (!report.isConnected) return;
+				if (!valid()) { putText(report, t("studio.scenarioChanged")); return; }
+				set(report, "class", result ? "sp-error" : "se-success");
+				putText(report, result?.reason ?? t("studio.stepsPassed"));
+				trialReports.add(report);
+			},
 			shareCode: (path, block) => askForChanges(w.slot, w, { kind: block.kind, path, script: block.script }),
 			preview: () => {
 				if (revision !== host.state().revision || owner !== host.owner()) return note(t("said.studio.conflict"));
@@ -406,6 +595,24 @@ function edit() {
 			},
 		}),
 		hint(t("studio.bindings") + " " + bindings.map(name => "{{" + name + "}}").join("  "))];
+}
+function deck() {
+	const plugins = draft.plugins ?? [];
+	const plugin = plugins.find(p => p.id === deckOwner);
+	const state = host.state();
+	const current = plugins.find(p => p.composer && usingDeck(p.id) && samePlugin(state.design, draft, p.id));
+	const choose = [];
+	if (plugins.length) choose.push(select(t("studio.deckOwner"), ["", ...plugins.map(p => p.id)], plugin?.id ?? "",
+		id => { deckOwner = id; deckContext = undefined; draw(); }, id => {
+			const p = plugins.find(item => item.id === id);
+			return p ? p.name + " · " + p.id : t("studio.localDeck");
+		}));
+	if (plugin) choose.push(hint(t("studio.pluginDeck", { name: plugin.name })));
+	if (current && current !== plugin) choose.push(row(hint(t("studio.activeDeck", { name: current.name })),
+		click(t("studio.pluginOpen"), () => goTo("plugins"))));
+	return [...choose, ...deckEditor(draft, { group, row, hint, click, select, draw, plugin, chips: deckChips,
+		context: deckContext, chooseContext: value => { deckContext = value; draw(); },
+		ask: () => plugin ? askForChanges("composer", undefined, { plugin }, "pluginDeck") : askForChanges("composer", undefined, undefined, "deck") })];
 }
 function layoutPalette(values) {
 	const region = colorRegion;
@@ -480,24 +687,31 @@ function library() {
 }
 // An explicit local choice fills Source only. Validate before showing
 // anything and ignore a late read after editing, choosing again or closing.
-function importFile() {
+function importFile(plugin = false) {
 	const label = make("label", { class: "se-label" }, t("studio.openFile"));
 	const file = make("input", { type: "file", accept: ".json,application/json", "aria-label": t("studio.openFile") });
 	const screen = status;
 	let generation = 0;
 	file.onchange = async () => {
-		const item = file.files?.[0], before = source, attempt = ++generation;
+		const item = file.files?.[0], attempt = ++generation;
+		const editing = () => plugin ? packageEditor.tab === "catalog" ? packageEditor.catalogText : packageEditor.text : source;
+		const before = editing();
 		if (!item) return;
 		file.value = "";
 		if (!(item.size > 0 && item.size <= 256 * 1024)) return note(t("studio.fileSize"));
-		const pending = () => active && status === screen && source === before && attempt === generation;
+		const pending = () => active && status === screen && editing() === before && attempt === generation;
 		try {
 			const text = await item.text();
 			if (!pending()) return;
-			const clean = checkedDesign(JSON.parse(text));
-			source = JSON.stringify(clean, null, 2);
+			const data = JSON.parse(text);
+			const catalog = plugin && data?.format === "sepia.catalog/1";
+			const clean = (catalog ? checkedCatalog : plugin ? checkedPlugin : checkedDesign)(data);
+			const pretty = JSON.stringify(clean, null, 2);
+			const value = new TextEncoder().encode(pretty).length <= 256 * 1024 ? pretty : JSON.stringify(clean);
+			if (catalog) packageEditor = { tab: "catalog", catalogText: value, text: "", fromDraft: false };
+			else if (plugin) packageEditor = { tab: "import", text: value, fromDraft: false }; else source = value;
 			draw();
-			note(t("studio.fileReady"), true);
+			note(t(catalog ? "studio.catalogReady" : plugin ? "studio.pluginReady" : "studio.fileReady"), true);
 		} catch (error) {
 			if (pending()) note(error instanceof SyntaxError ? t("studio.badJSON") : t("studio.badFile"));
 		}
@@ -505,6 +719,35 @@ function importFile() {
 	controls.push(file);
 	label.append(file);
 	return label;
+}
+function plugins() {
+	const screen = status;
+	const valid = () => active && screen === status && revision === host.state().revision && owner === host.owner();
+	return manager(draft, {
+		row, click, input, select, onOff, host, note, valid, preferences, source: packageEditor,
+		importFile: () => importFile(true),
+		editDeck: id => { deckOwner = id; deckContext = undefined; goTo("deck"); },
+		editWidget: id => goTo("edit", id),
+		async switchWidget(id, widget, enabled) {
+			await host.change("switch_widget", { id, widget, enabled });
+			if (active && status === screen) { loadDraft(); packageEditor.widgets = id; draw(); }
+		},
+		update(tab, text, fromDraft = false) {
+			packageEditor.tab = tab;
+			if (typeof text === "string") {
+				packageEditor.text = text;
+				packageEditor.fromDraft = fromDraft;
+			}
+			draw();
+		},
+		adaptExample: sample => askForChanges(undefined, undefined, sample, "sample"),
+		ask: (plugin, manifest, reason) => askForChanges(undefined, undefined, { plugin, manifest, reason }, "plugin"),
+		preview(design) { host.preview(checkedDesign(design)); },
+		async authorize(id, allow, mode) {
+			await host.change("grant", { id, allow, ...(mode ? { mode } : {}) });
+			if (active && status === screen) { loadDraft(); draw(); }
+		},
+	});
 }
 function inspect() {
 	source ??= JSON.stringify(draft, null, 2);
@@ -520,6 +763,7 @@ function inspect() {
 function draw() {
 	if (!active) return;
 	const before = controls.indexOf(focused());
+	deckChips.clear();
 	controls = [];
 	colorPickers = [];
 	sample = undefined;
@@ -533,7 +777,7 @@ function draw() {
 		return;
 	}
 	const nav = row();
-	for (const [id, label] of [["gallery", "studio.gallery"], ["widgets", "studio.widgets"], ["layout", "studio.layout"], ["library", "studio.library"], ["source", "studio.source"]]) {
+	for (const [id, label] of [["gallery", "studio.gallery"], ["widgets", "studio.widgets"], ["deck", "studio.composeTab"], ["plugins", "studio.plugins"], ["layout", "studio.layout"], ["library", "studio.library"], ["source", "studio.source"]]) {
 		const tab = click(t(label), () => goTo(id));
 		set(tab, "aria-pressed", String(page === id || (id === "widgets" && page === "edit")));
 		nav.append(tab);
@@ -550,7 +794,7 @@ function draw() {
 	top.append(nav, commands, status);
 	const content = group(page === "source" ? "se-content se-source" : "se-content");
 	if (page !== "source") source = undefined;
-	content.append(...({ gallery, widgets, layout, edit, library, review, source: inspect })[page]());
+	content.append(...({ gallery, widgets, deck, plugins, layout, edit, library, review, source: inspect })[page]());
 	panel().replaceChildren(top, content);
 	if (before >= 0) controls[before]?.focus();
 }

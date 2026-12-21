@@ -12,6 +12,9 @@
  * (`/proc/sys/fs/lease-break-time`), and what is read then is the file.
  */
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { atOrBelow, isLocalPath } from "./data-root.ts";
 import { closeSync, constants, type Dirent, fstatSync, lstatSync, openSync, opendirSync, realpathSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
 export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
@@ -73,6 +76,11 @@ const O_PATH_ARCHITECTURES: ReadonlySet<string> = new Set(["x64", "ia32", "arm",
  */
 const O_PATH = process.platform === "linux" && O_PATH_ARCHITECTURES.has(process.arch) ? 0o10000000 : undefined;
 
+// Only the desktop targets need the helper. A missing helper on either target
+// is fatal. Linux stores (including old ones) need no native desktop binary.
+export const desktopStore: typeof import("../../bin/desktop-store.mjs") | undefined =
+	process.platform === "win32" || process.platform === "darwin" ? createRequire(import.meta.url)("../../bin/desktop-store.mjs") : undefined;
+
 const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", detail: error instanceof Error ? error.message : String(error) });
 
 /**
@@ -91,7 +99,26 @@ const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", deta
  * leads to, or refused. `tail`: the file is looked at and opened the same way, and its last
  * `limit` bytes are read, as far as its size reaches when it is opened (`lastBytes`).
  */
-export function readRegularBytes(file: string, limit: number, { follow = true, cut = false, tail = false, authorize }: { follow?: boolean; cut?: boolean; tail?: boolean; authorize?: (physical: string) => boolean } = {}): FileBytes {
+export function readRegularBytes(file: string, limit: number, { follow = true, cut = false, tail = false, authorize, privateFile = false }: { follow?: boolean; cut?: boolean; tail?: boolean; authorize?: (physical: string) => boolean; privateFile?: boolean } = {}): FileBytes {
+	if (desktopStore) {
+		// An authorization callback requires a descriptor pinned across the
+		// decision. Never emulate this with two independent path lookups.
+		if (authorize) return { problem: "unreadable", detail: "descriptor authorization unavailable on this platform" };
+		try {
+			const path = resolve(file);
+			if (!isLocalPath(path)) return { problem: "unreadable", detail: "local file required" };
+			const agent = process.env.PI_CODING_AGENT_DIR;
+			const owned = privateFile || (!!agent && atOrBelow(path, agent));
+			// No following links or junctions inside private storage. Windows
+			// also refuses public reparse points, before any network lookup.
+			const target = follow && !owned && process.platform === "darwin" ? realpathSync.native(path) : path;
+			const publicFile = !owned && (!agent || !atOrBelow(target, agent));
+			return desktopStore.safeRead(target, { limit, cut, tail, publicFile });
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			return code === "ENOENT" || code === "ENOTDIR" ? { missing: true } : unreadable(error);
+		}
+	}
 	let named: number | undefined;
 	let opened: number | undefined;
 	try {
@@ -145,6 +172,12 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		if (opened !== undefined) closeSync(opened);
 		if (named !== undefined) closeSync(named);
 	}
+}
+
+/** GUI state and transcript reads always need ownership and link checks, even
+ * when the server is given a separate environment for its children. */
+export function readPrivateBytes(file: string, limit: number, options: { follow: false; cut?: boolean; tail?: boolean }): FileBytes {
+	return readRegularBytes(file, limit, { ...options, privateFile: true });
 }
 
 /**
@@ -253,6 +286,16 @@ export function textOfRegularFile(file: string, limit: number): string | undefin
 export function digestOfRegularFile(file: string | Buffer, size?: number): { size: number; sha256: string | undefined } | { problem: string } {
 	let opened: number | undefined;
 	try {
+		if (desktopStore) {
+			const text = file.toString();
+			if (Buffer.isBuffer(file) && !Buffer.from(text).equals(file)) return { problem: "unreadable" };
+			const stats = lstatSync(file);
+			if (!stats.isFile()) return { problem: "not a regular file" };
+			if (size !== undefined && stats.size !== size) return { size: stats.size, sha256: undefined };
+			const read = readRegularBytes(text, stats.size, { follow: false });
+			if (!("bytes" in read) || read.bytes.length !== stats.size) return { problem: "unreadable" };
+			return { size: stats.size, sha256: createHash("sha256").update(read.bytes).digest("hex") };
+		}
 		opened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
 		const stats = fstatSync(opened);
 		if (!stats.isFile()) return { problem: "not a regular file" };

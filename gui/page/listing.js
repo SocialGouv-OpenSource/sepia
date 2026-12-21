@@ -65,10 +65,14 @@ export function whenText(when, now = new Date()) {
 	return dayOfMonth(date, date.getFullYear() !== new Date(now).getFullYear());
 }
 
+/** Backslashes in Unix file names remain ordinary characters. */
+const separatorOf = (path) => /^[A-Za-z]:\\/.test(path) ? "\\" : "/";
+
 /** A path without the slashes at its end, taken off by a loop. */
 function trimmed(path) {
 	let end = path.length;
-	while (end > 1 && path[end - 1] === "/") end--;
+	const separator = separatorOf(path);
+	while (end > 1 && path[end - 1] === separator) end--;
 	return path.slice(0, end);
 }
 
@@ -78,13 +82,14 @@ export function whereOf(path, home) {
 	const own = typeof home === "string" ? trimmed(home) : "";
 	if (own.length > 1) {
 		if (trimmed(path) === own) return "~";
+		if (separatorOf(path) === "\\" && path.startsWith(own + "\\")) return "~" + path.slice(own.length);
 		if (path.startsWith(`${own}/`)) return `~${path.slice(own.length)}`;
 	}
 	return path;
 }
 
 /** The last part of a path, its folder's own name. */
-const lastPartOf = (path) => { const whole = trimmed(path); return whole.slice(whole.lastIndexOf("/") + 1); };
+const lastPartOf = (path) => { const whole = trimmed(path); return whole.slice(whole.lastIndexOf(separatorOf(path)) + 1); };
 
 /**
  * What the attention stream's record does to what the page knows: a snapshot replaces the threads

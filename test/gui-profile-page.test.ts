@@ -48,6 +48,12 @@ describe("the profile controls", () => {
 		const input = all(p.element("picker")).find(node => node.localName === "input")!;
 		input.value = "CHAT/139"; input.oninput!();
 		assert.ok(!p.element("picker").textContent.includes("west/chat/139"));
+		p.element("language-fr").onclick!();
+		await until(() => p.element("picker").textContent.includes("Utiliser ce modèle"));
+		const translated = all(p.element("picker")).find(node => node.localName === "input")!;
+		assert.equal(translated.value, "CHAT/139");
+		assert.ok(!p.element("picker").textContent.includes("east/chat/0"));
+		assert.equal(p.seen.filter(row => row.fetch?.url === "/api/providers/catalog").length, 1);
 		findChoice(p, "east/chat/139").onclick!(); await pause();
 		assert.deepEqual(profiles.newProfileChoice(), { override: { model: "east/chat/139" } });
 	});

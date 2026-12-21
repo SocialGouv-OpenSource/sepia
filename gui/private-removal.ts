@@ -29,6 +29,12 @@ import { type Said, said } from "./said.ts";
 export const PRIVATE_ID = /^[A-Za-z0-9_-]{22}$/;
 /** The name of a session file of « Sans dossier ». */
 export const SESSION_NAME = /^[^/\0]{1,255}\.jsonl$/;
+
+/** The walker requires Linux O_PATH, mountinfo and directory-relative unlink.
+ * The native read and write adapters cannot safely delete an arbitrary tree. */
+export function assertPrivateRemoval(): void {
+	if (process.platform !== "linux") throw new GuiError(501, "removal.unsupported");
+}
 /** The entries a measure counts at most: past them, what it says is a lower bound (`bounded`). */
 export const MAX_MEASURED = 10_000;
 /** The levels of folders a measure or a deletion goes down at most. */
@@ -62,6 +68,7 @@ export type Walk = { between?: (name: Buffer) => void; ending?: () => boolean; m
 
 /** The folder of private folders and the private folder, held; the private folder undefined when it is not there. */
 function held(place: PrivatePlace): { parent: number; folder: number | undefined } {
+	assertPrivateRemoval();
 	if (!isAbsolute(place.guiPrivate) || !PRIVATE_ID.test(place.id)) throw new GuiError(400, "removal.notPrivate");
 	const where = `${place.guiPrivate}/${place.id}`;
 	let parent: number;
@@ -281,6 +288,7 @@ async function removeEntry(fd: number, device: number, names: string[], name: Bu
 
 /** Unlinks a session file of « Sans dossier » from the descriptor of its folder: a regular file only; one not there is gone already. */
 export function removeSessionFile(sessions: string, name: string): void {
+	assertPrivateRemoval();
 	if (!isAbsolute(sessions) || !SESSION_NAME.test(name)) throw new GuiError(400, "session.invalid");
 	let fd: number;
 	try {

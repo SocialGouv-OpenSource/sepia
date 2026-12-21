@@ -32,10 +32,10 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { runsFromAStore } from "./carrier.ts";
 import { entryPath, folderEntries } from "./folder-entries.ts";
-import { digestOfRegularFile } from "./regular-file.ts";
+import { desktopStore, digestOfRegularFile } from "./regular-file.ts";
 
 /** The root of this package: two folders above this file. */
-const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const PACKAGE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 /** The folder of the package's dependencies, at its root: not held here. */
 const DEPENDENCIES = "node_modules";
 /** The status a process ends with when its store changed, as the store's launcher ends at a source it does not know. */
@@ -174,7 +174,7 @@ function end(reason: string): never {
  * process: what the package holds is kept then. Undefined for a package that runs from no store.
  */
 export function holdToTheVerifiedStore(packageRoot: string = PACKAGE_ROOT): StoreHold | undefined {
-	if (!runsFromAStore(packageRoot)) return undefined;
+	if (!desktopStore && !runsFromAStore(packageRoot)) return undefined;
 	const root = realOrSelf(packageRoot);
 	const stores = ((globalThis as Record<symbol, unknown>)[HELD] ??= new Map<string, Held>()) as Map<string, Held>;
 	let held = stores.get(root);

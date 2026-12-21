@@ -136,31 +136,37 @@ export async function chooseDraftSetting(field) {
 		if (field !== "thinking" && value !== undefined && !validReference(value)) throw new Error(t("profiles.invalidReference"));
 		if (chooseDraftOverride(field, value)) { draftChanged(); closePicker(); }
 	};
-	const choices = [{ label: t("profiles.inherit"), current: current === undefined, choose: () => choose() }];
-	if (field === "thinking") {
-		for (const [value, label] of Object.entries(LEVELS)) choices.push({ label, current: value === current, choose: () => choose(value) });
-		openPicker(t("settings.levelTitle"), choices, [t("profiles.draftLevelNote")]);
-	} else {
-		const models = await localReferences();
-		if (epoch !== generation || !canChooseDraft()) return;
-		const judge = field === "classifier";
-		const label = t(judge ? "profiles.customJudge" : "profiles.customModel");
-		const input = make("input", { type: "text", "aria-label": label, placeholder: label, maxlength: "385", autocomplete: "off" });
-		input.value = current ?? "";
-		const apply = button(t(judge ? "profiles.useJudge" : "profiles.useModel"), () => choose(input.value.trim()));
-		const notes = [t("profiles.draftModelNote")];
-		if (judge) notes.push(t("profiles.classifierNote"));
-		const limit = 128, hidden = make("span", { class: "note" });
-		const draw = openPicker(t(judge ? "profiles.chooseClassifier" : "settings.chooseModel"), [], notes, [input, apply, hidden]);
-		input.oninput = () => {
-			const query = input.value.toLowerCase().trim();
-			const matches = models.filter(model => model.toLowerCase().includes(query));
-			putText(hidden, matches.length > limit ? t("settings.modelsHidden", { count: matches.length - limit }) : "");
-			draw([...choices, ...matches.slice(0, limit).map(model => ({ label: model, current: model === current, choose: () => choose(model) }))]);
-		};
-		input.oninput();
+	const models = field === "thinking" ? [] : await localReferences();
+	if (epoch !== generation || !canChooseDraft()) return;
+	// Translate this picker in place, keeping the query that filters even the hidden models.
+	let previous;
+	function render() {
+		const choices = [{ label: t("profiles.inherit"), current: current === undefined, choose: () => choose() }];
+		if (field === "thinking") {
+			for (const [value, label] of Object.entries(LEVELS)) choices.push({ label, current: value === current, choose: () => choose(value) });
+			openPicker(t("settings.levelTitle"), choices, [t("profiles.draftLevelNote")]);
+		} else {
+			const judge = field === "classifier";
+			const label = t(judge ? "profiles.customJudge" : "profiles.customModel");
+			const input = make("input", { type: "text", "aria-label": label, placeholder: label, maxlength: "385", autocomplete: "off" });
+			input.value = previous?.value ?? current ?? "";
+			previous = input;
+			const apply = button(t(judge ? "profiles.useJudge" : "profiles.useModel"), () => choose(input.value.trim()));
+			const notes = [t("profiles.draftModelNote")];
+			if (judge) notes.push(t("profiles.classifierNote"));
+			const limit = 128, hidden = make("span", { class: "note" });
+			const draw = openPicker(t(judge ? "profiles.chooseClassifier" : "settings.chooseModel"), [], notes, [input, apply, hidden]);
+			input.oninput = () => {
+				const query = input.value.toLowerCase().trim();
+				const matches = models.filter(model => model.toLowerCase().includes(query));
+				putText(hidden, matches.length > limit ? t("settings.modelsHidden", { count: matches.length - limit }) : "");
+				draw([...choices, ...matches.slice(0, limit).map(model => ({ label: model, current: model === current, choose: () => choose(model) }))]);
+			};
+			input.oninput();
+		}
+		keepPicker(render);
 	}
-	keepPicker(() => chooseDraftSetting(field));
+	render();
 }
 export async function chooseClassifier() {
 	const id = thread, epoch = generation;

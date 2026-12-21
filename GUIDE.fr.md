@@ -208,6 +208,22 @@ des clés en clair, y compris leurs réglages non secrets. Le `models.json` de S
 protégé car ses en-têtes peuvent contenir des identifiants. L’import explicite par ce panneau
 de réglages reste possible.
 
+## Onglets de conversation et sessions liées
+
+Sur le bureau et dans le navigateur, la barre du haut affiche les conversations actives. Clique sur **+** pour ouvrir un brouillon. Choisis son fournisseur et son modèle puis envoie un premier message pour démarrer la session. Chaque onglet garde son texte en cours. Les flèches gauche et droite déplacent le focus. Entrée ou Espace ouvre l’onglet ciblé.
+
+**×** masque l’onglet sélectionné. La touche Suppr masque l’onglet ciblé. L’agent continue de travailler et ses liaisons restent actives. Rouvre le fil depuis la liste latérale. Pour arrêter l’agent, utilise **Session → Terminer**.
+
+Pour faire dialoguer deux agents principaux dans la même interface en mode ordinaire, démarre deux sessions, puis suis ces étapes.
+
+1. Dans la première, ouvre **Session → Sessions liées** et choisis la seconde.
+2. Vérifie les deux dossiers et les deux modèles. Clique sur **Autoriser les échanges**. Le symbole **↔** signale les sessions qui peuvent s’écrire.
+3. Utilise l’adresse affichée dans le menu. Par exemple, demande « Avec session_message, envoie le résumé de ton diagnostic au seul agent lié et demande-lui de te répondre avec ses objections. » Les adresses changent à la réouverture et à la création d’une branche.
+
+Chaque message contient le texte choisi par l’agent et l’adresse de la session émettrice. L’autre agent peut le lire et répondre, même si son onglet est masqué. Les messages peuvent donc transmettre des informations à un autre fournisseur et déclencher des appels payants. Une liaison ne partage automatiquement ni l’historique ni les permissions. Les échanges sont limités à 12 messages au total par liaison et à 4 096 octets UTF-8 par message.
+
+Dans **Sessions liées**, clique sur **Délier** pour couper la liaison. Recrée-la pour renouveler la limite. Les messages déjà transmis restent dans les conversations. Changer les réglages du profil, actualiser les fournisseurs, créer une branche ou terminer une session retire les liaisons concernées. Elles ne survivent pas au redémarrage du serveur. Le mode strict et les équipes pilotées par Ultracode gardent leur propre isolation. Les sous-agents d’une même équipe utilisent toujours `send_message`.
+
 ## Profils et classifieur des actions
 
 Dans **Réglages → Fournisseurs et modèles**, crée un profil nommé avec un fournisseur et, si tu le souhaites, un modèle, un niveau de réflexion et un classifieur des actions. Tu peux choisir un profil par défaut pour les nouvelles conversations.
@@ -231,12 +247,24 @@ Le classifieur utilise le réglage de la conversation, puis celui du profil, pui
 Dans l’application ou le navigateur, écris directement ta demande dans le fil.
 Par exemple, « Mets les sessions à droite, agrandis le texte et ajoute au-dessus du
 message un champ Sujet avec deux boutons pour préparer un plan ou une relecture. »
-**Créer** dans le composeur permet de choisir parmi dix emplacements. Tu peux
+**Créer** dans le composeur permet de choisir parmi onze emplacements. Tu peux
 aussi partir de la zone à enrichir. Utilise **+ Page** dans la barre des sessions,
 **Ajouter** dans l’atelier ou **Créer une vue avec l’IA** dans le menu de la
 session. Dès la première vue, **+ Vue** apparaît à côté des onglets. Ces
 raccourcis ajoutent une suggestion au brouillon et gardent le texte et les
 images. Complète ta demande et envoie-la quand tu es prêt.
+
+Tu peux aussi passer par **Créer → Création guidée**. Essaie **Minuteur
+de concentration** et **Fenêtre flottante**. Choisis un aperçu, trois
+variantes ou une extension réutilisable. Pour demander aussi l’installation
+et un contrôle du rendu, choisis **Extension avec proposition d’installation**.
+**Voir la demande complète** affiche les instructions. **Ajouter au brouillon**
+te laisse les modifier avant l’envoi.
+
+Tu veux d’abord une idée ? Demande « Suggère un widget pour comparer
+mes séances ». Si une carte apparaît sous la réponse, choisis où afficher
+le widget et clique sur **Personnaliser cette idée**. Tu peux aussi
+**Ignorer cette suggestion** ou ouvrir un exemple dans le Studio.
 
 Pour retoucher un élément visible, ouvre **Créer → Cibler un élément**, puis
 clique sur un bloc ou sur une zone de Sepia, par exemple la zone de rédaction.
@@ -244,6 +272,14 @@ Le clic prépare une demande à l’IA et laisse l’action habituelle de côté
 La liste donne aussi accès aux vues fermées et aux groupes repliés.
 Le brouillon indique la zone ou l’emplacement et le type du bloc. Le contenu
 affiché reste privé. **Fermer** quitte le ciblage.
+
+Dès qu’un widget personnel est libre, ouvre **Créer → Organiser les
+widgets**. Fais-le glisser vers un emplacement, ou clique sur le widget
+puis sur la destination. Tu peux aussi réunir deux widgets en onglets,
+essayer un autre ordre au clavier avec les flèches haut et bas, ou
+annuler un déplacement. Fais glisser un onglet vers un autre groupe
+pour l’y placer. **Dissocier** rend aux widgets leurs emplacements
+d’origine. Vérifie l’**Aperçu** avant **Appliquer**.
 
 Pour inventer un comportement, sélectionne **Créer → Widget JavaScript** puis
 un emplacement, par exemple **Au-dessus du message**. Décris le résultat en
@@ -264,6 +300,135 @@ l’envoyer, y compris le texte présent avant le clic.
    d’agent. **Annuler** restaure la version précédente. **Rétablir** revient à
    la composition que tu viens d’annuler. Si une autre fenêtre applique des
    changements, vérifie à nouveau la proposition.
+
+### Un composeur à ta main
+
+Essaie « Place le choix du modèle au-dessus du texte, garde Envoyer à droite
+et ajoute un bouton pour préparer une revue ». Le raccourci **Créer → Composer
+avec l’IA** prépare cette demande. Pour le faire toi-même, ouvre **Ctrl+, →
+Composer l’interface → Composeur**. Pars de **Barre compacte** ou de **Mode
+écriture**. Dans le schéma, dépose une commande sur une autre ou utilise les
+flèches pour la déplacer. Ajoute ou retire les éléments ligne par ligne.
+Les widgets au-dessus du message et dans les actions peuvent rejoindre
+ces lignes. Si tu as installé une extension, **Disposition à modifier** permet
+de choisir **Mon composeur personnel** ou celui de l’extension. Après modification
+d’une extension, autorise-la à nouveau pour utiliser sa nouvelle disposition.
+Le bouton **Modifier le composeur** au-dessus du brouillon retrouve directement
+la disposition à l’écran. **Composeur d’origine** permet de la quitter temporairement.
+
+**Formulaire guidé** remplace le champ par des questions. Une fois le formulaire
+rempli, **Relire le brouillon** prépare un message. L’envoi reste ton choix.
+**Revenir au message** retrouve le texte et les images du brouillon,
+**Retrouver ma composition** réaffiche le formulaire. L’interruption reste
+accessible même si tu retires sa commande de toutes les lignes.
+
+Pour adapter les commandes à la situation, choisis **Nouvelle condition**
+puis **Ajouter une disposition**. Une ligne plus courte sur écran étroit,
+le sélecteur de pièces jointes quand une image est présente ou un bouton
+bien visible pendant la réponse peuvent coexister. La première condition
+remplie l’emporte. Si tu utilises un clavier qui compose un
+caractère en plusieurs frappes, la disposition attend la fin de la saisie
+pour changer.
+
+### Fenêtres et ancrage
+
+Avec **Créer → Ajuster les dimensions**, fais glisser les séparateurs des
+colonnes ou utilise les flèches du clavier. Ajuste la largeur de lecture,
+la hauteur du composeur et la taille du code. Vérifie le résultat avant
+de l’appliquer.
+
+Dans **Widgets → Réunir deux widgets**, choisis deux widgets personnels,
+leur disposition et leur destination. Essaie les panneaux redimensionnables
+ou les onglets. Dans l’éditeur d’un widget, **Lier des widgets** permet de
+lire un champ publié par un autre widget du même groupe. Tu peux par
+exemple reprendre le titre d’une note dans un bouton qui prépare un message.
+Pour cocher une étape du tableau depuis le composeur, relie la case au
+widget du composeur. Active **Autoriser les boutons de ce widget à modifier…**
+puis choisis ce champ comme cible du bouton. L’aperçu permet de l’essayer
+sans changer tes saisies.
+
+Choisis **Créer → Fenêtre flottante** ou le bouton **↗** sur un widget ancré.
+Fais glisser son titre puis le coin inférieur droit pour le redimensionner.
+Le clavier fonctionne aussi avec les flèches, **Maj** pour aller plus vite
+et **Échap** pour revenir au placement initial. **Garder** mémorise la
+position et les dimensions. Pour ancrer, dépose le titre sur une des quatre
+zones proposées ou choisis une destination dans **Ancrer**. Dans un aperçu,
+ces changements restent à l’essai.
+
+### Créer, tester et partager une extension
+
+1. Choisis **Créer → Créer une extension avec l’IA**. Décris les widgets, les
+   données nécessaires et les gestes souhaités. L’IA peut vérifier le manifeste
+   avant de le proposer et te demander un test dans le fil. Lis le code puis
+   choisis **Tester et répondre à l’IA** ou **Refuser le test**. Après 90 secondes
+   sans réponse, l’essai expire. L’IA peut corriger une erreur à partir de sa
+   catégorie et de sa position. **Créer → Gérer les extensions → Exemples**
+   permet aussi de commencer sans modèle, par exemple avec **Concentration**.
+2. Dans **Aperçu → Examiner et tester**, lis les accès et le code.
+   **Tester en isolation** vérifie le premier affichage et jusqu’à quatre
+   interactions par composant avec des données fictives. Si le test échoue,
+   **Joindre la source et le diagnostic** prépare la demande de correction.
+   Relis le manifeste et ton brouillon avant d’envoyer.
+3. **Autoriser dans l’aperçu** donne accès aux données indiquées pour cet essai.
+   Le JavaScript attend encore **Essayer le code**. Un bouton de modèle ouvre
+   le sélecteur. Tu confirmes toi-même le choix. Une action native dans un
+   widget indépendant demande ton accord à chaque clic.
+4. **Installer en pause** enregistre l’extension. Ouvre **Gérer les extensions
+   → Mes extensions**, puis **Autoriser et activer**. Pour lancer un composant
+   JavaScript, clique aussi sur **Activer** sur son widget. Avec **Par défaut**,
+   un nouveau composeur met en pause l’extension qui fournissait le précédent.
+   Pour garder les deux, choisis une condition comme **Brouillon vide** ou
+   **Widgets seulement**. **Donner la priorité à…** détermine quelle extension
+   l’emporte si plusieurs conditions sont remplies.
+5. Pour partager, ouvre **Versions, partage et suppression**, puis choisis
+   **Copier l’extension** ou **Enregistrer le fichier
+   JSON** si le navigateur le propose. **Créer avec mes widgets** prépare un
+   manifeste à partir de tes propres widgets. Il contient le code, les textes
+   et les valeurs initiales. Les saisies, la mémoire et les accords restent sur
+   ta machine. **Importer ou mettre à jour** accepte un fichier ou le texte
+   collé. Une mise à jour reprend l’identifiant avec une version supérieure
+   et demande une nouvelle activation. Dans **Mes extensions**, cherche le nom
+   d’une extension ou d’un de ses widgets. **Préparer une nouvelle version**
+   reprend le manifeste et incrémente sa version. L’aperçu indique les nouveaux
+   accès demandés. Tu peux aussi **Mettre en pause** ou **Préparer la suppression**.
+
+L’IA peut te proposer une installation dans le fil. Vérifie le nom, la
+version et les accès. **Installer, autoriser et répondre** active l’extension.
+Les composants JavaScript demandent encore ton accord. Tu peux refuser
+chaque opération. **Bilan local** dans **Mes extensions** montre les widgets
+affichés et les échecs. Si l’IA demande une vérification, tu décides
+séparément de partager les compteurs. Si l’extension propose un composeur,
+le bilan indique aussi si tu l’utilises dans cette fenêtre.
+
+Dans **Exemples**, essaie **Adapter avec l’IA**. La demande reprend
+l’identifiant du modèle fourni avec Sepia. Décris ce que tu veux garder
+et ce que tu veux changer. Ton éventuelle copie personnalisée reste privée.
+
+Pour voir deux extensions coopérer, active **Cap de la séance** et saisis
+un objectif. Active **Concentration**. L’objectif rejoint le minuteur grâce
+à un emplacement nommé. Suspends **Concentration** dans **Mes extensions**
+pour retrouver l’objectif dans l’atelier. Dans **Widgets et réglages**, tu
+peux aussi suspendre un seul widget. Les préférences enregistrées localement
+restent distinctes du manifeste exporté. Dans **Préférences**, tu peux
+choisir **Régler avec l’IA** et préciser « Masque le nombre de mots sous
+le minuteur ». Relis les valeurs proposées et confirme pour tous tes fils.
+Tes anciennes valeurs restent sur cet appareil.
+
+Dans **Exemples**, essaie le **Bureau de rédaction**. Une fois l’extension
+activée, **Cadrer le texte** ouvre le sujet, le public et le format à gauche,
+la consigne et la relecture à droite. **Préparer le plan** et **Préparer le
+texte** reprennent ces trois champs. Les notes personnelles restent dans le
+fil. Sur écran étroit, essaie aussi `//plan` et `//texte` dans le composeur.
+
+Dans **Versions, partage et suppression**, choisis **Conserver cette version**.
+Le **Catalogue local** permet de retrouver une version conservée ou récente,
+de comparer ses accès puis de la rétablir en pause sans changer les autres
+extensions. Le catalogue se partage aussi sous forme de fichier JSON.
+
+Le [guide du format des extensions](docs/studio-plugins.md) contient un exemple
+prêt à importer et les limites des actions disponibles.
+
+### Variantes et galerie
 
 Pour comparer des idées, demande « Propose trois versions du composeur,
 une compacte, une pour rédiger et une orientée code ». **Créer → Comparer des
@@ -3818,10 +3983,11 @@ deux doivent déjà être prêtes. Chaque agent compte dans le budget commun et
 dispose de `read`, `edit` et `write` dans sa copie privée des fichiers configurés.
 La CLI renvoie les deux tentatives dans `records`, dans l’ordre choisi. Elle ne
 signale un succès que si les deux résultats sont confirmés. Si les propositions
-touchent le même chemin, comparez les deux versions avant d’en sélectionner une.
-La confirmation rappelle l’autre tâche. Sepia revérifie les deux aperçus avant
-de transmettre le choix au contrôleur natif. Pendant l’écriture, le contrôleur
-revérifie la proposition choisie. Les changements ultérieurs propres à l’autre
+touchent le même chemin, comparez-les. Pour appliquer un fichier entier,
+choisissez une version. La confirmation rappelle l’autre tâche. Sepia
+revérifie les deux aperçus avant de transmettre le choix au contrôleur natif.
+Lors de l’écriture du fichier entier, le contrôleur revérifie la proposition
+choisie. Les changements ultérieurs propres à l’autre
 proposition n’annulent pas l’écriture.
 
 Chaque agent reprend les interdictions
@@ -3843,7 +4009,7 @@ nécessitent chacun une révision native fraîche et une confirmation. La suppre
 conserve un historique empêchant le rejeu. Un résultat n’est terminé qu’après
 l’arrêt natif et la publication durable du workflow. Les tentatives incertaines
 restent visibles au redémarrage, sans reprise automatique. Sepia ne crée ni
-worktree Git ni fusion.
+worktree Git ni commit de fusion.
 
 Pour une tâche terminée et publiée, cliquez sur **Examiner les modifications**.
 Cochez les fichiers à appliquer ou à restaurer, puis confirmez le projet d’origine
@@ -3852,12 +4018,34 @@ dossiers pendant l’opération. Seul l’opérateur peut modifier le projet d�
 La copie privée de la session reste inchangée. Actualisez après chaque action,
 même partielle. Supprimer l’archive met fin à la possibilité d’annuler.
 
+Pour ne retenir qu’une partie d’un fichier, choisissez **Examiner les
+blocs**. Si vous avez lancé deux tâches ensemble, **Fusion avec t2**
+indique le nom de l’autre tâche et affiche l’origine de chaque bloc.
+En cas de conflit entre les propositions, examinez-les séparément.
+Sélectionnez les blocs au fil des pages, puis cliquez sur **Voir le plan
+d’application**. Vérifiez toutes les pages avant de confirmer. Le plan
+porte sur un seul fichier et préserve les modifications locales indépendantes.
+Sepia refuse un plan périmé ou en conflit. Actualisez la revue avant de
+réessayer.
+
+Pour annuler une partie des changements, rouvrez la même revue depuis
+la même tâche. Sélectionnez les blocs appliqués à retirer, puis choisissez
+**Voir le plan d’annulation**. Conservez les deux archives pour une fusion.
+La limite est de 128 blocs appliqués par fichier. La revue par blocs accepte
+les fichiers UTF-8 de 1 Mio et 65 536 lignes au maximum par version.
+L’index Git reste intact.
+
 Depuis le projet, `sepia-strict self tasks --session <session>.jsonl review
 <task-slot>` affiche les différences, la révision et les identifiants de fichiers.
 Utilisez `apply` ou `undo`, puis l’identifiant de la tentative, la révision de
-la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par des virgules. Voir [le contrat
-des tâches](docs/task-workspaces.md) pour les conflits, la récupération, les
-limites et le nettoyage. R1 reste désactivé.
+la revue et `--confirm=<id>,<id>` avec les identifiants choisis séparés par des virgules.
+
+Pour préparer l’application des blocs 0 et 4, ajoutez `--blocks=<id>:0,4`
+à la commande de revue. Utilisez `--merged-blocks=<id>:0,4` pour deux tâches.
+Seule la dernière page du plan donne la révision à confirmer. Consultez
+[la procédure CLI](docs/task-workspaces.md#git2-e3--applying-and-undoing-selected-blocks)
+pour les commandes d’annulation, les limites et la récupération.
+R1 reste désactivé.
 
 ### Restaurer des fichiers dans l’espace privé strict
 

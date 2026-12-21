@@ -280,6 +280,17 @@ func (v *Vault) Manage(ctx context.Context, action, id, revision string) (_ Mana
 	if err != nil {
 		return out, err
 	}
+	// A pending paired publication requires both task generations. Surface
+	// this before the operator marks the partner as deleting, and check it
+	// again under the same vault lock on actual deletion.
+	if archived && validTaskID(original) && (action == "inspect" || action == "delete-archive") {
+		if err := v.checkTaskOwners(ctx, id, nil, original); err != nil {
+			if err != ErrRecovery || action != "inspect" {
+				return out, err
+			}
+			item.State = "recovery"
+		}
+	}
 	out.Reservations = append(out.Reservations, item)
 	if action == "inspect" {
 		return out, nil

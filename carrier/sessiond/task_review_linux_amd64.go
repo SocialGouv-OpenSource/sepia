@@ -28,6 +28,8 @@ import (
 // Files are opaque proposal IDs, never paths supplied by the UI or a worker.
 type TaskReviewRequest struct {
 	Access                        ReviewPolicy
+	Preview                       *TaskPreviewRequest
+	Blocks                        *TaskBlockRequest
 	Project, ID, Action, Revision string
 	Selection, Files              []string
 	Confirm                       bool
@@ -39,8 +41,15 @@ type TaskChange struct {
 	Kind          string `json:"kind,omitempty"`
 	State         string `json:"state"`
 	Diff          string `json:"diff,omitempty"`
+	Blocks        int    `json:"blocks,omitempty"`
+	Coarse        bool   `json:"coarse,omitempty"`
+	SingleHunk    bool   `json:"singleHunk,omitempty"`
 	Recovery      string `json:"recovery,omitempty"`
 	LastAction    string `json:"lastAction,omitempty"`
+	AppliedBlocks []int  `json:"appliedBlocks,omitempty"`
+	PendingBlocks []int  `json:"pendingBlocks,omitempty"`
+	BlockMode     string `json:"blockMode,omitempty"`
+	Held          bool   `json:"held,omitempty"` // internal paths pass only
 	before, after []byte
 	mode          os.FileMode
 	host          hostVersion
@@ -54,13 +63,15 @@ type TaskReview struct {
 	Changes   []TaskChange `json:"changes"`
 	Completed []string     `json:"completed"`
 	Uncertain string       `json:"uncertain,omitempty"`
+	Preview   *TaskPreview `json:"preview,omitempty"`
 }
 
 const (
-	maxChanges    = 128
-	maxReviewFile = 64 << 10
-	maxDiff       = 256 << 10
-	maxReceipts   = 24
+	maxChanges      = 128
+	maxReviewFile   = 64 << 10
+	maxDiff         = 256 << 10
+	maxReceipts     = 24
+	maxReceiptBytes = 3584
 )
 
 // The reviewed task has two immutable generations. Only this small receipt
@@ -76,7 +87,10 @@ func receiptTable(w *os.Root) (taskReceipts, error) {
 	if _, err := w.Lstat("receipts.next"); !os.IsNotExist(err) {
 		return nil, ErrRecovery
 	}
-	data, err := privateBytes(w, "receipts", 3584)
+	return durableReceipts(w)
+}
+func durableReceipts(w *os.Root) (taskReceipts, error) {
+	data, err := privateBytes(w, "receipts", maxReceiptBytes)
 	if os.IsNotExist(err) {
 		return taskReceipts{}, nil
 	}
@@ -84,8 +98,14 @@ func receiptTable(w *os.Root) (taskReceipts, error) {
 	if err != nil || json.Unmarshal(data, &out) != nil || out == nil || len(out) > maxReceipts {
 		return nil, ErrRecovery
 	}
+	// Writers emit canonical maps. Reject duplicate keys that could hide an intent.
+	canonical, _ := json.Marshal(out)
+	if !bytes.Equal(data, canonical) {
+		return nil, ErrRecovery
+	}
 	for k, v := range out {
-		if !reviewHash(k) || (!reviewHash(strings.TrimPrefix(v, "u:")) && !validIntent(v)) {
+		_, blocks := parseBlockReceipt(v)
+		if !reviewHash(k) || (!reviewHash(strings.TrimPrefix(v, "u:")) && !validIntent(v) && !blocks && !validDeletionReceipt(v)) {
 			return nil, ErrRecovery
 		}
 	}
@@ -96,11 +116,24 @@ func reviewHash(s string) bool {
 	return len(s) == 64 && err == nil
 }
 func validIntent(s string) bool {
+	if strings.HasPrefix(s, blockIntentPrefix) {
+		_, ok := parseBlockIntent(s)
+		return ok
+	}
 	tag, ok := strings.CutPrefix(s, "pending-apply-")
 	if !ok {
 		tag, ok = strings.CutPrefix(s, "pending-undo-")
 	}
-	if !ok || len(tag) != 32 {
+	if !ok {
+		return false
+	}
+	if target, part, found := strings.Cut(tag, "-"); found {
+		if !digest384(target) {
+			return false
+		}
+		tag = part
+	}
+	if len(tag) != 32 {
 		return false
 	}
 	_, err := hex.DecodeString(tag)
@@ -108,7 +141,7 @@ func validIntent(s string) bool {
 }
 func (r taskReceipts) save(w *os.Root) error {
 	body, err := json.Marshal(r)
-	if err != nil || len(body) > 3584 || len(r) > maxReceipts {
+	if err != nil || len(body) > maxReceiptBytes || len(r) > maxReceipts {
 		return ErrCapacity
 	}
 	f, err := w.OpenFile("receipts.next", os.O_CREATE|os.O_EXCL|os.O_WRONLY|syscall.O_NOFOLLOW, 0600)
@@ -164,23 +197,17 @@ func taskBytes(w *os.Root, entry snapshotEntry) ([]byte, error) {
 	if err != nil || !os.SameFile(info, entry.info) || !info.Mode().IsRegular() {
 		return nil, ErrStale
 	}
-	b, err := io.ReadAll(io.LimitReader(f, maxReviewFile+1))
-	if err != nil || len(b) > maxReviewFile || sha256.Sum256(b) != entry.digest {
+	b, err := io.ReadAll(io.LimitReader(f, maxTaskFile+1))
+	if err != nil || len(b) > maxTaskFile || sha256.Sum256(b) != entry.digest {
 		return nil, ErrStale
 	}
 	return b, nil
 }
 
-// Show one complete hunk, retaining unchanged lines between separate edits.
+// Checkpoints keep their original one-hunk format and accounting.
 // CR and other control characters must not disappear in a rendered preview.
 func taskDiff(c *TaskChange) string {
-	split := func(b []byte) []string {
-		if len(b) == 0 {
-			return nil
-		}
-		return bytesToLines(b)
-	}
-	a, b := split(c.before), split(c.after)
+	a, b := bytesToLines(c.before), bytesToLines(c.after)
 	start := 0
 	for start < len(a) && start < len(b) && a[start] == b[start] {
 		start++
@@ -193,14 +220,7 @@ func taskDiff(c *TaskChange) string {
 	lo := max(start-3, 0)
 	tail := min(len(a)-x, 3)
 	var out strings.Builder
-	old, newName := "a/"+c.Path, "b/"+c.Path
-	if c.Kind == "add" {
-		old = "/dev/null"
-	}
-	if c.Kind == "delete" {
-		newName = "/dev/null"
-	}
-	fmt.Fprintf(&out, "--- %s\n+++ %s\n", old, newName)
+	out.WriteString(diffHeader(c.Path, c.Kind))
 	if len(a)+len(b) == 0 {
 		return out.String()
 	}
@@ -212,47 +232,15 @@ func taskDiff(c *TaskChange) string {
 	}
 	left, right := x+tail-lo, y+tail-lo
 	fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", pos(left), left, pos(right), right)
-	emit := func(mark string, lines []string) {
-		for _, l := range lines {
-			out.WriteString(mark)
-			for _, r := range strings.TrimSuffix(l, "\n") {
-				switch r {
-				case '\\':
-					out.WriteString("\\\\")
-				case '\r':
-					out.WriteString("\\r")
-				case '\t':
-					out.WriteString("\\t")
-				default:
-					if unicode.IsPrint(r) {
-						out.WriteRune(r)
-					} else {
-						fmt.Fprintf(&out, "\\u{%x}", r)
-					}
-				}
-			}
-			out.WriteByte('\n')
-			if !strings.HasSuffix(l, "\n") {
-				out.WriteString("\\ No newline at end of file\n")
-			}
-		}
-	}
-	emit(" ", a[lo:start])
-	emit("-", a[start:x])
-	emit("+", b[start:y])
-	emit(" ", a[x:x+tail])
+	window := diffWindow{dst: &out}
+	emitLines(&window, " ", a[lo:start])
+	emitLines(&window, "-", a[start:x])
+	emitLines(&window, "+", b[start:y])
+	emitLines(&window, " ", a[x:x+tail])
 	return out.String()
 }
 
-func bytesToLines(b []byte) []string {
-	rows := strings.SplitAfter(string(b), "\n")
-	if rows[len(rows)-1] == "" {
-		rows = rows[:len(rows)-1]
-	}
-	return rows
-}
-
-func changesFor(root *os.Root, s snapshot, files []string, allowed map[string]bool) ([]TaskChange, error) {
+func changesFor(ctx context.Context, root *os.Root, s snapshot, files []string, allowed map[string]bool, focus string) ([]TaskChange, error) {
 	const prefix = "control/workspace/"
 	seeds, results := map[string]snapshotEntry{}, map[string]snapshotEntry{}
 	names := map[string]bool{}
@@ -286,6 +274,9 @@ func changesFor(root *os.Root, s snapshot, files []string, allowed map[string]bo
 	changes := []TaskChange{}
 	left := maxDiff
 	for _, name := range list {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		a, b := seeds[name], results[name]
 		if a.info != nil && b.info != nil && a.digest == b.digest && a.info.Mode() == b.info.Mode() {
 			continue
@@ -306,7 +297,10 @@ func changesFor(root *os.Root, s snapshot, files []string, allowed map[string]bo
 		c.ID = stamp([]any{name, kind, a.digest, b.digest, c.mode})
 		changes = append(changes, c)
 		row := &changes[len(changes)-1]
-		if !allowed[c.ID] || !reviewablePath(name) || a.info != nil && a.info.Size() > maxReviewFile || b.info != nil && b.info.Size() > maxReviewFile {
+		if focus != "" && c.ID != focus {
+			continue
+		}
+		if !allowed[c.ID] || !reviewablePath(name) || a.info != nil && a.info.Size() > maxTaskFile || b.info != nil && b.info.Size() > maxTaskFile {
 			continue
 		}
 		if b.info != nil && (a.info != nil && a.info.Mode() != b.info.Mode() || a.info == nil && b.info.Mode().Perm()&0111 != 0) {
@@ -320,17 +314,51 @@ func changesFor(root *os.Root, s snapshot, files []string, allowed map[string]bo
 		if err != nil {
 			return nil, err
 		}
-		if !utf8.Valid(before) || !utf8.Valid(after) || bytes.IndexByte(before, 0) >= 0 || bytes.IndexByte(after, 0) >= 0 {
+		if !taskTextOK(before) || !taskTextOK(after) {
 			continue
 		}
-		row.before, row.after = before, after
-		text := taskDiff(row)
+		// A summary or fragment is never sufficient evidence for apply/undo.
+		row.State = "preview"
+		if focus != "" {
+			row.before, row.after = before, after
+			continue
+		}
+		if len(before) > maxReviewFile || len(after) > maxReviewFile || left == 0 {
+			continue
+		}
+		// Reserve the same aggregate envelope, in the same order, as the
+		// original whole-file protocol. Extra hunk headers must never displace
+		// a previously actionable receipt (even one for a different file).
+		text := taskDiff(&TaskChange{Path: row.Path, Kind: row.Kind, before: before, after: after})
 		if len(text) > left || strings.Count(text, "\n") > 8192 {
 			continue
 		}
+		row.before, row.after = before, after
 		left -= len(text)
 		row.Diff = text
 		row.State = "apply"
+	}
+	for i := range changes {
+		row := &changes[i]
+		if row.State != "apply" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		doc := newTaskDocument(row.before, row.after)
+		row.Blocks = len(doc.d.edits)
+		row.Coarse = doc.d.coarse
+		if row.Blocks <= 1 {
+			continue
+		}
+		text := doc.render(row.Path, row.Kind)
+		if len(text) > left+len(row.Diff) || strings.Count(text, "\n") > 8192 {
+			row.SingleHunk = true
+			continue
+		}
+		left += len(row.Diff) - len(text)
+		row.Diff = text
 	}
 	return changes, nil
 }
@@ -339,26 +367,26 @@ func changesFor(root *os.Root, s snapshot, files []string, allowed map[string]bo
 // The projection and receipt directory remain inaccessible to model processes.
 func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview, error) {
 	out := TaskReview{Version: 1, Task: q.ID, Status: "review", Completed: []string{}}
-	id, archived := archiveID(q.ID)
-	where := "archives"
-	if !archived {
-		where = "slots"
-		id = q.ID
-	}
-	if !validTaskID(id) || len(q.Selection) > 4096 {
+	if len(q.Selection) > 4096 || q.Preview != nil && q.Action != "review" {
 		return out, ErrUnsafe
 	}
-	switch q.Action {
-	case "paths", "review":
-		if q.Confirm || q.Revision != "" || len(q.Files) != 0 {
+	if q.Blocks != nil {
+		if !validBlockOperation(q) {
 			return out, ErrUnsafe
 		}
-	case "apply", "undo":
-		if !q.Confirm || !reviewHash(q.Revision) || len(q.Files) == 0 || len(q.Files) > maxReceipts {
+	} else {
+		switch q.Action {
+		case "paths", "review":
+			if q.Confirm || q.Revision != "" || len(q.Files) != 0 {
+				return out, ErrUnsafe
+			}
+		case "apply", "undo":
+			if !q.Confirm || !reviewHash(q.Revision) || len(q.Files) == 0 || len(q.Files) > maxReceipts {
+				return out, ErrUnsafe
+			}
+		default:
 			return out, ErrUnsafe
 		}
-	default:
-		return out, ErrUnsafe
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -372,6 +400,25 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 	defer global.Close()
 	if err = v.admit(false); err != nil {
 		return out, err
+	}
+	if q.Preview != nil {
+		return v.previewLocked(ctx, q)
+	}
+	return v.reviewSlot(ctx, q, nil)
+}
+
+// Caller holds the vault mutex and global admission lock. A focused read
+// returns only private material to its caller, never a write revision.
+func (v *Vault) reviewSlot(ctx context.Context, q TaskReviewRequest, focused *previewSource) (TaskReview, error) {
+	out := TaskReview{Version: 1, Task: q.ID, Status: "review", Completed: []string{}}
+	id, archived := archiveID(q.ID)
+	where := "archives"
+	if !archived {
+		where = "slots"
+		id = q.ID
+	}
+	if !validTaskID(id) {
+		return out, ErrUnsafe
 	}
 	slot, err := heldRoot(v.root, where+"/"+q.ID)
 	if err != nil {
@@ -430,6 +477,14 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 	defer project.Close()
 	receipts, err := receiptTable(w)
 	if err != nil {
+		// A crash can leave the final receipt half written beside a durable
+		// intent. Keep that diagnostic available through the names and
+		// permission passes only. Never parse or promote the temporary file.
+		if err == ErrRecovery && (q.Action == "paths" || q.Action == "review") && focused == nil && q.Preview == nil && q.Blocks == nil {
+			if _, pending := w.Lstat("receipts.next"); pending == nil {
+				return v.pendingBlocks(ctx, q, slot, w, s, names)
+			}
+		}
 		return out, err
 	}
 	allowed := map[string]bool{}
@@ -441,14 +496,53 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 			allowed[key] = true
 		}
 	}
-	out.Changes, err = changesFor(slot, s, names, allowed)
+	focus := ""
+	if q.Blocks != nil {
+		if !allowed[q.Blocks.File] {
+			return TaskReview{}, ErrUnsafe
+		}
+		focus = q.Blocks.File
+	} else if focused != nil {
+		if q.Preview == nil || q.Action != "review" || !allowed[q.Preview.File] {
+			return TaskReview{}, ErrUnsafe
+		}
+		focus = q.Preview.File
+	}
+	out.Changes, err = changesFor(ctx, slot, s, names, allowed, focus)
 	if err != nil {
 		return out, err
 	}
 	if q.Action == "paths" {
+		for i := range out.Changes {
+			row := &out.Changes[i]
+			row.Held = holdsOriginal(receipts[row.ID])
+		}
 		out.Status = "paths"
 		out.Revision = s.revision
 		return out, nil
+	}
+	byID := make(map[string]*TaskChange, len(out.Changes))
+	for i := range out.Changes {
+		row := &out.Changes[i]
+		byID[row.ID] = row
+	}
+	for key := range receipts {
+		if byID[key] == nil {
+			return TaskReview{}, ErrRecovery
+		}
+	}
+	if focus != "" {
+		for _, row := range out.Changes {
+			if row.ID == focus && row.State == "preview" && !validIntent(receipts[row.ID]) {
+				source := previewSource{change: row, revision: s.revision, device: bound.Device, inode: bound.Inode, held: holdsOriginal(receipts[row.ID])}
+				if q.Blocks != nil {
+					return v.reviewBlocks(ctx, q, source, project, receipts, func() error { return receipts.save(w) })
+				}
+				*focused = source
+				return TaskReview{}, nil
+			}
+		}
+		return TaskReview{}, ErrUnsafe
 	}
 	// Blocked files never expose their path, change kind or content-derived ID.
 	// Only the internal names-only request feeds the host permission engine.
@@ -459,23 +553,29 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 			}
 		}
 	}()
-	byID := map[string]*TaskChange{}
 	versions := make([]hostVersion, len(out.Changes))
 	for i := range out.Changes {
 		row := &out.Changes[i]
-		byID[row.ID] = row
 		previous, known := receipts[row.ID]
+		if i, pending := parseBlockIntent(previous); pending {
+			i.describe(row)
+			continue
+		}
 		if validIntent(previous) {
 			row.State = "uncertain"
 			row.Recovery = path.Join(path.Dir(row.Path), ".sepia-"+previous[strings.LastIndex(previous, "-")+1:])
 			row.LastAction = strings.Split(previous, "-")[1]
 			continue
 		}
-		if row.State == "blocked" {
+		if b, ok := parseBlockReceipt(previous); ok && row.State != "blocked" {
+			b.describe(row)
+			continue
+		}
+		if row.State == "blocked" || row.State == "preview" {
 			continue
 		}
 		applied := known && !strings.HasPrefix(previous, "u:")
-		if !known && len(receipts) >= maxReceipts {
+		if !known && !receipts.fits(map[string]string{row.ID: ""}) {
 			row.State = "blocked"
 			continue
 		}
@@ -486,17 +586,13 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 			row.LastAction = "undo"
 		}
 		version, e := observeProject(project, row, applied)
-		if e != nil || known && strings.TrimPrefix(previous, "u:") != stamp(version) {
+		sameDeletion := row.Kind == "delete" && applied && previous == deletionReceipt(row.Path, version)
+		if e != nil || known && strings.TrimPrefix(previous, "u:") != stamp(version) && !sameDeletion {
 			row.State = "conflict"
 			continue
 		}
 		row.host = version
 		versions[i] = version
-	}
-	for key := range receipts {
-		if byID[key] == nil {
-			return out, ErrRecovery
-		}
 	}
 	out.Revision = stamp([]any{"task-review-v1", q.Access, q.ID, s.revision, q.Project, out.Changes, versions})
 	if err = v.checkReviewPolicy(q); err != nil {
@@ -516,14 +612,21 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 		}
 		selected[key] = true
 	}
-	count := len(receipts)
+	future := map[string]string{}
 	for key := range selected {
-		if _, ok := receipts[key]; !ok {
-			count++
-		}
+		future[key] = ""
 	}
-	if count > maxReceipts {
+	if !receipts.fits(future) {
 		return out, ErrCapacity
+	}
+	if q.Action == "apply" {
+		targets := make([]TaskChange, 0, len(q.Files))
+		for _, key := range q.Files {
+			targets = append(targets, *byID[key])
+		}
+		if err := v.checkTaskOwners(ctx, q.ID, targets, ""); err != nil {
+			return out, err
+		}
 	}
 	// Preflight the full selection before the first write. Each change is then
 	// independent. A later race stops the batch and leaves explicit receipts.
@@ -558,7 +661,7 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 			if err := v.checkReviewPolicy(q); err != nil {
 				return err
 			}
-			receipts[key] = "pending-" + q.Action + "-" + tag
+			receipts[key] = "pending-" + q.Action + "-" + blockTarget(*row) + "-" + tag
 			started = true
 			return receipts.save(w)
 		}
@@ -570,6 +673,9 @@ func (v *Vault) ReviewTask(ctx context.Context, q TaskReviewRequest) (TaskReview
 			return out, nil
 		}
 		receipts[key] = stamp(installed)
+		if !undo && row.Kind == "delete" {
+			receipts[key] = deletionReceipt(row.Path, installed)
+		}
 		if undo {
 			receipts[key] = "u:" + receipts[key]
 		}

@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
 import { ERRORS, Folders } from "../gui/folders.ts";
 import { readLauncherLines } from "../gui/launch.ts";
+import { textIn } from "../gui/page/words.js";
 import { BEING_DELETED, DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
 import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
 import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, NOT_FOUND, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
@@ -348,6 +349,22 @@ describe("the history of a resumed session", () => {
 			{ type: "message_end", message: { role: "user", content: "la branche suivie", timestamp: 1 } },
 		]);
 		assert.doesNotMatch(JSON.stringify(history), /AQEB|system prompt/);
+	});
+	it("restores the sender and text of linked session messages only for valid mail", () => {
+		const p = project();
+		const file = p.file("linked.jsonl");
+		const mail = { from: "session-2", message: "Vérification terminée." };
+		const customType = "sepia-session-message";
+		const content = textIn("en", "links.envelope", { from: mail.from, body: JSON.stringify(mail.message) });
+		const invalid = [null, { from: mail.from }, { ...mail, from: "session-0" }, { ...mail, message: "é".repeat(2049) }, { ...mail, extra: true }];
+		write(file, p.project, [mail, ...invalid].map((details, index) => ({
+			type: "custom_message", id: `c${index}`, parentId: index ? `c${index - 1}` : null, timestamp: STAMP, customType, content, display: true, details,
+		})));
+		const message = { role: "custom", customType, content };
+		assert.deepEqual(historyOf(file).records, [
+			{ type: "message_end", message: { ...message, details: mail } },
+			...invalid.map(() => ({ type: "message_end", message })),
+		]);
 	});
 	it("shows the last MAX_HISTORY messages and counts the others, at several counts, and says when the branch goes on before what it reads", () => {
 		const p = project();
@@ -886,8 +903,12 @@ describe("the threads of the GUI and their sessions", () => {
 			for (const deadline = Date.now() + 5000; !existsSync(s.file("forked.jsonl"));) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			const written = (await s.listed()).sessions.find((session) => session.title === "avant le fork")!;
 			assert.equal(written.thread, undefined);
-			assert.deepEqual(await s.post("open", { handle: written.handle }), { status: 409, body: { error: OPEN_DURING_A_FORK, params: {} } });
-			assert.equal((await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } })).status, 409);
+			const open = () => s.post("open", { handle: written.handle });
+			const blocked = { status: 409, body: { error: OPEN_DURING_A_FORK, params: {} } };
+			assert.deepEqual(await open(), blocked);
+			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 409, body: { error: "fork.already", params: {}, delivery: "refused" } });
+			// The child also refuses a second fork. Its refusal must not clear the server's guard for the first.
+			assert.deepEqual(await open(), blocked);
 			assert.equal((await forking).status, 200);
 			assert.deepEqual((await s.listed()).sessions.find((session) => session.handle === written.handle)?.thread?.id, thread.id);
 		} finally { await s.gui.close(); }

@@ -3,26 +3,33 @@
 import { address, blockAddress } from "/studio-targets.js";
 import { navigation, widgetTitle } from "/studio-nav.js";
 import { resetShortcuts, shortcut } from "/studio-shortcuts.js";
+import { mountDeck, unmountDeck, updateDeck, usingDeck } from "/studio-deck.js";
+import { defaultFrame, floating } from "/studio-floating.js";
+import { separator } from "/studio-sizing.js";
 import { component, disposeComponents } from "/studio-components.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { $, barWidth, focused, make, set, studioPalette } from "/dom.js";
 import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
-import { facts } from "/studio-data.js";
-import { slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { facts, narrowScreen } from "/studio-data.js";
+import { slots, bindings, initialTimer, timerSeconds, deckKeys, inputSources, widgetParents, enabledWidgets } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
-const remaining = value => value.until ? Math.max(0, Math.ceil((value.until - Date.now()) / 1000)) : value.seconds;
+// A suspended page catches up on the next tick. A clock moved backwards
+// cannot lengthen a session beyond the amount recorded when it started.
+const remaining = (value, now = Date.now()) => value.until ?
+	Math.min(value.seconds, Math.max(0, Math.ceil((value.until - now) / 1000))) : value.seconds;
 function initial(b) {
 	switch (b.kind) {
 		case "check": return b.initial ?? false;
 		case "counter": return b.initial ?? 0;
+		case "split": return b.initial ?? 50;
 		case "slider": return b.initial ?? b.min;
 		case "choice": return b.initial ?? b.items[0];
 		case "checklist": return (b.items ?? []).map(text => ({ text, done: false }));
-		case "timer": return { seconds: b.minutes * 60, until: 0 };
+		case "timer": return initialTimer(b);
 		default: return b.initial ?? "";
 	}
 }
@@ -34,6 +41,9 @@ function display(value) {
 }
 function live(name) {
 	switch (name) {
+		case "narrow": return narrowScreen();
+		case "running": return facts.since != null;
+		case "empty": return facts.characters == null ? undefined : !facts.characters && !facts.attachments;
 		case "time": return new Date().toLocaleTimeString(language(), { hour: "2-digit", minute: "2-digit" });
 		case "date": return new Date().toLocaleDateString(language(), { day: "numeric", month: "long", weekday: "long" });
 		case "elapsed": return facts.since ? clock(Math.max(0, Math.floor((Date.now() - facts.since) / 1000))) : "—";
@@ -61,8 +71,8 @@ function calculate(item, values) {
 		return key.startsWith("local.") ? values.get(key.slice(6)) : live(key);
 	});
 	const [first] = args;
-	if (item.op === "checked") return first.filter(row => row.done).length;
-	if (item.op === "total") return first.length;
+	if (item.op === "checked") return first?.filter(row => row.done).length;
+	if (item.op === "total") return first?.length;
 	if (item.op === "length") return first == null ? undefined : [...display(first)].length;
 	const ns = args.map(value => typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN);
 	if (!ns.every(Number.isFinite)) return;
@@ -124,6 +134,63 @@ function illustration(parent, block, fill, reactive) {
 	else paint();
 }
 
+// Populate published values before mounting any widget. Initial rendering
+// must give the same result regardless of order, even inside another view.
+function connections(widgets, saved) {
+	const entries = new Map(), bindings = new Map();
+	for (const w of widgets) {
+		const fields = inputSources(w, widgets);
+		bindings.set(w, fields);
+		for (const key of w.publish ?? []) {
+			const address = w.id + "." + key;
+			entries.set(address, { value: saved[address] ?? initial(fields.get(key).control), readers: new Set() });
+		}
+	}
+	return {
+		fields: w => bindings.get(w),
+		connect(w, values, refresh, onAdjust) {
+			for (const key of w.adjustable ?? []) {
+				const entry = entries.get(w.id + "." + key);
+				if (entry) entry.adjust = gesture => onAdjust(key, gesture);
+			}
+			const wires = (w.links ?? []).map(link => {
+				const entry = entries.get(link.from + "." + link.field);
+				entry?.readers.add(refresh);
+				return () => values.set(link.key, entry?.value);
+			});
+			return () => { for (const read of wires) read(); };
+		},
+		// Dispatch a human gesture, never an arbitrary value. The source
+		// computes from its current value and owns the save and refresh.
+		adjust(w, gesture) {
+			const field = bindings.get(w)?.get(gesture.target);
+			if (field?.adjust) entries.get(field.source.id + "." + field.control.key)?.adjust?.(gesture);
+		},
+		publish(w, key, value) {
+			const entry = entries.get(w.id + "." + key);
+			if (!entry || entry.value === value) return;
+			entry.value = value;
+			for (const update of entry.readers) update();
+		},
+	};
+}
+
+// Keep both subtrees mounted while resizing. Only the final percentage
+// reaches the store. A cancelled gesture also leaves dependent widgets alone.
+function splitPanes(parent, block, draw, read, save, reactive) {
+	const panes = box("sw-panes"), left = box("sw-left"), right = box("sw-right");
+	const handle = separator({
+		css: "sw-handle", label: t("studio.splitHandle", { label: block.label }),
+		low: 20, high: 80, initial: block.initial ?? 50, read, save,
+		paint: value => barWidth(left, value), units: () => 100 / panes.getBoundingClientRect().width,
+	});
+	left.append(draw(block.children[0], 0));
+	right.append(draw(block.children[1], 1));
+	panes.append(left, handle.node, right);
+	parent.append(panes);
+	reactive.push(handle.update);
+}
+
 function widget(w, saved, actions, listeners) {
 	const values = new Map(), nodes = new Map();
 	const init = block => {
@@ -134,14 +201,18 @@ function widget(w, saved, actions, listeners) {
 		block.children?.forEach(init);
 	};
 	init(w.body);
+	const readLinks = actions.connections?.connect(w, values, refresh, adjust);
+	readLinks?.();
 	function put(key, value, defer = false) {
 		values.set(key, value);
 		if (actions.event) actions.event(nodes.get(key), value, defer);
 		else actions.store(w.id + "." + key, value, defer);
+		actions.connections?.publish(w, key, value);
 		refresh();
 	}
 	const reactive = [];
 	function refresh() {
+		readLinks?.();
 		for (const item of w.computed ?? []) values.set(item.key, calculate(item, values));
 		for (const fn of reactive) fn();
 	}
@@ -180,8 +251,16 @@ function widget(w, saved, actions, listeners) {
 			barWidth(fillBar, Number.isFinite(percent) ? percent : 0);
 		});
 	}
+	function adjust(key, gesture) {
+		const control = nodes.get(key);
+		if (gesture.action === "toggle" && control?.kind === "check") return put(key, !values.get(key));
+		if (gesture.action === "step" && (control?.kind === "counter" || control?.kind === "slider")) {
+			return put(key, Math.min(control.max ?? 99999, Math.max(control.min ?? -99999, values.get(key) + gesture.value)));
+		}
+	}
 	function click(b) {
 		switch (b.action) {
+			case "native": return actions.native?.(b.target, w.id);
 			case "event": return actions.event(b);
 			case "transform": return actions.transform(b.target);
 			case "insert": return actions.insert(fill(b.text), b.position, b.suffix && fill(b.suffix));
@@ -190,11 +269,8 @@ function widget(w, saved, actions, listeners) {
 			case "view": return actions.view(b.target);
 			case "studio": return actions.edit(w.id);
 			case "settings": return actions.settings(b.target);
-			case "toggle": return put(b.target, !values.get(b.target));
-			case "step": {
-				const control = nodes.get(b.target);
-				return put(b.target, Math.min(control.max ?? 99999, Math.max(control.min ?? -99999, values.get(b.target) + b.value)));
-			}
+			case "toggle": case "step":
+				return nodes.has(b.target) ? adjust(b.target, b) : actions.connections?.adjust(w, b);
 			case "clear": return put(b.target, initial(nodes.get(b.target)));
 		}
 	}
@@ -230,6 +306,55 @@ function widget(w, saved, actions, listeners) {
 			}));
 		});
 	}
+	function countdown(parent, b, get, save) {
+		const row = box("sw-row");
+		const amount = make("span", { class: "sw-amount" });
+		const reset = button(t("studio.zero"), () => save(initialTimer(b)));
+		const last = (b.rounds - 1) * 2;
+		const next = phase => phase === last ? 0 : phase + 1;
+		const toggle = button("", () => {
+			const now = Date.now();
+			let state = get(), seconds = remaining(state, now);
+			if (!seconds) {
+				state = initialTimer(b, b.rounds ? next(state.phase) : 0);
+				seconds = state.seconds;
+			}
+			save({ ...state, seconds, until: state.until > now ? 0 : now + seconds * 1000 });
+		});
+		parent.append(make("strong", {}, b.label));
+		if (!b.rounds) {
+			reactive.push(() => {
+				putText(amount, display(get()));
+				putText(toggle, t(get().until > Date.now() ? "studio.pause" : "studio.start"));
+			});
+			row.append(amount, toggle, reset);
+			parent.append(row);
+			return;
+		}
+		const top = box("sw-row sw-cycle"), label = make("span");
+		top.append(label, amount);
+		parent.append(top);
+		const duration = () => timerSeconds(b, get().phase);
+		bar(parent, () => duration() - remaining(get()), duration);
+		const skip = button("", () => {
+			const state = get();
+			if (state.phase < last) save(initialTimer(b, state.phase + 1));
+		});
+		row.append(toggle, skip, reset);
+		parent.append(row);
+		reactive.push(() => {
+			const state = get(), phase = state.phase;
+			const seconds = remaining(state), rest = phase % 2, done = !seconds && phase === last;
+			const current = Math.floor(phase / 2) + 1;
+			putText(label, done ? t("studio.cycleDone") : rest ? t("studio.cycleRest", { current, total: b.rounds - 1 }) :
+				t("studio.cycleFocus", { current, rounds: b.rounds }));
+			putText(amount, clock(seconds));
+			putText(toggle, t(done ? "studio.cycleRestart" : !seconds ? (rest ? "studio.cycleBeginWork" : "studio.cycleBeginRest") :
+				state.until ? "studio.pause" : seconds < duration() ? "studio.cycleResume" : "studio.start"));
+			set(skip, "hidden", !seconds || phase === last);
+			putText(skip, t(rest ? "studio.cycleSkipRest" : "studio.cycleSkipWork"));
+		});
+	}
 	function control(parent, b) {
 		const get = () => values.get(b.key), save = value => put(b.key, value);
 		if (b.kind === "check") {
@@ -253,27 +378,18 @@ function widget(w, saved, actions, listeners) {
 			});
 			label.append(row, slider);
 			parent.append(label);
-		} else if (b.kind === "timer" || b.kind === "counter") {
+		} else if (b.kind === "timer") countdown(parent, b, get, save);
+		else if (b.kind === "counter") {
 			const row = box("sw-row");
 			const amount = make("span", { class: "sw-amount" });
 			reactive.push(() => putText(amount, display(get())));
-			if (b.kind === "timer") {
-				const playing = () => get().until > Date.now();
-				const start = button("", () => {
-					const seconds = remaining(get()) || b.minutes * 60;
-					save({ seconds, until: playing() ? 0 : Date.now() + seconds * 1000 });
-				});
-				reactive.push(() => putText(start, t(playing() ? "studio.pause" : "studio.start")));
-				row.append(amount, start, button(t("studio.zero"), () => save(initial(b))));
-			} else {
-				const step = by => save(Math.min(99999, Math.max(-99999, get() + by)));
-				const down = button("−", () => step(-1)), up = button("+", () => step(1));
-				set(down, "aria-label", t("studio.decrease", { label: b.label }));
-				set(up, "aria-label", t("studio.increase", { label: b.label }));
-				actions.track?.(b, up);
-				actions.track?.(b, down, "-");
-				row.append(down, amount, up);
-			}
+			const step = by => save(Math.min(99999, Math.max(-99999, get() + by)));
+			const down = button("−", () => step(-1)), up = button("+", () => step(1));
+			set(down, "aria-label", t("studio.decrease", { label: b.label }));
+			set(up, "aria-label", t("studio.increase", { label: b.label }));
+			actions.track?.(b, up);
+			actions.track?.(b, down, "-");
+			row.append(down, amount, up);
 			parent.append(make("strong", {}, b.label), row);
 		} else {
 			const label = make("label", { class: "sw-input" }, b.label);
@@ -290,6 +406,7 @@ function widget(w, saved, actions, listeners) {
 		}
 	}
 	function draw(b, parent = inheritedColors(actions.layout, w.colors), path = "", conditions = []) {
+		if (b.preference === "panel") return make("section", { hidden: true });
 		if (b.when) conditions = [...conditions, b.when];
 		const colors = b.colors ? inheritedColors(parent, b.colors) : parent;
 		const classes = ["sw-node", "sw-" + b.kind, "sw-tone-" + (b.tone ?? "normal")];
@@ -306,6 +423,36 @@ function widget(w, saved, actions, listeners) {
 			case "stack": case "row": case "grid":
 				wrap.append(...b.children.map(childNode));
 				break;
+			case "split":
+				splitPanes(wrap, b, childNode, () => values.get(b.key), actions.sample ? null : value => put(b.key, value), reactive);
+				break;
+			case "outlet": {
+				set(wrap, "role", "group");
+				set(wrap, "aria-label", b.label);
+				const entries = [];
+				for (const entry of b.entries) {
+					const holder = make("section");
+					const visible = () => !holder.hidden && (!actions.visible || actions.visible()) &&
+						conditions.every(condition => visibleWhen(condition, values));
+					const child = actions.child(entry.widget, colors, visible);
+					if (!child) continue;
+					holder.append(child);
+					wrap.append(holder);
+					entries.push({ holder, when: entry.when });
+				}
+				// Keep every input mounted through a branch change. The same
+				// visibility predicate also guards a child's shortcuts.
+				reactive.push(() => {
+					let matched = false;
+					for (const { holder, when } of entries) {
+						const shown = (!b.first || !matched) && (!when || visibleWhen(when, values));
+						if (holder.hidden === shown) set(holder, "hidden", !shown);
+						matched ||= shown;
+					}
+				});
+				if (!entries.length && actions.sample) wrap.append(make("span", { class: "note" }, t("studio.emptyOutlet")));
+				break;
+			}
 			case "fold": {
 				const fold = make("details"), caption = make("summary", {}, b.label);
 				const open = actions.section?.(JSON.stringify([path, "fold", b.label]), () => fold.hasAttribute("open"));
@@ -354,11 +501,12 @@ function widget(w, saved, actions, listeners) {
 			case "component": {
 				const key = w.id + "." + b.key;
 				reactive.push(component(wrap, b, {
-					body: w.body, sample: actions.sample, preview: actions.preview, value: saved[key],
+					fields: actions.connections?.fields(w), sample: actions.sample, preview: actions.preview, value: saved[key], observe: actions.observe,
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					repair: diagnostic => actions.targetChange({ ...blockAddress(w.id, b.kind, path), script: b.script, diagnostic }),
 					selection: actions.selection, clearSelection: actions.clearSelection, focus: actions.focus,
+					native: key => actions.native?.(key, w.id),
 					draw: (body, handlers) => widget({ body }, {}, { ...handlers, layout: colors }, []),
 				}));
 				break;
@@ -402,13 +550,20 @@ function widget(w, saved, actions, listeners) {
 				break;
 			}
 			case "button": {
-				const label = b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
+				const linked = (b.action === "step" || b.action === "toggle") && !nodes.has(b.target);
+				const field = linked && actions.connections?.fields(w)?.get(b.target);
+				const label = linked ? t(field?.adjust ? "studio.adjustButton" : "studio.adjustPaused", { label: b.label, field: field?.control.label }) :
+					b.action === "native" ? t("studio.native." + b.target) + " · " + b.label :
+					b.action === "transform" ? t("studio.jsTransform", { label: b.label }) :
 					actions.event && b.action === "insert" ? t("studio.jsDraft", { label: b.label }) : b.label;
 				const run = widgetTitle(button(label, () => { if (run.isConnected) return click(b); }), b.look ?? {});
+				if (linked && !field?.adjust) set(run, "disabled", true);
+				if (field?.adjust) set(run, "title", field.source.title + " · " + field.control.label +
+					(b.action === "step" ? " (" + (b.value > 0 ? "+" : "") + b.value + ")" : ""));
 				if (b.action === "event") actions.track(b, run);
 				if (b.shortcut && !actions.event && !actions.sample) shortcut({
 					title: w.title, name: b.shortcut, label: b.label,
-					enabled: () => conditions.every(condition => visibleWhen(condition, values)),
+					enabled: () => (!actions.visible || actions.visible()) && conditions.every(condition => visibleWhen(condition, values)),
 					read: () => ({ text: fill(b.text), suffix: b.suffix ? fill(b.suffix) : "" }),
 				});
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
@@ -439,7 +594,16 @@ function widget(w, saved, actions, listeners) {
 	const edit = button("…", () => actions.edit(w.id));
 	set(edit, "aria-label", t("studio.edit", { title: w.title }));
 	set(edit, "title", t("studio.edit", { title: w.title }));
-	header.append(widgetTitle(make("strong", {}, w.title), w), edit);
+	header.append(widgetTitle(make("strong", {}, w.title), w));
+	const tools = box("sw-tools");
+	tools.append(edit);
+	if (actions.detach) {
+		const detach = button("↗", () => { if (detach.isConnected) return actions.detach(); });
+		set(detach, "title", t("studio.undockWidget", { title: w.title }));
+		set(detach, "aria-label", t("studio.undockWidget", { title: w.title }));
+		tools.append(detach);
+	}
+	header.append(tools);
 	const content = draw(w.body);
 	if (w.scope === "thread") {
 		const hint = make("span", { class: "sw-local-inputs" }, t("studio.temporary"));
@@ -448,49 +612,118 @@ function widget(w, saved, actions, listeners) {
 	if (w.collapsed) {
 		const details = make("details");
 		details.append(widgetTitle(make("summary", {}, w.title), w), content);
-		outer.append(details, edit);
+		outer.append(details, tools);
 	} else outer.append(header, content);
 	refresh();
 	listeners.push(refresh);
 	return outer;
 }
 
-/** The editor shows a non-interactive sample. It has no connection to the
- * saved workspace, its values, page actions or refresh timer. */
-export function widgetSample(spec, layout = {}) {
-	const ignore = () => {};
-	return widget(spec, {}, { layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
+// Children occupy their host slot exactly once. Disabling the host
+// suspends the full subtree, including subscriptions and program startup.
+function widgetTree(widgets, saved, callbacks, listeners) {
+	const parents = widgetParents(widgets);
+	const active = enabledWidgets(widgets, parents);
+	const wires = connections(active, saved);
+	const mount = (w, layout, visible, detach) => {
+		const checks = [];
+		const element = widget(w, saved, { ...callbacks, detach, layout, visible, connections: wires,
+			observe: fn => checks.push(fn),
+			child(id, colors, allowed) {
+				const item = active.find(entry => entry.id === id);
+				if (item) return mount(item, colors, allowed);
+			},
+		}, listeners);
+		if (!callbacks.sample) mountedWidgets.set(w.id, { element, checks });
+		return element;
+	};
+	return { active, roots: active.filter(w => !parents.has(w.id)), mount };
 }
 
+/** The editor shows a non-interactive sample. It has no connection to the
+ * saved workspace, its values, page actions or refresh timer. */
+export function widgetSample(spec, layout = {}, widgets = [spec]) {
+	const ignore = () => {};
+	const tree = widgetTree(widgets, {}, { sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore,
+		focus: ignore, panel: ignore, settings: ignore }, []);
+	return tree.mount(spec, slotColors(layout, spec.slot));
+}
+
+// Only the current page can count connected widgets and successful renders.
+const mountedWidgets = new Map();
+export function widgetRuntime(id) {
+	const entry = mountedWidgets.get(id);
+	const mounted = !!entry?.element.isConnected;
+	const visible = mounted && (entry.element.getClientRects?.().length ?? 1) > 0;
+	const report = { mounted, visible, components: entry?.checks.length ?? 0, ready: 0, failed: 0 };
+	for (const check of entry?.checks ?? []) {
+		const state = check();
+		if (state === "ready" || state === "failed") report[state]++;
+	}
+	return report;
+}
+export function pluginHealth(bundle) {
+	const report = { mounted: 0, visible: 0, ready: 0, failed: 0 };
+	if (bundle.composer) report.composer = usingDeck(bundle.id);
+	for (const widget of bundle.widgets) {
+		const { mounted, visible, ready, failed } = widgetRuntime(widget.id);
+		if (mounted) report.mounted++;
+		if (visible) report.visible++;
+		report.ready += ready;
+		report.failed += failed;
+	}
+	return report;
+}
 let updates = [], timer, activeView, showChat;
 export function showConversation() { if (activeView) showChat?.(); }
-export function updateWidgets() { for (const fn of updates) fn(); }
+export function updateWidgets() { for (const fn of updates) fn(); updateDeck(); }
 export function renderWidgets(design, saved, callbacks) {
+	unmountDeck();
+	mountedWidgets.clear();
 	disposeComponents();
 	resetShortcuts();
 	clearInterval(timer);
 	updates = [];
-	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const views = new Map(), pages = new Set();
+	const tree = widgetTree(design.widgets, saved, { ...callbacks, view }, updates);
+	const widgets = tree.roots.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+	const views = new Map(), pages = new Set(), movable = new Map();
+	let windows = 0;
 	function view(id) {
 		activeView = views.has(id) ? id : undefined;
 		set($("studio-view"), "class", pages.has(activeView) ? "studio-slot studio-page" : "studio-slot");
 		$("studio-view").replaceChildren(...(activeView ? [views.get(activeView)] : []));
-		navigation(design, widgets, activeView, { ...callbacks, view });
+		navigation(callbacks.navOwner ?? design, widgets, activeView, { ...callbacks, view });
 	}
 	showChat = () => view();
 	for (const id of slots) $("studio-" + id).replaceChildren();
 	$("studio-tabs").replaceChildren();
 	$("studio-tabs").onkeydown = $("studio-page").onkeydown = null;
+	const decks = [...(callbacks.chain ?? [])];
+	if (design.composer) {
+		const owner = design.plugins?.find(p => p.composer === design.composer);
+		decks.push({ id: owner?.id ?? "", composer: design.composer });
+	}
+	const reserved = new Set(decks.flatMap(item => deckKeys(item.composer)));
 	for (const w of widgets) {
-		const element = widget(w, saved, { ...callbacks, layout: slotColors(design.layout, w.slot), view }, updates);
+		const embedded = reserved.has("@" + w.id);
+		const fixed = embedded || ["page", "view", "floating"].includes(w.slot);
+		const detach = fixed ? undefined : () => {
+			callbacks.closeSheet();
+			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
+		};
+		const element = tree.mount(w, slotColors(design.layout, w.slot), embedded ? () => element.isConnected : undefined, detach);
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
-		else $("studio-" + w.slot).append(element);
+		else if (w.slot === "floating") floating(w, element, callbacks.place, windows++);
+		else {
+			if (w.slot === "composer" || w.slot === "actions") movable.set(w.id, element);
+			$("studio-" + w.slot).append(element);
+		}
 	}
+	mountDeck(decks, movable, callbacks.edit);
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;
-	if (widgets.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
+	if (tree.active.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
 		timer = setInterval(updateWidgets, 1000);
 		timer?.unref?.();
 	}

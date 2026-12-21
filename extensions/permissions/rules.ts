@@ -27,6 +27,7 @@ import {
 } from "./bash-analysis.ts";
 import { normalizedHost } from "./config.ts";
 import { matchesPathGlob, matchesTextGlob, pathGlobCovers, textGlobMayStartWith } from "./glob.ts";
+import { desktopGlobCovers, desktopPlatform } from "./desktop.ts";
 import { filePath, type Location, locate, mayHoldAPattern, physicalPath, readPath } from "./paths.ts";
 
 export interface Rule {
@@ -219,6 +220,8 @@ const spellingsCache = new Map<string, { globs: string[]; at: number }>();
  * links are looked for is taken as it is written.
  */
 function patternSpellings(pattern: string, context: PathContext): string[] {
+	const windows = process.platform === "win32";
+	if (windows) pattern = pattern.replaceAll("\\", "/");
 	if (pattern.startsWith("**")) return [pattern];
 	const key = `${context.ruleBase}\0${context.home}\0${pattern}`;
 	const cached = context.freshPatterns ? undefined : spellingsCache.get(key);
@@ -226,7 +229,9 @@ function patternSpellings(pattern: string, context: PathContext): string[] {
 	let absolute = pattern;
 	if (pattern === "~") absolute = context.home;
 	else if (pattern.startsWith("~/")) absolute = `${context.home}/${pattern.slice(2)}`;
+	else if (windows && path.win32.isAbsolute(pattern)) absolute = path.win32.normalize(pattern);
 	else if (!pattern.startsWith("/")) absolute = `${context.ruleBase}/${pattern}`;
+	if (windows) absolute = absolute.replaceAll("\\", "/");
 	absolute = path.posix.normalize(absolute);
 	const firstGlob = absolute.search(/[*?[]/);
 	const literalEnd = firstGlob === -1 ? absolute.length : absolute.lastIndexOf("/", firstGlob);
@@ -668,6 +673,12 @@ function isThereAlong(spelling: string, beginning: string, context: object): boo
 export function pathRuleMatches(pattern: string, location: Target, context: PathContext, strict: boolean, asTheFilesStand = false): boolean {
 	const globs = patternSpellings(pattern, context);
 	const physical = location.physical;
+	if (desktopPlatform) {
+		const windows = process.platform === "win32";
+		if (strict) return physical !== undefined && globs.some(glob => desktopGlobCovers(glob, physical, true, windows));
+		return globs.some(glob => desktopGlobCovers(glob, location.lexical, false, windows)
+			|| (physical !== undefined && desktopGlobCovers(glob, physical, false, windows)));
+	}
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
 	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));

@@ -10,9 +10,11 @@ import { StudioSession, studioRequest } from "./studio.ts";
 import { componentAsset } from "./studio-assets.ts";
 import { harnessView, saveHarness } from "../extensions/shared/harness.ts";
 import { Profiles } from "./profiles.ts";
+import { PROFILE_STATUS } from "../extensions/shared/session-profile.ts";
+import { SessionLinks, type LinkEndpoint } from "./session-links.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
@@ -59,6 +61,8 @@ export const BEING_DELETED = "session.beingDeleted";
  */
 export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }> = new Map<string, { file: URL; type: string; strip?: true }>([
 	["/", { file: new URL("./page/index.html", import.meta.url), type: "text/html; charset=utf-8" }],
+	["/conversation-tabs.js", { file: new URL("./page/conversation-tabs.js", import.meta.url), type: SCRIPT }],
+	["/session-links.js", { file: new URL("./page/session-links.js", import.meta.url), type: SCRIPT }],
 	["/app.js", { file: new URL("./page/app.js", import.meta.url), type: SCRIPT }],
 	["/api.js", { file: new URL("./page/api.js", import.meta.url), type: SCRIPT }],
 	["/atelier.js", { file: new URL("./page/atelier.js", import.meta.url), type: SCRIPT }],
@@ -94,6 +98,8 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
  ["/budget-panel.js", { file: new URL("page/budget-panel.js", import.meta.url), type: SCRIPT }],
  ["/checkpoints.js", { file: new URL("page/checkpoints.js", import.meta.url), type: SCRIPT }],
  ["/task-workspaces.js", { file: new URL("page/task-workspaces.js", import.meta.url), type: SCRIPT }],
+ ["/task-blocks.js", { file: new URL("page/task-blocks.js", import.meta.url), type: SCRIPT }],
+ ["/task-block-pages.js", { file: new URL("page/task-block-pages.js", import.meta.url), type: SCRIPT }],
 	["/profiles-panel.js", { file: new URL("page/profiles-panel.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/harness-panel.js", { file: new URL("./page/harness-panel.js", import.meta.url), type: SCRIPT }],
@@ -105,6 +111,12 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/studio-editor.js", { file: new URL("./page/studio-editor.js", import.meta.url), type: SCRIPT }],
 	["/studio-components.js", { file: new URL("./page/studio-components.js", import.meta.url), type: SCRIPT }],
 	["/studio-nav.js", { file: new URL("./page/studio-nav.js", import.meta.url), type: SCRIPT }],
+	["/studio-plugins.js", { file: new URL("./page/studio-plugins.js", import.meta.url), type: SCRIPT }],
+	["/studio-versions.js", { file: new URL("./page/studio-versions.js", import.meta.url), type: SCRIPT }],
+	["/studio-deck.js", { file: new URL("./page/studio-deck.js", import.meta.url), type: SCRIPT }],
+	["/studio-floating.js", { file: new URL("./page/studio-floating.js", import.meta.url), type: SCRIPT }],
+	["/studio-sizing.js", { file: new URL("./page/studio-sizing.js", import.meta.url), type: SCRIPT }],
+	["/studio-arrange.js", { file: new URL("./page/studio-arrange.js", import.meta.url), type: SCRIPT }],
 	["/studio-targets.js", { file: new URL("./page/studio-targets.js", import.meta.url), type: SCRIPT }],
 	["/studio-widgets.js", { file: new URL("./page/studio-widgets.js", import.meta.url), type: SCRIPT }],
 	["/studio-panel.js", { file: new URL("./page/studio-panel.js", import.meta.url), type: SCRIPT }],
@@ -143,7 +155,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 export const ROUTES: ReadonlySet<string> = new Set([
 	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
-	"/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
+	"/api/session-links", "/api/grants/list", "/api/grants/change", "/api/tasks", "/api/tasks/action", "/api/checkpoints", "/api/budget",
 	"/api/studio", "/api/harness", "/api/harness/save",
 	"/api/profiles", "/api/profiles/save", "/api/profiles/remove", "/api/profiles/default", "/api/profile",
 	"/api/providers", "/api/providers/credential", "/api/providers/discover", "/api/providers/save", "/api/providers/remove",
@@ -198,6 +210,8 @@ interface Thread {
 	name: string;
 	/** The number of its name, which the page draws. */
 	number: number;
+	/** Public routing label for the current conversation, renewed on a successful fork. */
+	address: string;
 	/** The folder the thread works in, which its child is started in and told, and the folder of its sessions. */
 	folder: ThreadFolder;
 	/** The thread's child, once the thread holds its session file. */
@@ -336,7 +350,7 @@ function historyRecords(file: string): RecordData[] {
 
 /** A thread as a page that joins it is sent it first. */
 function snapshotOf(thread: Thread, folder: FolderShown, language: Language = processLanguage()): RecordData {
-	const snapshot = { type: "snapshot", studio: thread.studio.proposal, execution: thread.studio.execution.suggestion, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+	const snapshot = { type: "snapshot", studio: thread.studio.proposal, studioTest: thread.studio.trial, execution: thread.studio.execution.suggestion, folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(language), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
 	let first = thread.events.length;
@@ -398,19 +412,24 @@ function sessionOf(thread: Thread): string | null {
 
 /**
  * What a thread asks of the user's attention, from the server's own state of it and never from
- * what a model writes: a question waits (`input`), a run goes (`working`), a run ended while no
+ * what a model writes: a question or a Studio test awaits the user (`input`),
+ * a run goes (`working`), a run ended while no
  * page showed the thread (`done`, and when), its process ended (`exited`, with its status or its
  * signal, and whether a page showed it since). Its name is the server's own (`Fil N`), its title
  * the server's (MAX_TITLE characters at most), its folder an id and its session a handle: no path.
  */
 function attentionOf(thread: Thread): RecordData {
-	return { id: thread.id, name: nameOf(thread), folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
+	const entry = { id: thread.id, name: nameOf(thread), folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
+	// Other pages need the pending decision, never the manifest or its code.
+	if (thread.studio.trial) entry.input = true;
+	return entry;
 }
 
 /**
  * How many threads work or wait for an answer, from the server's own state of them: each thread
  * being opened (`pending`, until its handshake ends), and each live one that runs, compacts, has
- * agents that may be at work in the background, has a question waiting, or has a prompt pi has
+ * agents that may be at work in the background, awaits a Studio decision or a session message,
+ * has a question waiting, or has a prompt pi has
  * not answered yet. A child's exit clears all of these (`fail` of child.ts, `child_exit` of the
  * thread's state): an ended thread counts for nothing. The desktop asks before its window closes
  * when it is above 0: closing ends every thread.
@@ -419,6 +438,7 @@ function atWorkOf(threads: Iterable<Thread>, pending: ReadonlySet<Thread>): numb
 	let count = pending.size;
 	for (const thread of threads) {
 		if (thread.state.runs() || thread.state.compacts() || thread.state.agentsAtWork().length > 0 || thread.child.dialogs.waiting > 0 || thread.child.promptUnanswered) count += 1;
+		else if (thread.child.mailPending || thread.studio.trial) count += 1;
 	}
 	return count;
 }
@@ -510,6 +530,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	};
 	/** Sends every attention stream a record. */
 	const toAttention = (record: RecordData): void => { for (const page of attention) stream(page, record); };
+	const studioUpdated = (revision: number) => {
+		for (const item of threads.values()) item.studio.expireDecision(revision);
+		toAttention({ type: "studio_revision", revision });
+	};
 	/** Sends the attention streams the folders: on a change of their structure alone. */
 	const folderView = () => {
   const view = folders.view();
@@ -542,7 +566,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const noticed = (thread: Thread): void => {
 		if (threads.get(thread.id) !== thread) return;
-		const entry = attentionOf(thread);
+		const entry = attentionWithLinks(thread);
 		const text = JSON.stringify(entry);
 		if (text === thread.attention) return;
 		thread.attention = text;
@@ -557,6 +581,34 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const pending = new Set<Thread>();
 	/** The threads whose child was sent a fork, until the server knows the file pi then holds. */
 	const forking = new Set<Thread>();
+	// Links are symmetric. A change can affect several tabs, including in other
+	// pages. The ordinary attention comparison only publishes changed entries.
+	const links = new SessionLinks(() => { for (const thread of threads.values()) noticed(thread); });
+	// Restored model context can contain addresses from another server. Start each
+	// instance in a fresh range and never reuse a label, even after a thread ends.
+	let nextAddress = randomInt(1_000_000_000_000, 2 ** 48);
+	const newAddress = () => `session-${nextAddress++}`;
+	const attentionWithLinks = (thread: Thread): RecordData => {
+		const entry = attentionOf(thread);
+		if (links.active(thread.id)) entry.linked = true;
+		return entry;
+	};
+	const endpoint = (thread: Thread): LinkEndpoint | undefined => {
+		if (options.controller || ending || threads.get(thread.id) !== thread || forking.has(thread) || !thread.child.messaging) return;
+		const state = thread.state.profile();
+		if (!state?.ready || state.pending || state.problem || !state.effective.model) return;
+		return { id: thread.id, address: thread.address, model: state.effective.model, title: titleOf(thread), folder: thread.folder.path };
+	};
+	const endpoints = () => [...threads.values()].flatMap(thread => endpoint(thread) ?? []);
+	const exchange = async (thread: Thread, request: unknown) => {
+		const source = endpoint(thread);
+		if (!source) return { error: "unavailable" };
+		return links.exchange(source, endpoints(), request, (id, mail, allowed) => {
+			const peer = threads.get(id);
+			if (!peer) throw new GuiError(409, "links.unavailable");
+			return peer.child.receive(mail, () => allowed() && !!endpoint(thread) && !!endpoint(peer));
+		});
+	};
 	/** The session files this server deletes now (`/api/sessions/delete`). */
 	const deleting = new Set<string>();
 	/** The threads whose folder is being chosen, which count as threads already. */
@@ -607,6 +659,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		}
 		const before = thread.child.file;
 		if (held.file === before) return;
+		links.forget(thread.id);
+		thread.address = newAddress();
 		const { sessions, path: folderPath } = thread.folder;
 		if (held.file === undefined || !sessions.holds(held.file) || !sessions.ofTheFolder(held.file, folderPath) || (before !== undefined && !sessions.ofTheFolder(before, folderPath))) {
 			await thread.child.stop();
@@ -642,6 +696,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const refreshThreads = async (): Promise<{ refreshed: number; unrefreshed: { id: string; name: Said; why: Said }[] }> => {
 		const live = [...threads.values()].filter((thread) => !thread.child.closing);
+		for (const thread of live) links.forget(thread.id);
   if(options.controller)return {refreshed:0,unrefreshed:live.map(thread=>({id:thread.id,name:nameOf(thread),why:said("sandbox.operation")}))};
 		const answers = await Promise.all(live.map(async (thread) => ({ thread, why: await thread.child.refreshModels(options.refreshMs) })));
 		for (const { thread, why } of answers) if (why === undefined) refresh(thread, () => noticed(thread));
@@ -758,6 +813,26 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
 			if (route === "/api/studio") {
+				if (data.action === "plugin_decision") {
+					exactly(data, "action", "thread", "sequence", "revision", "decision");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread || thread.child.exited) throw new GuiError(409, "studio.conflict");
+					const before = thread.studio.proposal;
+					const result = await thread.studio.decide(agent, data.sequence, data.revision, data.decision);
+					if (before && !thread.studio.proposal) {
+						for (const client of thread.clients) stream(client, { type: "studio" });
+					}
+					json(response, 200, result ?? {});
+					if (result) studioUpdated(result.revision);
+					return;
+				}
+				if (data.action === "test_result") {
+					exactly(data, "action", "thread", "sequence", "report");
+					const thread = typeof data.thread === "string" && threads.get(data.thread);
+					if (!thread || thread.child.exited) throw new GuiError(409, "studio.conflict");
+					thread.studio.answerTest(data.sequence, data.report);
+					json(response, 200, {}); return;
+				}
 				if (data.action === "stage") {
 					exactly(data, "action", "thread", "sequence", "revision", "design");
 					const thread = typeof data.thread === "string" && threads.get(data.thread);
@@ -790,7 +865,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					for (const client of owner.clients) stream(client, { type: "studio" });
 				}
 				json(response, 200, data.action === "value" ? { revision: result.revision } : result);
-				if (["save", "apply", "undo", "redo", "bookmark", "forget"].includes(String(data.action))) toAttention({ type: "studio_revision", revision: result.revision });
+				if (["save", "apply", "undo", "redo", "bookmark", "forget", "grant", "switch_widget", "configure"].includes(String(data.action))) studioUpdated(result.revision);
 				return;
 			}
 			if (route === "/api/harness") {
@@ -1056,7 +1131,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { studio: new StudioSession(), id: randomUUID(), number: ++count, address: newAddress(), name: tr("console.thread", { count }), folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), sends: new Map(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -1078,10 +1153,14 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
      if(ending)throw new GuiError(503,STOPPING);
      let used=false;
      thread.child = new ThreadChild({
+				exchange: request => exchange(thread, request),
 				studio: request => {
 					const previous = thread.studio.proposal;
 					const before = thread.studio.execution.suggestion;
-					const result = thread.studio.exchange(agent, request);
+					const result = thread.studio.exchange(agent, request, () => {
+						for (const client of thread.clients) stream(client, { type: "studio_test", trial: thread.studio.trial });
+						noticed(thread);
+					});
 					if (before !== thread.studio.execution.suggestion) {
 						for (const client of thread.clients) stream(client, { type: "studio_execution", suggestion: thread.studio.execution.suggestion });
 					}
@@ -1092,7 +1171,11 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				},
 				launch: preparedLaunch ? ()=>{if(used)throw new GuiError(409,"sandbox.operation");used=true;return preparedLaunch!;} : options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
      if(options.controller&&record.type==="extension_ui_request"&&record.method==="setStatus"&&record.statusKey===GRANTS_STATUS)return;
+					if (record.type === "child_exit" || (record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === PROFILE_STATUS)) {
+						links.forget(thread.id);
+					}
 					thread.state.take(record);
+					if (record.type === "child_exit" || record.type === "agent_settled") thread.studio.cancelTrial();
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {
 						thread.lock?.release();
@@ -1176,7 +1259,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (attention.size >= MAX_PAGES) throw new GuiError(429, "pages.tooMany");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				attention.add(response);
-				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folderView(), atWork: atWorkOf(threads.values(), pending) });
+				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionWithLinks), folders: folderView(), atWork: atWorkOf(threads.values(), pending) });
 				lookAtFolders();
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); attention.delete(response); });
@@ -1228,6 +1311,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
     json(response,200,await tasks.manage(binding,data.action as "inspect"|"stop"|"release"|"delete-archive",data.revision as string|undefined));return;
    }
 
+			if (route === "/api/session-links") {
+				if (options.controller) throw new GuiError(409, "sandbox.operation");
+				const current = endpoint(thread);
+				if (!current) throw new GuiError(409, "links.unavailable");
+				json(response, 200, links.view(current, endpoints(), data));
+				return;
+			}
 			if (route === "/api/grants/list" || route === "/api/grants/change") {
 				if (route === "/api/grants/list") exactly(data, "thread");
 				else {
@@ -1330,6 +1420,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let closing: Promise<void> | undefined;
 	return {
 		origin, key,
+		/** Native close confirmation uses the same accounting as the attention stream. */
+		get atWork(): number { return atWorkOf(threads.values(), pending); },
 		/** The one-time address that opens a page now. */
 		get url(): string { return `${origin}/#${code}`; },
 		/** The folders the server serves (`/api/folders`). */

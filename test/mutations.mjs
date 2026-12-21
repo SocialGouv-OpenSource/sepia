@@ -2590,14 +2590,14 @@ export const mutations = [
 	{
 		name: "a package that runs from a store is taken for a checkout",
 		file: permissions,
-		find: "const SHIPPED = runsFromAStore(PACKAGE_ROOT) ?",
+		find: "const SHIPPED = desktopPlatform || runsFromAStore(PACKAGE_ROOT) ?",
 		replace: "const SHIPPED = false ?",
 		expect: "refuses a read a shipped rule denies, in bypass, whatever the user's file allows",
 	},
 	{
 		name: "a checkout is taken for a store",
 		file: permissions,
-		find: "const SHIPPED = runsFromAStore(PACKAGE_ROOT) ?",
+		find: "const SHIPPED = desktopPlatform || runsFromAStore(PACKAGE_ROOT) ?",
 		replace: "const SHIPPED = true ?",
 		expect: "keeps the rules of the user's file alone, and hands no instructions of its own",
 	},
@@ -2747,7 +2747,7 @@ export const mutations = [
 	{
 		name: "a store is held for a package that runs from no store",
 		file: verifiedStore,
-		find: "\tif (!runsFromAStore(packageRoot)) return undefined;",
+		find: "\tif (!desktopStore && !runsFromAStore(packageRoot)) return undefined;",
 		replace: "",
 		expect: "reloads a source changed under it, as a checkout is worked on",
 	},
@@ -3020,8 +3020,8 @@ export const mutations = [
 	{
 		name: "the rule on the stores covers the store alone, not its lock nor the others",
 		file: permissions,
-		find: "const STORES = SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));",
-		replace: "const STORES = SHIPPED === undefined ? undefined : path.dirname(PACKAGE_ROOT);",
+		find: "const STORES = desktopPlatform ? PACKAGE_ROOT : SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));",
+		replace: "const STORES = desktopPlatform ? PACKAGE_ROOT : SHIPPED === undefined ? undefined : path.dirname(PACKAGE_ROOT);",
 		expect: "is written by no line and no tool of the agent's, in acceptEdits",
 	},
 	{

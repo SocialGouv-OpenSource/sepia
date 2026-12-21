@@ -14,7 +14,7 @@ jobs:
       - name: Fetch the signed public source revision
         run: |
           set -euo pipefail
-          revision=b47fb0fd1ec851be9b8759975b2313d7c0212717
+          revision=792522c511f93039f540f6a65ec0585b485d308e
           git init -q
           git fetch --no-tags --depth=1 https://github.com/SocialGouv-OpenSource/sepia.git "$revision"
           test "$(git rev-parse FETCH_HEAD)" = "$revision"
@@ -97,16 +97,181 @@ jobs:
       - name: Select only the verified Debian package
         run: |
           set -euo pipefail
-          file=sepia-code_0.1.0-5_amd64.deb
+          file=sepia-code_0.1.0-6_amd64.deb
           cp ".scratch/deb/$file" "$file"
           test "$(dpkg-deb -f "$file" Package)" = sepia-code
-          test "$(dpkg-deb -f "$file" Version)" = 0.1.0-5
+          test "$(dpkg-deb -f "$file" Version)" = 0.1.0-6
           test "$(dpkg-deb -f "$file" Architecture)" = amd64
+
+      - name: Test tab navigation and messaging with offline providers
+        run: |
+          set -euo pipefail
+          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 PI_OFFLINE=1 node scripts/scratch.mjs node --test --test-reporter=dot test/gui-conversation-tabs.test.ts test/gui-session-links-page.test.ts test/gui-session-links.test.ts test/session-messages.test.ts >/dev/null 2>&1
+
+      - name: Link two sessions in the extracted package and verify a round trip
+        id: smoke
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          dpkg-deb -x sepia-code_0.1.0-6_amd64.deb "$d/pkg"
+          mkdir "$d/home"
+          chrome=$(command -v google-chrome)
+          cat > "$d/preview.mjs" <<'DRIVER'
+          // Linux CI smoke scenario, run from the signed source root via scripts/scratch.mjs.
+          // The GUI and both workers must come from the extracted .deb. Only the test drivers and
+          // offline providers come from this checkout. Never write GUI URLs, request data or errors to CI.
+          import { readlinkSync, writeFileSync } from 'node:fs'
+          import { isAbsolute, join, resolve } from 'node:path'
+          import { pathToFileURL } from 'node:url'
+
+          let stage = 1 // initialization
+          const check = ok => { if (!ok) throw new Error('check failed') }
+          const driver = name => import(pathToFileURL(resolve('test/e2e', name)).href)
+
+          async function exercise() {
+            check(isAbsolute(process.env.SEPIA_PI_UNDER_TEST ?? ''))
+            check(process.env.SEPIA_LAUNCHER_CARRIES_PACKAGE === '1' && process.env.SEPIA_BARE_PI_DECOY)
+            const { carriedFixture, waitFor } = await driver('gui-standalone.ts')
+            const { startBrowser } = await driver('browser.ts')
+            const f = carriedFixture({ script: {} })
+            delete f.env.SEPIA_ONLINE
+            delete f.env.SEPIA_AGENT_NAME
+            delete f.env.BASH_ENV
+            // Only the fresh, throwaway agent created by carriedFixture.
+            writeFileSync(join(f.agent, 'settings.json'), JSON.stringify({
+              extensions: [join(f.root, 'observe.ts'), resolve('test/fixtures/session-message-provider.ts')],
+              defaultProvider: 'fake', defaultModel: 'main', enableInstallTelemetry: false,
+            }))
+            stage = 2 // packaged GUI startup
+            const gui = await f.start()
+            let browser, stream
+            try {
+              check(readlinkSync('/proc/' + gui.child.pid + '/exe') === join(f.store, 'node'))
+              const api = async (route, body, status = 200) => {
+                const response = await gui.api(route, body)
+                check(response.status === status)
+                return response.json()
+              }
+              stage = 3 // two packaged workers
+              const receiver = (await api('new', {
+                path: f.sandbox.project, profileId: null, override: {model:'correspondent/reviewer'},
+              }, 201)).id
+              const to = (await api('session-links', {thread:receiver})).current.address
+              check(/^session-\d+$/.test(to))
+              writeFileSync(join(f.root, 'script.json'), JSON.stringify({ lead: [
+                {tool:'session_message',args:{to,message:'review the blue patch'}},
+                {text:'waiting for review'}, {echo:'reply received: '},
+                {tool:'session_message',args:{to,message:'after unlink'}}, {text:'retry finished'},
+              ] }))
+              const sender = await gui.newThread()
+              const rows = f.observed()
+              check(sender !== receiver && rows.length === 2 && rows[0].pid !== rows[1].pid)
+              check(rows.every(row => row.exec === join(f.store,'node') && row.args[1] === join(f.pkg,'bin/pi-store') && row.offline === '1'))
+              const view = () => api('session-links', {thread:sender})
+              const initial = await view()
+              const from = initial.current.address
+              check(initial.current.model === 'fake/main' && initial.peers.length === 1)
+              check(initial.peers[0].model === 'correspondent/reviewer' && initial.peers[0].address === to && !initial.peers[0].linked)
+              stage = 4 // packaged browser tabs
+              browser = await startBrowser(join(f.root, 'browser'), 'fr')
+              // The test driver's API client has already opened the first page. The GUI
+              // announces a fresh browser address for each subsequent page. Keep it in memory.
+              const url = await waitFor(() => gui.output().match(/http:\/\/127\.0\.0\.1:\d+\/#[-\w]+/g)?.[1], 'browser address')
+              check(new URL(url).origin === gui.origin)
+              await browser.navigate(url)
+              const tabs = '[...document.querySelectorAll("#conversation-tabs [role=tab]:not(.draft)")]'
+              const flags = tabs + '.filter(b => b.textContent.startsWith("↔ ")).length'
+              const click = async expression => {
+                await browser.until('Boolean((' + expression + ')?.getClientRects().length && !(' + expression + ').disabled)')
+                await browser.evaluate('(' + expression + ').click(); true')
+              }
+              const element = selector => 'document.querySelector(' + JSON.stringify(selector) + ')'
+              const includes = (selector, value) => browser.until(element(selector)+'.innerText.includes('+JSON.stringify(value)+')')
+              const tab = async (index, model) => {
+                await click(tabs + '[' + index + ']')
+                await includes('#model', model)
+              }
+              const toggle = async (model, count) => {
+                await click(element('#session-menu-label'))
+                await click(element('#session-links'))
+                const first = '#picker .choices button:first-child'
+                await includes(first, model)
+                await click(element(first))
+                await browser.until(element(first)+'.innerText === '+JSON.stringify(count ? 'Autoriser les échanges' : 'Délier'))
+                await click(element(first))
+                await includes(first, model)
+                await browser.until(tabs+'.length === 2 && '+flags+' === '+count)
+                await click(element('#picker > button:last-child'))
+              }
+              await browser.until(tabs+'.length === 2 && '+flags+' === 0')
+              await tab(1,'fake/main')
+              stage = 5 // link approval and both tab indicators
+              await toggle('correspondent/reviewer',2)
+              check((await view()).peers[0].remaining === 12)
+              stage = 6 // outbound message
+              stream = await gui.events(sender)
+              const prompt = message => gui.command(sender, {type:'prompt',message})
+              await prompt('Ask for review. Private note: sender-only.')
+              await stream.until(record => record.type === 'agent_settled')
+              await tab(0,'correspondent/reviewer')
+              await includes('#messages', 'review the blue patch')
+              await includes('#messages', from)
+              await includes('#question','Reply ready')
+              stage = 7 // reviewer reply
+              const at = stream.records.length
+              await click(element('#question .choices button:first-child'))
+              await waitFor(() => stream.records.slice(at).find(r=>r.type==='agent_settled'), 'reply')
+              await tab(1,'fake/main')
+              await includes('#messages','blue patch reviewed')
+              await includes('#messages',to)
+              check(stream.records.slice(at).some(r => r.type==='message_end' && r.message?.role==='assistant'
+                && r.message.provider==='fake' && /reply received: .*blue patch reviewed/.test(JSON.stringify(r.message))))
+              check((await view()).peers[0].remaining === 10)
+              stage = 8 // unlink and rejected retry
+              await toggle('correspondent/reviewer',0)
+              check(!(await view()).peers[0].linked)
+              const retry = stream.records.length
+              await prompt('Try again')
+              await waitFor(() => stream.records.slice(retry).find(r=>r.type==='agent_settled'), 'retry')
+              check(stream.records.slice(retry).some(r=>r.type==='message_end' && r.message?.toolName==='session_message' && r.message.isError===true))
+              const history = await gui.command(receiver, {type:'get_messages'})
+              check(!/sender-only|after unlink/.test(JSON.stringify(history)))
+              stage = 9 // shutdown
+            } finally {
+              try { await stream?.close() } finally {
+                try { await browser?.close() } finally { await gui.stop() }
+              }
+            }
+          }
+
+          try {
+            await exercise()
+            console.log('PASS packaged GUI, two workers, browser tabs, approval, round trip and unlink')
+          } catch {
+            writeFileSync(new URL('./failed',import.meta.url), String(stage))
+            process.exitCode = 1
+          }
+          DRIVER
+          # Never publish process output. Only a fixed stage number may leave this test.
+          if ! env -i HOME="$d/home" PATH="$PATH" LANG=C.UTF-8 PI_OFFLINE=1 SEPIA_PI_UNDER_TEST="$d/pkg/usr/bin/sepia" SEPIA_LAUNCHER_CARRIES_PACKAGE=1 SEPIA_BROWSER="$chrome" SEPIA_SCRATCH_TIMEOUT_MS=240000 node scripts/scratch.mjs node "$d/preview.mjs" > /dev/null 2>&1; then
+            failed=unknown
+            if test -f "$d/failed"; then
+              case "$(cat "$d/failed")" in
+                1|2|3|4|5|6|7|8|9|10) failed=$(cat "$d/failed") ;;
+              esac
+            fi
+            case "$failed" in
+              1|2|3|4|5|6|7|8|9|10) echo "::error title=Offline package check::Failed at stage $failed" ;;
+              *) echo "::error title=Offline package check::Stopped outside the test" ;;
+            esac
+            exit 1
+          fi
+
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sepia-linux-preview
-          path: sepia-code_0.1.0-5_amd64.deb
+          path: sepia-code_0.1.0-6_amd64.deb
           compression-level: 0
           if-no-files-found: error
           retention-days: 1

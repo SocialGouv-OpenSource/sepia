@@ -5,12 +5,13 @@ import { questionWords } from "/question-presentation.js";
 // the desktop application's — selects its thread, at once where the attention stream lists it,
 // else once it does; a thread the stream says is gone is no longer followed. Every choice of what
 // the page shows is applied in the order the user made it (`choose`, `stands`).
-import { studioFacts, studioThread, studioRevision, studioExecution } from "/studio-data.js";
+import { studioFacts, studioThread, studioRevision, studioExecution, studioTest } from "/studio-data.js";
 import { language, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
 import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
+import { conversationEnded, conversationOpened, conversationsChanged, draftChanged } from "/conversation-tabs.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, DRAFT, leftBehind, putDraft, retellSends, runningIs, sayLeft, threadGone } from "/composer.js";
@@ -93,6 +94,7 @@ function attended(record) {
 		// Every thread's draft follows its thread: the one on screen stays there, the others are kept apart (composer.js).
 		if (record.id === selected) goneFromTheServer(entry); else threadGone(record.id, entry);
 	}
+	if (["snapshot", "thread", "gone", "folders"].includes(record.type)) conversationsChanged(threads, record.type === "gone" ? record.id : undefined);
 }
 
 /**
@@ -311,6 +313,7 @@ async function drawSnapshot(record) {
 	held = [];
 	try {
 		studioThread(selected, record.studio);
+		studioTest(record.studioTest);
 		studioExecution(record.execution);
 		clearTranscript(); drawQuestionAnew();
 		permissionCommand = record.permissionCommand;
@@ -352,6 +355,7 @@ let scrolledTo;
 
 function apply(record) {
 	if (record.type === "studio") { studioThread(selected, record.proposal); return; }
+	if (record.type === "studio_test") { studioTest(record.trial); return; }
 	if (record.type === "studio_execution") { studioExecution(record.suggestion); return; }
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
@@ -391,10 +395,15 @@ export async function select(id, name, choice = choose(), continuing = false) {
 	if (!stands(choice, continuing)) return false;
 	controller?.abort();
 	stopDrawing();
-	clearPreview(); drawQueue(queueOf(undefined));
+	// A language refresh may still be waiting for its snapshot. Neither its scroll position
+	// nor any messages or statuses may follow the reader into a different thread.
+	if (selected !== id) { scrolledTo = undefined; clearTranscript(); }
+	else clearPreview();
+	drawQueue(queueOf(undefined));
 	selected = id; studioThread(id); forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
+	conversationOpened(id, selectedName);
 	follow(id);
 	return true;
 }
@@ -452,6 +461,7 @@ function worksIn(folder) {
 
 /** What the bar says of a draft: its folder and « Nouvelle session », and where it will work. */
 export function draftShown(draft) {
+	draftChanged(true);
 	crumb(draft.label, NEW_SESSION);
 	if (draft.where === null || draft.where === undefined) putText($("where"), draft.works);
 	else $("where").replaceChildren(make("span", {}, t("threads.willWorkIn")), make("span", { class: "path literal" }, draft.where));
@@ -492,6 +502,7 @@ export async function endThread() {
 	// The user ended it: its draft is kept apart as a thread gone's, never sent (composer.js).
 	threadGone(id, threads.get(id));
 	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; studioThread(); clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); connectionSays(() => t("threads.ended")); currentIs(undefined); }
+	conversationEnded(id);
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

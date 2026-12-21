@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { remoteSessionStorage } from './remote-session-storage.mjs';
+import { nativeDesktop, readPrivateFile, loadSessionFile, commitSession, sessionVersion } from './desktop-store.mjs';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 
@@ -41,6 +42,8 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
     } finally { io.closeSync(current); }
   }
   function content(file, allowLinks = false) {
+    // Recovery on desktop intentionally retains the single-link requirement.
+    if (nativeDesktop) return readPrivateFile(file, maxBytes);
     let fd;
     try { fd = io.openSync(file, c.O_RDONLY | c.O_NOFOLLOW | c.O_NONBLOCK); }
     catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
@@ -102,7 +105,7 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
   }
   function publish(file, entries, replace, lease) {
     validate(entries);
-    if (remote) {
+    if (remote || nativeDesktop) {
       const chunks = []; let remoteBytes = 0;
       for (const entry of entries) {
         const bytes = Buffer.from(`${JSON.stringify(entry)}\n`);
@@ -110,7 +113,8 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
         if (remoteBytes > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
         chunks.push(bytes);
       }
-      remote.publish(file, Buffer.concat(chunks, remoteBytes), replace);
+      if (remote) remote.publish(file, Buffer.concat(chunks, remoteBytes), replace);
+      else commitSession(replace ? 'replace' : 'create', file, Buffer.concat(chunks, remoteBytes), maxBytes, lease);
       return;
     }
     const held = lease ?? folder(file);
@@ -147,10 +151,11 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
     }
   }
   function append(file, entry, lease) {
-    if (remote) {
+    if (remote || nativeDesktop) {
       const bytes = Buffer.from(`${JSON.stringify(entry)}\n`);
       if (bytes.length > maxBytes) throw new Error('SEPIA_SESSION_TOO_LARGE');
-      remote.append(file, bytes);
+      if (remote) remote.append(file, bytes);
+      else commitSession('append', file, bytes, maxBytes, lease);
       return;
     }
     const held = lease ?? folder(file);
@@ -202,11 +207,18 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
   // short lease before checking it. Never steal a lease from a suspended writer.
   const versions = new WeakMap();
   function version(file) {
+    if (nativeDesktop) return sessionVersion(file);
     const s = io.lstatSync(file, { bigint: true, throwIfNoEntry: false });
     return s && [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join('/');
   }
   function loadSession(file) {
     if (remote) return load(file);
+    if (nativeDesktop) {
+      const read = loadSessionFile(file, maxBytes);
+      const entries = read ? parse(new TextDecoder('utf-8', { fatal: true }).decode(read.bytes)) : [];
+      versions.set(entries, read?.version);
+      return entries;
+    }
     const before = version(file);
     const entries = load(file);
     if (version(file) !== before) throw new Error('SEPIA_SESSION_CHANGED_DURING_READ');
@@ -216,6 +228,15 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
   function writeSession(owner, work) {
     if (remote) return work();
     const file = owner.sessionFile;
+    if (nativeDesktop) {
+      // The helper performs the compare and the write in one critical
+      // section. Never stat afterwards and accept another writer's stamp.
+      const initial = !versions.has(owner.fileEntries) && !owner.flushed;
+      const lease = { expected: initial ? 'initial' : versions.get(owner.fileEntries) ?? '' };
+      work(lease);
+      if (lease.committed) versions.set(owner.fileEntries, lease.committed);
+      return;
+    }
     const held = folder(file);
     // flock(2) belongs to this open directory description. The short-lived
     // helper inherits only fd 3. Closing our fd (including on SIGKILL) releases
@@ -245,6 +266,7 @@ export function sessionStorage(io = fs, maxBytes = MAX_SESSION_BYTES, remote) {
 }
 
 const mode = process.env.SEPIA_SESSION_STORAGE;
+if (nativeDesktop && mode === 'broker') throw new Error('SEPIA_SESSION_BROKER_UNAVAILABLE');
 if (mode !== undefined && mode !== 'broker') throw new Error('SEPIA_SESSION_STORAGE_SELECTION');
 const storage = sessionStorage(fs, MAX_SESSION_BYTES, mode === 'broker' ? remoteSessionStorage() : undefined);
 const poisoned = new WeakSet();

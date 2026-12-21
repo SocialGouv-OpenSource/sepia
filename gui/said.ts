@@ -15,6 +15,8 @@ import { processLanguage } from "../extensions/shared/words.ts";
 
 /** Every code, with the names of its parameters. */
 export const CODES = Object.freeze({
+ "links.unavailable": [],
+ "links.changed": [],
  "sandbox.capacity": [],
  "sandbox.busy": [],
  "sandbox.recovery": [],
@@ -258,6 +260,7 @@ export const CODES = Object.freeze({
 	"removal.whyRootOtherUser": [],
 	"removal.whyPrivateNotAFolder": ["detail"],
 	"removal.whyMountsUnreadable": [],
+	"removal.unsupported": [],
 	"removal.whyMountInside": ["mount"],
 	"removal.whyReplaced": [],
 	"removal.whyNotRemoved": ["detail"],

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { startBrowser, type Browser } from "./browser.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -17,7 +18,8 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  if(!binary||!process.env.SEPIA_TEST_CGROUP){t.skip("requires immutable strict runtime and owned cgroup");return;}
  const root=mkdtempSync(join(tmpdir(),"sepia-task-product-")),data=join(root,"data/sepia"),project=join(root,"project");
  for(const path of [project,join(data,"agent")])mkdirSync(path,{recursive:true,mode:0o700});
- writeFileSync(join(project,"seed.txt"),"selected task seed");writeFileSync(join(project,"unselected.txt"),"outside selected projection");
+ const baseline="selected task seed\nsecond\nthird\nfourth\nlast\n";
+ writeFileSync(join(project,"seed.txt"),baseline);writeFileSync(join(project,"unselected.txt"),"outside selected projection");
  const agent=join(data,"agent"),reservation=32_000+256,maxTokens=24*reservation;
  mkdirSync(join(agent,"sepia"),{mode:0o700});
  writeFileSync(join(agent,"sepia/provider-budget.json"),JSON.stringify({version:1,maxTokens}),{mode:0o600});
@@ -33,6 +35,8 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
   assert.equal(budget.unknownCost,count);
   assert.equal(budget.overruns,0);
  };
+ // A small synthetic result whose escaped forward diff spans two pages.
+ const competingText="competing task result\n"+"\x7f".repeat(11000);
  const errors:string[]=[],workerTools:string[][]=[];let rootCalls=0,taskOne=0,taskTwo=0,taskThree=0,taskFour=0,taskFive=0;
  // Neither first request can finish before its sibling has reached the provider.
  // Sequential fallback would time out before either pair receives a result.
@@ -66,6 +70,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
   try{await Promise.race([pairs[index]!.promise,new Promise<never>((_,no)=>{timer=setTimeout(()=>no(new Error("Missing concurrent task "+peer)),20_000);})]);}
   finally{clearTimeout(timer!);}
  };
+ let toolSequence=0;
  const provider=createServer((req,res)=>{let raw="";req.on("data",b=>{raw+=b;if(raw.length>4<<20)req.destroy();});req.on("end",async()=>{try{
   assert.equal(req.headers.authorization,"Bearer SYNTHETIC_TASK_KEY");const body=JSON.parse(raw);
   const user=[...body.messages].reverse().find((m:any)=>m.role==="user"),text=typeof user?.content==="string"?user.content:JSON.stringify(user?.content);
@@ -78,7 +83,8 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    }else if(text.includes("Report independently")){
     taskFive++;await meet("t5","t1",0);answer="task five verified";
    }else if(text.includes("Write the competing proof")){
-    if(++taskFour===1){await meet("t4","t2",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:"competing task result"}};}
+    if(++taskFour===1){await meet("t4","t2",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:competingText}};}
+    else if(taskFour===2)tool={name:"write",arguments:{path:"/project/seed.txt",content:baseline.replace("last","peer change"+"\x7f".repeat(11000))}};
     else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task four verified";}
    }else if(text.includes("Finish after sibling stop")){
     siblingStarted=true;
@@ -89,6 +95,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    }else{
     assert.match(text,/Write the isolated proof/);
     if(++taskTwo===1){await meet("t2","t4",1);tool={name:"write",arguments:{path:"/project/proof.txt",content:"isolated task result"}};}
+    else if(taskTwo===2)tool={name:"write",arguments:{path:"/project/seed.txt",content:baseline.replace("selected task seed","primary change")}};
     else{assert.match(JSON.stringify(body.messages),/Successfully wrote|successfully wrote/);answer="task two verified";}
    }
   }else{
@@ -100,7 +107,7 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
    else if(rootCalls===6)tool={name:"team_tasks",arguments:{action:"create",title:"Finish after sibling stop",detail:"Report success independently.",dependsOn:["t2"]}};
    else answer="workflow prepared";
   }
-  const delta=tool?{role:"assistant",tool_calls:[{index:0,id:"task_call_"+(rootCalls+taskOne+taskTwo),type:"function",function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:"assistant",content:answer};
+  const delta=tool?{role:"assistant",tool_calls:[{index:0,id:"task_call_"+(++toolSequence),type:"function",function:{name:tool.name,arguments:JSON.stringify(tool.arguments)}}]}:{role:"assistant",content:answer};
   res.writeHead(200,{"content-type":"text/event-stream"});for(const [d,finish] of [[delta,null],[{},tool?"tool_calls":"stop"]])res.write("data: "+JSON.stringify({id:"local",object:"chat.completion.chunk",created:1,model:"main",choices:[{index:0,delta:d,finish_reason:finish}]})+"\n\n");res.end("data: [DONE]\n\n");
  }catch(error){errors.push(String(error));res.writeHead(500);res.end("synthetic task fixture failed");}});});
  provider.listen(0,"127.0.0.1");await once(provider,"listening");t.after(async()=>{provider.closeAllConnections();await new Promise<void>(yes=>provider.close(()=>yes()));});
@@ -165,14 +172,61 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const list=await post("tasks",{thread});assert.equal(list.status,200);assert.equal(list.body.attempts.find((r:any)=>r.native===record.native).phase,"settled");
  const stream=await fetch(url.origin+"/api/events",{method:"POST",headers:{Origin:url.origin,"Content-Type":"application/json","X-Sepia-Key":key},body:JSON.stringify({thread})}).catch(()=>{throw new Error(`GUI events failed (exit=${gui.child.exitCode}, signal=${gui.child.signalCode})`);});assert.equal(stream.status,200);
  const reader=stream.body!.getReader(),decoder=new TextDecoder(),asked=new Set<string>();let questions=0,cancelQuestion="";let openDialogs=new Set<string>();
- const watch=(async()=>{let buffer="";for(;;){const chunk=await reader.read();if(chunk.done)return;buffer+=decoder.decode(chunk.value,{stream:true});let at:number;while((at=buffer.indexOf("\n"))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;const event=JSON.parse(line);if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));for(const question of event.dialogs??[]){if(asked.has(question.id))continue;asked.add(question.id);if(question.title.includes("cancelled.txt")){assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;}assert.match(question.title,/proof.txt/);assert.ok(question.options.includes("Allow once"));questions++;assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value:"Allow once"}})).status,200);}}}})();void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
+ // A large write reaches the lead as a sequence of worker dialogs. The
+ // lead can disambiguate the relayed continuation with its position.
+ // Account only the final, separately offered approvals as permissions.
+ let nextPage=1,pageCount=0,turns=0,pagedWrites=0;
+ const watch=(async()=>{
+  let buffer="";
+  for(;;){
+   const chunk=await reader.read();if(chunk.done)return;
+   buffer+=decoder.decode(chunk.value,{stream:true});
+   let at:number;
+   while((at=buffer.indexOf("\n"))>=0){
+    const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line)continue;
+    const event=JSON.parse(line);
+    if(event.dialogs)openDialogs=new Set(event.dialogs.map((q:any)=>q.id));
+    for(const question of event.dialogs??[]){
+     if(asked.has(question.id))continue;
+     asked.add(question.id);
+     if(question.title.includes("cancelled.txt")){
+      assert.ok(question.options.includes("Allow once"));cancelQuestion=question.id;continue;
+     }
+     assert.match(question.title,/(?:proof|seed)\.txt/);
+     const position=/ — page (\d+)\/(\d+)\n/.exec(question.title);
+     let value="Allow once";
+     if(position){
+      assert.match(question.title,/^\[t4\]/);
+      const page=Number(position[1]),total=Number(position[2]);
+      if(page===1)pageCount=total;
+      assert.equal(page,nextPage);assert.equal(total,pageCount);
+      assert.ok(total>1&&total<=256&&page<=total);
+      if(page<total){
+       assert.ok(!question.options.includes("Allow once"));
+       const next="Continue (page "+(page+1)+"/"+total+")";
+       const choices=question.options.filter((label:string)=>label===next||label===next+" (1)");
+       assert.equal(choices.length,1,"missing continuation for page "+page+" of "+total+
+        " (options "+question.options.map((s:string)=>/^Continue \(page \d+\/\d+\)(?: \(\d+\))*$/.test(s)?s:"other").join(",")+")");
+       value=choices[0];
+       nextPage++;turns++;
+      }else{nextPage=1;pagedWrites++;}
+     }
+     assert.ok(question.options.includes(value),"expected permission option "+value);
+     if(value==="Allow once")questions++;
+     assert.equal((await post("answer",{thread,response:{type:"extension_ui_response",id:question.id,value}})).status,200);
+    }
+   }
+  }
+ })();
+ void watch.catch(error=>errors.push(String(error)));t.after(async()=>{await reader.cancel();await watch.catch(()=>{});});
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t2,t4"})).status,202);
  let second:any,fourth:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});second=view.body.attempts?.find((r:any)=>r.task==="t2");fourth=view.body.attempts?.find((r:any)=>r.task==="t4");if(second?.phase==="settled"&&fourth?.phase==="settled")break;if(errors.length)break;await sleep(50);}
- assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,2);assert.equal(taskTwo,2);
- assert.equal(taskFour,2);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
+ assert.equal(errors.length,0,errors.join("; "));assert.equal(second?.phase,"settled",JSON.stringify(second)+gui.err());assert.equal(second.outcome,"completed");assert.equal(second.publication,"confirmed");assert.equal(questions,4);assert.equal(taskTwo,3);
+ assert.ok(turns>0);assert.equal(nextPage,1);assert.equal(pagedWrites,2);
+ assert.equal(taskFour,3);assert.equal(fourth?.publication,"confirmed");assert.equal(fourth.run,second.run);
  assert.notEqual(fourth.native,second.native);assert.notEqual(fourth.claim,second.claim);
  verifyAttribution([...cliCalls,["t2",second.native,taskTwo],["t4",fourth.native,taskFour]]);
- assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),"competing task result");
+ assert.equal(readFileSync(join(data,"sandbox-v1/slots",fourth.native,"control/workspace/current/proof.txt"),"utf8"),competingText);
  assert.equal(readFileSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/proof.txt"),"utf8"),"isolated task result");
  assert.equal(existsSync(join(project,"proof.txt")),false);assert.equal(existsSync(join(slot,"control/workspace/current/proof.txt")),false);assert.equal(existsSync(join(data,"sandbox-v1/slots",second.native,"control/workspace/current/unselected.txt")),false);
  // Only the operator's confirmed file IDs can leave the task. This also
@@ -180,14 +234,165 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const proof=join(project,"proof.txt"), operator=()=>post("tasks/action",{thread,action:"review",id:second.native});
  const calls=rootCalls;
  const draft=await operator();assert.equal(draft.status,200,JSON.stringify(draft.body));
- assert.equal(draft.body.project,project);assert.equal(draft.body.changes.length,1);
+ assert.equal(draft.body.project,project);assert.equal(draft.body.changes.length,2);
  const change=draft.body.changes[0];
  assert.equal(change.competingTask,"t4");assert.match(draft.body.revision,/^[a-f0-9]{96}$/);
  const rival=await post("tasks/action",{thread,action:"review",id:fourth.native});
  assert.equal(rival.status,200);assert.equal(rival.body.changes[0].competingTask,"t2");
  assert.match(rival.body.changes[0].diff,/\+competing task result/);
  assert.equal(change.path,"proof.txt");assert.equal(change.state,"apply");assert.match(change.diff,/\+isolated task result/);
- const action={thread,action:"apply",id:second.native,revision:draft.body.revision,files:[change.id]};
+ const mergedFile=draft.body.changes[1];
+ assert.equal(mergedFile.path,"seed.txt");assert.equal(mergedFile.competingTask,"t4");
+ const mergePage=(file:string)=>post("tasks/action",{thread,action:"review",id:second.native,view:"merge",file});
+ const differentAdds=await mergePage(change.id);
+ assert.equal(differentAdds.status,200);assert.equal(differentAdds.body.preview.merge.reason,"add-add");
+ assert.deepEqual(differentAdds.body.preview.blocks,[]);assert.equal(differentAdds.body.preview.projectState,"not-checked");
+ const combined=await mergePage(mergedFile.id);assert.equal(combined.status,200);
+ assert.equal(combined.body.preview.merge.status,"clean");assert.equal(combined.body.preview.projectState,"unchanged");
+ assert.equal(combined.body.peer.task,"t4");assert.equal(combined.body.peer.file,rival.body.changes[1].id);
+ assert.deepEqual(combined.body.preview.blocks.map((b:any)=>b.source),["primary","peer"]);
+ assert.match(combined.body.preview.blocks[0].text,/\+primary change/);
+ assert.match(combined.body.preview.blocks[1].text,/\+peer change/);
+ const readMerge=()=>cli(["review",second.native,"--merge="+mergedFile.id]);
+ const mergedCLI=await readMerge();assert.equal(mergedCLI.code,0,mergedCLI.err);
+ assert.deepEqual(JSON.parse(mergedCLI.out).preview,combined.body.preview);
+ const mergeCursor=combined.body.preview.next;
+ assert.match(mergeCursor,/^p1\.1\./);
+ const mergeTail=()=>cli(["review",second.native,"--merge="+mergedFile.id,"--cursor="+mergeCursor]);
+ const remainder=await mergeTail();assert.equal(remainder.code,0,remainder.err);
+ const end=JSON.parse(remainder.out);
+ assert.equal(end.revision,combined.body.revision);assert.equal(end.preview.next,undefined);
+ assert.equal(end.preview.blocks[0].source,"peer");
+ assert.equal(end.preview.blocks[0].offset,Buffer.byteLength(combined.body.preview.blocks[1].text));
+ assert.equal((combined.body.preview.blocks[1].text+end.preview.blocks[0].text).split("\\u{7f}").length-1,11000);
+ assert.notEqual((await post("tasks/action",{thread,action:"apply",id:second.native,revision:combined.body.revision,files:[mergedFile.id],confirm:true})).status,200);
+ const original=join(project,"seed.txt");
+ assert.equal(readFileSync(original,"utf8"),baseline);
+ const local=baseline.replace("third","private local edit");
+ writeFileSync(original,local);
+ assert.notEqual((await mergeTail()).code,0);
+ const compatible=await readMerge();assert.equal(compatible.code,0,compatible.err);
+ assert.equal(JSON.parse(compatible.out).preview.projectState,"compatible");
+ assert.ok(!compatible.out.includes("private local edit"));
+ const againstProject=await cli(["review",second.native,"--project="+mergedFile.id]);
+ assert.equal(againstProject.code,0,againstProject.err);
+ assert.equal(JSON.parse(againstProject.out).preview.projectState,"compatible");
+ assert.ok(!againstProject.out.includes("private local edit"));assert.equal(readFileSync(original,"utf8"),local);
+ writeFileSync(original,baseline.replace("last","private overlapping edit"));
+ const conflict=await mergePage(mergedFile.id);
+ assert.equal(conflict.status,200);assert.equal(conflict.body.preview.projectState,"conflict");
+ assert.ok(!JSON.stringify(conflict.body).includes("private overlapping edit"));
+ // A conflicting, unselected block cannot veto an independent choice.
+ const pick={thread,id:second.native,file:mergedFile.id};
+ const reviewBlocks=(view:string,blocks:number[],next?:string)=>post("tasks/action",
+  {...pick,action:"review",view,blocks,...next?{cursor:next}:{}});
+ const pickBoth=()=>reviewBlocks("merged-blocks",[0,1]);
+ assert.notEqual((await pickBoth()).status,200);
+ const independent=await reviewBlocks("merged-blocks",[0]);
+ assert.equal(independent.status,200);
+ assert.equal(independent.body.preview.blocks[0].source,"primary");
+ assert.ok(!JSON.stringify(independent.body).includes("private overlapping edit"));
+ writeFileSync(original,local);
+ const blockAction=(action:string,revision:string,blocks:number[],view="merged-blocks")=>
+  post("tasks/action",{...pick,action,view,revision,blocks,confirm:true});
+ assert.notEqual((await blockAction("apply",independent.body.revision,[0])).status,200);
+ assert.equal(readFileSync(original,"utf8"),local);
+ const changePlan=await pickBoth();
+ assert.equal(changePlan.status,200);
+ assert.equal(changePlan.body.status,"plan");
+ assert.match(changePlan.body.revision,/^block-page-v1-[a-f0-9]{96}$/);
+ assert.equal(changePlan.body.peer.id,fourth.native);
+ assert.ok(!JSON.stringify(changePlan.body).includes("private local edit"));
+ assert.equal((await blockAction("apply",changePlan.body.revision,[0,1])).status,400);
+ const mergeOption="--merged-blocks="+mergedFile.id+":0,1";
+ const planTail=await cli(["review",second.native,mergeOption,"--cursor="+changePlan.body.preview.next]);
+ assert.equal(planTail.code,0,planTail.err);
+ const chosen=JSON.parse(planTail.out);
+ assert.equal(chosen.status,"plan");
+ assert.equal(chosen.preview.next,undefined);
+ assert.ok(!planTail.out.includes("private local edit"));
+ assert.match(chosen.revision,/^blocks-v1-[a-f0-9]{96}$/);
+ assert.equal(chosen.preview.blocks[0].index,1);
+ assert.equal(chosen.preview.blocks[0].source,"peer");
+ const plannedDelta=changePlan.body.preview.blocks.map((b:any)=>b.text).join("")+chosen.preview.blocks[0].text;
+ assert.equal(plannedDelta.split("\\u{7f}").length-1,11000);
+ assert.ok(!plannedDelta.includes("second")&&!plannedDelta.includes("fourth"));
+ const publish=()=>cli(["apply",second.native,chosen.revision,"--confirm-merged-blocks="+mergedFile.id+":0,1"]);
+ const published=await publish();
+ assert.equal(published.code,0,published.err);
+ assert.deepEqual(JSON.parse(published.out).completed,[mergedFile.id]);
+ const withPeer=local.replace("last","peer change"+"\x7f".repeat(11000));
+ assert.equal(readFileSync(original,"utf8"),withPeer.replace("selected task seed","primary change"));
+ assert.notEqual((await blockAction("apply",chosen.revision,[0,1])).status,200);
+ const installedBlocks=(await operator()).body.changes[1];
+ assert.equal(installedBlocks.state,"blocks");
+ assert.equal(installedBlocks.blockMode,"merge");
+ assert.deepEqual(installedBlocks.appliedBlocks,[0,1]);
+ // Moving just the partner into its archive invalidates a prepared
+ // inverse. A fresh plan must still recover the exact same contributor.
+ const beforeMove=await reviewBlocks("undo-merged-blocks",[0]);
+ assert.equal(beforeMove.status,200);
+ assert.deepEqual(beforeMove.body.peer,changePlan.body.peer);
+ const peerInspection=await post("tasks/action",{thread,action:"inspect",id:fourth.native});
+ assert.equal(peerInspection.status,200);
+ const peerRevision=peerInspection.body.native.reservations[0].revision;
+ const moved=await post("tasks/action",{thread,action:"release",id:fourth.native,revision:peerRevision,confirm:true});
+ assert.equal(moved.status,200);
+ assert.equal(moved.body.record.archive,fourth.native+"."+peerRevision);
+ assert.notEqual((await blockAction("undo",beforeMove.body.revision,[0])).status,200);
+ assert.equal(readFileSync(original,"utf8"),withPeer.replace("selected task seed","primary change"));
+ const inverse=await cli(["review",second.native,"--undo-merged-blocks="+mergedFile.id+":0"]);
+ assert.equal(inverse.code,0,inverse.err);
+ const inversePage=JSON.parse(inverse.out);
+ assert.deepEqual(inversePage.peer,beforeMove.body.peer);
+ assert.notEqual(inversePage.revision,beforeMove.body.revision);
+ assert.match(inversePage.preview.blocks[0].text,/-primary change\n\+selected task seed\n/);
+ assert.equal((await blockAction("undo",inversePage.revision,[0])).status,200);
+ assert.equal(readFileSync(original,"utf8"),withPeer);
+ assert.deepEqual((await operator()).body.changes[1].appliedBlocks,[1]);
+ const restPlan=await reviewBlocks("undo-merged-blocks",[1]);
+ assert.match(restPlan.body.preview.next,/^p1\.0\./);
+ assert.equal(restPlan.body.preview.blocks[0].index,1);
+ const restEnd=await reviewBlocks("undo-merged-blocks",[1],restPlan.body.preview.next);
+ assert.equal(restEnd.status,200);
+ assert.deepEqual(restEnd.body.peer,inversePage.peer);
+ const undoPeer=await blockAction("undo",restEnd.body.revision,[1]);
+ assert.equal(undoPeer.status,200);
+ assert.deepEqual(undoPeer.body.peer,inversePage.peer);
+ assert.equal(readFileSync(original,"utf8"),local);
+ // Transfer to the individual view only after the combined receipt closes.
+ const single=await cli(["review",second.native,"--blocks="+mergedFile.id+":0"]);
+ assert.equal(single.code,0,single.err);
+ assert.equal((await blockAction("apply",JSON.parse(single.out).revision,[0],"blocks")).status,200);
+ assert.equal(readFileSync(original,"utf8"),local.replace("selected task seed","primary change"));
+ const restorePlan=await reviewBlocks("undo-blocks",[0]);
+ const restore=await cli(["undo",second.native,restorePlan.body.revision,"--confirm-blocks="+mergedFile.id+":0"]);
+ assert.equal(restore.code,0,restore.err);
+ assert.equal(readFileSync(original,"utf8"),local);
+ writeFileSync(original,baseline);
+ const rivalFile=rival.body.changes[0].id;
+ const firstPage=await post("tasks/action",{thread,action:"review",id:fourth.native,view:"file",file:rivalFile});
+ assert.equal(firstPage.status,200);const firstPart=firstPage.body.preview;
+ assert.match(firstPart.next,/^p1\.0\.65536\.[a-f0-9]{96}$/);
+ const continuePage=()=>cli(["review",fourth.native,"--file="+rivalFile,"--cursor="+firstPart.next]);
+ const tail=await continuePage();assert.equal(tail.code,0,tail.err);
+ const lastPage=JSON.parse(tail.out);assert.equal(lastPage.revision,firstPage.body.revision);
+ assert.equal(lastPage.preview.next,undefined);assert.equal(lastPage.preview.blocks[0].offset,65536);
+ assert.equal(firstPart.header+firstPart.blocks[0].text+lastPage.preview.blocks[0].text,rival.body.changes[0].diff);
+ const readPage=()=>post("tasks/action",{thread,action:"review",id:second.native,view:"file",file:change.id});
+ const filePage=await readPage();assert.equal(filePage.status,200);
+ const page=filePage.body.preview;
+ assert.equal(page.mode,"file");assert.equal(page.total,1);assert.equal(page.file,change.id);
+ assert.equal(page.header+page.blocks[0].text,change.diff);assert.equal(page.next,undefined);
+ const cliPage=await cli(["review",second.native,"--file="+change.id]);assert.equal(cliPage.code,0,cliPage.err);
+ assert.deepEqual(JSON.parse(cliPage.out).preview,page);
+ // Restoring the bytes did not restore the seed's change time. Refresh the
+ // whole-file revision before checking confirmation and policy revocation.
+ const renewed=await operator();assert.equal(renewed.status,200);
+ assert.equal(renewed.body.changes[0].id,change.id);
+ assert.notEqual(renewed.body.revision,draft.body.revision);
+ const action={thread,action:"apply",id:second.native,revision:renewed.body.revision,files:[change.id]};
+ assert.notEqual((await post("tasks/action",{...action,revision:filePage.body.revision,confirm:true})).status,200);
  assert.notEqual((await post("tasks/action",action)).status,200);
  assert.equal(existsSync(proof),false);
  const confirm=()=>post("tasks/action",{...action,confirm:true});
@@ -196,6 +401,10 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const rules=join(project,".pi/sepia");mkdirSync(rules,{recursive:true});
  const policy=join(rules,"permissions.json");
  writeFileSync(policy,JSON.stringify({deny:["read(proof.txt)"]}));
+ assert.notEqual((await readPage()).status,200);
+ assert.notEqual((await mergePage(change.id)).status,200);
+ const deniedTail=await continuePage();assert.notEqual(deniedTail.code,0);
+ assert.ok(!deniedTail.out.includes("preview")&&!deniedTail.out.includes("competing task result"));
  const blocked=await operator();assert.equal(blocked.status,200);
  assert.equal(blocked.body.changes[0].state,"blocked");assert.deepEqual(blocked.body.changes[0],{state:"blocked"});
  assert.notEqual((await confirm()).status,200);assert.equal(existsSync(proof),false);
@@ -218,14 +427,17 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const undo=await cli([...args,"--confirm="+change.id]);assert.equal(undo.code,0,undo.err);assert.equal(JSON.parse(undo.out).status,"complete");
  assert.equal(existsSync(proof),false);
  const result=(await operator()).body;assert.equal(result.changes[0].lastAction,"undo");
- assert.equal(taskTwo,2);assert.equal(rootCalls,calls);
+ assert.equal(taskTwo,3);assert.equal(rootCalls,calls);
  const seen=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
  const revision=seen.native.reservations[0].revision;
  assert.notEqual((await post("tasks/action",{thread,action:"release",id:second.native,revision:"0".repeat(64),confirm:true})).status,200);
  const archived=await post("tasks/action",{thread,action:"release",id:second.native,revision,confirm:true});assert.equal(archived.status,200,JSON.stringify(archived.body));assert.equal(archived.body.record.phase,"archived");assert.equal(archived.body.record.publication,"confirmed");
+ const afterArchive=await readMerge();assert.equal(afterArchive.code,0,afterArchive.err);
+ assert.equal(JSON.parse(afterArchive.out).preview.merge.status,"clean");
+ // Retain both confirmed archives for a combined review in Chromium.
  const archive=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
- assert.equal((await post("tasks/action",{thread,action:"delete-archive",id:second.native,revision:archive.native.reservations[0].revision,confirm:true})).status,200);
- assert.equal((await post("tasks",{thread})).body.attempts.find((r:any)=>r.native===second.native).phase,"deleted");
+ assert.equal(archive.native.reservations[0].id,archived.body.record.archive);
+ assert.match(archive.native.reservations[0].revision,/^[a-f0-9]{64}$/);
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t3,t6"})).status,202);
  let third:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});third=view.body.attempts?.find((r:any)=>r.task==="t3");if(third?.phase==="running"&&cancelQuestion&&siblingStarted||third&&!["reserved","running"].includes(third.phase))break;if(errors.length)break;await sleep(25);}
  assert.equal(errors.length,0,errors.join("; "));assert.equal(third?.phase,"running",JSON.stringify({phase:third?.phase,revision:third?.revision,outcome:third?.outcome,native:third?.native,providerTurns:taskThree,question:!!cancelQuestion,slot:third?.native?existsSync(join(data,"sandbox-v1/slots",third.native)):false}));assert.ok(cancelQuestion);assert.ok(siblingStarted);assert.ok(openDialogs.has(cancelQuestion));
@@ -278,6 +490,182 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal((await post("end",{thread:made.body.id})).status,200);
  const callsBeforeList=rootCalls,listedGUI=await cli(["list"],guiSession);assert.equal(listedGUI.code,0,listedGUI.err);assert.deepEqual(JSON.parse(listedGUI.out).attempts,[]);assert.equal(rootCalls,callsBeforeList);
  gui.child.kill("SIGTERM");await bounded(gui.done,gui.child,"shutdown");
+ // Use a fresh launch address in a disposable browser. The previous address
+ // belonged to the HTTP client. Nothing reads a key from the browser.
+ writeFileSync(original,local);
+ const callsBeforePicker=providerBudget(agent,ownerID).calls;
+ const publicGUI=start(["self","gui"]);
+ let entry="";
+ for(let n=0;n<600&&!entry&&publicGUI.child.exitCode===null;n++){
+  entry=publicGUI.out().match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??"";
+  if(!entry)await sleep(25);
+ }
+ assert.ok(entry,"strict task GUI did not reopen");
+ const browser=await startBrowser(join(root,"browser"),"en");
+ try {
+  await browser.viewport(1440,900);
+  await browser.navigate(entry);
+  await reviewInBrowser(browser,entries[0].title,original,proof,local,withPeer);
+ } finally {
+  await browser.close();
+  publicGUI.child.kill("SIGTERM");
+  await bounded(publicGUI.done,publicGUI.child,"browser shutdown");
+ }
+ assert.equal(rootCalls,callsBeforeList,"reviewing and confirming blocks called a provider");
+ assert.equal(providerBudget(agent,ownerID).calls,callsBeforePicker);
+ assert.equal(new TaskWorkspaceStore(agent).list(ownerID).find(r=>r.native===second.native)?.phase,"deleted");
  assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP).filter(name=>name.startsWith("tasks-")||name.startsWith("task-")).length,0,"task scopes left after owned shutdown");
  assert.ok(workerTools.length>=5);assert.equal(errors.length,0,errors.join("; "));
 });
+
+// Reopen the same strict session in the shipped page. Keep provider access
+// exhausted and both archives present until both inverses are complete.
+async function reviewInBrowser(browser: Browser, title: string, original: string, proof: string, local: string, withPeer: string) {
+ await browser.until('!document.querySelector("#new").disabled && !location.hash', 15_000);
+ assert.equal(await browser.evaluate('(async () => {' +
+  'const { api } = await import("/api.js"); const { openSession } = await import("/sessions.js");' +
+  'const list = (await (await api("sessions")).json()).groups.flatMap(g => g.sessions);' +
+  'const entries = list.filter(entry => entry.title === ' + JSON.stringify(title) + ');' +
+  'return entries.length === 1 && await openSession(entries[0]); })()'), true);
+ const element = (selector: string, label?: string) =>
+  "[...document.querySelectorAll(" + JSON.stringify(selector) + ")].find(e => !e.disabled && e.getClientRects().length" +
+  (label ? " && e.textContent.trim() === " + JSON.stringify(label) : "") + ")";
+ const click = async (selector: string, label?: string) => {
+  const match = element(selector, label);
+  await browser.until("!!" + match, 15_000);
+  // A clickable offscreen element is not enough. Reveal it and check that
+  // a sticky footer, narrow column or another control does not cover it.
+  assert.equal(await browser.evaluate('(() => {const e = ' + match + '; e.scrollIntoView({block:"center"});' +
+   'const r = e.getBoundingClientRect(); if(!e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return false;' +
+   'e.click();return true;})()'), true, selector + " " + (label ?? ""));
+ };
+ const shot = async (name: string) => {
+  const folder = process.env.SEPIA_GUI_SHOTS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  await browser.screenshot(join(folder, "task-blocks-" + name + ".png"));
+ };
+ const action = (label: string) => click("#picker button", label);
+ const heading = (label: string) => browser.until('document.querySelector("#picker h3")?.textContent === ' + JSON.stringify(label), 15_000);
+ const check = (label: string) => click('#picker .block-card input[aria-label="' + label + '"]');
+ const fits = async () => {
+  assert.equal(await browser.evaluate('["#picker", ".block-frame", ".dock"].every(s => {const e=document.querySelector(s);return e && e.scrollWidth<=e.clientWidth+1;})'),true);
+  assert.equal(await browser.evaluate('document.querySelector("#picker").textContent.includes("private local edit")'),false);
+ };
+ const merge = () => click('#picker button[aria-label="Compare with t2 · seed.txt"]');
+ // Supply a saved page in the disposable GUI, then use its real tab and
+ // session menu. The list must be reachable without leaving the page.
+ await browser.evaluate(`(async () => {
+  const { api } = await import("/api.js");
+  const { revision } = await (await api("studio", { action: "read" })).json();
+  const page = { id: "board", slot: "page", title: "Dashboard", body: { kind: "text", text: "Task board" } };
+  await api("studio", { action: "save", revision, design: { layout: {}, widgets: [page] } });
+  await (await import("/studio.js")).beginStudio();
+ })()`);
+ await click("#studio-tabs button", "Dashboard");
+ const fullPage = 'document.querySelector("#studio-view.studio-page")?.textContent.includes("Task board") && !document.querySelector(".dock").getClientRects().length';
+ await browser.until(fullPage);
+ await click("#session-menu-label");
+ await click("#task-workspaces");
+ await browser.until("!!" + element("#picker button", "t4 · archived"), 15_000);
+ await shot("studio");
+ await action("Close");
+ await browser.until(fullPage);
+ await click("#studio-tabs button", "Conversation");
+ await browser.until('!!document.querySelector(".dock").getClientRects().length');
+ await click("#session-menu-label");
+ await click("#task-workspaces");
+ await action("t4 · archived");
+ await action("Review changes");
+ await click('#picker button[aria-label="Compare with t2 · proof.txt"]');
+ await browser.until('document.querySelector(".block-warning")?.textContent.includes("different files")', 15_000);
+ assert.equal(await browser.evaluate('document.querySelectorAll("#picker input").length'), 0);
+ await action("Back to review");
+ await merge();
+ await heading("Choose blocks");
+ await fits();
+ assert.deepEqual(await browser.evaluate('[...document.querySelectorAll(".block-origin")].map(e=>e.textContent)'), ["t2","t4"]);
+ await shot("merged");
+ await browser.viewport(390, 844);
+ await fits();
+ await shot("narrow");
+ const focus = () => browser.evaluate("document.activeElement?.textContent");
+ assert.equal(await focus(), "Back to review");
+ for (const label of ["Close", "Next page", "Select page"]) {
+  await browser.pressTab();
+  assert.equal(await focus(), label);
+ }
+ await check("Apply block 0");
+ await browser.pressTab();
+ assert.equal(await focus(), "Clear selection");
+ await browser.pressTab();
+ assert.equal(await focus(), "Review application plan");
+ await action("Next page");
+ await check("Apply block 1");
+ await action("Review application plan");
+ await heading("Application plan");
+ await fits();
+ assert.equal(await browser.evaluate('document.querySelector("#picker").textContent.includes("Continue to confirmation")'), false);
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Next page");
+ await action("Continue to confirmation");
+ await heading("Apply these blocks?");
+ await fits();
+ await shot("confirm");
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Confirm application");
+ await heading("Changes recorded");
+ const both = withPeer.replace("selected task seed", "primary change");
+ assert.equal(readFileSync(original, "utf8"), both);
+ await browser.viewport(1440, 900);
+ await browser.systemScheme("dark");
+ for (const index of [0,1]) {
+  await action("Back to review");
+  await merge();
+  await heading("Choose blocks");
+  await check("Undo block " + index);
+  await action("Review undo plan");
+  await heading("Undo plan");
+  if (index === 1) await action("Next page");
+  await action("Continue to confirmation");
+  await heading("Undo these blocks?");
+  await fits();
+  if (index === 0) await shot("undo");
+  assert.equal(readFileSync(original, "utf8"), index === 0 ? both : withPeer);
+  await action("Confirm undo");
+  await heading("Changes recorded");
+  assert.equal(readFileSync(original, "utf8"), index === 0 ? withPeer : local);
+ }
+ // Replacing an unoccupied target between plan and confirmation cannot
+ // clobber the human's file or quietly retry the operation.
+ await action("Back to review");
+ await click('#picker button[aria-label="Review blocks · proof.txt"]');
+ await check("Apply block 0");
+ await action("Review application plan");
+ await action("Next page");
+ await action("Continue to confirmation");
+ assert.equal(existsSync(proof), false);
+ writeFileSync(proof, "local addition", { flag: "wx" });
+ await action("Confirm application");
+ await heading("Result unconfirmed");
+ assert.equal(readFileSync(proof, "utf8"), "local addition");
+ unlinkSync(proof);
+ await action("Close");
+ await click("#session-menu-label");
+ await click("#task-workspaces");
+ await action("t2 · archived");
+ await action("Permanently delete the archive");
+ await action("Confirm");
+ // The loading screen has the same title as the list. Only the refreshed
+ // list offers a new launch after deletion has settled.
+ await browser.until("!!" + element("#picker button", "Launch isolated attempt"), 15_000);
+ await heading("Task workspaces");
+ const phase = await browser.evaluate('(async () => { const {api} = await import("/api.js"); const {selectedThread} = await import("/threads.js");' +
+  'return (await (await api("tasks", {thread:selectedThread()})).json()).attempts.find(row=>row.task==="t2").phase; })()');
+ assert.equal(phase, "deleted");
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Close");
+ await click("#session-menu-label");
+ await click("#end");
+ await browser.until('document.querySelector("#session-actions-anchor").hidden', 15_000);
+}
