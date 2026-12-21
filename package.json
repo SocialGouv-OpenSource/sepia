@@ -2,7 +2,7 @@
   "name": "sepia",
   "version": "0.1.0",
   "private": true,
-  "description": "Claude Code-like configuration for the pi coding agent: permission modes with an auto classifier, subagents, agent-to-agent messaging, ultracode orchestration, provider presets.",
+  "description": "An open-source agent harness built on pi with a customizable graphical workspace, parallel agents and a choice of models.",
   "type": "module",
   "license": "MIT",
   "keywords": [

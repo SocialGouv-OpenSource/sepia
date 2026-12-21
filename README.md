@@ -4,12 +4,12 @@
 
 [Documentation en français](https://socialgouv-opensource.github.io/sepia/) · [English docs](https://socialgouv-opensource.github.io/sepia/en.html) · [Quick start](#quick-start)
 
-**One window. A whole team.**
+**Ready to go. 100% hackable.**
 
-Sepia is an open-source workspace for coding agents on Linux, built on [pi](https://pi.dev).
-Give two agents a task, follow their progress side by side and inspect proposed edits
-before you approve them. Pick a model for each session and switch between projects
-in the browser or desktop app. The terminal is available too.
+Sepia is an open-source agent harness built on [pi](https://pi.dev). Pick your models
+and run agents side by side in your browser or the Linux desktop app. You can even
+ask your agents to redesign the interface. Try a writing workspace, add a project
+dashboard or build your own tools with pi extensions.
 
 **v0.1.0** · pi 1.5.2 · Linux · MIT
 
@@ -34,7 +34,7 @@ node gui/server.ts
 
 Open the full one-time address in your browser and keep it private. Keep the server running.
 Explore **Compose the interface → Gallery → Project tracking** without a provider, or open
-**Settings → Providers & models** and create a profile to start coding. Stop the server with Ctrl+C.
+**Settings → Providers & models** and create a profile to start working with an agent. Stop the server with Ctrl+C.
 
 [Try the browser interface](https://socialgouv-opensource.github.io/sepia/guides.html#browser) · [Build the desktop application](https://socialgouv-opensource.github.io/sepia/guides.html#desktop)
 

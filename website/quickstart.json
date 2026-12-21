@@ -24,9 +24,14 @@
           "text": "Ouvre les Réglages avec Ctrl+virgule. Dans Fournisseurs et modèles, ajoute ton fournisseur et connecte-toi. Crée un profil avec le modèle de ton choix, enregistre-le puis sélectionne-le sous le brouillon."
         },
         {
-          "title": "Ouvrir un projet",
-          "text": "Avec Ctrl+O, choisis le dossier de ton projet. Envoie cette demande et regarde les tâches et les agents dans l’Atelier à droite. Les appels au modèle dépendent du tarif de ton fournisseur.",
-          "code": "Demande à deux agents de vérifier le contraste et le rendu mobile. Résume leurs conclusions sans modifier les fichiers."
+          "title": "Adapter Sepia à ton travail",
+          "text": "Envoie cette demande dans le fil. Ouvre Aperçu pour essayer le résultat, puis choisis Appliquer ou Écarter. Les appels au modèle dépendent du tarif de ton fournisseur.",
+          "code": "J’écris un discours. Ajoute au-dessus de mon message une estimation de la durée de lecture à voix haute, à 130 mots par minute."
+        },
+        {
+          "title": "Faire travailler deux agents en parallèle",
+          "text": "Envoie ces notes fictives et suis les deux agents dans l’Atelier à droite. Tu peux ensuite ouvrir ton propre projet avec Ctrl+O.",
+          "code": "Confie ces notes à deux agents en parallèle. L’un relève les décisions, l’autre les questions ouvertes. Rédige un bref compte rendu.\n\nOn lance la bêta jeudi. Lina prépare les invitations. On attend encore la liste des participants. Une démo en anglais est envisagée, qui peut s’en charger ?"
         }
       ],
       "note": "Garde le serveur ouvert pendant la session. Arrête-le avec Ctrl+C dans le terminal. Cette méthode lance directement l’interface depuis les sources. Le parcours Devbox permet aussi d’installer les réglages fournis avec Sepia."
@@ -169,9 +174,14 @@
           "text": "Press Ctrl+comma for Settings. Open Providers & models, add your provider and sign in. Create and save a profile for the model you want, then select it below your draft."
         },
         {
-          "title": "Open a project",
-          "text": "Use Ctrl+O to choose your project folder. Send this request and follow tasks and agents in the Workshop on the right. Your provider may charge for model calls.",
-          "code": "Ask two agents to check contrast and the mobile layout. Summarize their findings without editing files."
+          "title": "Adapt Sepia to your work",
+          "text": "Send the request below. Open Preview to try the result, then choose Apply or Dismiss. Your provider may charge for model calls.",
+          "code": "I’m writing a speech. Above my message, show how long it would take to read my draft aloud at 130 words per minute."
+        },
+        {
+          "title": "Run two agents in parallel",
+          "text": "Send these sample notes and follow both agents in the Workshop on the right. You can then open your own project with Ctrl+O.",
+          "code": "Ask two agents to read these notes in parallel. Have one list decisions and the other identify open questions. Write a brief summary.\n\nWe’re launching the beta on Thursday. Lina will prepare the invitations. We’re still waiting on the guest list. We’re considering a demo in English. Who could lead it?"
         }
       ],
       "note": "Keep the server running during the session. Stop it with Ctrl+C in the terminal. This starts the interface from source. The Devbox guide also covers installing the bundled settings."

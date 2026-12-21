@@ -31,8 +31,8 @@ for (const lang of ['fr','en']) {
   const pages = {home: t('Accueil', 'Home'), guides:'Guides', commands:t('Commandes','Commands'), reference:t('Référence','Reference')}
   const guides = quick[lang]
   const sections = reference[lang]
-  const tagline = t('Sepia réunit tes agents de code dans une interface graphique open source. Change de modèle, suis leurs tâches et relis les modifications proposées avant de les accepter.',
-                    'Sepia brings your coding agents together in an open-source app. Switch models, track parallel tasks and review proposed edits before approving them.')
+  const tagline = t('Sepia est un harness open source bâti sur pi. Choisis tes modèles et lance tes agents en parallèle. Tu peux même leur demander de redessiner ton interface.',
+                    'Sepia is an open-source agent harness built on pi. Pick your models, run agents in parallel and even ask them to redesign your workspace.')
   const brand = `<a class="brand" href="${href('home')}"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a>`
   const titles = t(['Dans le navigateur','Sur le bureau','Sous-agents','Installation avec pi'],['Web interface','Desktop app','Subagents','Install with pi'])
   const subtitles = t(['Essaie Sepia et personnalise ta fenêtre.', 'Compile l’application native pour Linux.', 'Lance deux recherches en parallèle avec Ultracode.', 'Configure pi et ses extensions avec Devbox.'],
@@ -100,7 +100,7 @@ for (const lang of ['fr','en']) {
   page('home', `<section class="hero">
     <div class="pitch">
       <div class="eyebrow"><span class="dot"></span>Documentation <span class="version">v${version}</span></div>
-      <h1>${t('Une fenêtre.', 'One window.')}<br>${t('Toute une ', 'A whole ')}<em>${t('équipe.', 'team.')}<svg aria-hidden="true" viewBox="0 0 250 15" preserveAspectRatio="none"><path d="M3 11Q100 -5 241 6Q255 9 241 11Q138 6 6 15Q-2 15 3 11Z"/></svg></em></h1>
+      <h1>${t('Prêt à l’emploi.', 'Ready to go.')}<br>${t('100 % ', '100% ')}<em>hackable.<svg aria-hidden="true" viewBox="0 0 250 15" preserveAspectRatio="none"><path d="M3 11Q100 -5 241 6Q255 9 241 11Q138 6 6 15Q-2 15 3 11Z"/></svg></em></h1>
       <p>${tagline}</p>
       <div class="actions">${cta(href('guides')+'#browser',t('Premiers pas','Get started'))}
         <a class="btn secondary" href="#interface">${icon('screen')} ${t('Voir l’interface', 'See the app')}</a>

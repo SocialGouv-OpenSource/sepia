@@ -10,8 +10,8 @@
  <g fill="#fff9ee">
   <ellipse cx="17.5" cy="24" rx="5.5" ry="8" transform="rotate(-13 17 24)"/>
   <ellipse cx="30" cy="24" rx="5.5" ry="8" transform="rotate(13 30 24)"/>
-  <path d="M20 36c2-5 5 0 8-4-1 6-5 1-8 4"/>
+  <path d="M13 30 Q19 37 25 29 Q31 34 36 28 L38 35 Q30 34 26 41 Q21 36 14 37Z"/>
  </g>
  <g fill="#302315"><ellipse cx="20" cy="26.5" rx="2.6" ry="4"/><ellipse cx="32" cy="26.5" rx="2.6" ry="4"/></g>
- <path d="M11 23q6 2 12 0m2 0q6 0 11-3" stroke="#302315" fill="none" stroke-width="2"/>
+ <path d="M11 25q6 0 12-3m2 1q6-1 11-4M20 35q6 1 12-4" stroke="#302315" fill="none" stroke-width="1.8"/>
 </svg>
