@@ -120,6 +120,36 @@ function scenarioEditor(block, ui) {
 	return section;
 }
 
+// The extension name belongs to the provider. A contribution does not
+// depend on that package being present, or on its current authorizations.
+function mountEditor(widget, widgets, ui) {
+	if (!widget.mount && (["page", "view"].includes(widget.slot) || widgetParents(widgets).has(widget.id) ||
+		deckKeys(ui.recipe).includes("@" + widget.id))) return;
+	const { row, input, select, refresh } = ui;
+	const section = make("details", { class: "se-card", open: !!widget.mount });
+	const choices = new Map([["", t("studio.noMount")]]);
+	for (const [key, owner] of ui.ports()) {
+		if (owner.plugin !== ui.plugin) choices.set(key, owner.widget.title + " · " + key);
+	}
+	const id = widget.mount ? widget.mount.plugin + "." + widget.mount.port : "";
+	choices.set("*", t("studio.otherPort"));
+	const value = choices.has(id) ? id : "*";
+	section.append(make("summary", {}, t("studio.joinSlot")), make("p", { class: "note" }, t("studio.mountHelp")),
+		select(t("studio.hostSlot"), [...choices.keys()], value, v => {
+			if (v === "") delete widget.mount;
+			else if (v === "*") widget.mount = { plugin: "", port: "" };
+			else {
+				const [plugin, port] = v.split(".");
+				widget.mount = { plugin, port };
+			}
+			refresh();
+		}, v => choices.get(v)));
+	if (value === "*") section.append(row(
+		input(t("studio.hostId"), widget.mount.plugin, v => { widget.mount.plugin = v; }),
+		input(t("studio.portId"), widget.mount.port, v => { widget.mount.port = v; })));
+	return section;
+}
+
 export function editWidget(widget, widgets, ui) {
 	const { row, group, input, select, click, refresh, option, onOff } = ui;
 	function references(mode, calculation) {
@@ -172,6 +202,8 @@ export function editWidget(widget, widgets, ui) {
 	outer.append(settings, make("p", { class: "note" }, t("studio.scopeHelp")), make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
 	if (widgetPreferences(widget).length) outer.append(make("p", { class: "note" }, t("studio.prefShared")));
 	outer.append(connections(widget, widgets, ui));
+	const mount = mountEditor(widget, widgets, ui);
+	if (mount) outer.append(mount);
 	function appearance(block, parents) {
 		const fields = group("se-fields");
 		for (const [key, choices] of Object.entries(lookChoices)) {
@@ -221,10 +253,12 @@ export function editWidget(widget, widgets, ui) {
 			const nested = [...parents].filter(([, entry]) => entry.host.id === root).map(([id]) => id);
 			return 1 + Math.max(0, ...nested.map(height));
 		};
-		const choices = widgets.filter(item => !["view", "page"].includes(item.slot) && !parents.has(item.id) &&
+		const choices = widgets.filter(item => !item.mount && !["view", "page"].includes(item.slot) && !parents.has(item.id) &&
 			!deck.has("@" + item.id) && !ancestors.has(item.id) && ancestors.size + height(item.id) <= 4);
 		const title = id => (widgets.find(w => w.id === id)?.title ?? id) + " · " + id;
 		panel.append(make("p", { class: "note" }, t("studio.outletHint")),
+			input(t("studio.publishPort"), block.port ?? "", v => { if (v) block.port = v; else delete block.port; }),
+			make("p", { class: "note" }, t("studio.portHelp")),
 			onOff(t("studio.firstMatch"), !!block.first, v => { if (v) block.first = true; else delete block.first; }));
 		for (const [i, entry] of block.entries.entries()) {
 			const bar = row(make("strong", {}, title(entry.widget)));

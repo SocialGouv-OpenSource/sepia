@@ -465,6 +465,48 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(access.reads, ["words"]);
 		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
 	});
+	it("resolves named extension slots without mutating manifests or transferring data or grants", () => {
+		const { composer, ...base } = source();
+		const room = { ...base, id: "room", widgets: [
+			{ id: "host", slot: "floating", title: "Tools", body: { kind: "outlet", label: "More", port: "extra", first: true, entries: [{ widget: "help" }] } },
+			{ id: "help", slot: "sidebar", title: "Help", body: text("Help") },
+		] };
+		const mount = { plugin: "room", port: "extra" };
+		const visitor = { ...base, widgets: [{ ...base.widgets[0], mount, publish: ["subject"] }] };
+		const guest = installPlugin(blankDesign(), visitor);
+		const joined = installPlugin(guest, room);
+		const grants = ["planner", "room"];
+		const entries = (d: Design, active = grants, switches?: Record<string, boolean>) =>
+			displayedDesign(d, active, switches).widgets.find(w => w.id === "host")?.body.entries?.map(e => e.widget);
+		assert.deepEqual(pluginAccess(checkedPlugin(room)).incoming, ["extra"]);
+		assert.deepEqual(pluginAccess(checkedPlugin(visitor)).outgoing, [{ widget: "brief", ...mount }]);
+		assert.deepEqual(entries(joined), ["brief", "help"]);
+		assert.deepEqual(entries(joined, ["room"]), ["help"]);
+		assert.deepEqual(entries(joined, grants, { brief: false }), ["help"]);
+		assert.deepEqual(entries(joined, grants, { host: false }), ["help"]);
+		assert.deepEqual(displayedDesign(joined, ["planner"]).widgets, guest.widgets);
+		assert.deepEqual(removePlugin(joined, "room"), guest);
+		assert.deepEqual(pluginBundle(joined, "room"), checkedPlugin(room));
+		assert.deepEqual(pluginBundle(joined, "planner"), checkedPlugin(visitor));
+		const detach = compose(joined, { widgets: [{ id: "brief", mount: null }] });
+		assert.deepEqual(entries(detach), ["help"]);
+		assert.equal(detach.widgets[0].mount, undefined);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", links: [{ key: "note", from: "brief", field: "subject" }] }] }), /different package/);
+		assert.throws(() => checkedPlugin({ ...visitor, composer }), /top-level/);
+		const personal = { id: "local", title: "Personal", slot: "header", order: -1, mount, body: text("Local") };
+		const group = compose(joined, { widgets: [personal] });
+		assert.deepEqual(entries(group), ["local", "brief", "help"]);
+		assert.deepEqual(entries(group, ["room"]), ["local", "help"]);
+		for (const bad of [false, "room", {}, { ...mount, plugin: "a.b" }, { ...mount, port: "?" }, { ...mount, extra: true }])
+			assert.throws(() => compose(joined, { widgets: [{ ...personal, mount: bad }] }));
+		for (const slot of ["view", "page"]) assert.throws(() => compose(joined, { widgets: [{ ...personal, slot }] }), /top-level/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", mount }] }), /top-level/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "host", mount }] }), /same plugin/);
+		assert.throws(() => compose(joined, { widgets: [{ id: "help", body: { ...room.widgets[0].body, entries: [] } }] }), /unique within/);
+		const cycle = compose(joined, { widgets: [{ id: "brief", publish: [], body: { kind: "outlet", label: "Back", port: "back", entries: [] } }] });
+		assert.throws(() => compose(cycle, { widgets: [{ id: "host", mount: { plugin: "planner", port: "back" } }] }), /cycle/);
+		assert.throws(() => compose(joined, { widgets: Array.from({ length: 11 }, (_, i) => ({ ...personal, id: "note" + i })) }), /max 12 entries/);
+	});
 	const outlet = (id: string) => ({ kind: "outlet", label: "Body", entries: [{ widget: id }] });
 	it("rejects cyclic, repeated and foreign outlets and rewrites nested placements on paste", () => {
 		const pair = compose(design(), { widgets: [{ id: "host", title: "Host", slot: "floating", body: outlet("brief") }] });

@@ -276,6 +276,38 @@ n’a qu’un parent, avec quatre niveaux au maximum. Les pages, les vues et
 les widgets déjà utilisés dans une ligne du composeur gardent leur place.
 Copier un parent inclut ses enfants et leurs liaisons.
 
+## Faire coopérer deux extensions
+
+Dans **Extensions → Exemples**, installe et active **Cap de la séance**.
+Note un objectif dans l’atelier. Active ensuite **Concentration**.
+Ton objectif rejoint le minuteur flottant. Mets Concentration en pause
+pour le retrouver dans l’atelier, avec la même valeur dans le fil courant.
+
+Pour construire cet assemblage, ajoute un bloc **Emplacement de widgets**
+dans l’extension d’accueil. Donne-lui un **Nom public** unique, par
+exemple `notes`. Dans l’éditeur d’un autre widget, ouvre **Rejoindre une
+extension** et choisis l’emplacement. Tu peux aussi saisir les deux noms
+avant d’installer l’hôte. Choisis l’emplacement de repli qui servira si
+l’hôte est absent, suspendu ou désactivé.
+
+```json
+{ "kind": "outlet", "label": "Notes", "port": "notes", "entries": [] }
+```
+
+Le widget invité conserve sa propriété `slot`. Ajoute la propriété
+`"mount": { "plugin": "sepia-focus", "port": "notes" }` au widget.
+Une modification par `compose_ui` avec `"mount": null` le détache.
+Le nom doit commencer par une lettre minuscule et contenir au plus
+40 caractères parmi `a-z`, `0-9`, `_` et `-`.
+
+Chaque extension garde son activation, ses données et ses autorisations.
+Partager un emplacement ne permet pas de lire les champs de l’autre
+extension. Les invités actifs sont triés par `order` avant les entrées
+internes. Avec `first: true`, la première entrée interne peut donc servir
+de contenu par défaut. Le plafond de douze enfants inclut les invités.
+Les cycles, les doubles placements et les dépassements de profondeur
+sont refusés avant application.
+
 ## Donner des préférences à une extension
 
 Dans **Gérer les extensions → Mes extensions**, déplie **Préférences**.

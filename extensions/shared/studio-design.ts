@@ -40,7 +40,7 @@ export const kinds = [...containers, "split", "outlet", "heading", "text", "badg
 export type Layout = Record<string, string | number | string[] | RegionColors>;
 type Condition = { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 export type Block = {
-	entries?: { widget: string; when?: Condition }[]; first?: boolean;
+	entries?: { widget: string; when?: Condition }[]; first?: boolean; port?: string;
 	preference?: "panel" | "both";
 	scenario?: { event: string; value?: string | number | boolean; expect?: string }[];
 	look?: BlockLook; colors?: Palette;
@@ -74,7 +74,7 @@ export const acceptsLook = (kind: unknown, key: string) => {
 };
 export type InputLink = { key: string; from: string; field: string };
 export type Widget = {
-	publish?: string[]; links?: InputLink[];
+	publish?: string[]; links?: InputLink[]; mount?: { plugin: string; port: string };
 	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
 	computed?: Calculation[]; colors?: Palette; frame?: Frame;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
@@ -242,7 +242,8 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	switch (x.kind) {
 		case "outlet": {
 			needsLabel();
-			allowed.push("entries", "first");
+			allowed.push("entries", "first", "port");
+			if ("port" in x) check(name(x.port), path + ".port (named extension slot)");
 			check(!("first" in x) || typeof x.first === "boolean", path + ".first");
 			check(Array.isArray(x.entries) && x.entries.length <= 12, path + ".entries (max 12)");
 			for (const [i, entry] of x.entries.entries()) {
@@ -561,6 +562,60 @@ export function widgetParents(widgets: Widget[]) {
 	return parents;
 }
 
+/** Ports are named by the providing package. Publishing a place to render
+ * is independent of publishing fields. Each side keeps its own grants. */
+export function pluginPorts(design: Design) {
+	const ports = new Map<string, { plugin: string; port: string; widget: Widget; outlet: Block }>();
+	for (const plugin of design.plugins ?? []) {
+		for (const widget of design.widgets) {
+			if (!plugin.widgets.includes(widget.id)) continue;
+			function collect(outlet: Block) {
+				if (outlet.port) {
+					const key = plugin.id + "." + outlet.port;
+					check(!ports.has(key), "outlet.port (unique within the plugin)");
+					ports.set(key, { widget, plugin: plugin.id, port: outlet.port, outlet });
+				}
+				outlet.children?.forEach(collect);
+			}
+			collect(widget.body);
+		}
+	}
+	return ports;
+}
+
+/** Resolve only the placement, leaving both packages untouched. A missing
+ * or paused provider leaves each contribution in its original top-level slot.
+ * Existing entries come last so a first-match outlet can have a fallback. */
+function resolvePorts(design: Design, available?: Set<string>) {
+	const ports = pluginPorts(design);
+	if (!ports.size) return design.widgets;
+	const guests = new Map<Block, Widget[]>();
+	for (const w of design.widgets) {
+		if (!w.mount || available && !available.has(w.id)) continue;
+		const host = ports.get(w.mount.plugin + "." + w.mount.port);
+		if (!host || available && !available.has(host.widget.id)) continue;
+		const children = guests.get(host.outlet) ?? [];
+		children.push(w);
+		check(children.length + host.outlet.entries!.length <= 12, "outlet.port (max 12 entries including contributions)");
+		guests.set(host.outlet, children);
+	}
+	if (!guests.size) return design.widgets;
+	function fill(b: Block): Block {
+		const items = guests.get(b);
+		if (items) {
+			const entries = items.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(w => ({ widget: w.id }));
+			return { ...b, entries: [...entries, ...b.entries!] };
+		}
+		if (!b.children) return b;
+		const children = b.children.map(fill);
+		return children.every((v, i) => v === b.children![i]) ? b : { ...b, children };
+	}
+	return design.widgets.map(w => {
+		const body = fill(w.body);
+		return body === w.body ? w : { ...w, body };
+	});
+}
+
 /** An extension owns its own widgets and navigation. Its data and activation
  * are local to the operator. They are never part of a portable manifest. */
 function composition(data: Record<string, unknown>, design: Design) {
@@ -585,11 +640,18 @@ function composition(data: Record<string, unknown>, design: Design) {
 		deck(data.composer, design.widgets, remaining, "composer");
 		design.composer = data.composer;
 	}
-	const parents = widgetParents(design.widgets);
+	const staticParents = widgetParents(design.widgets);
 	const reserved = new Set([design, ...(design.plugins ?? [])].flatMap(owner => deckKeys(owner.composer)));
+	for (const w of design.widgets) {
+		if (!w.mount) continue;
+		check(!staticParents.has(w.id) && w.slot !== "page" && w.slot !== "view" && !reserved.has("@" + w.id),
+			"widgets.mount (choose a top-level widget outside the composer rows)");
+		check(owners.get(w.id) !== w.mount.plugin, "widgets.mount (use outlet.entries for the same plugin)");
+	}
+	const parents = widgetParents(resolvePorts(design));
 	for (const [id, { host }] of parents) {
 		const child = design.widgets.find(w => w.id === id);
-		check(child && owners.get(id) === owners.get(host.id), "outlet.entries (choose a widget in the same package)");
+		check(child && (!staticParents.has(id) || owners.get(id) === owners.get(host.id)), "outlet.entries (choose a widget in the same package)");
 		check(child.slot !== "page" && child.slot !== "view" && !reserved.has("@" + id),
 			"outlet.entries (cannot move a navigation page or composer control)");
 		let parent = parents.get(id);
@@ -633,7 +695,11 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "links"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "links", "mount"], at);
+		if ("mount" in w) {
+			check(isRecord(w.mount) && name(w.mount.plugin) && name(w.mount.port), at + ".mount (plugin and port)");
+			only(w.mount, ["plugin", "port"], at + ".mount");
+		}
 		if ("frame" in w) {
 			const frame = w.frame;
 			check(isRecord(frame), at + ".frame");
@@ -811,6 +877,7 @@ export function compose(base: Design, changes: unknown): Design {
 			if (item.scope === null) delete merged.scope;
 			if (item.publish === null) delete merged.publish;
 			if (item.links === null) delete merged.links;
+			if (item.mount === null) delete merged.mount;
 			if ("colors" in item) {
 				const next = patchPalette(before?.colors, item.colors, "widgets.colors");
 				if (next) merged.colors = next; else delete merged.colors;
@@ -987,7 +1054,10 @@ export function displayedDesign(design: Design, grants: readonly string[], switc
 	}
 	const widgets = design.widgets.filter(w => !hidden.has(w.id)).map(w =>
 		switches && Object.hasOwn(switches, w.id) ? { ...w, enabled: switches[w.id] } : w);
-	return { ...design, widgets, ...(composer ? { composer } : {}) };
+	const visible = { ...design, widgets, ...(composer ? { composer } : {}) };
+	if (!widgets.some(w => w.mount)) return visible;
+	const available = new Set(enabledWidgets(widgets).map(w => w.id));
+	return { ...visible, widgets: resolvePorts(visible, available) };
 }
 
 /** Permissions are derived from the validated tree, never a self-reported list.
@@ -1032,7 +1102,18 @@ export function pluginAccess(bundle: PluginBundle) {
 	}
 	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
 	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
+	const incoming: string[] = [];
+	const outgoing: { widget: string; plugin: string; port: string }[] = [];
+	function ports(b: Block) {
+		if (b.port) incoming.push(b.port);
+		b.children?.forEach(ports);
+	}
+	for (const w of bundle.widgets) {
+		if (w.mount) outgoing.push({ widget: w.id, ...w.mount });
+		ports(w.body);
+	}
 	const preferences = bundle.widgets.flatMap(w => widgetPreferences(w).map(b => w.id + "." + b.key));
 	const placements = [...widgetParents(bundle.widgets)].map(([child, { host }]) => ({ child, host: host.id }));
-	return { ...(preferences.length ? { preferences } : {}), ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
+	return { ...(incoming.length ? { incoming } : {}), ...(outgoing.length ? { outgoing } : {}),
+		...(preferences.length ? { preferences } : {}), ...(contexts?.length ? { contexts } : {}), ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

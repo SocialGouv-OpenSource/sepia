@@ -722,7 +722,7 @@ export class StudioSession {
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, preference: b.preference, first: b.first, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
+			kind: b.kind, key: b.key, preference: b.preference, first: b.first, port: b.port, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
 			inputs: b.inputs, actions: b.actions, steps: b.scenario?.length, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {
@@ -731,8 +731,8 @@ export class StudioSession {
 			layout, customPlaceholder: !!placeholder,
 			...(design.composer ? { composer: design.composer } : {}),
 			...(design.plugins ? { plugins: design.plugins.map(({ id, version, widgets, composer }) => ({ id, version, widgets, composer })) } : {}),
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed, publish, links }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, publish, links, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed, publish, links, mount }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, publish, links, mount, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

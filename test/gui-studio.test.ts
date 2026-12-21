@@ -472,7 +472,7 @@ it("Studio plugins test isolated code with synthetic facts, import a versioned u
 	assert.match(panel.textContent, /Concentration/);
 	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
 	const samples = featuredPlugins().map(checkedPlugin);
-	assert.equal(samples.length, 3);
+	assert.equal(samples.length, 4);
 	await click(panel, "Importer ou mettre à jour");
 	const field = () => fieldFor(panel, "Manifeste de l’extension");
 	assert.equal(field().localName, "textarea");
@@ -1410,6 +1410,62 @@ it("Studio groups existing personal widgets into a split or tabs and restores th
 	}
 });
 
+it("Studio moves an extension into a named slot and back without sharing inputs or pausing its guest", async () => {
+	const { p: examples } = await open();
+	const { featuredPlugins } = await examples.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const [host, , , guest] = featuredPlugins();
+	const { p, read, commands } = await open(installPlugin(installPlugin(blankDesign(), guest), host));
+	const panel = p.element("panel-studio"), floating = p.element("studio-floating"), fallback = p.element("studio-workshop");
+	const label = "Quel est votre objectif pour cette séance ?";
+	const card = (id: string) => tree(panel).find(n => n.getAttribute("class") === "se-card sp-card" && n.textContent.includes(id))!;
+	p.element("studio-home").onclick!();
+	await wait();
+	await click(panel, "Extensions");
+	assert.match(card("sepia-intent").textContent, /intent-field rejoint sepia-focus.notes/);
+	assert.match(card("Emplacement ouvert").textContent, /Emplacement ouvert · notes/);
+	await click(card("sepia-intent"), "Autoriser et activer");
+	await until(() => !!fallback.children.length);
+	enter(fieldFor(fallback, label), "Stay local");
+	await wait();
+	await click(card("Emplacement ouvert"), "Autoriser et activer");
+	await until(() => !!floating.children.length);
+	assert.equal(fallback.children.length, 0);
+	assert.equal(fieldFor(floating, label).value, "Stay local");
+	assert.equal(tree(floating).filter(n => n.getAttribute("aria-label") === label).length, 1);
+	await click(card("Emplacement ouvert"), "Mettre en pause");
+	await until(() => !floating.children.length);
+	assert.equal(fieldFor(fallback, label).value, "Stay local");
+	assert.deepEqual((await read()).grants, ["sepia-intent"]);
+	assert.doesNotMatch(JSON.stringify((await read()).design), /Stay local/);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio lets a personal widget choose an installed or a future host from the GUI", async () => {
+	const pack = { ...pluginManifest(), widgets: [{ id: "stage", slot: "header", title: "Stage",
+		body: { kind: "outlet", port: "notes", label: "Notes", entries: [] } }] };
+	const { p, read } = await open(compose(installPlugin(blankDesign(), pack), { widgets: [
+		{ id: "memo", title: "Memo", slot: "sidebar", body: { kind: "field", label: "Draft", key: "text" } },
+	] }));
+	const panel = p.element("panel-studio"), bar = p.element("studio-bar"), side = p.element("studio-sidebar");
+	await click(side, "Modifier le widget « Memo »");
+	const host = () => fieldFor(panel, "Emplacement d’accueil");
+	assert.match(host().textContent, /Stage · speech.notes/);
+	enter(host(), "*");
+	enter(fieldFor(panel, "Identifiant de l’extension d’accueil"), "later");
+	enter(fieldFor(panel, "Nom de l’emplacement"), "other");
+	assert.doesNotMatch(fieldFor(panel, "Emplacement de repli").textContent, /Page|Vue/);
+	enter(host(), "speech.notes");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.deepEqual((await read()).design.widgets[1].mount, { plugin: "speech", port: "notes" });
+	assert.ok(fieldFor(side, "Draft"));
+	await click(side, "Modifier le widget « Memo »");
+	enter(host(), "");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal((await read()).design.widgets[1].mount, undefined);
+});
+
 it("Studio adds, edits and releases a widget slot in the graphical editor", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "shell", title: "Home", slot: "composer", body: { kind: "text", text: "Start" } },
@@ -1426,6 +1482,7 @@ it("Studio adds, edits and releases a widget slot in the graphical editor", asyn
 	assert.doesNotMatch(fieldFor(panel, "Widget à intégrer").textContent, /Page|Home/);
 	await click(panel, "Intégrer le widget");
 	enter(fieldFor(panel, "Afficher seulement le premier résultat"), "on");
+	enter(fieldFor(panel, "Nom public de l’emplacement (facultatif)"), "more");
 	await click(panel, "Modifier le widget intégré");
 	assert.match(panel.textContent, /Notes intégré à Home/);
 	await click(panel, "Aperçu");
@@ -1433,6 +1490,7 @@ it("Studio adds, edits and releases a widget slot in the graphical editor", asyn
 	await click(bar, "Appliquer");
 	assert.equal(fieldFor(slot, "Draft").value, "Keep me");
 	assert.equal((await read()).design.widgets[0].body.children![1].first, true);
+	assert.equal((await read()).design.widgets[0].body.children![1].port, "more");
 	await click(slot, "Modifier le widget « Notes »");
 	await click(panel, "Rétablir l’emplacement initial");
 	await click(panel, "Aperçu");

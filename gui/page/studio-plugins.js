@@ -22,11 +22,12 @@ export function featuredPlugins() {
 	const basis = { format: "sepia.plugin/1", version: "1.0.0" };
 	return [
 		{ ...basis, id: "sepia-focus", version: "1.1.0", name: t("studio.focusTitle"), description: t("studio.focusIntro"), widgets: [
-			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 320 },
+			{ id: "focus-timer", title: t("studio.focusTitle"), slot: "floating", frame: { x: 95, y: 6, width: 324, height: 416 },
 				body: { kind: "stack", children: [
 					{ kind: "timer", key: "session", label: t("studio.focusTime"), minutes: 25, rest: 5, rounds: 4 },
 					{ kind: "check", key: "show-words", label: t("studio.focusWords"), initial: true, preference: "panel" },
 					{ kind: "text", text: t("studio.focusWords") + " {{words}}", when: { key: "show-words", equals: true } },
+					{ kind: "outlet", port: "notes", label: t("studio.focusNotePort"), entries: [] },
 					{ kind: "button", label: t("studio.focusLog"), action: "insert", text: t("studio.focusText") },
 				] } },
 		] },
@@ -45,6 +46,11 @@ export function featuredPlugins() {
 				kind: "component", key: "stats", label: t("studio.cockpitTitle"), inputs: ["words", "tokens", "model"], actions: ["model"],
 				script: dashboard,
 			} },
+		] },
+		{ ...basis, id: "sepia-intent", name: t("studio.intentTitle"), description: t("studio.intentIntro"), widgets: [
+			{ id: "intent-field", title: t("studio.intentTitle"), slot: "workshop", scope: "thread",
+				mount: { plugin: "sepia-focus", port: "notes" },
+				body: { kind: "field", key: "intent", label: t("studio.intentField") } },
 		] },
 	].map(checkedPlugin);
 }
@@ -74,6 +80,8 @@ function accessLabels(bundle) {
 	if (access.drafting) uses.push(t("studio.pluginDraft"));
 	if (access.selection) uses.push(t("studio.selectionRead"));
 	for (const read of access.reads) uses.push(read.startsWith("list.") ? t("studio.source." + read.slice(5)) : t("studio.binding." + read));
+	for (const port of access.incoming ?? []) uses.push(t("studio.opensPort", { port }));
+	for (const guest of access.outgoing ?? []) uses.push(t("studio.contribution", guest));
 	for (const placement of access.placements ?? []) uses.push(t("studio.nestedLabel", placement));
 	for (const link of access.links ?? []) uses.push(t("studio.linkLabel", link));
 	for (const key of access.preferences ?? []) uses.push(t("studio.prefControl", { key }));

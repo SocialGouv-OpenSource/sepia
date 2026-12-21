@@ -424,7 +424,7 @@ function widget(w, saved, actions, listeners) {
 					entries.push({ holder, when: entry.when });
 				}
 				// Keep every input mounted through a branch change. The same
-				// visibility predicate also guards a child's // shortcuts.
+				// visibility predicate also guards a child's shortcuts.
 				reactive.push(() => {
 					let matched = false;
 					for (const { holder, when } of entries) {

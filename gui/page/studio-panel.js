@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, checkedCatalog, inputSources, widgetParents, widgetPreferences, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, pluginPorts, widgetParents, widgetPreferences, deckKeys, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -221,7 +221,8 @@ function releaseWidget(w) {
 }
 function placement(w, redraw = true) {
 	const parent = widgetParents(draft.widgets).get(w.id);
-	if (!parent) return select(t("studio.place"), slots, w.slot, v => {
+	const allowed = w.mount ? slots.filter(slot => !["view", "page"].includes(slot)) : slots;
+	if (!parent) return select(t(w.mount ? "studio.mountFallback" : "studio.place"), allowed, w.slot, v => {
 		setPlacement(w, v);
 		if (redraw) draw();
 	}, v => t("studio.slot." + v));
@@ -276,9 +277,13 @@ function review() {
 			placement(w, false));
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
+		if (previous?.mount && JSON.stringify(w.mount) !== JSON.stringify(previous.mount))
+			item.append(hint("− " + t("studio.contribution", { widget: w.id, ...previous.mount })));
+		if (w.mount) item.append(hint(t("studio.contribution", { widget: w.id, ...w.mount })));
 		if (w.publish?.length) item.append(hint(t("studio.published", { fields: w.publish.join(", ") })));
 		for (const link of w.links ?? []) item.append(hint(t("studio.linkLabel", { ...link, to: w.id })));
 		function describe(block) {
+			if (block.port) item.append(hint(t("studio.opensPort", { port: block.port })));
 			for (const entry of block.entries ?? []) item.append(hint(t("studio.nestedLabel", { child: entry.widget, host: w.id })));
 			if (block.kind === "component") item.append(codeDetails(block, inputSources(w, draft.widgets)));
 			if (block.kind === "button") {
@@ -370,7 +375,7 @@ function grouping() {
 	const occupied = widgetParents(draft.widgets);
 	const reserved = new Set([...(draft.plugins ?? []).flatMap(p => p.widgets), ...deckKeys(draft.composer)
 		.filter(key => key.startsWith("@")).map(key => key.slice(1))]);
-	const pool = draft.widgets.filter(w => !occupied.has(w.id) && !reserved.has(w.id) && w.slot !== "view" && w.slot !== "page");
+	const pool = draft.widgets.filter(w => !w.mount && !occupied.has(w.id) && !reserved.has(w.id) && w.slot !== "view" && w.slot !== "page");
 	if (pool.length < 2) {
 		panel.append(hint(t("studio.noPair")));
 		return panel;
@@ -563,6 +568,11 @@ function edit() {
 		make("strong", {}, t("studio.widgetColors")), palette(w, () => slotColors(draft.layout, w.slot)),
 		editWidget(w, draft.widgets.filter(entry => ownerOf(entry) === plugin), {
 			row, group, input, select, click, refresh: draw, option, onOff, placement,
+			plugin: plugin?.id,
+			ports() {
+				// Keep an unfinished port name editable, including duplicates.
+				try { return pluginPorts(draft); } catch { return new Map(); }
+			},
 			recipe: (plugin ?? draft).composer, editChild: id => goTo("edit", id),
 			blockPalette: (block, parents) => palette(block, () =>
 				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),

@@ -266,7 +266,7 @@ export function deckEditor(draft, ui) {
 	const owner = plugin ?? draft;
 	const extra = new Set((draft.plugins ?? []).flatMap(p => p.widgets));
 	const embedded = widgetParents(draft.widgets);
-	const eligible = draft.widgets.filter(w => !embedded.has(w.id) && (plugin ? plugin.widgets.includes(w.id) : !extra.has(w.id)) && ["composer", "actions"].includes(w.slot));
+	const eligible = draft.widgets.filter(w => !w.mount && !embedded.has(w.id) && (plugin ? plugin.widgets.includes(w.id) : !extra.has(w.id)) && ["composer", "actions"].includes(w.slot));
 	const title = key => key.startsWith("@") ? eligible.find(w => "@" + w.id === key)?.title ?? key : t("studio.part." + key);
 	const variant = owner.composer?.variants?.find(item => item.when === ui.context);
 	const clear = () => {
