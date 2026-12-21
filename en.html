@@ -61,9 +61,10 @@
     <div class="tour">
       <figure>
         <a class="shot" href="assets/interface-en.webp" aria-label="Expand the screenshot">
-          <img width="1536" height="1050" src="assets/interface-en.webp" alt="Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.">
+          <img width="1536" height="1050" draggable="false" src="assets/interface-en.webp" alt="Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right.">
+          <span class="shot-expand"><svg class="icon expand" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></span>
         </a>
-        <figcaption>Demo session · <a href="assets/interface-en.webp">Full size <svg class="icon diagonal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a></figcaption>
+        <figcaption>Demo session · <a href="assets/interface-en.webp">Enlarge <svg class="icon expand" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></a></figcaption>
       </figure>
       <div class="stops">
         <button type="button" aria-pressed="false" data-spot="0"><span class="number">1</span><span><b>Pick up any project</b>Switch between folders. The To handle list shows which sessions need your attention.</span></button><button type="button" aria-pressed="false" data-spot="1"><span class="number">2</span><span><b>Follow your agents</b>In the Workshop, one agent checks contrast while another reviews the mobile layout.</span></button><button type="button" aria-pressed="false" data-spot="2"><span class="number">3</span><span><b>Review the changes</b>Inspect the proposed CSS. Approve the edit once or explain why you want to decline it.</span></button>
@@ -90,7 +91,7 @@
   </section></main>
   <footer><div class="wrap"><a class="brand" href="en.html"><img src="assets/logo.svg" alt="" width="43" height="42">sepia</a><span>v0.1.0 · <a href="https://github.com/SocialGouv-OpenSource/sepia/blob/main/LICENSE">MIT</a></span><a href="https://github.com/SocialGouv-OpenSource/sepia">GitHub <svg class="icon diagonal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   <a href="#top" class="up">Back to top <svg class="icon up" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></a></div></footer>
-  <dialog aria-label="Search"><div class="query"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" autocomplete="off" placeholder="Search the documentation…" aria-label="Search" autofocus>
+  <dialog class="search-dialog" aria-label="Search"><div class="query"><svg class="icon search" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><input type="search" autocomplete="off" placeholder="Search the documentation…" aria-label="Search" autofocus>
     <button aria-label="Close" class="dismiss"><svg class="icon close" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14m0-14L5 19"/></svg></button></div><div class="hits"></div>
   </dialog>
   <dialog class="platform-picker" aria-labelledby="download-title">
@@ -118,6 +119,17 @@
         <a class="more" href="https://github.com/SocialGouv-OpenSource/sepia/releases">View releases <svg class="icon diagonal" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
       </div>
     </div>
+  </dialog>
+  <dialog class="viewer" aria-labelledby="viewer-title">
+    <div class="viewer-bar">
+      <h2 id="viewer-title"><svg class="icon spark" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M10 0h4l-.6 8.5 7-5 2 3.6-7.5 4.7 8.4 3.1-1.6 4-7.9-3.8.2 8.9h-4l.2-8.9L2.3 19 .7 15l8.4-3.2L1.6 7l2-3.5 7 5Z"/></svg>Sepia in action</h2>
+      <div class="viewer-areas" role="group" aria-label="Zoom to an area">
+        <button type="button" data-area="0"><span>1</span>Projects</button><button type="button" data-area="1"><span>2</span>Workshop</button><button type="button" data-area="2"><span>3</span>Changes</button>
+      </div>
+      <button type="button" data-zoom aria-pressed="false" aria-label="Zoom" title="Expand the screenshot"><svg class="icon zoom" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/></svg><svg class="icon fit" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4m11-5v5h5m-5 11v-5h5M9 20v-5H4"/></svg></button>
+      <button type="button" class="viewer-close" aria-label="Close" title="Close" autofocus><svg class="icon close" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
+    </div>
+    <div class="viewer-frame" tabindex="0" role="group" aria-label="Application screenshot"><img width="1536" height="1050" draggable="false" src="assets/interface-en.webp" alt="Sepia shows projects on the left, a CSS change awaiting approval in the middle and two agents in the Workshop on the right."></div>
   </dialog>
   <div role="status" class="feedback"></div>
 </body></html>
