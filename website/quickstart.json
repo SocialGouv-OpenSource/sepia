@@ -1,0 +1,292 @@
+{
+  "fr": [
+    {
+      "id": "browser",
+      "title": "Ouvrir Sepia dans le navigateur",
+      "intro": "Sur Linux, tu peux essayer l’interface avec Git, Node.js 24 et npm. Pour explorer la galerie, aucun compte de modèle n’est nécessaire.",
+      "steps": [
+        {
+          "title": "Cloner le dépôt",
+          "text": "Choisis un dossier pour le code de Sepia. Tu pourras ouvrir tes autres projets depuis la fenêtre.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia"
+        },
+        {
+          "title": "Lancer l’interface locale",
+          "text": "Installe les dépendances puis démarre le serveur. Ouvre le lien local complet affiché dans le terminal. Ce lien est à usage unique, garde-le pour toi.",
+          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts"
+        },
+        {
+          "title": "Essayer une disposition",
+          "text": "Clique sur Composer l’interface, puis ouvre la Galerie et choisis Suivi de projet. Explore l’aperçu avant de décider si tu veux appliquer cette disposition."
+        },
+        {
+          "title": "Choisir un modèle",
+          "text": "Ouvre les Réglages avec Ctrl+virgule. Dans Fournisseurs et modèles, ajoute ton fournisseur et connecte-toi. Crée un profil avec le modèle de ton choix, enregistre-le puis sélectionne-le sous le brouillon."
+        },
+        {
+          "title": "Ouvrir un projet",
+          "text": "Avec Ctrl+O, choisis le dossier de ton projet. Envoie cette demande et regarde les tâches et les agents dans l’Atelier à droite. Les appels au modèle dépendent du tarif de ton fournisseur.",
+          "code": "Demande à deux agents de vérifier le contraste et le rendu mobile. Résume leurs conclusions sans modifier les fichiers."
+        }
+      ],
+      "note": "Garde le serveur ouvert pendant la session. Arrête-le avec Ctrl+C dans le terminal. Cette méthode lance directement l’interface depuis les sources. Le parcours Devbox permet aussi d’installer les réglages fournis avec Sepia."
+    },
+    {
+      "id": "desktop",
+      "title": "Installer l’application de bureau",
+      "intro": "Retrouve la même interface dans une fenêtre Linux x86-64, avec les notifications du système et le sélecteur de dossiers natif.",
+      "steps": [
+        {
+          "title": "Préparer le dépôt",
+          "text": "Depuis la racine du dépôt cloné, ouvre Devbox. Si tu as déjà exécuté task setup dans ce shell, passe directement à la compilation.",
+          "code": "devbox shell"
+        },
+        {
+          "title": "Installer les dépendances du projet",
+          "text": "Cette étape installe pi et récupère les modules Go nécessaires à la fenêtre.",
+          "code": "task setup"
+        },
+        {
+          "title": "Compiler les deux exécutables",
+          "text": "Pour la fenêtre native, prévois sur la machine hôte Go 1.26 dans /usr/local/go, GCC, G++, pkg-config et les bibliothèques de développement WebKitGTK 4.1 et GTK 3. Depuis Devbox, lance les deux compilations.",
+          "code": "task standalone\ntask desktop"
+        },
+        {
+          "title": "Lancer l’application",
+          "text": "Garde sepia et sepia-desktop côte à côte. Le point propose le dossier courant, que tu peux ajouter depuis la fenêtre.",
+          "code": ".scratch/standalone/sepia-desktop ."
+        }
+      ],
+      "note": "Par défaut, l’application utilise le dossier d’agent du binaire autonome. Connecte ton fournisseur dans les réglages, même si tu l’as déjà fait dans le pi du dépôt."
+    },
+    {
+      "id": "team",
+      "title": "Travailler en équipe",
+      "intro": "Avec Ultracode, confie deux pistes de recherche à des sous-agents et demande une seule synthèse.",
+      "steps": [
+        {
+          "title": "Découvrir les rôles",
+          "text": "Dans pi, consulte les agents disponibles. Les agents explore parcourent le code en lecture seule. Chacun a son propre contexte.",
+          "code": "/agents"
+        },
+        {
+          "title": "Fixer des limites",
+          "text": "Avant de lancer la recherche, accorde à toute l’équipe 40 appels d’outils, 2 tentatives de délégation et 10 minutes, temps d’approbation compris.",
+          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+        },
+        {
+          "title": "Croiser deux points de vue",
+          "text": "Donne une mission distincte à chaque agent et précise ce que tu veux retrouver dans le bilan.",
+          "code": "/ultracode Demande à un agent explore de lire les instructions de démarrage et à un autre de vérifier les scripts. Signale les écarts avec les fichiers et les lignes. Ne modifie rien."
+        },
+        {
+          "title": "Suivre la recherche",
+          "text": "Consulte les étapes, les délégations et le budget consommé. Pour interrompre le travail, utilise /ultracode stop.",
+          "code": "/ultracode status"
+        }
+      ],
+      "note": "Ces limites portent sur le travail de l’équipe. Le coût des appels au modèle dépend de ton fournisseur."
+    },
+    {
+      "id": "install",
+      "title": "Configurer pi avec Devbox",
+      "intro": "Sur Linux, il suffit de Git et de Devbox pour commencer. Le dépôt fournit sa propre version de pi.",
+      "steps": [
+        {
+          "title": "Cloner le dépôt",
+          "text": "Choisis un emplacement durable. Après l’installation, pi chargera les extensions depuis ce dossier.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia"
+        },
+        {
+          "title": "Ouvrir le terminal Devbox",
+          "text": "Devbox prépare Node, Go, Task et les outils de recherche. Attends que le nouveau shell soit prêt avant de continuer.",
+          "code": "devbox shell"
+        },
+        {
+          "title": "Prévisualiser les réglages",
+          "text": "Installe les dépendances, puis examine les changements proposés pour ton dossier d’agent, par défaut ~/.pi/agent.",
+          "code": "task setup\ntask apply:dry"
+        },
+        {
+          "title": "Activer Sepia",
+          "text": "Applique les réglages manquants et vérifie que pi charge le paquet. Un fournisseur déconnecté à ce stade, c’est normal.",
+          "code": "task apply\ntask doctor"
+        }
+      ],
+      "note": "Pour un premier essai sans modifier ~/.pi, lance task dev après task setup. Cette session utilise son propre dossier sous .scratch/."
+    },
+    {
+      "id": "session",
+      "title": "Une session dans le terminal",
+      "intro": "Explore le code en lecture seule et décide ensuite des changements à autoriser.",
+      "steps": [
+        {
+          "title": "Démarrer en mode plan",
+          "text": "Depuis le shell Devbox, place-toi dans le projet à explorer. Pour essayer sur Sepia, reste à la racine du dépôt.",
+          "code": "pi --permission-mode plan"
+        },
+        {
+          "title": "Connecter un fournisseur",
+          "text": "Dans pi, choisis ton fournisseur et suis les instructions de connexion. Tu pourras ensuite changer de modèle avec /provider en gardant l’historique.",
+          "code": "/login"
+        },
+        {
+          "title": "Poser une question concrète",
+          "text": "Demande à pi de citer ses sources. Tu pourras ouvrir les fichiers et vérifier le chemin qu’il propose.",
+          "code": "Quel fichier est exécuté au démarrage du projet ? Suis les trois premiers appels et cite les fichiers et les lignes."
+        },
+        {
+          "title": "Autoriser une modification",
+          "text": "Choisis le mode default, puis demande par exemple d’ajouter une commande de démarrage au README. Relis la proposition avant de l’approuver.",
+          "code": "/permissions"
+        }
+      ],
+      "note": "Les modes règlent les demandes d’autorisation. Dans une installation ordinaire, les commandes approuvées s’exécutent avec les droits de ton compte."
+    }
+  ],
+  "en": [
+    {
+      "id": "browser",
+      "title": "Open Sepia in your browser",
+      "intro": "On Linux, try the interface with Git, Node.js 24 and npm. You can explore the gallery without a model provider.",
+      "steps": [
+        {
+          "title": "Clone the repository",
+          "text": "Choose a folder for Sepia. You can open your own projects from the window.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia"
+        },
+        {
+          "title": "Launch the local interface",
+          "text": "Install the dependencies and start the server. Open the full local link printed in the terminal. Keep this one-time link private.",
+          "code": "npm ci --include=dev --ignore-scripts --no-fund --no-audit\nnode gui/server.ts"
+        },
+        {
+          "title": "Try a layout",
+          "text": "Click Compose the interface, open the Gallery and select Project tracking. Preview the changes before deciding whether to apply this layout."
+        },
+        {
+          "title": "Choose a model",
+          "text": "Press Ctrl+comma for Settings. Open Providers & models, add your provider and sign in. Create and save a profile for the model you want, then select it below your draft."
+        },
+        {
+          "title": "Open a project",
+          "text": "Use Ctrl+O to choose your project folder. Send this request and follow tasks and agents in the Workshop on the right. Your provider may charge for model calls.",
+          "code": "Ask two agents to check contrast and the mobile layout. Summarize their findings without editing files."
+        }
+      ],
+      "note": "Keep the server running during the session. Stop it with Ctrl+C in the terminal. This starts the interface from source. The Devbox guide also covers installing the bundled settings."
+    },
+    {
+      "id": "desktop",
+      "title": "Build the desktop app",
+      "intro": "Use the same interface in a Linux x86-64 window, with system notifications and a native folder picker.",
+      "steps": [
+        {
+          "title": "Prepare the checkout",
+          "text": "Open Devbox in the cloned repository. If you have already run task setup in this shell, skip ahead to the build.",
+          "code": "devbox shell"
+        },
+        {
+          "title": "Install project dependencies",
+          "text": "This installs pi and downloads the Go modules for the desktop window.",
+          "code": "task setup"
+        },
+        {
+          "title": "Build both executables",
+          "text": "The native window needs Go 1.26 at /usr/local/go, GCC, G++, pkg-config and the WebKitGTK 4.1 and GTK 3 development libraries on the host. Run both builds from Devbox.",
+          "code": "task standalone\ntask desktop"
+        },
+        {
+          "title": "Launch the app",
+          "text": "Keep sepia and sepia-desktop in the same folder. The dot suggests the current directory, which you can add from the window.",
+          "code": ".scratch/standalone/sepia-desktop ."
+        }
+      ],
+      "note": "By default, the desktop app uses the standalone binary’s agent directory. Sign in through Settings even if you’ve already connected your provider in the checkout’s version of pi."
+    },
+    {
+      "id": "team",
+      "title": "Work with a team",
+      "intro": "Use Ultracode to give two subagents separate questions and get a single report back.",
+      "steps": [
+        {
+          "title": "Meet the agents",
+          "text": "In pi, look up the available roles. Each explore agent reads the code in its own context and works in read-only mode.",
+          "code": "/agents"
+        },
+        {
+          "title": "Set limits",
+          "text": "Before starting, give the whole team 40 tool calls, 2 delegation attempts and 10 minutes, including time spent waiting for approvals.",
+          "code": "/ultracode budget tools=40 agents=2 minutes=10"
+        },
+        {
+          "title": "Compare two perspectives",
+          "text": "Assign a distinct task to each agent and explain what the final report should include.",
+          "code": "/ultracode Ask one explore agent to read the startup instructions and another to check the scripts. Report discrepancies with file names and line numbers. Leave all files unchanged."
+        },
+        {
+          "title": "Check progress",
+          "text": "Inspect steps, delegations and remaining work against the budget. To interrupt the run, use /ultracode stop.",
+          "code": "/ultracode status"
+        }
+      ],
+      "note": "These limits apply to the team’s work. Your provider determines the cost of model calls."
+    },
+    {
+      "id": "install",
+      "title": "Configure pi with Devbox",
+      "intro": "On Linux, start with Git and Devbox. The repository provides its own pinned version of pi.",
+      "steps": [
+        {
+          "title": "Clone the repository",
+          "text": "Pick a folder you can keep. After setup, pi loads the extensions directly from this checkout.",
+          "code": "git clone https://github.com/SocialGouv-OpenSource/sepia.git\ncd sepia"
+        },
+        {
+          "title": "Open the Devbox shell",
+          "text": "Devbox sets up Node, Go, Task and the search tools. Wait for the new shell to open before continuing.",
+          "code": "devbox shell"
+        },
+        {
+          "title": "Preview the settings",
+          "text": "Install the dependencies, then check the proposed changes to your agent directory. The default location is ~/.pi/agent.",
+          "code": "task setup\ntask apply:dry"
+        },
+        {
+          "title": "Enable Sepia",
+          "text": "Add the missing settings and check that pi loads the package. It’s fine if your provider shows up as signed out at this stage.",
+          "code": "task apply\ntask doctor"
+        }
+      ],
+      "note": "To try Sepia without changing ~/.pi, run task dev after task setup. This session uses a separate agent directory under .scratch/."
+    },
+    {
+      "id": "session",
+      "title": "A terminal session",
+      "intro": "Explore the code in read-only mode, then decide which changes to approve.",
+      "steps": [
+        {
+          "title": "Start in plan mode",
+          "text": "In the Devbox shell, switch to the project you want to explore. To try it on Sepia itself, stay in the repository root.",
+          "code": "pi --permission-mode plan"
+        },
+        {
+          "title": "Connect a provider",
+          "text": "In pi, choose a provider and follow the sign-in instructions. You can later use /provider to switch models and keep the conversation history.",
+          "code": "/login"
+        },
+        {
+          "title": "Ask a specific question",
+          "text": "Ask pi to cite the code so you can open the files and check the path it traced.",
+          "code": "Which file runs when the project starts? Trace the first three calls and give me the file names and line numbers."
+        },
+        {
+          "title": "Approve a change",
+          "text": "Choose default mode, then ask pi to add a startup command to the README. Review the proposed edit before accepting it.",
+          "code": "/permissions"
+        }
+      ],
+      "note": "Permission modes control when pi asks for approval. In a standard installation, approved commands run with your account’s privileges."
+    }
+  ]
+}

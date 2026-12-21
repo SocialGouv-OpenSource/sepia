@@ -9,3 +9,11 @@ carrier/payload/
 /carrier/payload/strict-runtime.tar
 /carrier/payload/strict-receipt.json
 /carrier/payload/public-bootstrap
+
+# Local development tools
+.env
+.env.*
+.envrc
+.claude/
+.playwright-mcp/
+.serena/

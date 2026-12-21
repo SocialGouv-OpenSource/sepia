@@ -1,0 +1,29 @@
+const icons = {
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  arrow: '<path d="M3 12h17m-7-7 7 7-7 7"/>',
+  up: '<path d="M12 21V3m-7 7 7-7 7 7"/>',
+  diagonal: '<path d="M5 19 19 5M6 5h13v13"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  close: '<path d="m5 5 14 14m0-14L5 19"/>',
+  globe: '<circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M3 12h18"/>',
+  moon: '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5M20 20l-1.5-1.5m0-13L20 4M4 20l1.5-1.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-2-2-2H5Q3 2 3 4v9q0 2 2 2"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  screen: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>',
+  book: '<path d="M2 4q6-2 10 1 4-3 10-1v16q-6-2-10 1-4-3-10-1zm10 1v16"/>',
+  github: '<path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.8-.25.8-.56v-2.16c-3.25.71-3.94-1.38-3.94-1.38-.53-1.35-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.09 1.79 1.21 1.79 1.21 1.04 1.8 2.73 1.28 3.4.98.1-.76.4-1.28.74-1.57-2.59-.3-5.31-1.29-5.31-5.75 0-1.27.45-2.31 1.2-3.13-.12-.3-.52-1.48.12-3.09 0 0 .99-.32 3.2 1.19a11.1 11.1 0 0 1 5.85 0c2.22-1.51 3.2-1.19 3.2-1.19.64 1.61.24 2.79.12 3.09a4.5 4.5 0 0 1 1.21 3.13c0 4.47-2.73 5.45-5.33 5.74.42.37.8 1.08.8 2.18v3.16c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/>',
+  spark: '<path fill="currentColor" stroke="none" d="M10 0h4l-.6 8.5 7-5 2 3.6-7.5 4.7 8.4 3.1-1.6 4-7.9-3.8.2 8.9h-4l.2-8.9L2.3 19 .7 15l8.4-3.2L1.6 7l2-3.5 7 5Z"/>'
+}
+export const icon = key => `<svg class="icon ${key}" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`
+
+// Small spot illustrations for the four guides.
+const art = [
+  '<path fill="currentColor" d="m9 20 23-10 23 10v27L32 58 9 47Z"/><path fill="white" d="m9 20 23-10 23 10-23 11Z"/><path d="M32 31v27M20 15l24 11v9l4-4 3 1v-9L28 12" fill="#222"/><path d="m16 35 4 5-4 2m7 1 4 2M8 9l4 4m3-10 2 5M3 16h4"/>',
+  '<rect x="6" y="12" width="52" height="41" rx="6" fill="#242220"/><rect x="9" y="9" width="52" height="41" rx="6" fill="white"/><path fill="currentColor" d="M9 22h52v22q0 6-6 6H15q-6 0-6-6Z"/><path d="m20 30 6 6-6 6m12-1h9M16 16h1m5 0h1m5 0h1" stroke-width="3"/>',
+  '<path d="M31 25v10m-15 9v-9h32v9"/><g fill="currentColor"><rect x="19" y="5" width="24" height="20" rx="9"/><rect x="3" y="40" width="24" height="19" rx="9"/><rect x="37" y="40" width="24" height="19" rx="9"/></g><path d="M27 13v4m8-4v4M12 47v4m7-4v4m26-4v4m7-4v4" stroke-width="3.5"/><path d="m50 17 6-2m-5-3 3-4M7 16h5m-2-8 4 4"/>',
+  '<path fill="white" d="M25 42h14l4 12H21Z"/><rect x="4" y="8" width="56" height="38" rx="4" fill="currentColor"/><path fill="white" d="M4 38h56v4q0 4-4 4H8q-4 0-4-4Z"/><path d="M16 55h32M31 42h2M13 21l8-6m-7 12 13-10"/><path fill="#252220" d="m40 23 14 8-6 2 4 7-4 2-4-7-4 4Z"/>',
+  '<rect x="6" y="10" width="52" height="44" rx="6" fill="white"/><path fill="currentColor" d="M6 22h52v26q0 6-6 6H12q-6 0-6-6Z"/><path d="M14 16h1m5 0h1m5 0h1M17 29v17M24 30h25M24 37h15m-15 7h8" stroke-width="3"/><path fill="#252220" d="M42 35l18 11-8 1 4 9-5 2-4-9-5 6Z"/>'
+]
+export const illustration = i => `<svg class="art a${i}" aria-hidden="true" width="60" height="60" viewBox="0 0 64 64" stroke="#23211f" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" fill="none">${art[i]}</svg>`

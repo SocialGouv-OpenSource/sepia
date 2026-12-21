@@ -1,0 +1,52 @@
+# Sepia documentation
+
+[Français](https://socialgouv-opensource.github.io/sepia/) · [English](https://socialgouv-opensource.github.io/sepia/en.html)
+
+The site is static. The main branch contains the source. GitHub Pages serves the root of the separate `gh-pages` branch. Changes to `main` alone leave the published site unchanged.
+
+## Edit
+
+- Edit [GUIDE.fr.md](../GUIDE.fr.md) and [GUIDE.md](../GUIDE.md) together. The reference renderer uses the order of the chapters to link translations.
+- Edit [quickstart.json](quickstart.json) for the walkthroughs and [commands.mjs](commands.mjs) for the command list.
+- [build.mjs](build.mjs) renders both languages and builds the local search indexes. [assets/](assets/) contains the fonts, illustrations, stylesheet and browser code.
+
+## Preview
+
+Run these commands from the repository root in Devbox. Skip the first one if you have already run `task setup`.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+node website/build.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory .scratch/pages
+```
+
+Open [the local site](http://127.0.0.1:8000/sepia/). With the server running, use a second terminal to check the pages, navigation targets and assets at three viewport widths. The check uses Playwright with a local Chromium or Google Chrome. Set `CHROME_BIN` to select an executable.
+
+```sh
+node website/check.cjs http://127.0.0.1:8000/sepia/
+```
+
+## Publish an update
+
+Use a fresh clone of the deployment branch for each publication. Review the generated files, including the text in both search indexes. Remove obsolete files from the deployment clone if you renamed an asset or page.
+
+```sh
+destination=$(mktemp -d)
+git clone --branch gh-pages --single-branch https://github.com/SocialGouv-OpenSource/sepia.git "$destination"
+cp -R .scratch/pages/sepia/. "$destination/"
+git -C "$destination" add --all
+git -C "$destination" diff --cached --stat
+```
+
+After reviewing the staged changes, commit and push in that same shell.
+
+```sh
+git -C "$destination" commit -m "Update Sepia documentation"
+git -C "$destination" push origin gh-pages
+```
+
+Check the [Pages deployment](https://github.com/SocialGouv-OpenSource/sepia/deployments) and both published home pages. The empty `.nojekyll` file keeps the generated HTML intact.
+
+## Assets
+
+The Latin subsets of Bricolage Grotesque, DM Sans and IBM Plex Mono were packaged by Fontsource. Their SIL Open Font Licenses are bundled alongside the font files. The mascot in [sepia.webp](assets/sepia.webp) was created for Sepia with the built-in OpenAI image generator. The logo and guide illustrations are SVGs.

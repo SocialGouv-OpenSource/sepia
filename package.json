@@ -41,6 +41,12 @@
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@playwright/mcp": "0.0.85",
     "@types/node": "26.6.6",
+    "marked": "18.0.11",
     "typescript": "7.0.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SocialGouv-OpenSource/sepia.git"
+  },
+  "homepage": "https://socialgouv-opensource.github.io/sepia/"
 }
