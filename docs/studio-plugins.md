@@ -172,6 +172,33 @@ Un minuteur partagé conserve son échéance quand tu fermes la fenêtre.
 Modifier les durées ou le nombre de séances réinitialise la série. Comme
 pour les autres contrôles, un aperçu ne modifie pas les valeurs enregistrées.
 
+## Essayer un bureau de rédaction complet
+
+Dans **Créer → Gérer les extensions → Exemples**, choisis **Bureau
+de rédaction**. Installe l’extension puis autorise-la. Si une autre
+extension contrôle le composeur, Sepia la met en pause pour donner la
+place au bureau.
+
+1. Clique sur **Cadrer le texte** ou choisis la vue **Bureau de rédaction**.
+   Renseigne **Sujet**, **Pour qui écris-tu ?** et **Format**. Le second
+   volet reprend ces trois indications à mesure que tu les saisis.
+2. Inscris une note de travail dans **Notes personnelles**. Le widget de
+   cadrage ne la publie pas. Elle reste dans ce fil et cette fenêtre.
+3. Déplace la séparation entre les volets. **Relecture** ouvre une liste
+   que tu peux compléter. **Consigne** revient à l’aperçu.
+4. Clique sur **Préparer le plan** ou **Préparer le texte**. Le composeur
+   contient la demande à relire et les trois indications. Tu décides de
+   l’envoyer. Sur petit écran, retrouve ces actions dans la vue ou avec
+   les raccourcis `//plan` et `//texte`.
+5. Ouvre un autre fil. Le sujet, les notes et la liste sont indépendants.
+   La largeur des volets et la préférence de progression sont partagées.
+
+Le bureau est une extension ordinaire `sepia-desk`. Le widget
+`desk-brief` publie trois champs que lisent `desk-preview` et
+`desk-tools`. Le widget `desk-view` regroupe le cadrage et la consigne.
+L’emplacement nommé `sepia-desk.extras` peut accueillir un autre widget.
+Le minuteur, par exemple, peut être ajouté au-dessous des volets.
+
 ## Ajuster les dimensions en direct
 
 Ouvre **Créer → Ajuster les dimensions**. Sur un grand écran, fais glisser

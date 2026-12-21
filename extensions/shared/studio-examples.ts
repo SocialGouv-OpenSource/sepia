@@ -26,6 +26,71 @@ return h("stack", null,
     h("stat", {label: locale === "fr" ? "Jetons" : "Tokens"}, data.tokens ?? 0)),
   h("button", {action: "native", target: "model"}, data.model ?? "…"));`;
 
+// The same published fields drive a preview, a pair of local snippets
+// and the compact composer. The private notes are deliberately omitted.
+function writingDesk(tr: (key: string) => string) {
+	const fields = ["topic", "audience", "format"];
+	const links = () => fields.map(key => ({ key, from: "desk-brief", field: key }));
+	const summary = [
+		tr("studio.deskTopic") + " · {{local.topic}}",
+		tr("studio.deskContext") + " · {{local.audience}}",
+		tr("studio.deskFormat") + " · {{local.format}}",
+	].join("\n");
+	const outline = tr("studio.deskPlan") + "\n" + summary;
+	const draft = tr("studio.deskDraft") + "\n" + summary;
+	const buttons = (shortcuts: boolean) => [
+		{ kind: "button", action: "insert", label: tr("studio.deskPlanButton"), text: outline,
+			...(shortcuts ? { shortcut: "plan" } : {}) },
+		{ kind: "button", action: "insert", label: tr("studio.deskDraftButton"), text: draft,
+			...(shortcuts ? { shortcut: tr("studio.deskDraftShortcut") } : {}) },
+	];
+	const base = ["create", "model", "send", "abort"];
+	return {
+		id: "sepia-desk", name: tr("studio.deskName"), description: tr("studio.deskIntro"),
+		composer: {
+			rows: [["@desk-tools"], ["editor"], base],
+			variants: [
+				{ when: "running", rows: [["editor"], ["create", "queue", "abort"]] },
+				{ when: "narrow", rows: [["editor"], base] },
+			],
+		},
+		widgets: [
+			{ id: "desk-view", slot: "view", title: tr("studio.deskName"), icon: "write", body: { kind: "stack", children: [
+				{ kind: "check", key: "show-progress", label: tr("studio.deskShowWords"), initial: true, preference: "panel" },
+				{ kind: "progress", label: tr("studio.deskLength"), value: "{{words}}", max: 400, when: { key: "show-progress", equals: true } },
+				{ kind: "split", key: "layout", label: tr("studio.deskName"), initial: 46, children: [
+					{ kind: "outlet", label: tr("studio.deskBrief"), entries: [{ widget: "desk-brief" }] },
+					{ kind: "outlet", label: tr("studio.deskReview"), entries: [{ widget: "desk-preview" }] },
+				] },
+				{ kind: "outlet", label: tr("studio.deskMore"), port: "extras", entries: [] },
+			] } },
+			{ id: "desk-brief", title: tr("studio.deskBrief"), slot: "workshop", scope: "thread", publish: fields,
+				body: { kind: "stack", children: [
+					{ kind: "field", key: "topic", label: tr("studio.deskTopic") },
+					{ kind: "field", key: "audience", label: tr("studio.deskReader") },
+					{ kind: "choice", key: "format", label: tr("studio.deskFormat"),
+						items: [tr("studio.deskArticle"), tr("studio.deskMemo"), tr("studio.deskMail")] },
+					{ kind: "note", key: "notes", label: tr("studio.deskNotes") },
+				] } },
+			{ id: "desk-preview", title: tr("studio.deskReview"), slot: "workshop", scope: "thread", links: links(),
+				body: { kind: "tabs", items: [tr("studio.deskRequest"), tr("studio.deskCheck")], children: [
+					{ kind: "stack", children: [
+						{ kind: "text", text: summary, look: { surface: "tinted", corners: "soft" } },
+						{ kind: "row", children: buttons(true) },
+						{ kind: "text", text: tr("studio.deskNotice"), look: { size: "small" } },
+					] },
+					{ kind: "checklist", key: "review", label: tr("studio.deskCheckList"),
+						items: [tr("studio.deskFacts"), tr("studio.deskStart"), tr("studio.deskCut")] },
+				] } },
+			{ id: "desk-tools", slot: "actions", title: tr("studio.deskTools"), scope: "thread", chrome: "plain", links: links(),
+				body: { kind: "row", children: [
+					{ kind: "button", action: "view", target: "desk-view", label: tr("studio.deskOpen"), look: { icon: "write" } },
+					...buttons(false),
+				] } },
+		],
+	};
+}
+
 /** Localized, editable defaults. The GUI and compose_ui build the very
  * same examples without opening an installed plugin or personal catalog. */
 export function bundledPlugins(tr: (key: string) => string) {
@@ -62,6 +127,7 @@ export function bundledPlugins(tr: (key: string) => string) {
 				mount: { plugin: "sepia-focus", port: "notes" },
 				body: { kind: "field", key: "intent", label: tr("studio.intentField") } },
 		] },
+		{ ...basis, ...writingDesk(tr) },
 	];
 }
 

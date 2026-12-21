@@ -151,7 +151,7 @@ describe("Studio extensions and composable message controls", () => {
 				language: string; examples: { id: string; name: string; version: string }[]; example: unknown;
 			};
 		const english = list({ language: "en" }), french = list({ language: "fr" });
-		assert.deepEqual(english.examples.map(e => e.id), ["sepia-focus", "sepia-brief", "sepia-cockpit", "sepia-intent"]);
+		assert.deepEqual(english.examples.map(e => e.id), ["sepia-focus", "sepia-brief", "sepia-cockpit", "sepia-intent", "sepia-desk"]);
 		assert.equal(list().examples.length, english.examples.length);
 		assert.equal(english.examples[0].name, "Focus time");
 		assert.equal(french.examples[0].name, "Concentration");

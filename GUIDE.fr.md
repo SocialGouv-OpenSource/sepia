@@ -376,6 +376,12 @@ choisir **Régler avec l’IA** et préciser « Masque le nombre de mots sous
 le minuteur ». Relis les valeurs proposées et confirme pour tous tes fils.
 Tes anciennes valeurs restent sur cet appareil.
 
+Dans **Exemples**, essaie le **Bureau de rédaction**. Une fois l’extension
+activée, **Cadrer le texte** ouvre le sujet, le public et le format à gauche,
+la consigne et la relecture à droite. **Préparer le plan** et **Préparer le
+texte** reprennent ces trois champs. Les notes personnelles restent dans le
+fil. Sur écran étroit, essaie aussi `//plan` et `//texte` dans le composeur.
+
 Dans **Versions, partage et suppression**, choisis **Conserver cette version**.
 Le **Catalogue local** permet de retrouver une version conservée ou récente,
 de comparer ses accès puis de la rétablir en pause sans changer les autres

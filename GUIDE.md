@@ -350,6 +350,12 @@ choose **Adjust with AI** and try “Hide the word count below the timer”.
 Check the proposed values before applying them to all threads. Your previous
 values stay on this device.
 
+In **Examples**, try the **Writing desk**. Enable it and choose **Edit brief**
+to see the topic, audience and format on the left and the request and review
+list on the right. **Prepare outline** and **Prepare draft** use those three
+fields. Personal notes stay in the thread. On a small screen, try `//plan`
+and `//draft` in the composer.
+
 Under **Versions, sharing and removal**, choose **Keep this version**. In the
 **Local catalog** you can find a saved or recent version, compare its access
 and restore it paused while keeping other plugins intact. You can also share

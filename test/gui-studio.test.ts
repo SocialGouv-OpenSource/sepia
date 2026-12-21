@@ -657,7 +657,7 @@ it("Studio plugins test isolated code with synthetic facts, import a versioned u
 	assert.match(panel.textContent, /Concentration/);
 	const { featuredPlugins } = await p.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
 	const samples = featuredPlugins().map(checkedPlugin);
-	assert.equal(samples.length, 4);
+	assert.equal(samples.length, 5);
 	await click(panel, "Importer ou mettre à jour");
 	const field = () => fieldFor(panel, "Manifeste de l’extension");
 	assert.equal(field().localName, "textarea");
@@ -1724,6 +1724,46 @@ it("Studio adapts a public example from the gallery using only its public identi
 	assert.match(message.value, /^Keep this\.\n\n.*plugin_examples.*sepia-cockpit.*language = fr.*propose_plugin/);
 	assert.doesNotMatch(message.value, /return h\(|script:|data.words|sepia.plugin\/1/);
 	assert.equal((await read()).revision, 0);
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio writing desk sends no notes to its live brief, snippets, saved values or other threads", async () => {
+	const { p: examples } = await open();
+	const { featuredPlugins } = await examples.module("studio-plugins.js") as { featuredPlugins(): unknown[] };
+	const desk = featuredPlugins().map(checkedPlugin).find(bundle => bundle.id === "sepia-desk")!;
+	const { p, commands, read } = await open(installPlugin(blankDesign(), desk));
+	const bar = p.element("studio-deck"), panel = p.element("panel-studio"), view = p.element("studio-view"), message = p.element("message");
+	p.element("studio-home").onclick!(); await wait();
+	await click(panel, "Extensions");
+	await click(panel, "Autoriser et activer");
+	await until(() => bar.textContent.includes("Cadrer le texte"));
+	p.element("settings-close").onclick!(); await wait();
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	composeFor("writing-one");
+	await click(bar, "Cadrer le texte");
+	enter(fieldFor(view, "Sujet"), "Le retour des martinets");
+	enter(fieldFor(view, "Pour qui écris-tu ?"), "Nos voisins");
+	enter(fieldFor(view, "Format"), "Lettre");
+	enter(fieldFor(view, "Notes personnelles"), "Rendez-vous privé");
+	assert.match(view.textContent, /Sujet · Le retour des martinets\nPublic · Nos voisins\nFormat · Lettre/);
+	await click(view, "Relecture");
+	assert.match(view.textContent, /Vérifier les faits/);
+	await click(bar, "Préparer le plan");
+	assert.match(message.value, /^Prépare un plan[\s\S]*Le retour des martinets[\s\S]*Nos voisins[\s\S]*Lettre$/);
+	assert.doesNotMatch(message.value, /Rendez-vous privé/);
+	enter(message, "//texte");
+	assert.equal(snippetKeys(message)("Tab"), true);
+	assert.match(message.value, /^Rédige une première version[\s\S]*Le retour des martinets/);
+	assert.doesNotMatch(message.value, /Rendez-vous privé/);
+	composeFor("writing-two");
+	await click(bar, "Cadrer le texte");
+	assert.equal(fieldFor(view, "Notes personnelles").value, "");
+	assert.equal(fieldFor(view, "Sujet").value, "");
+	assert.doesNotMatch(view.textContent, /martinets|Nos voisins|Rendez-vous privé/);
+	composeFor("writing-one");
+	await click(bar, "Cadrer le texte");
+	assert.equal(fieldFor(view, "Notes personnelles").value, "Rendez-vous privé");
+	assert.doesNotMatch(JSON.stringify(await read()), /martinets|Nos voisins|Rendez-vous privé/);
 	assert.deepEqual(commands(), []);
 });
 
