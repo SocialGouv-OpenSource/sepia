@@ -19,6 +19,8 @@ Les images DMG ont passé `7z t`. Les fichiers des moteurs extraits ont été co
 
 L’installeur final a passé `7z t`. Le moteur installé sous Wine correspond aux 17 210 fichiers attendus. La désinstallation silencieuse a gardé le dossier témoin voisin. Le contrôle d’un projet local a fonctionné. Dans ce même environnement, le nouveau dossier de données n’a pas satisfait la condition d’une liste d’accès avec une seule entrée. Le programme s’est arrêté avant d’y écrire des données privées. Conserver ce refus et vérifier `TestPrivateDirectoryContract` sur NTFS avant de conclure sur Windows.
 
+Les tests Go Windows de création, lecture, modification, liste, refus des chemins ambigus et des liens physiques passent sous Wine. Dans les deux tests de liens symboliques, Wine annonce une création réussie sans fournir le lien attendu au contrôle suivant. Ces deux cas restent en échec. La qualification exige un runner capable de créer de vrais liens symboliques dans le répertoire temporaire, indépendamment des droits de l’utilisateur final.
+
 ## Installer et utiliser après qualification
 
 - Sur Mac, ouvrir le DMG de l’architecture correspondante, copier `Sepia.app` dans Applications puis lancer Sepia.
@@ -87,7 +89,7 @@ node carrier/cmd/desktop-store/smoke.mjs "$resources/engine/pkg/bin"
 node desktop/native/smoke.mjs "$resources" --startup
 ```
 
-Remplacer `XXXXXX` par le suffixe affiché. Les 119 tests d’interface, de chemins et de permissions et les 25 tests de durabilité ont réussi. Les deux modules Go du moteur et les trois modules Go Linux ci-dessus ont réussi. Le contrôle direct des quatre outils avec la version de Node et les fichiers assemblés a réussi sur un projet temporaire (chemins accentués, cible liée à l’autorisation, refus des liens multiples et des sorties de projet).
+Remplacer `XXXXXX` par le suffixe affiché. Les 119 tests d’interface, de chemins et de permissions, les 25 tests de durabilité et 4 tests ciblés du contenu embarqué et de lecture des fichiers ont réussi. Les deux modules Go du moteur et les trois modules Go Linux ci-dessus ont réussi. Le contrôle direct des quatre outils avec la version de Node et les fichiers assemblés a réussi sur un projet temporaire (chemins accentués, cible liée à l’autorisation, refus des liens multiples et des sorties de projet).
 
 Le mode `--startup` vérifie le moteur, le projet, les origines, le code à usage unique et les réglages sans démarrer d’agent. Sans cette option, le scénario nécessite le créneau de qualification Pi. Ne pas confondre ce montage de test avec le binaire Wails Linux.
 

@@ -64,13 +64,36 @@ func TestRefusedTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"alias", "original", "/outside", "x/../original", "x/./y", "x\\y", "../outside", "C:/file", "file:stream"}
-	// Windows runners may not grant symbolic link creation to ordinary users.
-	if os.Symlink(filepath.Dir(where), filepath.Join(where, "outside")) == nil {
-		names = append(names, "outside/file")
+	assertRefused(t, root, names)
+	if data, err := os.ReadFile(original); err != nil || string(data) != "unchanged" {
+		t.Fatal("refusal changed the file")
 	}
-	if os.Symlink("original", filepath.Join(where, "link")) == nil {
-		names = append(names, "link")
+}
+
+func TestSymbolicLinks(t *testing.T) {
+	root, where := project(t)
+	if err := os.WriteFile(filepath.Join(where, "original"), []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
 	}
+	for _, link := range []struct{ name, target, request string }{
+		{"outside", filepath.Dir(where), "outside/file"},
+		{"link", "original", "link"},
+	} {
+		t.Run(link.name, func(t *testing.T) {
+			path := filepath.Join(where, link.name)
+			if err := os.Symlink(link.target, path); err != nil {
+				t.Fatal("runner must allow the creation of test symlinks")
+			}
+			if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatal("symlink creation reported success but the fixture is not a symlink")
+			}
+			assertRefused(t, root, []string{link.request})
+		})
+	}
+}
+
+func assertRefused(t *testing.T, root *os.Root, names []string) {
+	t.Helper()
 	for _, name := range names {
 		for _, action := range []string{"read", "write", "edit"} {
 			var reply bytes.Buffer
@@ -78,8 +101,5 @@ func TestRefusedTargets(t *testing.T) {
 				t.Fatalf("%s unexpectedly permitted at %q", action, name)
 			}
 		}
-	}
-	if data, err := os.ReadFile(original); err != nil || string(data) != "unchanged" {
-		t.Fatal("refusal changed the file")
 	}
 }
