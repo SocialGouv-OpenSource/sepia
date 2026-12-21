@@ -258,6 +258,7 @@ export const CODES = Object.freeze({
 	"removal.whyRootOtherUser": [],
 	"removal.whyPrivateNotAFolder": ["detail"],
 	"removal.whyMountsUnreadable": [],
+	"removal.unsupported": [],
 	"removal.whyMountInside": ["mount"],
 	"removal.whyReplaced": [],
 	"removal.whyNotRemoved": ["detail"],

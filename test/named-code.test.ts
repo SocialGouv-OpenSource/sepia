@@ -386,7 +386,14 @@ describe("a start in a project that holds what cannot be read", () => {
 		assert.ok(sources.length >= 27, `${sources.length} sources`);
 		// Every way node gives of reading what a file holds: by its name, by a descriptor, as a stream, as a module.
 		const reads = /\b(?:readFileSync|readFile|createReadStream|openSync|readSync|readvSync|createRequire|opendirSync)\b|\bfs\.promises\b|node:fs\/promises|\bwith: \{ type:/;
-		const readers = sources.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
+		// Desktop Pi has a callback named readFile. It can only read through
+		// the bounded project helper, never from node:fs or a pi config reader.
+		const adapter = "extensions/permissions/desktop-tools.ts";
+		const source = readFileSync(path.join(root, adapter), "utf8");
+		assert.deepEqual(source.split("\n").filter(line => reads.test(line)).map(line => line.trim()), ["async readFile(file: string) {"]);
+		assert.doesNotMatch(source, /node:fs/);
+		assert.match(source, /const bytes = send\("read"\)/);
+		const readers = sources.filter((file) => file !== adapter && reads.test(readFileSync(path.join(root, file), "utf8")));
 		// The merge of the defaults, which the user runs on the agent directory, is among the sources: it opens no file by itself either.
 		assert.ok(sources.includes("scripts/apply.ts"));
 		assert.ok(sources.includes("gui/server.ts"));

@@ -1330,6 +1330,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let closing: Promise<void> | undefined;
 	return {
 		origin, key,
+		/** Native close confirmation uses the same accounting as the attention stream. */
+		get atWork(): number { return atWorkOf(threads.values(), pending); },
 		/** The one-time address that opens a page now. */
 		get url(): string { return `${origin}/#${code}`; },
 		/** The folders the server serves (`/api/folders`). */

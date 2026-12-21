@@ -18,13 +18,13 @@ import { presentationOf } from "../extensions/shared/presentation.ts";
  */
 import { tr } from "../extensions/shared/words.ts";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, mkdirSync, realpathSync, type Stats, unlinkSync } from "node:fs";
+import { type BigIntStats, closeSync, fstatSync, lstatSync, mkdirSync, realpathSync, type Stats, unlinkSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
-import { userInfo } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
-import { holdFolder, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { homeOf, isLocalPath, isPlainEntry } from "../extensions/shared/data-root.ts";
+import { desktopStore, holdFolder, readPrivateBytes as readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
 import { sameSecret } from "./security.ts";
 import type { RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
@@ -94,7 +94,14 @@ export type Listing = { sessions: Listed[]; more: number; unread: number; ignore
 /** A file of the folder, as the folder lists it and as `lstat` describes it. */
 type Candidate = { name: Buffer; file: string; modified: number; size: number };
 /** A session a thread opens: its file, the id its header gives, the folder it names, and the file as `lstat` saw it (device and inode). */
-export type Opened = { file: string; id: string; cwd: string; dev: number; ino: number };
+export type Opened = { file: string; id: string; cwd: string; dev: number | bigint; ino: number | bigint };
+// An NTFS file ID can exceed Number.MAX_SAFE_INTEGER. Keep all bits across
+// the child's handshake. This identity never crosses the HTTP boundary.
+function identity(file: string): BigIntStats | Stats | undefined {
+	try {
+		return desktopStore ? lstatSync(file, { bigint: true, throwIfNoEntry: false }) : lstatSync(file, { throwIfNoEntry: false });
+	} catch { return; }
+}
 /** Who holds a session file: the live thread, by its id and its name. */
 export type Holder = (file: string) => { id: string; name: Said } | undefined;
 /**
@@ -154,10 +161,12 @@ export class Handles {
  * where the child starts.
  */
 export function agentDirectoryOf(env: NodeJS.ProcessEnv, project: string): string {
-	const home = env.HOME || userInfo().homedir;
+	const home = homeOf(env);
 	const named = env.PI_CODING_AGENT_DIR;
 	if (!named) return join(home, ".pi", "agent");
-	const path = named === "~" ? home : named.startsWith("~/") ? join(home, named.slice(2)) : /^file:\/\//.test(named) ? fileURLToPath(named) : named;
+	const tilde = named.startsWith("~/") || (process.platform === "win32" && named.startsWith("~\\"));
+	const path = named === "~" ? home : tilde ? join(home, named.slice(2)) : /^file:\/\//.test(named) ? fileURLToPath(named) : named;
+	if (process.platform === "win32" && !isLocalPath(path)) throw new GuiError(500, "sessions.notAFolder");
 	return resolve(project, path);
 }
 
@@ -177,6 +186,14 @@ export function sessionFolderOf(cwd: string, env: NodeJS.ProcessEnv): { folder: 
  * chose.
  */
 export function makeSessionFolder(agent: string, folder: string): void {
+	if (desktopStore) {
+		const child = relative(agent, folder);
+		if (!isLocalPath(agent) || !isLocalPath(folder) || isAbsolute(child) || child === ".." || child.startsWith(".." + sep)) {
+			throw new GuiError(500, "sessions.wayNotAFolder", { at: folder });
+		}
+		desktopStore.ensurePrivateFolder(folder, agent);
+		return;
+	}
 	mkdirSync(agent, { recursive: true, mode: 0o700 });
 	const user = process.getuid?.();
 	let at = agent;
@@ -207,7 +224,11 @@ export async function holdSession(agent: string, file: string, paths?: SessionPa
  }
 	const under = relative(agent, file);
 	if (under === "" || under.startsWith("..") || resolve(agent, under) !== resolve(file)) throw new GuiError(500, "hold.notUnder");
-	return holdIn(agent, `session-${createHash("sha256").update(under).digest("hex")}`, said("hold.whatSession"));
+	if (desktopStore && (isAbsolute(under) || !isLocalPath(file) || !isPlainEntry(basename(file)))) throw new GuiError(500, "hold.notUnder");
+	// On case- or normalization-insensitive volumes aliases must contend on
+	// the same lock. Conservatively serialize aliases on other volumes too.
+	const lockName = desktopStore ? under.normalize("NFD").toUpperCase() : under;
+	return holdIn(agent, `session-${createHash("sha256").update(lockName).digest("hex")}`, said("hold.whatSession"));
 }
 
 /**
@@ -245,6 +266,10 @@ const HOLD_MS = 10_000;
 async function holdIn(agent: string, name: string, what: Said): Promise<Hold | undefined> {
 	const folder = join(agent, HOLDS);
 	try { makeSessionFolder(agent, folder); } catch (error) { throw new GuiError(500, "hold.made", { what, detail: detailOf(error) }); }
+	if (desktopStore) {
+		try { return await desktopStore.holdPrivateFile(join(folder, name), agent); }
+		catch (error) { throw new GuiError(500, "hold.notOpened", { what, folder, detail: detailOf(error) }); }
+	}
 	let descriptor: number;
 	try { descriptor = holdFolder(folder); } catch (error) { throw new GuiError(500, "hold.notOpened", { what, folder, detail: (error as NodeJS.ErrnoException).code ?? String(error) }); }
 	try {
@@ -538,7 +563,7 @@ export class SessionFolder {
 
 	/** Whether pi's session file is one of the folder: pi writes a new one there, by the name it makes. */
 	holds(file: string): boolean {
-		return this.paths ? this.paths.holds(file) : dirname(file) === this.folder && basename(file).endsWith(".jsonl");
+		return this.paths ? this.paths.holds(file) : dirname(file) === this.folder && isPlainEntry(basename(file)) && basename(file).endsWith(".jsonl");
 	}
 
 	/** The handle of a file of the folder: what the page names it by. */
@@ -574,8 +599,7 @@ export class SessionFolder {
 	 * it meanwhile, by its name, and runs the session in the folder its header names.
 	 */
 	stillOpened(opened: Opened, folderPath: string): boolean {
-		let stats: Stats | undefined;
-		try { stats = lstatSync(opened.file, { throwIfNoEntry: false }); } catch { stats = undefined; }
+		const stats = identity(opened.file);
 		return stats !== undefined && stats.isFile() && stats.dev === opened.dev && stats.ino === opened.ino && this.ofTheFolder(opened.file, folderPath, opened.id);
 	}
 
@@ -584,6 +608,7 @@ export class SessionFolder {
 		let stats: Stats | undefined;
 		try { stats = lstatSync(this.folder, { throwIfNoEntry: false }); } catch { throw new GuiError(500, "sessions.unreadable"); }
 		if (stats !== undefined && !stats.isDirectory()) throw new GuiError(500, "sessions.notAFolder");
+		if (stats && desktopStore) desktopStore.ensurePrivateFolder(this.folder);
 		return stats;
 	}
 
@@ -614,6 +639,7 @@ export class SessionFolder {
 				if (ending()) return undefined;
 			}
 			const entry = entries[index];
+			if (!isPlainEntry(entry.text)) { ignored++; continue; }
 			const file = join(this.folder, entry.text);
 			let stats: Stats | undefined;
 			// lstat says what stands there, a link not followed; a name that is no text names another entry, or none.
@@ -733,10 +759,10 @@ export class SessionFolder {
 	 */
 	located(name: Buffer): { opened: Opened; size: number } {
 		this.folderStats();
+		if (!isPlainEntry(name.toString("utf8"))) throw new GuiError(404, NOT_FOUND);
 		const file = join(this.folder, name.toString("utf8"));
 		if (this.paths && !this.paths.holds(file)) throw new GuiError(404, NOT_FOUND);
-		let stats: Stats | undefined;
-		try { stats = lstatSync(file, { throwIfNoEntry: false }); } catch { stats = undefined; }
+		const stats = identity(file);
 		if (stats === undefined || !stats.isFile()) throw new GuiError(404, NOT_FOUND);
 		const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
 		if ("problem" in head && head.problem === "held") throw new GuiError(409, "session.held");
@@ -745,7 +771,7 @@ export class SessionFolder {
 		const header = headerOf(first);
 		if (header === undefined) throw new GuiError(422, "session.unreadable");
 		if (!this.accepts(header.cwd)) throw new GuiError(409, "session.otherFolder");
-		return { opened: { file, id: header.id, cwd: this.paths ? this.paths.hostCwd(header.cwd) : header.cwd, dev: stats.dev, ino: stats.ino }, size: stats.size };
+		return { opened: { file, id: header.id, cwd: this.paths ? this.paths.hostCwd(header.cwd) : header.cwd, dev: stats.dev, ino: stats.ino }, size: Number(stats.size) };
 	}
 
 	/**

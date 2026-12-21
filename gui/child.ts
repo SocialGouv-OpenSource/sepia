@@ -171,7 +171,7 @@ export class ThreadChild {
  if (invocation.control) {this.stopKillMs = 30000;this.native=true;}
 		try {
 			if (!isAbsolute(invocation.program)) throw new GuiError(500, "launch.notAbsolute");
-			this.child = invocation.control ? spawnNativeSession(invocation.program, invocation.control) : spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
+			this.child = invocation.control ? spawnNativeSession(invocation.program, invocation.control) : spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
 		} catch (error) { invocation.models?.revoke(); throw error; }
 		this.revokeModels = modelsUntilExit(invocation.models, this.child);
 		this.sessionPaths = invocation.sessions;

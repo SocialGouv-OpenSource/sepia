@@ -44,7 +44,7 @@ import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
-import { dataRootOf, runtimeFolderOf } from "../shared/data-root.ts";
+import { atOrBelow, dataRootOf, desktopInstallation, runtimeFolderOf } from "../shared/data-root.ts";
 import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isGuiPage, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
@@ -75,8 +75,10 @@ import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type T
 import { entriesInside, programOnPath, type SearchPath, searchPathOf, shellEntries } from "./search-path.ts";
 import { configurationCandidates } from "./started-by-itself.ts";
 import { passedOn, runsAsPi } from "../subagents/runner.ts";
+import { desktopPlatform, desktopToolRefusal, projectRelative } from "./desktop.ts";
+import { registerDesktopTools } from "./desktop-tools.ts";
 
-const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const PACKAGE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 /** This extension, from the root of its package: what pi lists a copy of this package by. */
 const OWN_ENTRY = "extensions/permissions/index.ts";
 
@@ -87,12 +89,12 @@ const OWN_ENTRY = "extensions/permissions/index.ts";
  * merges its rules into the user's file and links its instructions from the agent directory,
  * which pi reads by itself.
  */
-const SHIPPED = runsFromAStore(PACKAGE_ROOT) ? { rules: path.join(PACKAGE_ROOT, "config", "permissions.json"), instructions: path.join(PACKAGE_ROOT, "config", "AGENTS.md") } : undefined;
+const SHIPPED = desktopPlatform || runsFromAStore(PACKAGE_ROOT) ? { rules: path.join(PACKAGE_ROOT, "config", "permissions.json"), instructions: path.join(PACKAGE_ROOT, "config", "AGENTS.md") } : undefined;
 /**
  * The folder of stores the package runs from, `<data root>/store`: the store, the other versions,
  * the locks a start holds. Its files are for the carrier alone to write, in every mode.
  */
-const STORES = SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));
+const STORES = desktopPlatform ? PACKAGE_ROOT : SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));
 /** The instructions a store ships are a page of prose. */
 const LARGEST_INSTRUCTIONS = 1 << 20;
 /** pi's switches that tell it to read no context file. */
@@ -381,6 +383,16 @@ function followedMode(): Mode {
 
 export default function (pi: ExtensionAPI) {
 	const harness = runtimeHarness(getAgentDir());
+	/** Pending calls retain the exact approved target up to the start of their one execution. */
+	const inFlight = new Map<string, { change: Change; shell: boolean; unasked: boolean; approved?: { tool: string; path: string } }>();
+	if (desktopPlatform) {
+		registerDesktopTools(pi, (id, tool) => {
+			const pending = inFlight.get(id);
+			const target = pending?.approved;
+			if (pending) delete pending.approved;
+			return target?.tool === tool ? target.path : undefined;
+		});
+	}
  if(strictTask()){
   pi.registerTool({...createReadToolDefinition("/project"),executionMode:"sequential"});
   pi.registerTool({...createEditToolDefinition("/project"),executionMode:"sequential"});
@@ -419,8 +431,6 @@ export default function (pi: ExtensionAPI) {
 	let programConfigurations: ProgramConfiguration[] = [];
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
-	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
-	const inFlight = new Map<string, { change: Change; shell: boolean; unasked: boolean }>();
 	/** What this conversation keeps across /new, /resume and /reload. Set when the session starts. */
 	let state: SessionState = { mode: undefined, sessionAllow: [], teamDir: undefined };
 	const sessionAllow: Rule[] = [];
@@ -1170,7 +1180,7 @@ export default function (pi: ExtensionAPI) {
 		const files = registered.map((command) => (typeof command.sourceInfo?.path === "string" ? realOrSelf(command.sourceInfo.path) : "an extension pi names no file for"));
 		if (files.length <= 1) return;
 		// Each copy by the root of its package, where its file is the one this package keeps the extension in.
-		const places = [...new Set(files)].map((file) => (file.endsWith(`/${OWN_ENTRY}`) ? file.slice(0, -OWN_ENTRY.length - 1) : file));
+		const places = [...new Set(files)].map((file) => (file.endsWith(path.sep + path.normalize(OWN_ENTRY)) ? file.slice(0, -OWN_ENTRY.length - 1) : file));
 		throw new Error(
 			places.length > 1
 				? `sepia is loaded from ${places.length} places in this session: ${places.join(" and ")}. Leave one: take the other out of "packages" in settings.json or off the command line (-e)`
@@ -1422,6 +1432,33 @@ export default function (pi: ExtensionAPI) {
 			return { block: true, reason: `sepia's permission checks did not start (${notStarted}), so nothing runs in this session. Tell the user: the session has to be reloaded once the cause is fixed.` };
 		}
 		const call: ToolCall = { toolName: event.toolName, input: event.input as Record<string, unknown> };
+		let desktopTarget: string | undefined;
+		if (desktopPlatform) {
+			const unavailable = desktopToolRefusal(call.toolName);
+			if (unavailable) return { block: true, reason: unavailable };
+			if (["read", "write", "edit", "ls"].includes(call.toolName)) {
+				const source = pi.getAllTools().find(tool => tool.name === call.toolName)?.sourceInfo.path;
+				if (strictTask() || !source || realOrSelf(source) !== realOrSelf(path.join(PACKAGE_ROOT, OWN_ENTRY))) {
+					return { block: true, reason: "This operation requires Sepia's native project tools." };
+				}
+				try {
+					const raw = typeof call.input.path === "string" && call.input.path ? call.input.path : ".";
+					const resolved = filePath(raw, ctx.cwd, os.homedir());
+					if (ctx.cwd !== process.cwd() || !projectRelative(ctx.cwd, resolved, process.platform === "win32")) throw new Error();
+					const target = targetLocation(call, ctx.cwd, os.homedir());
+					if (!target || target.lexical !== target.physical || !projectRelative(ctx.cwd, target.lexical, process.platform === "win32")) throw new Error();
+					// A user may open an ancestor of the private data or installation.
+					// Exclude these trees independently of rule patterns and permission mode.
+					const installation = desktopInstallation();
+					if ([installation, dataRootOf(process.env), getAgentDir()].some(root => atOrBelow(target.lexical, root))) {
+						return { block: true, reason: "Sepia's installation and private data are unavailable to project tools." };
+					}
+					desktopTarget = target.lexical;
+				} catch {
+					return { block: true, reason: "On macOS and Windows file tools require an unambiguous local path inside the current project directory, with no links." };
+				}
+			}
+		}
 		const meta = toolMeta(event.toolName);
 		// Pi prepares the entire batch before executing any call. Waiting for
 		// a slot here would deadlock. Ask for the excess in a later batch.
@@ -1498,6 +1535,10 @@ export default function (pi: ExtensionAPI) {
    catch{outcome={block:true,reason:"The confined task permission policy changed while approval was pending; this call did not run."};}
   }
 		if (outcome !== undefined) inFlight.delete(event.toolCallId);
+		else if (desktopTarget) {
+			const pending = inFlight.get(event.toolCallId);
+			if (pending) pending.approved = { tool: call.toolName, path: desktopTarget };
+		}
 		return outcome;
 	});
 

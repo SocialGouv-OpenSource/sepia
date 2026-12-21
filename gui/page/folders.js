@@ -51,7 +51,7 @@ export function draftChoice() { return draft; }
 export function popoverOpen() { return open; }
 
 /** Whether a text is a path the user types, not a filter of the folders known. */
-const isPath = (text) => text.startsWith("/") || text.startsWith("~");
+const isPath = (text) => text.startsWith("/") || text.startsWith("~") || /^[A-Za-z]:[\\/]/.test(text);
 
 /** The draft's folder is now `next` (nothing: no draft); the first run marks the control, so that it is seen before the first send. */
 export function draftIs(next, firstRun = false) {

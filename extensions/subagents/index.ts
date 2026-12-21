@@ -67,6 +67,8 @@ import { countsAgents, enterSession, publishMode, type SessionState } from "../s
 import { printable, visible } from "../shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { physicalPath } from "../permissions/paths.ts";
+import { desktopAgentArgs, desktopPlatform, projectRelative } from "../permissions/desktop.ts";
+import { desktopStore } from "../shared/regular-file.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgentWithMcp } from "./agents.ts";
 import { AgentProcess, DIALOG_METHODS, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
 import {
@@ -83,7 +85,7 @@ import {
 	writeMember,
 } from "./team.ts";
 
-const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const PACKAGE_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const MAX_TASKS = 12;
 /** Messages from other agents that may start a turn here; later ones wait for the user. */
 const MAX_INBOUND_MESSAGES = 60;
@@ -403,6 +405,7 @@ export default function (pi: ExtensionAPI) {
 	function ensureTeam(): string {
 		if (!teamDir) {
 			teamDir = createTeamDir();
+			desktopStore?.ensurePrivateFolder(teamDir, teamDir);
 			// Running agents follow the mode published here, and work read-only when they cannot
 			// read it: it is written before the first of them starts, and the permission
 			// extension keeps it current.
@@ -530,6 +533,7 @@ export default function (pi: ExtensionAPI) {
 		// settings, the project's, its command line, a program that embeds pi) may not reach
 		// a child in another directory or one that decides again whether to trust the project.
 		const args = ["--mode", "rpc", "--no-session", "--extension", PACKAGE_ROOT, ...inherited, ...(asCaller ? [] : ["--no-approve"])];
+		if (desktopPlatform) args.push(...desktopAgentArgs());
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
@@ -644,7 +648,14 @@ export default function (pi: ExtensionAPI) {
 		// somewhere else: its edits there would otherwise count as edits "inside the workspace".
 		const projectRoot = physicalPath(path.resolve((isSubagent() && process.env[ENV_PROJECT_ROOT]) || ctx.cwd)) ?? path.resolve(ctx.cwd);
 		const callerDir = physicalPath(path.resolve(ctx.cwd)) ?? path.resolve(ctx.cwd);
-		const childDir = physicalPath(path.resolve(ctx.cwd, options.cwd ?? "."));
+		const requested = path.resolve(ctx.cwd, options.cwd ?? ".");
+		if (desktopStore) {
+			try {
+				if (!projectRelative(projectRoot, requested, process.platform === "win32")) throw new Error();
+				desktopStore.checkLocalFolder(requested);
+			} catch { return fail("The agent requires a local project directory with no links or aliases."); }
+		}
+		const childDir = physicalPath(requested);
 		if (childDir === undefined || !(childDir === projectRoot || childDir.startsWith(`${projectRoot}${path.sep}`))) {
 			return fail(`cwd "${options.cwd}" is outside the project (${projectRoot}). Start the agent in a directory inside it.`);
 		}
@@ -677,6 +688,7 @@ export default function (pi: ExtensionAPI) {
 		run.profile = prepared.profile?.name;
 
 		const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "sepia-agent-"));
+		desktopStore?.ensurePrivateFolder(promptDir, promptDir);
 		const promptFile = path.join(promptDir, "prompt.md");
 		fs.writeFileSync(
 			promptFile,

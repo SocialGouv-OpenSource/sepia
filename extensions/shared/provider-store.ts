@@ -39,7 +39,7 @@ import { existsSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { holdsJsonComments, parsedAsPi } from "../permissions/json-file.ts";
 import { takePiLock, type PiLock } from "./pi-lock.ts";
-import { readRegularBytes } from "./regular-file.ts";
+import { desktopStore, readRegularBytes } from "./regular-file.ts";
 
 /** The schema a models.json this writer makes names. */
 export const MODELS_SCHEMA = "https://pi.dev/schemas/models.schema.json";
@@ -406,6 +406,7 @@ function removeMember(text: string, object: ObjectSpan, member: Member): string 
 
 /** Replaces the file at its real path `target` with `text`: a draft made new beside it, 0600, written whole and synced, renamed over it. */
 function replaceAtomically(target: string, text: string): void {
+	if (desktopStore) return desktopStore.writePrivateFile(target, text, true);
 	const draft = `${target}.${process.pid}.${randomUUID()}.tmp`;
 	writeFileSync(draft, text, { flag: "wx", mode: 0o600, flush: true });
 	try {
@@ -418,6 +419,12 @@ function replaceAtomically(target: string, text: string): void {
 
 /** Makes auth.json where it is not, as pi does before it locks it: `{}`, 0600, in a folder made 0700. */
 function ensureAuthFile(file: string): void {
+	if (desktopStore) {
+		desktopStore.ensurePrivateFolder(dirname(file));
+		if (!existsSync(file)) desktopStore.writePrivateFile(file, "{}", false);
+		desktopStore.checkPrivateFile(file);
+		return;
+	}
 	const folder = dirname(file);
 	if (!existsSync(folder)) mkdirSync(folder, { recursive: true, mode: 0o700 });
 	if (!existsSync(file)) writeFileSync(file, "{}", { encoding: "utf8", mode: 0o600 });
@@ -459,6 +466,10 @@ function authWith(bytes: Buffer | undefined, provider: string, credential: Recor
 
 async function locked(file: string): Promise<PiLock> {
 	try {
+		if (desktopStore) {
+			try { desktopStore.checkPrivateFile(file); }
+			catch (error) { if (code(error) !== "ENOENT") throw new Refused("unreadable"); }
+		}
 		return await takePiLock(file);
 	} catch (error) {
 		if ((error as { code?: unknown }).code === "ELOCKED") throw new Refused("locked");
@@ -554,6 +565,9 @@ function putBack(target: string, before: Buffer | undefined, written: Buffer | u
 	try {
 		const now = bytesOf(target, LARGEST_MODELS_FILE, "unreadable");
 		if (revisionOf(now) !== revisionOf(written)) return false;
+		// Native deletion has no pinned-parent implementation yet. Report a
+		// partial write instead of removing an entry by path.
+		if (before === undefined && desktopStore) return false;
 		if (before === undefined) unlinkSync(target);
 		else replaceAtomically(target, before.toString("utf8"));
 		return true;
@@ -589,7 +603,8 @@ async function storeCredential(agentDir: string, provider: string, credential: R
 		try {
 			signal?.throwIfAborted();
 			// In place, as pi writes it: its mode applies when the file is made, and a mode or an ACL the user set stays.
-			writeFileSync(lock.target, text, { encoding: "utf8", mode: 0o600 });
+			if (desktopStore) desktopStore.writePrivateFile(lock.target, text, true);
+			else writeFileSync(lock.target, text, { encoding: "utf8", mode: 0o600 });
 		} catch {
 			return "writeFailed";
 		}

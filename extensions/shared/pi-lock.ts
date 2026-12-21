@@ -19,7 +19,7 @@
  * This lock calls a folder stale only past the longer of pi's two bounds, so a holder pi still
  * counts as live is never taken over, and refreshes its own as pi does.
  */
-import { mkdirSync, realpathSync, rmdirSync, statSync, utimesSync } from "node:fs";
+import { lstatSync, lutimesSync, mkdirSync, realpathSync, rmdirSync, statSync, utimesSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -46,6 +46,9 @@ const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoExcep
  * (`models.json`) is locked by the same name whether it is there or not.
  */
 export function lockTarget(file: string): string {
+	// No following a final symlink into another store. Native private reads
+	// and writes check the original path against the agent root themselves.
+	if (process.platform === "win32" || process.platform === "darwin") return file;
 	try {
 		return realpathSync.native(file);
 	} catch (error) {
@@ -69,6 +72,7 @@ export interface PiLock {
  */
 export async function takePiLock(file: string, { waitMs = WAIT_MS, staleMs = STALE_MS }: { waitMs?: number; staleMs?: number } = {}): Promise<PiLock> {
 	const target = lockTarget(file);
+	const native = process.platform === "win32" || process.platform === "darwin";
 	const lock = `${target}.lock`;
 	const deadline = Date.now() + waitMs;
 	for (let attempt = 0; ; attempt++) {
@@ -80,7 +84,9 @@ export async function takePiLock(file: string, { waitMs = WAIT_MS, staleMs = STA
 		}
 		let modified: number | undefined;
 		try {
-			modified = statSync(lock).mtimeMs;
+			const entry = native ? lstatSync(lock) : statSync(lock);
+			if (native && !entry.isDirectory()) throw new LockHeld(target);
+			modified = entry.mtimeMs;
 		} catch (error) {
 			// Given back meanwhile: try again at once.
 			if (code(error) === "ENOENT") continue;
@@ -103,7 +109,8 @@ export async function takePiLock(file: string, { waitMs = WAIT_MS, staleMs = STA
 	const refresh = setInterval(() => {
 		try {
 			const now = new Date();
-			utimesSync(lock, now, now);
+			if (native) lutimesSync(lock, now, now);
+			else utimesSync(lock, now, now);
 		} catch {
 			// The folder gone or refused: the release below says nothing either, and the write it guarded is done or refused on its own.
 		}
