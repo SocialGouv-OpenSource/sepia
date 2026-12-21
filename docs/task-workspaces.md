@@ -312,9 +312,10 @@ sepia-strict self tasks --session <session>.jsonl review <task-slot> --file=<fil
 ```
 
 The GUI's existing task action route accepts `action: "review"`, `thread`,
-`id`, `view: "file"`, `file` and an optional `cursor`. The picker still
-shows the inline review. Its checkboxes select whole files. These controls
-run without a provider call or a worker. Neither accepts a file path or a patch.
+`id`, `view: "file"`, `file` and an optional `cursor`. The inline review
+selects whole files. [Review blocks](#git2-e4--choosing-blocks-in-the-gui)
+opens the interactive review for a single file. These controls run without
+a provider call or a worker. Neither accepts a file path or a patch.
 
 - Each page has status `preview`, a `preview-v1-` revision and empty
   `changes` and `completed` lists. Start with `preview.header` once. Append
@@ -479,8 +480,9 @@ the same confirmed launch. No request names the partner.
 The fragment `index` always identifies the original proposal block.
 `preview.total` counts the selected blocks. The opaque cursor follows
 the order of that selection. Merged fragments retain their `primary`,
-`peer` or `both` source. The GUI picker reports the installed indices and
-pending selections. Its checkboxes still act on whole files.
+`peer` or `both` source. The GUI shows installed indices and pending
+selections in the file list. Its separate block review uses the same
+indices, receipt and confirmation protocol as the CLI.
 
 ### Local edits and limits
 
@@ -540,3 +542,45 @@ permanently forfeits combined undo without changing the original files.
 If the partner alone is deleted, the applying task still holds the file
 until its own archive is explicitly deleted. Undo the merge first if you
 want to retain that option.
+
+## GIT2-E4 · Choosing blocks in the GUI
+
+In the strict GUI, open **Session → Task workspaces**, choose a completed
+task and select **Review changes**. The first screen lists files. Its
+checkboxes still apply or restore whole files. For part of a file, use
+the buttons on that file. Opening a block review clears whole-file choices.
+
+1. Choose **Review blocks** for this task or **Compare with t2** to combine
+   the two proposals (the button names the other task). A path warning can
+   refer to a parent directory. Only a shared file qualifies for comparison.
+   A failed merge shows why and, for an overlap, up to 128 conflicting
+   pairs with their ranges in the common starting file.
+2. Select blocks by their zero-based numbers. A merged block identifies its
+   task or says **Both tasks**. The compatibility note concerns the whole
+   proposal. If a local edit overlaps only part of it, select independent
+   blocks and let the plan check them. Local text outside the change stays
+   private. Empty creations and deletions require whole-file review.
+3. Turn pages with **Previous page** and **Next page**. Your choices follow
+   you. A block can span pages. Checking either fragment selects that entire
+   block once. **Select page** adds all eligible blocks on the visible page
+   when they fit. The counter shows the selection and its limit. A file can
+   have at most 128 installed blocks across all confirmations.
+4. Choose **Review application plan**. Verify the original project, path,
+   task or pair, and every page of the change to be written. Plan pages show
+   actual line positions and only changed lines. **Edit selection** discards
+   this plan. Only the last page offers **Continue to confirmation**.
+5. Check the operation and block numbers. **Confirm application** writes to
+   the original project. **Back to plan** and **Close** do not write.
+   Once submitted, closing the panel does not cancel the operation.
+6. Use **Back to review** to reload receipts. For an installed change,
+   open the same view from the same primary task. Check the installed blocks
+   to remove, choose **Review undo plan**, review its inverse, then choose
+   **Continue to confirmation** and **Confirm undo**. To add other blocks
+   instead, switch to **Apply more blocks** when available. Switching
+   direction clears the current selection.
+
+After a refused page, refresh and check the new proposal. After a lost or
+partial write, check the original file and reload receipts before taking
+another action. An uncertain file has no block controls. Preserve the
+[recovery files and both histories](#receipts-and-recovery). No change is
+retried automatically.

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { startBrowser, type Browser } from "./browser.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -433,9 +434,10 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  const archived=await post("tasks/action",{thread,action:"release",id:second.native,revision,confirm:true});assert.equal(archived.status,200,JSON.stringify(archived.body));assert.equal(archived.body.record.phase,"archived");assert.equal(archived.body.record.publication,"confirmed");
  const afterArchive=await readMerge();assert.equal(afterArchive.code,0,afterArchive.err);
  assert.equal(JSON.parse(afterArchive.out).preview.merge.status,"clean");
+ // Retain both confirmed archives for a combined review in Chromium.
  const archive=(await post("tasks/action",{thread,action:"inspect",id:second.native})).body;
- assert.equal((await post("tasks/action",{thread,action:"delete-archive",id:second.native,revision:archive.native.reservations[0].revision,confirm:true})).status,200);
- assert.equal((await post("tasks",{thread})).body.attempts.find((r:any)=>r.native===second.native).phase,"deleted");
+ assert.equal(archive.native.reservations[0].id,archived.body.record.archive);
+ assert.match(archive.native.reservations[0].revision,/^[a-f0-9]{64}$/);
  assert.equal((await post("tasks/action",{thread,action:"launch",task:"t3,t6"})).status,202);
  let third:any;for(let i=0;i<1200;i++){const view=await post("tasks",{thread});third=view.body.attempts?.find((r:any)=>r.task==="t3");if(third?.phase==="running"&&cancelQuestion&&siblingStarted||third&&!["reserved","running"].includes(third.phase))break;if(errors.length)break;await sleep(25);}
  assert.equal(errors.length,0,errors.join("; "));assert.equal(third?.phase,"running",JSON.stringify({phase:third?.phase,revision:third?.revision,outcome:third?.outcome,native:third?.native,providerTurns:taskThree,question:!!cancelQuestion,slot:third?.native?existsSync(join(data,"sandbox-v1/slots",third.native)):false}));assert.ok(cancelQuestion);assert.ok(siblingStarted);assert.ok(openDialogs.has(cancelQuestion));
@@ -488,6 +490,162 @@ it("strict task workspaces connect CLI and GUI with exclusive claims, permission
  assert.equal((await post("end",{thread:made.body.id})).status,200);
  const callsBeforeList=rootCalls,listedGUI=await cli(["list"],guiSession);assert.equal(listedGUI.code,0,listedGUI.err);assert.deepEqual(JSON.parse(listedGUI.out).attempts,[]);assert.equal(rootCalls,callsBeforeList);
  gui.child.kill("SIGTERM");await bounded(gui.done,gui.child,"shutdown");
+ // Use a fresh launch address in a disposable browser. The previous address
+ // belonged to the HTTP client. Nothing reads a key from the browser.
+ writeFileSync(original,local);
+ const callsBeforePicker=providerBudget(agent,ownerID).calls;
+ const publicGUI=start(["self","gui"]);
+ let entry="";
+ for(let n=0;n<600&&!entry&&publicGUI.child.exitCode===null;n++){
+  entry=publicGUI.out().match(/http:\/\/127\.0\.0\.1:\d+\/#[\w-]+/)?.[0]??"";
+  if(!entry)await sleep(25);
+ }
+ assert.ok(entry,"strict task GUI did not reopen");
+ const browser=await startBrowser(join(root,"browser"),"en");
+ try {
+  await browser.viewport(1440,900);
+  await browser.navigate(entry);
+  await reviewInBrowser(browser,entries[0].title,original,proof,local,withPeer);
+ } finally {
+  await browser.close();
+  publicGUI.child.kill("SIGTERM");
+  await bounded(publicGUI.done,publicGUI.child,"browser shutdown");
+ }
+ assert.equal(rootCalls,callsBeforeList,"reviewing and confirming blocks called a provider");
+ assert.equal(providerBudget(agent,ownerID).calls,callsBeforePicker);
+ assert.equal(new TaskWorkspaceStore(agent).list(ownerID).find(r=>r.native===second.native)?.phase,"deleted");
  assert.equal(readdirSync(process.env.SEPIA_TEST_CGROUP).filter(name=>name.startsWith("tasks-")||name.startsWith("task-")).length,0,"task scopes left after owned shutdown");
  assert.ok(workerTools.length>=5);assert.equal(errors.length,0,errors.join("; "));
 });
+
+// Reopen the same strict session in the shipped page. Keep provider access
+// exhausted and both archives present until both inverses are complete.
+async function reviewInBrowser(browser: Browser, title: string, original: string, proof: string, local: string, withPeer: string) {
+ await browser.until('!document.querySelector("#new").disabled && !location.hash', 15_000);
+ assert.equal(await browser.evaluate('(async () => {' +
+  'const { api } = await import("/api.js"); const { openSession } = await import("/sessions.js");' +
+  'const list = (await (await api("sessions")).json()).groups.flatMap(g => g.sessions);' +
+  'const entries = list.filter(entry => entry.title === ' + JSON.stringify(title) + ');' +
+  'return entries.length === 1 && await openSession(entries[0]); })()'), true);
+ const element = (selector: string, label?: string) =>
+  "[...document.querySelectorAll(" + JSON.stringify(selector) + ")].find(e => !e.disabled && e.getClientRects().length" +
+  (label ? " && e.textContent.trim() === " + JSON.stringify(label) : "") + ")";
+ const click = async (selector: string, label?: string) => {
+  const match = element(selector, label);
+  await browser.until("!!" + match, 15_000);
+  // A clickable offscreen element is not enough. Reveal it and check that
+  // a sticky footer, narrow column or another control does not cover it.
+  assert.equal(await browser.evaluate('(() => {const e = ' + match + '; e.scrollIntoView({block:"center"});' +
+   'const r = e.getBoundingClientRect(); if(!e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)))return false;' +
+   'e.click();return true;})()'), true, selector + " " + (label ?? ""));
+ };
+ const shot = async (name: string) => {
+  const folder = process.env.SEPIA_GUI_SHOTS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  await browser.screenshot(join(folder, "task-blocks-" + name + ".png"));
+ };
+ const action = (label: string) => click("#picker button", label);
+ const heading = (label: string) => browser.until('document.querySelector("#picker h3")?.textContent === ' + JSON.stringify(label), 15_000);
+ const check = (label: string) => click('#picker .block-card input[aria-label="' + label + '"]');
+ const fits = async () => {
+  assert.equal(await browser.evaluate('["#picker", ".block-frame", ".dock"].every(s => {const e=document.querySelector(s);return e && e.scrollWidth<=e.clientWidth+1;})'),true);
+  assert.equal(await browser.evaluate('document.querySelector("#picker").textContent.includes("private local edit")'),false);
+ };
+ const merge = () => click('#picker button[aria-label="Compare with t2 · seed.txt"]');
+ await click("#session-menu-label");
+ await click("#task-workspaces");
+ await action("t4 · archived");
+ await action("Review changes");
+ await click('#picker button[aria-label="Compare with t2 · proof.txt"]');
+ await browser.until('document.querySelector(".block-warning")?.textContent.includes("different files")', 15_000);
+ assert.equal(await browser.evaluate('document.querySelectorAll("#picker input").length'), 0);
+ await action("Back to review");
+ await merge();
+ await heading("Choose blocks");
+ await fits();
+ assert.deepEqual(await browser.evaluate('[...document.querySelectorAll(".block-origin")].map(e=>e.textContent)'), ["t2","t4"]);
+ await shot("merged");
+ await browser.viewport(390, 844);
+ await fits();
+ await shot("narrow");
+ const focus = () => browser.evaluate("document.activeElement?.textContent");
+ assert.equal(await focus(), "Back to review");
+ for (const label of ["Close", "Next page", "Select page"]) {
+  await browser.pressTab();
+  assert.equal(await focus(), label);
+ }
+ await check("Apply block 0");
+ await browser.pressTab();
+ assert.equal(await focus(), "Clear selection");
+ await browser.pressTab();
+ assert.equal(await focus(), "Review application plan");
+ await action("Next page");
+ await check("Apply block 1");
+ await action("Review application plan");
+ await heading("Application plan");
+ await fits();
+ assert.equal(await browser.evaluate('document.querySelector("#picker").textContent.includes("Continue to confirmation")'), false);
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Next page");
+ await action("Continue to confirmation");
+ await heading("Apply these blocks?");
+ await fits();
+ await shot("confirm");
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Confirm application");
+ await heading("Changes recorded");
+ const both = withPeer.replace("selected task seed", "primary change");
+ assert.equal(readFileSync(original, "utf8"), both);
+ await browser.viewport(1440, 900);
+ await browser.systemScheme("dark");
+ for (const index of [0,1]) {
+  await action("Back to review");
+  await merge();
+  await heading("Choose blocks");
+  await check("Undo block " + index);
+  await action("Review undo plan");
+  await heading("Undo plan");
+  if (index === 1) await action("Next page");
+  await action("Continue to confirmation");
+  await heading("Undo these blocks?");
+  await fits();
+  if (index === 0) await shot("undo");
+  assert.equal(readFileSync(original, "utf8"), index === 0 ? both : withPeer);
+  await action("Confirm undo");
+  await heading("Changes recorded");
+  assert.equal(readFileSync(original, "utf8"), index === 0 ? withPeer : local);
+ }
+ // Replacing an unoccupied target between plan and confirmation cannot
+ // clobber the human's file or quietly retry the operation.
+ await action("Back to review");
+ await click('#picker button[aria-label="Review blocks · proof.txt"]');
+ await check("Apply block 0");
+ await action("Review application plan");
+ await action("Next page");
+ await action("Continue to confirmation");
+ assert.equal(existsSync(proof), false);
+ writeFileSync(proof, "local addition", { flag: "wx" });
+ await action("Confirm application");
+ await heading("Result unconfirmed");
+ assert.equal(readFileSync(proof, "utf8"), "local addition");
+ unlinkSync(proof);
+ await action("Close");
+ await click("#session-menu-label");
+ await click("#task-workspaces");
+ await action("t2 · archived");
+ await action("Permanently delete the archive");
+ await action("Confirm");
+ // The loading screen has the same title as the list. Only the refreshed
+ // list offers a new launch after deletion has settled.
+ await browser.until("!!" + element("#picker button", "Launch isolated attempt"), 15_000);
+ await heading("Task workspaces");
+ const phase = await browser.evaluate('(async () => { const {api} = await import("/api.js"); const {selectedThread} = await import("/threads.js");' +
+  'return (await (await api("tasks", {thread:selectedThread()})).json()).attempts.find(row=>row.task==="t2").phase; })()');
+ assert.equal(phase, "deleted");
+ assert.equal(readFileSync(original, "utf8"), local);
+ await action("Close");
+ await click("#session-menu-label");
+ await click("#end");
+ await browser.until('document.querySelector("#session-actions-anchor").hidden', 15_000);
+}

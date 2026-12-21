@@ -1,6 +1,1696 @@
 // Owned task/operator boundaries, exercised only inside qualification.
 export const mutations = [
   {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 confirmed publication",
+    "find": "record.publication !== \"confirmed\" || ",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 completed result",
+    "find": "record.outcome !== \"completed\" || ",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 terminal attempt",
+    "find": "![\"settled\", \"archived\"].includes(record.phase) ||",
+    "replace": "false ||",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 known task number",
+    "find": "Number(value.slice(1)) <= 128",
+    "replace": "Number(value.slice(1)) <= 129",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 summary source",
+    "find": "answer.version !== 1 || ",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 summary status",
+    "find": "answer.status !== \"review\" || ",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 summary completion",
+    "find": "!empty(answer.completed) || ",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 absolute original",
+    "find": "!project.startsWith(\"/\") ||",
+    "replace": "false ||",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 summary revision",
+    "find": "!/^[a-f0-9]{64}(?:[a-f0-9]{32})?$/.test(answer.revision)",
+    "replace": "false",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 distinct peer",
+    "find": " && other !== task",
+    "replace": "",
+    "expect": "only eligible primary slots and matching installed views can start a block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 archive transition",
+    "find": "&& !newlyArchived",
+    "replace": "",
+    "expect": "only a refreshed review may follow the current native task into its archive",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 archive native slot",
+    "find": "attempt.startsWith(id + \".\") && ",
+    "replace": "",
+    "expect": "only a refreshed review may follow the current native task into its archive",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 archive version",
+    "find": "fileID(attempt.slice(id.length + 1))",
+    "replace": "true",
+    "expect": "only a refreshed review may follow the current native task into its archive",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 task to page binding",
+    "find": "report.task === target.attempt &&",
+    "replace": "true &&",
+    "expect": "only a refreshed review may follow the current native task into its archive",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 file identity",
+    "find": "!fileID(file) || ",
+    "replace": "",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 reviewable kind",
+    "find": "![\"add\", \"delete\", \"modify\"].includes(kind) ||",
+    "replace": "false ||",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 refuse pending selections",
+    "find": " || row.pendingBlocks !== undefined",
+    "replace": "",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 block state allowlist",
+    "find": "![\"apply\", \"preview\", \"conflict\", \"blocks\"].includes(row.state)",
+    "replace": "false",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 receipt table",
+    "find": "!sequence(row.appliedBlocks) || ",
+    "replace": "",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 active mode allowlist",
+    "find": "![\"file\", \"merge\"].includes(row.blockMode)",
+    "replace": "false",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 whole-file installation",
+    "find": " || row.lastAction === \"apply\"",
+    "replace": "",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 known active blocks",
+    "find": "row.appliedBlocks !== undefined || ",
+    "replace": "",
+    "expect": "the block picker never mixes recovery, unsupported or whole-file receipts into a block selection",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 keep merged mode",
+    "find": "if (row.blockMode !== \"merge\")",
+    "replace": "if (true)",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 keep individual mode",
+    "find": "row.blockMode !== \"file\" && ",
+    "replace": "",
+    "expect": "the block picker handles inverse creations and deletions without changing an active view",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 scope version",
+    "find": "report?.version === 1 &&",
+    "replace": "true &&",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 original project",
+    "find": "report.project === target.project && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no inline rows",
+    "find": "empty(report.changes) && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no pending response",
+    "find": "report.uncertain === undefined",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 proposal status",
+    "find": "report.status === (plan ? \"plan\" : \"preview\")",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no receipt in preview",
+    "find": " && empty(report.completed)",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no injected partner",
+    "find": " : peer === undefined);",
+    "replace": " : true);",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 page view",
+    "find": "p?.mode === view && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 page path",
+    "find": "p.path === path && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 page file",
+    "find": "p.file === file && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 page kind",
+    "find": "p.kind === kind && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 alignment flag",
+    "find": "typeof p.coarse === \"boolean\" && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 page count",
+    "find": " && p.blocks.length <= 128",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no merge on individual file",
+    "find": "else requirePage(p.merge === undefined);",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 project comparison",
+    "find": "projectStates.has(p.projectState) && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 active indices in range",
+    "find": "target.active.every(n => n < p.total)",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 diff target",
+    "find": "p.header === \"--- \" + before + \"\\n+++ \" + after + \"\\n\"",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 first proposal index",
+    "find": "b.index === (plan ? plan.ids[ordinal] : ordinal)",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 continuation byte origin",
+    "find": " && b.offset === offset",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 base line bounds",
+    "find": " && b.baseStart + b.baseLines <= 65536",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 result line bounds",
+    "find": "bounded(b.resultLines) && b.resultStart + b.resultLines <= 65536 && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 nonempty change",
+    "find": " && b.baseLines + b.resultLines > 0",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 individual fragment provenance",
+    "find": " : b.source === undefined);",
+    "replace": " : true);",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 nonempty text",
+    "find": " && b.text.length > 0",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 UTF8 text cap",
+    "find": "size <= 65536 && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 declared byte length",
+    "find": " && offset <= b.bytes",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no cursor on final page",
+    "find": "requirePage(page.next === undefined);",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 cursor spelling",
+    "find": "cursorPattern.test(page.next) && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 cursor progress",
+    "find": " && page.next.startsWith(\"p1.\" + ordinal + \".\" + offset + \".\")",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 proposal revision family",
+    "find": "pattern.test(revision)",
+    "replace": "true",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 announced sibling",
+    "find": "peer?.task === target.other && ",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 peer slot distinct",
+    "find": "peer.id !== id && ",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 peer file",
+    "find": " && fileID(peer.file)",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 approved contributor",
+    "find": "[\"primary\", \"peer\", \"both\"].includes(b.source)",
+    "replace": "true",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 clean report",
+    "find": "m.reason === undefined && m.conflictCount === 0 && empty(m.conflicts)",
+    "replace": "true",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 conflict reason",
+    "find": "reasons.has(m.reason) && ",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 conflict result",
+    "find": "page.projectState === \"not-checked\" &&",
+    "replace": "true &&",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 conflict header",
+    "find": "page.header === \"\" && ",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 bounded conflicts",
+    "find": "m.conflicts.length === Math.min(m.conflictCount, 128) && ",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 conflicting ranges",
+    "find": " && c.baseStart + c.baseLines <= 65536",
+    "replace": "",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 whole-file conflicts",
+    "find": " && empty(m.conflicts)));",
+    "replace": ")));",
+    "expect": "a merged page requires the announced peer, exact provenance and bounded conflict details",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 split coordinates",
+    "find": "if (split) requirePage(coordinates(b).every((n, i) => n === split[i]));",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable page size",
+    "find": "p.total === first.total && ",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable alignment",
+    "find": "p.coarse === first.coarse && ",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable local comparison",
+    "find": "p.projectState === first.state && ",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable peer scope",
+    "find": " && samePeer(peer, first.peer)",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable proposal revision",
+    "find": "if (!final) requirePage(revision === first.revision);",
+    "replace": "",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 cursor chain on previous page",
+    "find": "requirePage(next?.cursor === trail[at + 1].cursor);",
+    "replace": "{}",
+    "expect": "a split proposal cannot change identity, scope, coordinates or cursor when turning back",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 selected range",
+    "find": "id < preview.total && ",
+    "replace": "",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 installed set direction",
+    "find": "target.active.includes(id) === undo",
+    "replace": "true",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 active plus selected",
+    "find": "undo || ids.length + target.active.length <= 128",
+    "replace": "true",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 nonempty choice",
+    "find": "ids.length > 0 && ",
+    "replace": "",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 selection size",
+    "find": "ids.length <= 128 &&",
+    "replace": "true &&",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 numeric order",
+    "find": ".sort((a, b) => a - b)",
+    "replace": ".sort()",
+    "expect": "a block plan rejects mixed, empty, oversized and out of range selections",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 freeze the selection",
+    "find": "selected: new Map(chosen)",
+    "replace": "selected: chosen",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 plan peer",
+    "find": "if (plan) requirePage(samePeer(peer, plan.peer));",
+    "replace": "",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 plan selected count",
+    "find": "p.total === plan.ids.length && ",
+    "replace": "",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no advisory in plan",
+    "find": " && p.projectState === undefined",
+    "replace": "",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 plan block contributors",
+    "find": "chosen.source === b.source && ",
+    "replace": "",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 plan before range",
+    "find": "b.baseLines === (plan.undo ? chosen.resultLines : chosen.baseLines) &&",
+    "replace": "true &&",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 plan after range",
+    "find": "b.resultLines === (plan.undo ? chosen.baseLines : chosen.resultLines)",
+    "replace": "true",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no early authorization",
+    "find": "const final = plan && !next;",
+    "replace": "const final = plan;",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 final revision family",
+    "find": "/^blocks-v1-[a-f0-9]{96}$/",
+    "replace": "/^(?:blocks|block-page)-v1-[a-f0-9]{96}$/",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 stable final revision",
+    "find": "!finalRevision || revision === finalRevision",
+    "replace": "true",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 current plan page",
+    "find": " && current === page",
+    "replace": "",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 spent plan navigation",
+    "find": "!sent && Number.isInteger(at)",
+    "replace": "Number.isInteger(at)",
+    "expect": "only a complete verified plan for the selected indices and peer can grant one confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 irreversible submission",
+    "find": "!sent && current === page",
+    "replace": "current === page",
+    "expect": "a malformed completion or lost response never reports a successful block change",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 completion peer",
+    "find": "samePeer(peer, result.peer) && ",
+    "replace": "",
+    "expect": "a malformed completion or lost response never reports a successful block change",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 completion without preview",
+    "find": "result.preview === undefined && ",
+    "replace": "",
+    "expect": "a malformed completion or lost response never reports a successful block change",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 one receipt",
+    "find": "result.completed.length === 1 && ",
+    "replace": "",
+    "expect": "a malformed completion or lost response never reports a successful block change",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 only complete is success",
+    "find": "result.status === \"complete\" && ",
+    "replace": "",
+    "expect": "a refused plan or an interrupted write leaves only a fresh review, never a retry",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 confirmed revision echoed",
+    "find": "result.revision === revision &&",
+    "replace": "true &&",
+    "expect": "a refused plan or an interrupted write leaves only a fresh review, never a retry",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 completed exact file",
+    "find": "result.completed[0] === file",
+    "replace": "true",
+    "expect": "a refused plan or an interrupted write leaves only a fresh review, never a retry",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 operator confirmation",
+    "find": "revision, confirm: true",
+    "replace": "revision, confirm: false",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 no proposed text in request",
+    "find": "const identity = { id, file,",
+    "replace": "const identity = { id, file, path,",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 request selection",
+    "find": "{ blocks: plan.ids }",
+    "replace": "{ blocks: plan.ids.slice(0, 1) }",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 send the cursor",
+    "find": "{ cursor: start.cursor }",
+    "replace": "{}",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 inverse merged plan",
+    "find": "(plan.undo ? \"undo-\" : \"\")",
+    "replace": "\"\"",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 inverse publication",
+    "find": "action: plan.undo ? \"undo\" : \"apply\"",
+    "replace": "action: \"apply\"",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 write view distinct from plan",
+    "find": "view: operation, revision",
+    "replace": "view, revision",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 no empty plan",
+    "find": "if (!chosen.size) return;",
+    "replace": "",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 literal last line",
+    "find": "text.slice(start)))",
+    "replace": "text.slice(start, -1)))",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 last page only",
+    "find": "if (page.confirm) bar.append",
+    "replace": "if (true) bar.append",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 explicit final review",
+    "find": "primary(control(\"task.blocks.continue\", () => confirm(page)))",
+    "replace": "primary(control(\"task.blocks.continue\", () => page.confirm()))",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 active partial conflict",
+    "find": " || target.kind === \"modify\"",
+    "replace": "",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 checked indices",
+    "find": "if (!input.checked) chosen.delete(block.index);",
+    "replace": "if (!input.checked) {}",
+    "expect": "the block picker keeps sparse visible choices across pages and confirms only the reviewed plan",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 continued text colour",
+    "find": "block.offset ? page.lead : undefined",
+    "replace": "undefined",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 source label",
+    "find": "source === \"peer\" ? target.other : target.task",
+    "replace": "source === \"peer\" ? target.task : target.other",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 undo reset",
+    "find": "chosen.clear(); undo = inverse;",
+    "replace": "undo = inverse;",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 only installed can be undone",
+    "find": "target.active.includes(block.index) === undo",
+    "replace": "true",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 merge caution",
+    "find": "box.append(list, note(t(\"task.blocks.keep\")));",
+    "replace": "box.append(list);",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 refresh selected checks",
+    "find": "input.checked = chosen.has(index);",
+    "replace": "input.checked = false;",
+    "expect": "archived merged blocks bind the contributor, preserve split text and separate installation from undo",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 clear marked blocks",
+    "find": "\"task.blocks.clear\", () => { chosen.clear(); sync(); }",
+    "replace": "\"task.blocks.clear\", () => { sync(); }",
+    "expect": "a confirmed merge applies the frozen selection only after editing, replanning and confirming",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 edit a fresh selection",
+    "find": "const edit = () => choose(original);",
+    "replace": "const edit = () => { chosen.clear(); choose(original); };",
+    "expect": "a confirmed merge applies the frozen selection only after editing, replanning and confirming",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 inverse effect",
+    "find": "page.kind === \"add\" ? \"task.add\"",
+    "replace": "page.kind === \"delete\" ? \"task.add\"",
+    "expect": "the block picker handles inverse creations and deletions without changing an active view",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 disable controls beyond limit",
+    "find": "chosen.size >= limit && !input.checked",
+    "replace": "false",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 manual count cap",
+    "find": "else if (chosen.size < limit) pick(block);",
+    "replace": "else pick(block);",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 page batch cap",
+    "find": "if (remaining.length + chosen.size > limit) return;",
+    "replace": "",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 page limit displayed",
+    "find": "!remaining || remaining + chosen.size > limit",
+    "replace": "!remaining",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 full receipt cannot add",
+    "find": "installed < 128 && ",
+    "replace": "",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 navigation before inputs",
+    "find": "if (page.at || page.next) box.append(navigation(page, preview, control));\n\t\t\tif (!page.total)",
+    "replace": "if (!page.total)",
+    "expect": "the block picker observes the 128 installed block limit, including blocks on other pages",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 merge collision detail",
+    "find": "for (const c of merge.conflicts)",
+    "replace": "for (const c of merge.conflicts.slice(1))",
+    "expect": "merge conflicts explain ranges and do not manufacture a merged action from a path overlap",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 no action on empty proposal",
+    "find": "if (!page.total) {",
+    "replace": "if (false) {",
+    "expect": "empty, unavailable and already present proposals remain readable without offering a write",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 advisory unavailable",
+    "find": "installed < 128 && state !== \"unavailable\" &&",
+    "replace": "installed < 128 &&",
+    "expect": "empty, unavailable and already present proposals remain readable without offering a write",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 unavailable undo",
+    "find": "const canUndo = undo && state !== \"unavailable\";",
+    "replace": "const canUndo = undo;",
+    "expect": "empty, unavailable and already present proposals remain readable without offering a write",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 already reflected change",
+    "find": "state !== \"already-present\" && ",
+    "replace": "",
+    "expect": "empty, unavailable and already present proposals remain readable without offering a write",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 discard late block read",
+    "find": " && picker.contains(root)",
+    "replace": "",
+    "expect": "a late block response never takes over a reopened picker even on the same thread",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 only current screen may confirm",
+    "find": " && root === frame",
+    "replace": "",
+    "expect": "only the current thread and screen may confirm even after translation or dismissal",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 detached entry cannot request",
+    "find": " || !$(\"picker\").contains(open)",
+    "replace": "",
+    "expect": "only the current thread and screen may confirm even after translation or dismissal",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 focus on an enabled control",
+    "find": "(title === \"task.blocks.writing\" ? close : back).focus",
+    "replace": "back.focus",
+    "expect": "a pending write stays single across language changes and has a usable close control",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 disable navigation during write",
+    "find": "set(back, \"disabled\", title === \"task.blocks.writing\");",
+    "replace": "",
+    "expect": "a pending write stays single across language changes and has a usable close control",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 no retry after refusal",
+    "find": "try { complete = await page.confirm(); } catch { complete = false; }",
+    "replace": "try { complete = await page.confirm(); } catch { complete = true; }",
+    "expect": "a refused plan or an interrupted write leaves only a fresh review, never a retry",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 contributor summary",
+    "find": "plan.selected.get(id).source === source",
+    "replace": "true",
+    "expect": "selecting a page adds only eligible blocks on that page and repeats each contributor at confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 only visible eligible blocks",
+    "find": "inputs.has(b.index) && !chosen.has(b.index)",
+    "replace": "!chosen.has(b.index)",
+    "expect": "selecting a page adds only eligible blocks on that page and repeats each contributor at confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 screen read invalidation",
+    "find": "&& !picker.hidden && picker.contains(origin)",
+    "replace": "",
+    "expect": "a late list, inspection or summary cannot replace a block review or reopen a dismissed picker",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late inspection check",
+    "find": "if(!current())return;",
+    "replace": "",
+    "expect": "a late list, inspection or summary cannot replace a block review or reopen a dismissed picker",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 latest navigation read",
+    "find": " && lastRead === ticket",
+    "replace": "",
+    "expect": "when two navigation reads overlap on one screen the latest choice wins",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 discard stale whole response",
+    "find": "if(selectedThread()!==thread || !$(\"picker\").contains(confirmation))return;",
+    "replace": "if(selectedThread()!==thread)return;",
+    "expect": "whole-file callbacks from a discarded confirmation cannot write or replace a new block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 discard detached file choices",
+    "find": " || !$(\"picker\").contains(box)",
+    "replace": "",
+    "expect": "a confirmed merge applies the frozen selection only after editing, replanning and confirming",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 whole confirmation must still be visible",
+    "find": "if(submitted || selectedThread()!==thread || !$(\"picker\").contains(confirmation))return;",
+    "replace": "if(submitted || selectedThread()!==thread)return;",
+    "expect": "whole-file callbacks from a discarded confirmation cannot write or replace a new block review",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "desktop/internal/proxy/routes.json",
+    "name": "GIT2-E4 task-blocks desktop module",
+    "find": "\"/task-blocks.js\",",
+    "replace": " ",
+    "expect": "forward every file of the page but its document, and no other",
+    "tests": [
+      "test/desktop-routes.test.ts"
+    ]
+  },
+  {
+    "file": "gui/server.ts",
+    "name": "GIT2-E4 task-blocks exact path",
+    "find": "[\"/task-blocks.js\", { file: new URL(\"page/task-blocks.js\", import.meta.url), type: SCRIPT }],",
+    "replace": "",
+    "expect": "are the files PAGE serves, each reached from index.html by a static import, and every file of the page's folder",
+    "tests": [
+      "test/gui-page.test.ts"
+    ]
+  },
+  {
+    "file": "desktop/internal/proxy/routes.json",
+    "name": "GIT2-E4 task-block-pages desktop module",
+    "find": "\"/task-block-pages.js\",",
+    "replace": " ",
+    "expect": "forward every file of the page but its document, and no other",
+    "tests": [
+      "test/desktop-routes.test.ts"
+    ]
+  },
+  {
+    "file": "gui/server.ts",
+    "name": "GIT2-E4 task-block-pages exact path",
+    "find": "[\"/task-block-pages.js\", { file: new URL(\"page/task-block-pages.js\", import.meta.url), type: SCRIPT }],",
+    "replace": "",
+    "expect": "are the files PAGE serves, each reached from index.html by a static import, and every file of the page's folder",
+    "tests": [
+      "test/gui-page.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/fr.js",
+    "name": "GIT2-E4 French project effect",
+    "find": "Cette action modifie le projet d’origine. La copie de la session et l’index Git restent inchangés.",
+    "replace": "{effect}",
+    "expect": "hold the same keys in English and French",
+    "tests": [
+      "test/gui-words.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/en.js",
+    "name": "GIT2-E4 English task provenance",
+    "find": "Merge of {task} and {other}",
+    "replace": "Merge of {task}",
+    "expect": "hold the same keys in English and French",
+    "tests": [
+      "test/gui-words.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-blocks.js",
+    "name": "GIT2-E4 literal code direction",
+    "find": "const diff = make(\"pre\", { class: \"diff literal\" });",
+    "replace": "const diff = make(\"pre\", { class: \"diff\" });",
+    "expect": "a continued literal diff wraps long lines without adding line breaks between its colour spans",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/style.css",
+    "name": "GIT2-E4 wrap long diff lines",
+    "find": "#picker .block-card .diff { padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere;",
+    "replace": "#picker .block-card .diff { padding: 8px 10px; white-space: pre-wrap;",
+    "expect": "a continued literal diff wraps long lines without adding line breaks between its colour spans",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/style.css",
+    "name": "GIT2-E4 no artificial line break",
+    "find": "#picker .block-card .diff span { display: inline; }",
+    "replace": "",
+    "expect": "a continued literal diff wraps long lines without adding line breaks between its colour spans",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 action completion scope",
+    "find": "if (current()) await showTaskWorkspaces();",
+    "replace": "await showTaskWorkspaces();",
+    "expect": "a late task action cannot open a list on a different thread or submit twice",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late summary check",
+    "find": "if (!current()) return;\n const selected =",
+    "replace": "const selected =",
+    "expect": "a late list, inspection or summary cannot replace a block review or reopen a dismissed picker",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 block navigation changes ownership",
+    "find": "openPicker(t(\"task.title\"), [], [t(\"task.listLoading\")]);",
+    "replace": "if ($(\"picker\").hidden) openPicker(t(\"task.title\"), [], [t(\"task.listLoading\")]);",
+    "expect": "returning to the task list retires a pending block page in either response order",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 archive double click",
+    "find": "if (!visible(thread, node)) return;",
+    "replace": "",
+    "expect": "a late task action cannot open a list on a different thread or submit twice",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 offer fresh inspection on a lost task result",
+    "find": "if (current()) unavailable(thread, \"task.actionUnconfirmed\", cause);",
+    "replace": "if (current()) throw cause;",
+    "expect": "a refused task action offers inspection without replaying the old confirmation",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 keep failed lists usable",
+    "find": "if (current()) unavailable(thread, \"task.listFailed\", cause);",
+    "replace": "if (current()) throw cause;",
+    "expect": "failed task list and review reads leave a fresh route back to the list",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 keep failed reviews usable",
+    "find": "if (current()) unavailable(thread, \"task.reviewFailed\", cause);",
+    "replace": "if (current()) throw cause;",
+    "expect": "failed task list and review reads leave a fresh route back to the list",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 ignore detached refresh",
+    "find": "if (visible(thread, sheet)) return showTaskWorkspaces();",
+    "replace": "return showTaskWorkspaces();",
+    "expect": "failed task list and review reads leave a fresh route back to the list",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late refusal task.listFailed",
+    "find": "if (current()) unavailable(thread, \"task.listFailed\", cause);",
+    "replace": "unavailable(thread, \"task.listFailed\", cause);",
+    "expect": "late task failures cannot replace a block review or fill its error line",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late refusal task.reviewFailed",
+    "find": "if (current()) unavailable(thread, \"task.reviewFailed\", cause);",
+    "replace": "unavailable(thread, \"task.reviewFailed\", cause);",
+    "expect": "late task failures cannot replace a block review or fill its error line",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late refusal task.actionUnconfirmed",
+    "find": "if (current()) unavailable(thread, \"task.actionUnconfirmed\", cause);",
+    "replace": "unavailable(thread, \"task.actionUnconfirmed\", cause);",
+    "expect": "late task failures cannot replace a block review or fill its error line",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 late inspection refusal",
+    "find": "if (current()) throw cause; return;",
+    "replace": "throw cause;",
+    "expect": "late task failures cannot replace a block review or fill its error line",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/settings.js",
+    "name": "GIT2-E4 draft belongs to the translated panel",
+    "find": " || pickerAgain !== redraw",
+    "replace": "",
+    "expect": "translating task IDs keeps them in the same list and never copies them into Rename",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-workspaces.js",
+    "name": "GIT2-E4 translate task list locally",
+    "find": "keepPicker(draw);",
+    "replace": "keepPicker(showTaskWorkspaces);",
+    "expect": "translating task IDs keeps them in the same list and never copies them into Rename",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 never accept a confirmation from page data",
+    "find": "p.confirm === undefined && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
+    "file": "gui/page/task-block-pages.js",
+    "name": "GIT2-E4 reject invalid UTF-8 fragments",
+    "find": "!/[\\uD800-\\uDFFF]/u.test(b.text) && ",
+    "replace": "",
+    "expect": "the page reader rejects an unrelated or malformed proposal before rendering text",
+    "tests": [
+      "test/gui-task-blocks.test.ts"
+    ]
+  },
+  {
     "file": "carrier/product/control_linux_amd64.go",
     "name": "GIT2-E3 dedicated operation",
     "find": "request.Blocks != nil && (request.Operation != \"task-review\" ||",
@@ -3705,8 +5395,8 @@ export const mutations = [
   {
     "name": "GIT2-B picker stale selection",
     "file": "gui/page/task-workspaces.js",
-    "find": "const answer = await (await api(\"tasks\", { thread })).json(); if (selectedThread() !== thread) return;",
-    "replace": "const answer = await (await api(\"tasks\", { thread })).json(); if (false) return;",
+    "find": "if (!current()) return;\n const attempts =",
+    "replace": "if (false) return;\n const attempts =",
     "expect": "task workspace picker drops a response after the selected thread changes",
     "tests": [
       "test/gui-task-workspaces.test.ts"
