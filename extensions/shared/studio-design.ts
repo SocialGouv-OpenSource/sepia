@@ -59,7 +59,9 @@ export const acceptsLook = (kind: unknown, key: string) => {
 	if (key === "emphasis") return kind === "button";
 	return true;
 };
+export type InputLink = { key: string; from: string; field: string };
 export type Widget = {
+	publish?: string[]; links?: InputLink[];
 	icon?: typeof widgetIcons[number]; pinned?: boolean; scope?: "shared" | "thread";
 	computed?: Calculation[]; colors?: Palette; frame?: Frame;
 	id: string; slot: typeof slots[number]; title: string; body: Block; order?: number;
@@ -432,6 +434,34 @@ function checkPlugin(info: unknown, at: string): asserts info is PluginInfo {
 		(info.widgets.length > 0 || info.composer !== undefined), at + ".widgets");
 }
 
+/** Bindings are read-only aliases of direct controls. A consumer can never
+ * forward an alias, read the state of a program or target a linked control. */
+export function inputSources(widget: Widget, widgets: Widget[]) {
+	const inputs = new Map<string, { source: Widget; control: Block }>();
+	function controls(source: Widget, b: Block, link?: InputLink) {
+		if (b.key && b.kind !== "component" && (!link || link.field === b.key))
+			inputs.set(link?.key ?? b.key, { source, control: b });
+		b.children?.forEach(child => controls(source, child, link));
+	}
+	controls(widget, widget.body);
+	for (const link of widget.links ?? []) {
+		const source = widgets.find(w => w.id === link.from);
+		if (source?.publish?.includes(link.field)) controls(source, source.body, link);
+	}
+	return inputs;
+}
+
+/** A local program grant follows the actual labelled field. Renaming a
+ * source or pointing the same alias elsewhere requires a fresh decision. */
+export function inputGrants(widget: Widget, widgets: Widget[], inputs?: string[]) {
+	if (!inputs?.length) return;
+	const sources = inputSources(widget, widgets);
+	return inputs.map(input => {
+		const field = input.startsWith("local.") && sources.get(input.slice(6));
+		return field ? [input, field.source.id, field.control.key, field.control.kind, field.control.label] : input;
+	});
+}
+
 /** An extension owns its own widgets and navigation. Its data and activation
  * are local to the operator. They are never part of a portable manifest. */
 function composition(data: Record<string, unknown>, design: Design) {
@@ -457,6 +487,19 @@ function composition(data: Record<string, unknown>, design: Design) {
 		design.composer = data.composer;
 	}
 	for (const w of design.widgets) {
+		for (const link of w.links ?? []) {
+			const source = design.widgets.find(item => item.id === link.from);
+			check(source && source !== w && source.publish?.includes(link.field), "widgets.links (choose a published control on another widget)");
+			check(owners.get(w.id) === owners.get(source.id), "widgets.links (different package)");
+			check((w.scope ?? "shared") === (source.scope ?? "shared"), "widgets.links (different input scope)");
+		}
+		const sources = inputSources(w, design.widgets);
+		for (const item of w.computed ?? []) {
+			if (item.op === "checked" || item.op === "total") {
+				const key = binding.exec(String(item.args[0]))![2];
+				check(sources.get(key)?.control.kind === "checklist", "widgets.computed (checklist)");
+			}
+		}
 		const visit = (b: Block) => {
 			if (b.action === "view") check(owners.get(w.id) === owners.get(b.target!), "plugin.widgets (linked view belongs to another package)");
 			b.children?.forEach(visit);
@@ -478,7 +521,7 @@ export function checkedDesign(data: unknown): Design {
 	const ctx = blockContext(views);
 	for (const [i, w] of data.widgets.entries()) {
 		const at = "widgets[" + i + "]";
-		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame"], at);
+		only(w, ["id", "slot", "title", "body", "order", "enabled", "collapsed", "chrome", "computed", "colors", "pinned", "icon", "scope", "frame", "publish", "links"], at);
 		if ("frame" in w) {
 			const frame = w.frame;
 			check(isRecord(frame), at + ".frame");
@@ -497,6 +540,19 @@ export function checkedDesign(data: unknown): Design {
 		ctx.keys.clear(); ctx.references.clear(); ctx.toggles.clear(); ctx.steps.clear(); ctx.clears.clear();
 		block(w.body, ctx, at + ".body");
 		const local = new Set([...ctx.keys.keys()].filter(k => ctx.keys.get(k)?.kind !== "component"));
+		if ("publish" in w) {
+			check(Array.isArray(w.publish) && w.publish.length <= 12 && new Set(w.publish).size === w.publish.length &&
+				w.publish.every((key: unknown) => name(key) && local.has(key)), at + ".publish (unique direct controls)");
+		}
+		if ("links" in w) {
+			check(Array.isArray(w.links) && w.links.length <= 12, at + ".links (max 12)");
+			for (const link of w.links) {
+				check(isRecord(link) && name(link.key) && name(link.from) && name(link.field) &&
+					!ctx.keys.has(link.key) && !local.has(link.key), at + ".links (unique alias, from, field)");
+				only(link, ["key", "from", "field"], at + ".links");
+				local.add(link.key);
+			}
+		}
 		for (const b of ctx.keys.values()) if (b.kind === "component") {
 			for (const input of b.inputs ?? []) if (input.startsWith("local.")) {
 				check(local.has(input.slice(6)), at + " (component needs a local control)");
@@ -514,7 +570,7 @@ export function checkedDesign(data: unknown): Design {
 				for (const arg of item.args) {
 					const ref = typeof arg === "string" && binding.exec(arg);
 					const valid = ref && (ref[1] ? local.has(ref[2]) : oneOf(ref[2], bindings));
-					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && ctx.keys.get(ref[2])?.kind === "checklist", where + ".args (checklist)");
+					if (item.op === "checked" || item.op === "total") check(ref && ref[1] && valid, where + ".args (checklist)");
 					else check(valid || typeof arg === "number" && Number.isFinite(arg) && Math.abs(arg) <= 1e12, where + ".args (number or earlier binding)");
 				}
 				local.add(item.key);
@@ -635,6 +691,8 @@ export function compose(base: Design, changes: unknown): Design {
 			if (item.icon === null) delete merged.icon;
 			if (item.pinned === null) delete merged.pinned;
 			if (item.scope === null) delete merged.scope;
+			if (item.publish === null) delete merged.publish;
+			if (item.links === null) delete merged.links;
 			if ("colors" in item) {
 				const next = patchPalette(before?.colors, item.colors, "widgets.colors");
 				if (next) merged.colors = next; else delete merged.colors;
@@ -672,6 +730,7 @@ export function widgetBundle(design: Design, id: string): Design {
 		const item = design.widgets.find(w => w.id === key);
 		check(item, "widgets.id (missing linked view)");
 		widgets.push(item);
+		for (const link of item.links ?? []) wanted.add(link.from);
 		visit(item.body);
 	}
 	return checkedDesign({ layout: {}, widgets });
@@ -695,7 +754,10 @@ export function appendWidgets(base: Design, source: Design): Design {
 		if (b.kind === "button" && b.action === "view") b.target = rename.get(b.target!)!;
 		b.children?.forEach(rewrite);
 	}
-	for (const w of incoming) rewrite(w.body);
+	for (const w of incoming) {
+		for (const link of w.links ?? []) link.from = rename.get(link.from)!;
+		rewrite(w.body);
+	}
 	return checkedDesign({ ...base, widgets: [...base.widgets, ...incoming] });
 }
 
@@ -796,5 +858,6 @@ export function pluginAccess(bundle: PluginBundle) {
 		children?.forEach(visit);
 	}
 	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
-	return { reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
+	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
+	return { ...(links.length ? { links } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

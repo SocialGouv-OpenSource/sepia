@@ -857,6 +857,84 @@ const clicker = [
 	" h('button',{insert:'Add '+local.topic},'Append'));",
 ].join("\n");
 
+it("Studio connects two widgets in the graphical editor and inserts the live field without sending", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "draft", title: "Shortcut", slot: "composer", body: { kind: "button", action: "insert", label: "Use", text: "Write ???" } },
+		{ id: "form", title: "Notes", slot: "floating", body: { kind: "field", label: "Subject", key: "topic" } },
+	] });
+	const { p, commands, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), note = p.element("studio-floating");
+	enter(fieldFor(note, "Subject"), "Before preview");
+	await click(slot, "Modifier le widget « Shortcut »");
+	assert.match(fieldFor(panel, "Champ source").textContent, /Notes.*Subject.*form\.topic/);
+	await click(panel, "Partager et relier le champ");
+	assert.equal(fieldFor(panel, "Nom local de form.topic").value, "topic");
+	assert.doesNotMatch(panel.textContent, /Before preview/);
+	const text = byTag(panel, "textarea").find(field => field.value === "Write ???")!;
+	text.setSelectionRange(6, 9);
+	const choices = fieldFor(panel, "Donnée à insérer dans « Texte »");
+	assert.match(choices.textContent, /Notes.*Subject.*\{\{local.topic\}\}/);
+	enter(choices, "{{local.topic}}");
+	await click(choices.parentElement!, "Insérer");
+	await click(panel, "Aperçu");
+	assert.equal(fieldFor(note, "Subject").value, "");
+	enter(fieldFor(note, "Subject"), "Preview");
+	await click(slot, "Use");
+	assert.equal(p.element("message").value, "Write Preview");
+	await click(p.element("studio-bar"), "Appliquer");
+	const saved = await read();
+	assert.deepEqual(saved.design.widgets[0].links, [{ from: "form", field: "topic", key: "topic" }]);
+	assert.deepEqual(saved.design.widgets[1].publish, ["topic"]);
+	assert.deepEqual(saved.values, { "form.topic": "Before preview" });
+	enter(p.element("message"), "");
+	enter(fieldFor(note, "Subject"), "Mars {{words}}");
+	await click(slot, "Use");
+	assert.equal(p.element("message").value, "Write Mars {{words}}");
+	assert.deepEqual(commands(), []);
+});
+
+it("Studio delivers linked measurements before activation and never carries them across threads", async () => {
+	const browser = componentBrowser();
+	const base = compose(blankDesign(), { widgets: [
+		{ id: "readout", title: "Reader", scope: "thread", slot: "composer", links: [
+			{ from: "board", field: "task", key: "subject" }, { from: "board", field: "list", key: "items" },
+		], computed: [{ key: "done", op: "checked", args: ["{{local.items}}"] }, { key: "total", op: "total", args: ["{{local.items}}"] }],
+		body: { kind: "stack", children: [
+			{ kind: "text", text: "{{local.done}} of {{local.total}} · {{local.subject}}" },
+			{ kind: "component", key: "logic", label: "Summary", inputs: ["local.subject"], script: "return h('text',null,'Got '+local.subject)" },
+		] } },
+		{ id: "board", title: "Board", scope: "thread", slot: "sidebar", publish: ["task", "list"], body: { kind: "stack", children: [
+			{ kind: "field", key: "task", label: "Task", initial: "Start" }, { kind: "checklist", key: "list", label: "Todo", items: ["One", "Two"] },
+			{ kind: "field", key: "private", label: "Private" },
+		] } },
+	] });
+	const { p, read } = await open(base, true, browser);
+	const { composeFor } = await p.module("composer.js") as { composeFor(id: string): void };
+	const slot = p.element("studio-composer"), board = p.element("studio-sidebar");
+	assert.match(slot.textContent, /0 of 2 · Start/);
+	enter(fieldFor(board, "Private"), "never-shared");
+	const old = fieldFor(board, "Task");
+	enter(old, "alpha-local");
+	assert.match(slot.textContent, /0 of 2 · alpha-local/);
+	await click(slot, "Activer");
+	await until(() => slot.textContent.includes("Got alpha-local"));
+	enter(old, "beta-local");
+	await until(() => slot.textContent.includes("Got beta-local"));
+	assert.doesNotMatch(JSON.stringify(browser.calls), /never-shared|One|Two/);
+	composeFor("next");
+	enter(old, "stale-input");
+	assert.match(slot.textContent, /0 of 2 · Start/);
+	assert.doesNotMatch(slot.textContent, /beta-local|stale-input/);
+	assert.ok(find(slot, "Activer"));
+	composeFor("draft");
+	await until(() => slot.textContent.includes("Got beta-local"));
+	assert.deepEqual((await read()).values, {});
+	assert.ok(!p.seen.some(event => /never-shared|alpha-local|beta-local|stale-input/.test(JSON.stringify(event.fetch?.body ?? {}))));
+	const disabled = compose(base, { widgets: [{ id: "board", enabled: false }] });
+	const second = await open(disabled);
+	assert.match(second.p.element("studio-composer").textContent, /— of — · —/);
+});
+
 it("keeps inputs and component approval per conversation and out of requests, including on draft promotion", async () => {
 	const browser = componentBrowser();
 	const scoped = compose(jsWidget(clicker), { widgets: [{ id: "logic", scope: "thread" }] });

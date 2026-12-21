@@ -269,6 +269,60 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(access.reads, ["words"]);
 		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
 	});
+	const link = { from: "brief", field: "subject", key: "topic" };
+	const linked = () => compose(design(), { widgets: [
+		{ id: "brief", publish: ["subject"] },
+		{ id: "action", slot: "actions", title: "Tools", links: [link], body: { kind: "stack", children: [
+			{ kind: "button", label: "Draft", action: "insert", text: "On {{local.topic}}" },
+			{ kind: "component", key: "logic", script: "return {}", label: "Suggestions", inputs: ["local.topic"] },
+		] } },
+	] });
+	it("only links published direct fields within the same owner and input scope", () => {
+		const design = linked();
+		const modify = (id: string, patch: unknown) => compose(design, { widgets: [{ id, ...patch as object }] });
+		for (const publish of [null, [], ["subject", "subject"], ["memo"], ["missing"], ["subject", 1], "subject"])
+			assert.throws(() => modify("brief", { publish }));
+		for (const entry of [{ from: "action" }, { from: "unknown" }, { field: "memo" }, { key: "constructor" },
+			{ key: "logic" }, { write: true }, { field: 1 }])
+			assert.throws(() => modify("action", { links: [{ ...link, ...entry }] }));
+		for (const patch of [{ publish: ["topic"] }, { publish: ["logic"] }, { scope: "thread" }, { links: [link, link] },
+			{ links: [link, ...Array.from({ length: 12 }, (_, i) => ({ ...link, key: "n" + i }))] },
+			{ computed: [{ key: "topic", op: "sum", args: [1] }] },
+			{ computed: [{ key: "size", op: "total", args: ["{{local.topic}}"] }] }])
+			assert.throws(() => modify("action", patch));
+		for (const action of ["clear", "step", "toggle"])
+			assert.throws(() => modify("action", { body: { kind: "button", label: "Alter", action, target: "topic", ...(action === "step" ? { value: 1 } : {}) } }));
+		const { format, ...info } = source();
+		assert.throws(() => checkedDesign({ ...design, plugins: [{ ...info, widgets: ["brief"] }] }), /different package/);
+		assert.deepEqual(pluginAccess(checkedPlugin({ ...source(), widgets: design.widgets })).links, [{ ...link, to: "action" }]);
+		const both = compose(design, { widgets: [{ id: "action", scope: "thread" }, { id: "brief", scope: "thread" }] });
+		assert.equal(both.widgets[0].scope, "thread");
+	});
+	it("relocates portable linked controls and binds component approval to the actual field", async () => {
+		const base = linked();
+		const bundle = widgetBundle(base, "action");
+		assert.deepEqual(bundle.widgets.map(w => w.id), ["action", "brief"]);
+		const pasted = appendWidgets(base, bundle);
+		assert.deepEqual(pasted.widgets[2].links, [{ ...link, from: "brief-2" }]);
+		assert.deepEqual(base.widgets[1].links, [link]);
+		const agent = place(), session = new StudioSession();
+		await save(agent, 0, pasted);
+		const approved = { active: true, state: {} };
+		await change(agent, "action.logic", null, approved);
+		await change(agent, "brief.subject", null, "Private topic");
+		await assert.rejects(() => change(agent, "action.topic", null, "Overwrite"), invalid);
+		const outline = JSON.stringify(session.request(agent, { action: "inspect" }));
+		assert.match(outline, /"publish":\["subject"\]/);
+		assert.match(outline, /"from":"brief"/);
+		assert.doesNotMatch(outline, /Private topic|Suggestions|Plan /);
+		const moved = compose(pasted, { widgets: [{ id: "brief", slot: "floating" }] });
+		assert.deepEqual((await save(agent, 1, moved)).values["action.logic"], approved);
+		const redirected = compose(moved, { widgets: [{ id: "action", links: [{ ...link, from: "brief-2" }] }] });
+		assert.deepEqual((await save(agent, 2, redirected)).values, { "brief.subject": "Private topic" });
+		await change(agent, "action.logic", null, approved, 3);
+		const renamed = compose(redirected, { edit: [{ id: "brief-2", path: [0], set: { label: "Edited" } }] });
+		assert.deepEqual((await save(agent, 3, renamed)).values, { "brief.subject": "Private topic" });
+	});
 	it("derives permissions including hidden controls and admits only the requested native gestures", async () => {
 		const widget = make({ kind: "component", key: "code", label: "Usage", script: "return 1", inputs: ["words","selection"], actions: ["model"] });
 		const permissions = pluginAccess(checkedPlugin({ ...source(), widgets: widget.widgets }));

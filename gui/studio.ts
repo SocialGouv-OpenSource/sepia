@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, inputGrants, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
@@ -121,15 +121,10 @@ function read(agent: string): Store {
 function view(state: Store) {
 	return { ...state.active, ...(state.grants ? { grants: state.grants } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
-// A local input is a grant for the labelled control the user saw. Reusing
-// its key for another control must not silently inherit access to that data.
-function sameGrant(key: string, inputs: string[] | undefined, before: Map<string, Block>, after: Map<string, Block>) {
-	const prefix = key.slice(0, key.indexOf(".") + 1);
-	return (inputs ?? []).every(input => {
-		if (!input.startsWith("local.")) return true;
-		const id = prefix + input.slice(6), old = before.get(id), next = after.get(id);
-		return old && next && old.kind === next.kind && old.label === next.label;
-	});
+function sameGrant(key: string, inputs: string[] | undefined, before: Design, after: Design) {
+	const id = key.split(".")[0];
+	const grants = (design: Design) => inputGrants(design.widgets.find(w => w.id === id)!, design.widgets, inputs);
+	return same(grants(before), grants(after));
 }
 
 // A design change is not an edit to the user's notes. Restore removed controls
@@ -149,7 +144,7 @@ function withLatestValues(from: Workspace, to: Workspace): Workspace {
 		// Activation is never portable. Editing code or the granted inputs
 		// creates a new component, even if it has the same control key.
 		if (next.kind === "component" && (old.script !== next.script || !same(old.inputs, next.inputs) || !same(old.actions, next.actions) ||
-			!sameGrant(k, next.inputs, before, after))) continue;
+			!sameGrant(k, next.inputs, from.design, to.design))) continue;
 		values[k] = value;
 	}
 	if (Buffer.byteLength(JSON.stringify(values)) > MAX_VALUES) return invalid();
@@ -573,8 +568,8 @@ export class StudioSession {
 			layout, customPlaceholder: !!placeholder,
 			...(design.composer ? { composer: design.composer } : {}),
 			...(design.plugins ? { plugins: design.plugins.map(({ id, version, widgets, composer }) => ({ id, version, widgets, composer })) } : {}),
-			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed }) =>
-				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
+			widgets: design.widgets.map(({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, body, computed, publish, links }) =>
+				({ id, slot, order, enabled, collapsed, chrome, colors, icon, pinned, scope, frame, publish, links, computed: computed?.map(({ key, op }) => ({ key, op })), body: outline(body) })),
 		};
 	}
 }

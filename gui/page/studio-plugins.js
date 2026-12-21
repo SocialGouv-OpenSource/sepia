@@ -1,6 +1,6 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedDesign, checkedPlugin, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { checkedDesign, checkedPlugin, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
 import { dashboard } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
 import { make, set } from "/dom.js";
@@ -47,7 +47,7 @@ function programs(bundle) {
 	const all = [];
 	for (const w of bundle.widgets) {
 		const visit = b => {
-			if (b.kind === "component") all.push([b, w.body]);
+			if (b.kind === "component") all.push([b, inputSources(w, bundle.widgets)]);
 			b.children?.forEach(visit);
 		};
 		visit(w.body);
@@ -67,6 +67,7 @@ function accessLabels(bundle) {
 	if (access.drafting) uses.push(t("studio.pluginDraft"));
 	if (access.selection) uses.push(t("studio.selectionRead"));
 	for (const read of access.reads) uses.push(read.startsWith("list.") ? t("studio.source." + read.slice(5)) : t("studio.binding." + read));
+	for (const link of access.links ?? []) uses.push(t("studio.linkLabel", link));
 	for (const name of access.local) uses.push(t("studio.pluginLocal", { name }));
 	for (const key of access.actions) uses.push(t("studio.native." + key));
 	return uses;
@@ -81,7 +82,7 @@ export function permissions(bundle, scripts = true, previous) {
 		const fresh = old && !old.has(use);
 		info.append(make("span", { class: fresh ? "sp-cap sp-new" : "sp-cap" }, fresh ? t("studio.extraAccess", { access: use }) : use));
 	}
-	if (scripts) for (const [b, body] of programs(bundle)) info.append(codeDetails(b, body));
+	if (scripts) for (const [b, fields] of programs(bundle)) info.append(codeDetails(b, fields));
 	return info;
 }
 
@@ -261,8 +262,8 @@ export function testCard(item, respond) {
 
 async function trial(bundle, report, current) {
 	const scripts = programs(bundle);
-	for (const [index, [b, body]] of scripts.entries()) {
-		const error = await testComponent(b, body, current);
+	for (const [index, [b, fields]] of scripts.entries()) {
+		const error = await testComponent(b, fields, current);
 		if (!current()) return;
 		if (error) {
 			const { reason, problem, gesture, line } = error;

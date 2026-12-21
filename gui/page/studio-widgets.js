@@ -12,7 +12,7 @@ import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { facts } from "/studio-data.js";
-import { slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { slots, bindings, inputSources } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
@@ -63,8 +63,8 @@ function calculate(item, values) {
 		return key.startsWith("local.") ? values.get(key.slice(6)) : live(key);
 	});
 	const [first] = args;
-	if (item.op === "checked") return first.filter(row => row.done).length;
-	if (item.op === "total") return first.length;
+	if (item.op === "checked") return first?.filter(row => row.done).length;
+	if (item.op === "total") return first?.length;
 	if (item.op === "length") return first == null ? undefined : [...display(first)].length;
 	const ns = args.map(value => typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN);
 	if (!ns.every(Number.isFinite)) return;
@@ -126,6 +126,37 @@ function illustration(parent, block, fill, reactive) {
 	else paint();
 }
 
+// Populate published values before mounting any widget. Initial rendering
+// must give the same result regardless of order, even inside another view.
+function connections(widgets, saved) {
+	const entries = new Map(), bindings = new Map();
+	for (const w of widgets) {
+		const fields = inputSources(w, widgets);
+		bindings.set(w, fields);
+		for (const key of w.publish ?? []) {
+			const address = w.id + "." + key;
+			entries.set(address, { value: saved[address] ?? initial(fields.get(key).control), readers: new Set() });
+		}
+	}
+	return {
+		fields: w => bindings.get(w),
+		connect(w, values, refresh) {
+			const wires = (w.links ?? []).map(link => {
+				const entry = entries.get(link.from + "." + link.field);
+				entry?.readers.add(refresh);
+				return () => values.set(link.key, entry?.value);
+			});
+			return () => { for (const read of wires) read(); };
+		},
+		publish(w, key, value) {
+			const entry = entries.get(w.id + "." + key);
+			if (!entry || entry.value === value) return;
+			entry.value = value;
+			for (const update of entry.readers) update();
+		},
+	};
+}
+
 function widget(w, saved, actions, listeners) {
 	const values = new Map(), nodes = new Map();
 	const init = block => {
@@ -136,14 +167,18 @@ function widget(w, saved, actions, listeners) {
 		block.children?.forEach(init);
 	};
 	init(w.body);
+	const readLinks = actions.connections?.connect(w, values, refresh);
+	readLinks?.();
 	function put(key, value, defer = false) {
 		values.set(key, value);
 		if (actions.event) actions.event(nodes.get(key), value, defer);
 		else actions.store(w.id + "." + key, value, defer);
+		actions.connections?.publish(w, key, value);
 		refresh();
 	}
 	const reactive = [];
 	function refresh() {
+		readLinks?.();
 		for (const item of w.computed ?? []) values.set(item.key, calculate(item, values));
 		for (const fn of reactive) fn();
 	}
@@ -357,7 +392,7 @@ function widget(w, saved, actions, listeners) {
 			case "component": {
 				const key = w.id + "." + b.key;
 				reactive.push(component(wrap, b, {
-					body: w.body, sample: actions.sample, preview: actions.preview, value: saved[key], observe: actions.observe,
+					fields: actions.connections?.fields(w), sample: actions.sample, preview: actions.preview, value: saved[key], observe: actions.observe,
 					read: name => name.startsWith("local.") ? values.get(name.slice(6)) : live(name),
 					save: value => actions.store(key, value), edit: () => actions.edit(w.id), insert: actions.insert,
 					repair: diagnostic => actions.targetChange({ ...blockAddress(w.id, b.kind, path), script: b.script, diagnostic }),
@@ -471,9 +506,9 @@ function widget(w, saved, actions, listeners) {
 
 /** The editor shows a non-interactive sample. It has no connection to the
  * saved workspace, its values, page actions or refresh timer. */
-export function widgetSample(spec, layout = {}) {
+export function widgetSample(spec, layout = {}, widgets = [spec]) {
 	const ignore = () => {};
-	return widget(spec, {}, { layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
+	return widget(spec, {}, { connections: connections(widgets, {}), layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
 }
 
 // Only the current page can count connected widgets and successful renders.
@@ -502,6 +537,7 @@ export function renderWidgets(design, saved, callbacks) {
 	clearInterval(timer);
 	updates = [];
 	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+	const wires = connections(widgets, saved);
 	const views = new Map(), pages = new Set(), movable = new Map();
 	let windows = 0;
 	function view(id) {
@@ -522,7 +558,7 @@ export function renderWidgets(design, saved, callbacks) {
 			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
 		};
 		const checks = [];
-		const element = widget(w, saved, { ...callbacks, detach, layout: slotColors(design.layout, w.slot), view,
+		const element = widget(w, saved, { ...callbacks, detach, connections: wires, layout: slotColors(design.layout, w.slot), view,
 			observe: fn => checks.push(fn) }, updates);
 		mountedWidgets.set(w.id, { element, checks });
 		if (w.slot === "page") pages.add(w.id);

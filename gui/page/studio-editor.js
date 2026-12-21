@@ -2,15 +2,16 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { inputSources, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
 
-function freshKey(body) {
-	const taken = new Set();
+function freshKey(widget, preferred) {
+	const taken = new Set([...(widget.links ?? []), ...(widget.computed ?? [])].map(item => item.key));
 	function collect(b) { if (b.key) taken.add(b.key); b.children?.forEach(collect); }
-	collect(body);
+	collect(widget.body);
+	if (preferred && !taken.has(preferred)) return preferred;
 	let i = 1;
 	while (taken.has("field" + i)) i++;
 	return "field" + i;
@@ -24,6 +25,60 @@ export function settingsLabel(key) {
 	const labels = { appearance: "html.tabAppearance", language: "html.tabLanguage", harness: "harness.title", studio: "studio.title", shortcuts: "html.tabShortcuts" };
 	return t(labels[key]);
 }
+// Both ends are edited in the same draft. No control values are needed
+// to author a connection, and it only takes effect when the draft is used.
+function connections(widget, widgets, ui) {
+	const { row, input, select, click, refresh, onOff } = ui;
+	const published = widget.publish ?? [], links = widget.links ?? [];
+	const section = make("details", { class: "se-card", open: !!(links.length || published.length) });
+	const hint = text => make("p", { class: "note" }, text);
+	section.append(make("summary", {}, t("studio.connections")), hint(t("studio.linkHelp")));
+	const options = new Map();
+	for (const source of widgets) {
+		if (source === widget || (source.scope ?? "shared") !== (widget.scope ?? "shared")) continue;
+		for (const [field, { control }] of inputSources(source, [])) {
+			if (links.some(link => link.from === source.id && link.field === field)) continue;
+			if ((source.publish?.length ?? 0) >= 12 && !source.publish.includes(field)) continue;
+			const id = source.id + "." + field;
+			options.set(id, { source, field, label: source.title + " · " + control.label + " (" + id + ")" });
+		}
+	}
+	for (const link of links) {
+		const id = link.from + "." + link.field;
+		section.append(row(input(t("studio.linkAlias", { id }), link.key, v => { link.key = v; }),
+			click(t("studio.unlink", { id }), () => {
+				widget.links = links.filter(item => item !== link);
+				if (!widget.links.length) delete widget.links;
+				refresh();
+			})));
+	}
+	if (options.size && links.length < 12) {
+		let choice = options.keys().next().value;
+		section.append(row(select(t("studio.linkFrom"), [...options.keys()], choice, v => { choice = v; }, id => options.get(id).label),
+			click(t("studio.linkInput"), () => {
+				const { source, field } = options.get(choice);
+				if (!source.publish?.includes(field)) source.publish = [...(source.publish ?? []), field];
+				widget.links = [...links, { from: source.id, field, key: freshKey(widget, field) }];
+				refresh();
+			})));
+	} else if (!links.length) section.append(hint(t("studio.noSources")));
+	const fields = inputSources(widget, []);
+	for (const field of new Set([...published, ...fields.keys()])) {
+		const readers = widgets.filter(item => item.links?.some(link => link.from === widget.id && link.field === field));
+		if (readers.length && fields.has(field)) {
+			section.append(hint(t("studio.fieldReaders", { field, names: readers.map(w => w.title).join(", ") })));
+			continue;
+		}
+		if (published.length < 12 || published.includes(field))
+			section.append(onOff(t("studio.shareField", { field }), published.includes(field), enabled => {
+				widget.publish = enabled ? [...published, field] : published.filter(key => key !== field);
+				if (!widget.publish.length) delete widget.publish;
+				refresh();
+			}));
+	}
+	return section;
+}
+
 export function editWidget(widget, widgets, ui) {
 	const { row, group, input, select, click, refresh, option, onOff } = ui;
 	function references(mode, calculation) {
@@ -37,7 +92,12 @@ export function editWidget(widget, widgets, ui) {
 			b.children?.forEach(collect);
 		}
 		collect(widget.body);
-		if (targets || checklists) return result;
+		if (targets) return result;
+		for (const [key, { source, control }] of inputSources(widget, widgets)) {
+			if (source !== widget && (!checklists || control.kind === "checklist"))
+				result.set("{{local." + key + "}}", source.title + " · " + control.label);
+		}
+		if (checklists) return result;
 		for (const item of mode === "component" ? [] : widget.computed ?? []) {
 			if (item === calculation) break;
 			if (item.key) result.set("{{local." + item.key + "}}", t("studio.op." + item.op));
@@ -64,10 +124,12 @@ export function editWidget(widget, widgets, ui) {
 		onOff(t("studio.collapsed"), !!widget.collapsed, v => { widget.collapsed = v; }),
 		select(t("studio.inputScope"), ["shared", "thread"], widget.scope ?? "shared", v => {
 			if (v === "thread") widget.scope = v; else delete widget.scope;
+			refresh();
 		}, v => t(v === "thread" ? "studio.perThread" : "studio.sharedInputs")),
 	);
 	if (["page", "view"].includes(widget.slot)) settings.append(onOff(t("studio.pinned"), widget.pinned !== false, v => { widget.pinned = v; }));
 	outer.append(settings, make("p", { class: "note" }, t("studio.scopeHelp")), make("p", { class: "note" }, t("studio.bindingHint")), make("code", {}, widget.id));
+	outer.append(connections(widget, widgets, ui));
 	function appearance(block, parents) {
 		const fields = group("se-fields");
 		for (const [key, choices] of Object.entries(lookChoices)) {
@@ -283,7 +345,7 @@ export function editWidget(widget, widgets, ui) {
 		let kind = "text";
 		return row(select(t("studio.block"), kinds, kind, v => { kind = v; }, v => t("studio.kind." + v)),
 			click(t("studio.addBlock"), () => {
-				const child = newBlock(kind, freshKey(widget.body));
+				const child = newBlock(kind, freshKey(widget));
 				if (!parent) widget.body = { kind: "stack", children: [widget.body, child] };
 				else {
 					parent.children.push(child);

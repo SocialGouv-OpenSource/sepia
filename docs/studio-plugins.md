@@ -147,6 +147,29 @@ ou importer un manifeste local. Tout le parcours est disponible dans la GUI.
   ouverte. Seul l’utilisateur peut y répondre. Un composant déclare les cibles
   dans `actions`. Un bouton autonome demande un accord pour chaque clic.
 
+## Relier deux widgets
+
+Demande à Sepia « Mets un champ Sujet dans une fenêtre flottante. Ajoute au
+composeur un bouton qui rédige une demande à partir de ce champ. Garde des
+sujets distincts pour chaque fil. » Tu peux aussi partir de deux widgets dans
+**Créer → Widgets**. Ouvre celui qui doit lire la valeur et déplie **Lier des
+widgets**. Choisis le **Champ source**, puis **Partager et relier le champ**.
+Le sélecteur de données du texte, des calculs et des conditions propose ce
+champ avec le nom local choisi. Essaie la liaison dans l’aperçu.
+
+Le widget source annonce par exemple `"publish":["sujet"]`. Le destinataire
+déclare `"links":[{"from":"notes","field":"sujet","key":"theme"}]`, puis
+insère `{{local.theme}}` dans son texte. Un composant qui déclare
+`"inputs":["local.theme"]` peut aussi le lire. Rediriger la liaison vers un
+autre champ demande une nouvelle activation du composant.
+
+Chaque widget accepte jusqu’à douze champs publiés et douze liaisons entrantes.
+Seules les commandes de saisie peuvent être publiées. Un lien est en lecture
+seule et ne peut pas être republié. Les deux widgets appartiennent à la même
+extension ou sont tous deux personnels. Leur mode de conservation doit
+coïncider. Une source désactivée ne fournit aucune valeur. Copier le widget
+destinataire emporte la structure de ses sources. Les saisies restent privées.
+
 ## Créer et corriger avec l’IA
 
 **Créer → Créer une extension avec l’IA** prépare une demande. L’outil

@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, inputSources, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -258,8 +258,10 @@ function review() {
 			select(t("studio.place"), slots, w.slot, v => { setPlacement(w, v); }, v => t("studio.slot." + v)));
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
+		if (w.publish?.length) item.append(hint(t("studio.published", { fields: w.publish.join(", ") })));
+		for (const link of w.links ?? []) item.append(hint(t("studio.linkLabel", { ...link, to: w.id })));
 		function describe(block) {
-			if (block.kind === "component") item.append(codeDetails(block, w.body));
+			if (block.kind === "component") item.append(codeDetails(block, inputSources(w, draft.widgets)));
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
 				const destination = block.action === "settings" ? settingsLabel(block.target) : block.text ?? block.target ?? "";
@@ -419,7 +421,7 @@ function edit() {
 			checkedDesign(draft);
 			const state = host.state();
 			const paused = plugin && (!state.grants?.includes(plugin.id) || !samePlugin(state.design, draft, plugin.id));
-			sampleBox.replaceChildren(paused ? hint(t("studio.samplePaused")) : widgetSample(w, draft.layout));
+			sampleBox.replaceChildren(paused ? hint(t("studio.samplePaused")) : widgetSample(w, draft.layout, draft.widgets));
 		} catch (error) {
 			sampleBox.replaceChildren(hint(error?.field ? t("studio.badField", { field: error.field }) : t("said.studio.invalid")));
 		}

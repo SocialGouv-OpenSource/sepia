@@ -1,5 +1,7 @@
 // Only what the currently visible thread already draws. No DOM scraping or
 // conversation contents, and no outbound data binding.
+import { inputGrants } from "../../extensions/shared/studio-design.ts";
+
 export const facts = Object.create(null);
 let listener;
 export function observeStudio(events) { listener = events; }
@@ -46,10 +48,7 @@ export function localFields(design, grants = []) {
 		visit(w.body);
 		for (const [name, block] of controls) {
 			const key = w.id + "." + name;
-			const grant = block.inputs?.map(input => {
-				const access = input.startsWith("local.") && controls.get(input.slice(6));
-				return access ? [input, access.kind, access.label] : input;
-			});
+			const grant = inputGrants(w, design.widgets, block.inputs);
 			// A move or palette change keeps the notes. Changing an input's
 			// meaning, program or grants starts it fresh in every conversation.
 			const owner = design.plugins?.find(p => p.widgets.includes(w.id))?.id;

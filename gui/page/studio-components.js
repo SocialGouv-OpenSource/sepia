@@ -83,15 +83,9 @@ function diagnostic(b, result, field) {
 
 // Test the initial view and a bounded sample of its gestures in fresh VMs.
 // A trial receives no saved input, live facts, selection or host callbacks.
-export async function testComponent(b, body, current) {
+export async function testComponent(b, fields, current) {
 	// Keep even the locale and theme independent of the operator's settings.
 	const input = { data: {}, local: {}, state: {}, locale: "fr", theme: "light", event: null };
-	const fields = new Map();
-	function collect(block) {
-		if (block.key) fields.set(block.key, block);
-		block.children?.forEach(collect);
-	}
-	collect(body);
 	function sample(field) {
 		switch (field?.kind) {
 			case "timer": return { seconds: field.minutes * 60, until: 0 };
@@ -104,7 +98,7 @@ export async function testComponent(b, body, current) {
 		}
 	}
 	for (const key of b.inputs ?? []) {
-		if (key.startsWith("local.")) input.local[key.slice(6)] = sample(fields.get(key.slice(6)));
+		if (key.startsWith("local.")) input.local[key.slice(6)] = sample(fields.get(key.slice(6))?.control);
 		else if (key !== "selection") input.data[key] = ["date", "time", "elapsed", "title", "model", "level", "mode", "status", "folder"].includes(key) ? "abc" : 10;
 	}
 	const cases = [input];
@@ -132,17 +126,16 @@ export async function testComponent(b, body, current) {
 	}
 }
 
-export function codeDetails(b, body) {
+export function codeDetails(b, fields) {
 	const details = make("details", { class: "sc-details" });
-	const labels = new Map();
-	function collect(block) {
-		if (block.key) labels.set("local." + block.key, block.label);
-		block.children?.forEach(collect);
-	}
-	if (body) collect(body);
 	const reads = (b.inputs ?? []).map(key => {
 		if (key === "selection") return t("studio.selectionRead");
-		if (key.startsWith("local.")) return labels.has(key) ? labels.get(key) + " (" + key + ")" : key;
+		if (key.startsWith("local.")) {
+			const match = fields?.get(key.slice(6));
+			if (!match) return key;
+			const { control, source } = match;
+			return control.label + " (" + key + ") · " + source.id + "." + control.key;
+		}
 		return t("studio.binding." + key);
 	});
 	details.append(make("summary", {}, t("studio.jsSource", { label: b.label })),
@@ -160,7 +153,7 @@ function identity(control) {
 }
 
 export function component(parent, b, host) {
-	const details = codeDetails(b, host.body);
+	const details = codeDetails(b, host.fields);
 	if (host.sample) {
 		parent.append(details, make("span", { class: "note" }, t("studio.jsSample")));
 		return () => {};
