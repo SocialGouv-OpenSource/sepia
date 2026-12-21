@@ -269,6 +269,35 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(access.reads, ["words"]);
 		assert.deepEqual(access.controls, ["clear", "step", "toggle"]);
 	});
+	const outlet = (id: string) => ({ kind: "outlet", label: "Body", entries: [{ widget: id }] });
+	it("rejects cyclic, repeated and foreign outlets and rewrites nested placements on paste", () => {
+		const pair = compose(design(), { widgets: [{ id: "host", title: "Host", slot: "floating", body: outlet("brief") }] });
+		const embed = (body: object) => compose(pair, { widgets: [{ id: "host", body }] });
+		const { format, composer, ...info } = source();
+		const pkg = checkedPlugin({ ...source(), composer: { rows: [["editor"]] }, widgets: pair.widgets });
+		assert.deepEqual(pluginAccess(pkg).placements, [{ child: "brief", host: "host" }]);
+		assert.throws(() => checkedDesign({ ...pair, plugins: [{ ...info, widgets: ["host"] }] }), /same package/);
+		assert.throws(() => compose(pair, { composer }), /composer control/);
+		assert.throws(() => compose(pair, { widgets: [{ id: "brief", slot: "page" }] }), /navigation page/);
+		assert.throws(() => compose(pair, { widgets: [{ id: "brief", body: outlet("host") }] }), /cycle/);
+		assert.throws(() => embed({ kind: "row", children: [outlet("brief"), outlet("brief")] }), /already placed/);
+		for (const change of [{ entries: null }, { label: "" }, { first: "true" }, { key: "key" },
+			{ entries: [{ widget: "brief", value: "private" }] }, { entries: [{ widget: "brief", when: { key: "missing", equals: 1 } }] },
+			{ entries: [{ widget: "brief", when: { key: "{{words}}", below: 1, equals: 0 } }] },
+			{ entries: Array(13).fill({ widget: "brief" }) }]) assert.throws(() => embed({ ...outlet("brief"), ...change }));
+		assert.throws(() => embed(outlet("absent")));
+		assert.throws(() => checkedComponentResult(JSON.stringify({ state: {}, view: outlet("brief") })));
+		const nested = compose(pair, { widgets: [
+			{ id: "middle", title: "Middle", slot: "sidebar", body: outlet("host") },
+			{ id: "outer", title: "Outer", slot: "view", body: outlet("middle") },
+		] });
+		assert.throws(() => compose(nested, { widgets: [
+			{ id: "outer", slot: "composer" }, { id: "fifth", title: "Deeper", slot: "chat", body: outlet("outer") },
+		] }), /four nested/);
+		const pasted = appendWidgets(nested, widgetBundle(nested, "outer"));
+		assert.deepEqual(pasted.widgets.slice(4).map(w => w.id), ["outer-2", "middle-2", "host-2", "brief-2"]);
+		assert.deepEqual(pasted.widgets.slice(4, 7).map(w => w.body.entries![0].widget), ["middle-2", "host-2", "brief-2"]);
+	});
 	const link = { from: "brief", field: "subject", key: "topic" };
 	const linked = () => compose(design(), { widgets: [
 		{ id: "brief", publish: ["subject"] },

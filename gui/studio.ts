@@ -560,7 +560,8 @@ export class StudioSession {
 		const design = next?.design ?? base;
 		const { placeholder, ...layout } = design.layout;
 		const outline = (b: Block): object => ({
-			kind: b.kind, key: b.key, inputs: b.inputs, actions: b.actions, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
+			kind: b.kind, key: b.key, first: b.first, entries: b.entries?.map(e => ({ widget: e.widget, conditional: !!e.when })),
+			inputs: b.inputs, actions: b.actions, look: b.look, colors: b.colors, action: b.action, target: b.target, position: b.position, shortcut: b.shortcut ? true : undefined, children: b.children?.map(outline),
 		});
 		return {
 			state: proposing || pending ? "preview awaiting user approval" : "active",

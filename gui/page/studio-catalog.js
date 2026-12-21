@@ -172,6 +172,7 @@ export function newBlock(kind, key) {
 		case "button": return { kind, label, action: "insert", text: t("studio.reviewText") };
 		case "choice": return { kind, label, key, items: [t("studio.plan"), t("studio.explain")] };
 		case "slider": return { kind, label, key, min: 0, max: 100, initial: 50 };
+		case "outlet": return { kind, label, entries: [] };
 		case "timer": return { kind, label, key, minutes: 25 };
 		case "component": return { kind, label: t("studio.jsReader"), key, inputs: ["words"], script: readingTime };
 		default: return { kind, label, key };

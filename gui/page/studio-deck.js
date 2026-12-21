@@ -4,7 +4,7 @@
 import { $, focused, make, set } from "/dom.js";
 import { button } from "/controls.js";
 import { t } from "/i18n.js";
-import { composerParts } from "../../extensions/shared/studio-design.ts";
+import { composerParts, widgetParents } from "../../extensions/shared/studio-design.ts";
 
 const partIds = {
 	editor: "composer", hints: "keys", create: "studio-compose", queue: "queue-send",
@@ -169,7 +169,8 @@ export function deckEditor(draft, ui) {
 	const { group, row, hint, click, select, draw, ask, plugin } = ui;
 	const owner = plugin ?? draft;
 	const extra = new Set((draft.plugins ?? []).flatMap(p => p.widgets));
-	const eligible = draft.widgets.filter(w => (plugin ? plugin.widgets.includes(w.id) : !extra.has(w.id)) && ["composer", "actions"].includes(w.slot));
+	const embedded = widgetParents(draft.widgets);
+	const eligible = draft.widgets.filter(w => !embedded.has(w.id) && (plugin ? plugin.widgets.includes(w.id) : !extra.has(w.id)) && ["composer", "actions"].includes(w.slot));
 	const title = key => key.startsWith("@") ? eligible.find(w => "@" + w.id === key)?.title ?? key : t("studio.part." + key);
 	const choose = rows => {
 		if (rows) owner.composer = { rows };

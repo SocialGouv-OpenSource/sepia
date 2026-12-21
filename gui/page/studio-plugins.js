@@ -67,6 +67,7 @@ function accessLabels(bundle) {
 	if (access.drafting) uses.push(t("studio.pluginDraft"));
 	if (access.selection) uses.push(t("studio.selectionRead"));
 	for (const read of access.reads) uses.push(read.startsWith("list.") ? t("studio.source." + read.slice(5)) : t("studio.binding." + read));
+	for (const placement of access.placements ?? []) uses.push(t("studio.nestedLabel", placement));
 	for (const link of access.links ?? []) uses.push(t("studio.linkLabel", link));
 	for (const name of access.local) uses.push(t("studio.pluginLocal", { name }));
 	for (const key of access.actions) uses.push(t("studio.native." + key));

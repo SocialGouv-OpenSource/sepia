@@ -2,7 +2,7 @@
 // accept any other block. Moving a tab also moves its caption.
 import { t } from "/i18n.js";
 import { make } from "/dom.js";
-import { inputSources, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, slots, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
+import { inputSources, widgetParents, nativeActions, kinds, containers, bindings, shapes, comparisons, insertions, operations, panels, widgetIcons, widgetSettings, acceptsLook, lookChoices } from "../../extensions/shared/studio-design.ts";
 import { newBlock, newMark } from "/studio-catalog.js";
 
 const styled = new WeakSet();
@@ -114,7 +114,7 @@ export function editWidget(widget, widgets, ui) {
 	const settings = group("se-fields");
 	settings.append(
 		input(t("studio.name"), widget.title, v => { Object.assign(widget, { title: v }); }),
-		select(t("studio.place"), slots, widget.slot, v => { ui.setPlacement(widget, v); refresh(); }, v => t("studio.slot." + v)),
+		ui.placement(widget),
 		select(t("studio.icon"), ["", ...widgetIcons], widget.icon ?? "", v => {
 			if (v) widget.icon = v; else delete widget.icon;
 		}, v => v ? t("studio.icon." + v) : t("studio.noIcon")),
@@ -149,6 +149,57 @@ export function editWidget(widget, widgets, ui) {
 			delete block.colors;
 			refresh();
 		}));
+		return panel;
+	}
+	function conditionEditor(fields, block) {
+		if (block.when) {
+			const match = comparisons.find(key => Object.hasOwn(block.when, key));
+			const name = { equals: "studio.equals", differs: "studio.differs", atLeast: "studio.atLeast", below: "studio.below" };
+			fields.append(bound(t("studio.condition"), block.when.key, v => { block.when.key = v; }, false, "value"),
+				select(t("studio.compareValue"), comparisons, match, v => {
+					const value = block.when[match];
+					const numeric = v === "atLeast" || v === "below";
+					block.when = { key: block.when.key, [v]: numeric && typeof value !== "number" ? 1 : value };
+					refresh();
+				}, v => t(name[v])),
+				input(t("studio.threshold"), block.when[match], v => {
+					block.when[match] = match === "atLeast" || match === "below" ? Number(v) :
+						v === "true" ? true : v === "false" ? false : numberOrText(v);
+				}),
+				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
+		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
+	}
+	function outletEditor(block) {
+		const panel = group("se-card");
+		const parents = widgetParents(widgets);
+		const deck = new Set(ui.recipe?.rows.flat());
+		const ancestors = new Set();
+		for (let item = widget; item && !ancestors.has(item.id); item = parents.get(item.id)?.host) ancestors.add(item.id);
+		const height = root => {
+			const nested = [...parents].filter(([, entry]) => entry.host.id === root).map(([id]) => id);
+			return 1 + Math.max(0, ...nested.map(height));
+		};
+		const choices = widgets.filter(item => !["view", "page"].includes(item.slot) && !parents.has(item.id) &&
+			!deck.has("@" + item.id) && !ancestors.has(item.id) && ancestors.size + height(item.id) <= 4);
+		const title = id => (widgets.find(w => w.id === id)?.title ?? id) + " · " + id;
+		panel.append(make("p", { class: "note" }, t("studio.outletHint")),
+			onOff(t("studio.firstMatch"), !!block.first, v => { if (v) block.first = true; else delete block.first; }));
+		for (const [i, entry] of block.entries.entries()) {
+			const bar = row(make("strong", {}, title(entry.widget)));
+			const shift = offset => { move(block.entries, i, i + offset); refresh(); };
+			if (i) bar.append(click(t("studio.up"), () => shift(-1)));
+			if (i + 1 < block.entries.length) bar.append(click(t("studio.down"), () => shift(1)));
+			bar.append(click(t("studio.editChild"), () => ui.editChild(entry.widget)),
+				click(t("studio.releaseWidget"), () => { block.entries.splice(i, 1); refresh(); }));
+			const fields = group("se-fields");
+			conditionEditor(fields, entry);
+			panel.append(bar, fields);
+		}
+		if (choices.length && block.entries.length < 12) {
+			let next = choices[0].id;
+			panel.append(row(select(t("studio.childChoice"), choices.map(w => w.id), next, id => { next = id; }, title),
+				click(t("studio.embedWidget"), () => { block.entries.push({ widget: next }); refresh(); })));
+		} else if (!block.entries.length) panel.append(make("p", { class: "note" }, t("studio.outletNone")));
 		return panel;
 	}
 	function edit(block, path, parent, index, parents = []) {
@@ -266,28 +317,14 @@ export function editWidget(widget, widgets, ui) {
 			if (v === "") delete block.initial;
 			else block.initial = block.kind === "counter" || block.kind === "slider" ? Number(v) : v;
 		}));
-		if (block.when) {
-			const match = comparisons.find(key => Object.hasOwn(block.when, key));
-			const name = { equals: "studio.equals", differs: "studio.differs", atLeast: "studio.atLeast", below: "studio.below" };
-			fields.append(bound(t("studio.condition"), block.when.key, v => { block.when.key = v; }, false, "value"),
-				select(t("studio.compareValue"), comparisons, match, v => {
-					const value = block.when[match];
-					const numeric = v === "atLeast" || v === "below";
-					block.when = { key: block.when.key, [v]: numeric && typeof value !== "number" ? 1 : value };
-					refresh();
-				}, v => t(name[v])),
-				input(t("studio.threshold"), block.when[match], v => {
-					block.when[match] = match === "atLeast" || match === "below" ? Number(v) :
-						v === "true" ? true : v === "false" ? false : numberOrText(v);
-				}),
-				click(t("studio.noCondition"), () => { delete block.when; refresh(); }));
-		} else fields.append(click(t("studio.addCondition"), () => { block.when = { key: "{{words}}", atLeast: 1 }; refresh(); }));
+		conditionEditor(fields, block);
 		fields.append(click(t(styled.has(block) ? "studio.hideLook" : "studio.blockLook"), () => {
 			if (styled.has(block)) styled.delete(block); else styled.add(block);
 			refresh();
 		}));
 		node.append(fields);
 		if (styled.has(block)) node.append(appearance(block, parents));
+		if (block.kind === "outlet") node.append(outletEditor(block));
 		if (block.kind === "component") {
 			const editor = group("sc-editor");
 			const entries = new Map([...references("component")].map(([key, text]) => [key.slice(2, -2), text]));

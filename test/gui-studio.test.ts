@@ -857,6 +857,81 @@ const clicker = [
 	" h('button',{insert:'Add '+local.topic},'Append'));",
 ].join("\n");
 
+it("Studio conditionally embeds live widgets once, keeps their inputs and filters hidden shortcuts", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "detail", title: "Details", slot: "floating", body: { kind: "stack", children: [
+			{ kind: "note", key: "memo", label: "Memo" },
+			{ kind: "button", action: "insert", shortcut: "term", text: "Details {{local.memo}}", label: "Detail" },
+		] } },
+		{ id: "tips", title: "Tips", slot: "sidebar", body: { kind: "button", action: "insert", shortcut: "term", text: "Intro", label: "Tip" } },
+		{ id: "host", title: "Host", slot: "composer", body: { kind: "stack", children: [
+			{ kind: "check", label: "More", key: "more" },
+			{ kind: "outlet", label: "Area", first: true, entries: [{ widget: "detail", when: { key: "more", equals: true } }, { widget: "tips" }] },
+		] } },
+	] });
+	const { p, commands } = await open(design);
+	const slot = p.element("studio-composer"), sidebar = p.element("studio-sidebar"), floating = p.element("studio-floating");
+	assert.equal(sidebar.children.length + floating.children.length, 0);
+	const area = fieldFor(slot, "Area"), [detail, tips] = area.children;
+	assert.equal(detail.hidden, true);
+	assert.equal(tips.hidden, false);
+	const message = p.element("message"), list = p.element("studio-shortcuts");
+	enter(message, "//term");
+	assert.equal(byTag(list, "button").length, 1);
+	assert.match(list.textContent, /Tip/);
+	await click(slot, "More");
+	assert.equal(detail.hidden, false);
+	assert.equal(tips.hidden, true);
+	// A choice opened before the switch cannot invoke the hidden fallback.
+	snippetKeys(message)("Tab");
+	assert.equal(message.value, "//term");
+	const memo = fieldFor(detail, "Memo");
+	enter(memo, "Keep");
+	await click(slot, "More");
+	await click(slot, "More");
+	assert.equal(fieldFor(detail, "Memo"), memo);
+	enter(message, "See //term");
+	assert.equal(byTag(list, "button").length, 1);
+	assert.equal(snippetKeys(message)("Tab"), true);
+	assert.equal(message.value, "See Details Keep");
+	assert.deepEqual(commands(), []);
+	const disabled = await open(compose(design, { widgets: [{ id: "host", enabled: false }] }));
+	for (const id of ["composer", "sidebar", "floating"]) assert.equal(disabled.p.element("studio-" + id).children.length, 0);
+	enter(disabled.p.element("message"), "//term");
+	assert.equal(byTag(disabled.p.element("studio-shortcuts"), "button").length, 0);
+});
+
+it("Studio adds, edits and releases a widget slot in the graphical editor", async () => {
+	const design = compose(blankDesign(), { widgets: [
+		{ id: "shell", title: "Home", slot: "composer", body: { kind: "text", text: "Start" } },
+		{ id: "memo", title: "Notes", slot: "sidebar", body: { kind: "field", label: "Draft", key: "text" } },
+		{ id: "page", title: "Page", slot: "page", body: { kind: "text", text: "Global" } },
+	] });
+	const { p, read } = await open(design);
+	const slot = p.element("studio-composer"), panel = p.element("panel-studio"), bar = p.element("studio-bar");
+	enter(fieldFor(p.element("studio-sidebar"), "Draft"), "Keep me");
+	await click(slot, "Modifier le widget « Home »");
+	enter(fieldFor(panel, "Type de bloc"), "outlet");
+	await click(panel, "Ajouter un bloc");
+	assert.match(fieldFor(panel, "Widget à intégrer").textContent, /Notes/);
+	assert.doesNotMatch(fieldFor(panel, "Widget à intégrer").textContent, /Page|Home/);
+	await click(panel, "Intégrer le widget");
+	enter(fieldFor(panel, "Afficher seulement le premier résultat"), "on");
+	await click(panel, "Modifier le widget intégré");
+	assert.match(panel.textContent, /Notes intégré à Home/);
+	await click(panel, "Aperçu");
+	assert.equal(p.element("studio-sidebar").children.length, 0);
+	await click(bar, "Appliquer");
+	assert.equal(fieldFor(slot, "Draft").value, "Keep me");
+	assert.equal((await read()).design.widgets[0].body.children![1].first, true);
+	await click(slot, "Modifier le widget « Notes »");
+	await click(panel, "Rétablir l’emplacement initial");
+	await click(panel, "Aperçu");
+	await click(bar, "Appliquer");
+	assert.equal(fieldFor(p.element("studio-sidebar"), "Draft").value, "Keep me");
+	assert.doesNotMatch(slot.textContent, /Notes/);
+});
+
 it("Studio connects two widgets in the graphical editor and inserts the live field without sending", async () => {
 	const design = compose(blankDesign(), { widgets: [
 		{ id: "draft", title: "Shortcut", slot: "composer", body: { kind: "button", action: "insert", label: "Use", text: "Write ???" } },

@@ -12,7 +12,7 @@ import { t, language } from "/i18n.js";
 import { button } from "/controls.js";
 import { putText } from "/text.js";
 import { facts } from "/studio-data.js";
-import { slots, bindings, inputSources } from "../../extensions/shared/studio-design.ts";
+import { slots, bindings, inputSources, widgetParents } from "../../extensions/shared/studio-design.ts";
 
 const box = name => make("div", { class: name });
 const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
@@ -344,6 +344,33 @@ function widget(w, saved, actions, listeners) {
 			case "stack": case "row": case "grid":
 				wrap.append(...b.children.map(childNode));
 				break;
+			case "outlet": {
+				set(wrap, "role", "group");
+				set(wrap, "aria-label", b.label);
+				const entries = [];
+				for (const entry of b.entries) {
+					const holder = make("section");
+					const visible = () => !holder.hidden && (!actions.visible || actions.visible()) &&
+						conditions.every(condition => visibleWhen(condition, values));
+					const child = actions.child(entry.widget, colors, visible);
+					if (!child) continue;
+					holder.append(child);
+					wrap.append(holder);
+					entries.push({ holder, when: entry.when });
+				}
+				// Keep every input mounted through a branch change. The same
+				// visibility predicate also guards a child's // shortcuts.
+				reactive.push(() => {
+					let matched = false;
+					for (const { holder, when } of entries) {
+						const shown = (!b.first || !matched) && (!when || visibleWhen(when, values));
+						if (holder.hidden === shown) set(holder, "hidden", !shown);
+						matched ||= shown;
+					}
+				});
+				if (!entries.length && actions.sample) wrap.append(make("span", { class: "note" }, t("studio.emptyOutlet")));
+				break;
+			}
 			case "fold": {
 				const fold = make("details"), caption = make("summary", {}, b.label);
 				const open = actions.section?.(JSON.stringify([path, "fold", b.label]), () => fold.hasAttribute("open"));
@@ -448,7 +475,7 @@ function widget(w, saved, actions, listeners) {
 				if (b.action === "event") actions.track(b, run);
 				if (b.shortcut && !actions.event && !actions.sample) shortcut({
 					title: w.title, name: b.shortcut, label: b.label,
-					enabled: () => conditions.every(condition => visibleWhen(condition, values)),
+					enabled: () => (!actions.visible || actions.visible()) && conditions.every(condition => visibleWhen(condition, values)),
 					read: () => ({ text: fill(b.text), suffix: b.suffix ? fill(b.suffix) : "" }),
 				});
 				if (b.action === "insert") reactive.push(() => set(run, "title", t("studio.insertHint", {
@@ -504,11 +531,35 @@ function widget(w, saved, actions, listeners) {
 	return outer;
 }
 
+// Children occupy their host slot exactly once. Disabling the host
+// suspends the full subtree, including subscriptions and program startup.
+function widgetTree(widgets, saved, callbacks, listeners) {
+	const parents = widgetParents(widgets);
+	const enabled = w => w.enabled !== false && (!parents.has(w.id) || enabled(parents.get(w.id).host));
+	const active = widgets.filter(enabled);
+	const wires = connections(active, saved);
+	const mount = (w, layout, visible, detach) => {
+		const checks = [];
+		const element = widget(w, saved, { ...callbacks, detach, layout, visible, connections: wires,
+			observe: fn => checks.push(fn),
+			child(id, colors, allowed) {
+				const item = active.find(entry => entry.id === id);
+				if (item) return mount(item, colors, allowed);
+			},
+		}, listeners);
+		if (!callbacks.sample) mountedWidgets.set(w.id, { element, checks });
+		return element;
+	};
+	return { active, roots: active.filter(w => !parents.has(w.id)), mount };
+}
+
 /** The editor shows a non-interactive sample. It has no connection to the
  * saved workspace, its values, page actions or refresh timer. */
 export function widgetSample(spec, layout = {}, widgets = [spec]) {
 	const ignore = () => {};
-	return widget(spec, {}, { connections: connections(widgets, {}), layout: slotColors(layout, spec.slot), sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore, focus: ignore, panel: ignore, settings: ignore }, []);
+	const tree = widgetTree(widgets, {}, { sample: true, store: ignore, edit: ignore, view: ignore, insert: ignore,
+		focus: ignore, panel: ignore, settings: ignore }, []);
+	return tree.mount(spec, slotColors(layout, spec.slot));
 }
 
 // Only the current page can count connected widgets and successful renders.
@@ -536,8 +587,8 @@ export function renderWidgets(design, saved, callbacks) {
 	resetShortcuts();
 	clearInterval(timer);
 	updates = [];
-	const widgets = design.widgets.filter(w => w.enabled !== false).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-	const wires = connections(widgets, saved);
+	const tree = widgetTree(design.widgets, saved, { ...callbacks, view }, updates);
+	const widgets = tree.roots.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 	const views = new Map(), pages = new Set(), movable = new Map();
 	let windows = 0;
 	function view(id) {
@@ -557,10 +608,7 @@ export function renderWidgets(design, saved, callbacks) {
 			callbacks.closeSheet();
 			return callbacks.place(w, "floating", w.frame ?? defaultFrame(windows));
 		};
-		const checks = [];
-		const element = widget(w, saved, { ...callbacks, detach, connections: wires, layout: slotColors(design.layout, w.slot), view,
-			observe: fn => checks.push(fn) }, updates);
-		mountedWidgets.set(w.id, { element, checks });
+		const element = tree.mount(w, slotColors(design.layout, w.slot), undefined, detach);
 		if (w.slot === "page") pages.add(w.id);
 		if (w.slot === "page" || w.slot === "view") views.set(w.id, element);
 		else if (w.slot === "floating") floating(w, element, callbacks.place, windows++);
@@ -573,7 +621,7 @@ export function renderWidgets(design, saved, callbacks) {
 	mountDeck(design.composer, movable, () => callbacks.edit({ deck: deck?.id ?? "" }));
 	if (views.size) view(callbacks.openView ?? activeView);
 	else activeView = undefined;
-	if (widgets.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
+	if (tree.active.some(w => /"kind":"(?:timer|component)"|\{\{(time|elapsed|date)\}\}/.test(JSON.stringify(w)))) {
 		timer = setInterval(updateWidgets, 1000);
 		timer?.unref?.();
 	}

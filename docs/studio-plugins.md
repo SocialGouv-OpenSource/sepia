@@ -170,6 +170,37 @@ extension ou sont tous deux personnels. Leur mode de conservation doit
 coïncider. Une source désactivée ne fournit aucune valeur. Copier le widget
 destinataire emporte la structure de ses sources. Les saisies restent privées.
 
+## Intégrer un widget dans un autre
+
+Depuis l’éditeur du parent, ajoute le bloc **Emplacement de widgets** et
+sélectionne **Intégrer le widget**. Place plusieurs enfants dans l’ordre
+voulu. Chaque condition utilise les données du parent. Avec **Afficher
+seulement le premier résultat**, une dernière entrée sans condition sert
+de solution de repli.
+
+```json
+{
+  "kind": "outlet",
+  "label": "Outils de rédaction",
+  "first": true,
+  "entries": [
+    { "widget": "photos", "when": { "key": "{{attachments}}", "atLeast": 1 } },
+    { "widget": "conseils" }
+  ]
+}
+```
+
+Ici, le widget `photos` apparaît dès qu’une pièce jointe est présente.
+L’enfant garde sa saisie quand la condition change. Un composant déjà
+autorisé reste actif pendant ce changement. Les raccourcis des branches
+masquées deviennent indisponibles. Désactiver le parent suspend tout le
+groupe. **Rétablir l’emplacement initial** rend au widget sa place d’origine.
+
+Un emplacement contient jusqu’à douze enfants du même groupe. Un widget
+n’a qu’un parent, avec quatre niveaux au maximum. Les pages, les vues et
+les widgets déjà utilisés dans une ligne du composeur gardent leur place.
+Copier un parent inclut ses enfants et leurs liaisons.
+
 ## Créer et corriger avec l’IA
 
 **Créer → Créer une extension avec l’IA** prépare une demande. L’outil

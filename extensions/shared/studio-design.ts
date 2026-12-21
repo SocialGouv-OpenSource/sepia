@@ -34,17 +34,19 @@ export const comparisons = ["equals", "differs", "atLeast", "below"] as const;
 export const operations = ["sum", "subtract", "multiply", "divide", "percent", "average", "minimum", "maximum", "round", "length", "checked", "total"] as const;
 export type Calculation = { key: string; op: typeof operations[number]; args: (number | string)[] };
 export const containers = ["stack", "row", "grid", "tabs", "fold"] as const;
-export const kinds = [...containers, "heading", "text", "badge", "code", "divider", "stat",
+export const kinds = [...containers, "outlet", "heading", "text", "badge", "code", "divider", "stat",
 	"progress", "table", "list", "chart", "drawing", "button", "check", "field", "note", "choice", "counter", "slider", "timer", "checklist", "component"] as const;
 export type Layout = Record<string, string | number | string[] | RegionColors>;
+type Condition = { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
 export type Block = {
+	entries?: { widget: string; when?: Condition }[]; first?: boolean;
 	look?: BlockLook; colors?: Palette;
 	kind: typeof kinds[number]; label?: string; text?: string; key?: string; initial?: string | number | boolean;
 	value?: string | number; min?: number; max?: number; children?: Block[]; columns?: number; columnsText?: string[];
 	rows?: string[][]; items?: string[]; source?: string; action?: string; target?: string; minutes?: number;
 	height?: number; marks?: Mark[]; script?: string; inputs?: string[]; actions?: string[];
 	position?: typeof insertions[number]; suffix?: string; shortcut?: string;
-	tone?: string; when?: { key: string } & Partial<Record<typeof comparisons[number], string | number | boolean>>;
+	tone?: string; when?: Condition;
 };
 export const widgetIcons = ["read", "write", "compose", "folder", "web", "tasks", "agents", "message", "plug",
 	"script", "report", "bell", "image", "gauge", "clock"] as const;
@@ -176,6 +178,22 @@ function drawing(x: Record<string, unknown>, ctx: Context, path: string) {
 	}
 }
 
+function condition(w: unknown, ctx: Context, path: string) {
+	check(isRecord(w) && Object.keys(w).length === 2 && typeof w.key === "string", path + ".when");
+	const comparison = comparisons.find(key => Object.hasOwn(w, key));
+	check(comparison, path + ".when (choose exactly one comparison)");
+	const expected = w[comparison];
+	const number = typeof expected === "number" && Number.isFinite(expected) && Math.abs(expected) <= 1e12;
+	check(number || (comparison === "equals" || comparison === "differs") &&
+		(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
+	const ref = binding.exec(w.key);
+	if (ref && !ref[1]) check(oneOf(ref[2], bindings), path + ".when.key");
+	else {
+		const key = ref?.[2] ?? w.key;
+		check(name(key), path + ".when.key");
+		ctx.references.add(key);
+	}
+}
 function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 	check(isRecord(x) && oneOf(x.kind, kinds) && depth <= 6 && --ctx.left >= 0, path + ".kind / depth / node limit");
 	if (ctx.output) {
@@ -193,23 +211,7 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		}
 	}
 	if ("tone" in x) check(oneOf(x.tone, ["normal", "muted", "accent", "strong"]), path + ".tone");
-	if ("when" in x) {
-		const w = x.when;
-		check(isRecord(w) && Object.keys(w).length === 2 && typeof w.key === "string", path + ".when");
-		const comparison = comparisons.find(key => Object.hasOwn(w, key));
-		check(comparison, path + ".when (choose exactly one comparison)");
-		const expected = w[comparison];
-		const number = typeof expected === "number" && Number.isFinite(expected) && Math.abs(expected) <= 1e12;
-		check(number || (comparison === "equals" || comparison === "differs") &&
-			(string(expected) || typeof expected === "boolean"), path + ".when." + comparison);
-		const ref = binding.exec(w.key);
-		if (ref && !ref[1]) check(oneOf(ref[2], bindings), path + ".when.key");
-		else {
-			const key = ref?.[2] ?? w.key;
-			check(name(key), path + ".when.key");
-			ctx.references.add(key);
-		}
-	}
+	if ("when" in x) condition(x.when, ctx, path);
 	const needsLabel = () => { allowed.push("label"); check(label(x.label), path + ".label"); };
 	const needsText = (limit = 2000) => { allowed.push("text"); check(string(x.text, limit) && x.text.trim(), path + ".text"); };
 	const control = () => {
@@ -219,6 +221,19 @@ function block(x: unknown, ctx: Context, path: string, depth = 1): void {
 		ctx.keys.set(x.key, x as Block);
 	};
 	switch (x.kind) {
+		case "outlet": {
+			needsLabel();
+			allowed.push("entries", "first");
+			check(!("first" in x) || typeof x.first === "boolean", path + ".first");
+			check(Array.isArray(x.entries) && x.entries.length <= 12, path + ".entries (max 12)");
+			for (const [i, entry] of x.entries.entries()) {
+				const at = path + ".entries[" + i + "]";
+				check(isRecord(entry) && name(entry.widget), at + ".widget");
+				only(entry, ["widget", "when"], at);
+				if ("when" in entry) condition(entry.when, ctx, at);
+			}
+			break;
+		}
 		case "stack": case "grid": case "row": case "tabs": case "fold": {
 			allowed.push("children");
 			check(Array.isArray(x.children) && x.children.length > 0 && x.children.length <= 24, path + ".children");
@@ -462,6 +477,23 @@ export function inputGrants(widget: Widget, widgets: Widget[], inputs?: string[]
 	});
 }
 
+/** Collect physical placements, including conditional and folded slots.
+ * A widget has at most one parent, so only one copy can edit its fields. */
+export function widgetParents(widgets: Widget[]) {
+	const parents = new Map<string, { host: Widget; outlet: Block }>();
+	for (const host of widgets) {
+		const visit = (outlet: Block) => {
+			for (const { widget } of outlet.entries ?? []) {
+				check(!parents.has(widget), "outlet.entries (widget already placed)");
+				parents.set(widget, { host, outlet });
+			}
+			outlet.children?.forEach(visit);
+		};
+		visit(host.body);
+	}
+	return parents;
+}
+
 /** An extension owns its own widgets and navigation. Its data and activation
  * are local to the operator. They are never part of a portable manifest. */
 function composition(data: Record<string, unknown>, design: Design) {
@@ -485,6 +517,19 @@ function composition(data: Record<string, unknown>, design: Design) {
 	if ("composer" in data) {
 		deck(data.composer, design.widgets, remaining, "composer");
 		design.composer = data.composer;
+	}
+	const parents = widgetParents(design.widgets);
+	const reserved = new Set([design, ...(design.plugins ?? [])].flatMap(owner => owner.composer?.rows.flat() ?? []));
+	for (const [id, { host }] of parents) {
+		const child = design.widgets.find(w => w.id === id);
+		check(child && owners.get(id) === owners.get(host.id), "outlet.entries (choose a widget in the same package)");
+		check(child.slot !== "page" && child.slot !== "view" && !reserved.has("@" + id),
+			"outlet.entries (cannot move a navigation page or composer control)");
+		let parent = parents.get(id);
+		for (let depth = 1; parent; depth++) {
+			check(depth < 4, "outlet.entries (cycle or more than four nested widgets)");
+			parent = parents.get(parent.host.id);
+		}
 	}
 	for (const w of design.widgets) {
 		for (const link of w.links ?? []) {
@@ -724,6 +769,7 @@ export function widgetBundle(design: Design, id: string): Design {
 	const wanted = new Set([id]), widgets: Widget[] = [];
 	function visit(b: Block) {
 		if (b.kind === "button" && b.action === "view") wanted.add(b.target!);
+		for (const entry of b.entries ?? []) wanted.add(entry.widget);
 		b.children?.forEach(visit);
 	}
 	for (const key of wanted) {
@@ -752,6 +798,7 @@ export function appendWidgets(base: Design, source: Design): Design {
 	}
 	function rewrite(b: Block) {
 		if (b.kind === "button" && b.action === "view") b.target = rename.get(b.target!)!;
+		for (const entry of b.entries ?? []) entry.widget = rename.get(entry.widget)!;
 		b.children?.forEach(rewrite);
 	}
 	for (const w of incoming) {
@@ -840,6 +887,7 @@ export function pluginAccess(bundle: PluginBundle) {
 		// Conditions also accept a bare local key. Actions on a local control
 		// name their target directly instead of using a template binding.
 		if (block.when && !binding.test(block.when.key)) local.add(block.when.key);
+		for (const entry of block.entries ?? []) if (entry.when && !binding.test(entry.when.key)) local.add(entry.when.key);
 		if (block.target && (block.action === "step" || block.action === "toggle" || block.action === "clear"))
 			local.add(block.target);
 		if (block.source) reads.add("list." + block.source);
@@ -859,5 +907,6 @@ export function pluginAccess(bundle: PluginBundle) {
 	}
 	for (const w of bundle.widgets) { visit(w.body); scan(w.computed); }
 	const links = bundle.widgets.flatMap(w => (w.links ?? []).map(link => ({ ...link, to: w.id })));
-	return { ...(links.length ? { links } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
+	const placements = [...widgetParents(bundle.widgets)].map(([child, { host }]) => ({ child, host: host.id }));
+	return { ...(links.length ? { links } : {}), ...(placements.length ? { placements } : {}), reads: [...reads], local: [...local], actions: [...actions], controls: [...controls], parts, scripts, drafting, selection, composer: !!bundle.composer };
 }

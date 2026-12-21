@@ -757,7 +757,8 @@ body:has(.si-picker):has(#settings-modal[hidden]):has(#question[hidden]) :is(.st
 .studio-widget button { max-width: 100%; }
 .studio-widget .sw-node, .sw-grid, .sw-row > *, .sw-stack > * { min-width: 0; }
 .sw-node :is(p, pre, ul), .sw-node h4 { margin: 0; }
-.sw-stack, .sw-fold details[open], .sw-chart, .sw-input, .sw-checklist, .sw-tabs { display: grid; gap: var(--sw-gap, 8px); grid-template-columns: minmax(0, 1fr); }
+.sw-outlet > section { min-width: 0; }
+.sw-outlet, .sw-stack, .sw-fold details[open], .sw-chart, .sw-input, .sw-checklist, .sw-tabs { display: grid; gap: var(--sw-gap, 8px); grid-template-columns: minmax(0, 1fr); }
 .sw-row { display: flex; flex-wrap: wrap; gap: var(--sw-gap, 6px); align-items: center; }
 .sw-drawing { overflow: hidden; border-radius: var(--ui-radius, 8px); }
 .sw-drawing canvas { display: block; width: 100%; height: auto; }

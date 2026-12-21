@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, inputSources, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, inputSources, widgetParents, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -201,7 +201,7 @@ function add(widget) {
 function duplicate(widget) {
 	// A personal copy cannot continue to depend on a plugin that may be paused
 	// or removed. Copy the linked views and rewrite their local ids as well.
-	if (draft.plugins?.some(p => p.widgets.includes(widget.id)))
+	if (draft.plugins?.some(p => p.widgets.includes(widget.id)) || [...widgetParents(draft.widgets).values()].some(entry => entry.host === widget))
 		return paste(widgetBundle(checkedDesign(draft), widget.id));
 	add(widget);
 }
@@ -214,9 +214,24 @@ function setPlacement(w, slot) {
 	if (slot !== "composer" && slot !== "actions") releasePart(draft, w.id);
 	w.slot = slot;
 }
+function releaseWidget(w) {
+	const entry = widgetParents(draft.widgets).get(w.id);
+	if (entry) entry.outlet.entries = entry.outlet.entries.filter(item => item.widget !== w.id);
+}
+function placement(w, redraw = true) {
+	const parent = widgetParents(draft.widgets).get(w.id);
+	if (!parent) return select(t("studio.place"), slots, w.slot, v => {
+		setPlacement(w, v);
+		if (redraw) draw();
+	}, v => t("studio.slot." + v));
+	return row(hint(t("studio.nestedLabel", { child: w.title, host: parent.host.title })),
+		click(t("studio.editParent"), () => goTo("edit", parent.host.id)),
+		click(t("studio.releaseWidget"), () => { releaseWidget(w); draw(); }));
+}
 function remove(widget) {
 	const owner = draft.plugins?.find(p => p.widgets.includes(widget.id));
 	if (owner) return note(t("studio.pluginOwner", { name: owner.name }));
+	releaseWidget(widget);
 	releasePart(draft, widget.id);
 	// References remain explicit. A deleted view is never silently retargeted.
 	draft.widgets = draft.widgets.filter(w => w !== widget);
@@ -255,12 +270,13 @@ function review() {
 		if (JSON.stringify(w) === JSON.stringify(previous)) continue;
 		const item = group("se-card");
 		item.append(row(make("strong", {}, (previous ? "∆ " : "+ ") + w.title), click(t("studio.modify"), () => goTo("edit", w.id))),
-			select(t("studio.place"), slots, w.slot, v => { setPlacement(w, v); }, v => t("studio.slot." + v)));
+			placement(w, false));
 		if (w.icon) item.append(hint(t("studio.icon") + " · " + t("studio.icon." + w.icon)));
 		if (["view", "page"].includes(w.slot)) item.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		if (w.publish?.length) item.append(hint(t("studio.published", { fields: w.publish.join(", ") })));
 		for (const link of w.links ?? []) item.append(hint(t("studio.linkLabel", { ...link, to: w.id })));
 		function describe(block) {
+			for (const entry of block.entries ?? []) item.append(hint(t("studio.nestedLabel", { child: entry.widget, host: w.id })));
 			if (block.kind === "component") item.append(codeDetails(block, inputSources(w, draft.widgets)));
 			if (block.kind === "button") {
 				const how = block.action === "insert" ? t("studio.position." + (block.position ?? "append")) : t("studio.action." + block.action);
@@ -384,7 +400,7 @@ function widgets() {
 			click(t("studio.duplicate"), () => duplicate(w)), click(t("studio.remove"), () => remove(w)));
 		if (index > 0) commands.append(click(t("studio.up"), () => orderWidgets(w, -1)));
 		if (index + 1 < peers.length) commands.append(click(t("studio.down"), () => orderWidgets(w, 1)));
-		const fields = row(select(t("studio.place"), slots, w.slot, v => { setPlacement(w, v); draw(); }, v => t("studio.slot." + v)),
+		const fields = row(placement(w),
 			onOff(t("studio.enabled"), w.enabled !== false, v => { w.enabled = v; update(); }));
 		if (["view", "page"].includes(w.slot)) fields.append(onOff(t("studio.pinned"), w.pinned !== false, v => { w.pinned = v; }));
 		item.append(caption, fields, commands);
@@ -432,7 +448,8 @@ function edit() {
 		...(w.slot === "floating" ? frameEditor(w, { group, input, hint }) : []),
 		make("strong", {}, t("studio.widgetColors")), palette(w, () => slotColors(draft.layout, w.slot)),
 		editWidget(w, draft.widgets.filter(entry => ownerOf(entry) === plugin), {
-			row, group, input, select, click, refresh: draw, option, onOff, setPlacement,
+			row, group, input, select, click, refresh: draw, option, onOff, placement,
+			recipe: (plugin ?? draft).composer, editChild: id => goTo("edit", id),
 			blockPalette: (block, parents) => palette(block, () =>
 				parents.reduce((colors, item) => inheritedColors(colors, item.colors), inheritedColors(slotColors(draft.layout, w.slot), w.colors))),
 			askBlock: (kind, path) => askForChanges(w.slot, w, { kind, path }),
