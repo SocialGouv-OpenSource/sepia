@@ -8,6 +8,7 @@ import { it } from "node:test";
 import { PassThrough } from "node:stream";
 import { DESKTOP, LAUNCHED, LAUNCHER_FOLDER_REFUSED, LAUNCHER_LINE_IGNORED, LAUNCHER_LINES_DROPPED, launchOptions, MAX_LAUNCHER_LINE, MAX_WAITING_LINES, readLauncherLines } from "../gui/launch.ts";
 import { THREAD_ARGS } from "../gui/child.ts";
+import { withTimeout } from "./fixtures/with-timeout.ts";
 
 function fixture() {
 	const root = mkdtempSync(path.join(os.tmpdir(), "gui-launch-"));
@@ -248,16 +249,18 @@ async function flooded(line: string, lines: number) {
 		const until = Date.now() + 1500;
 		for (let written = 0; written < lines && Date.now() < until; written += 4096) {
 			if (!server.stdin.write(piece)) {
-				let drained!: () => void;
-				await new Promise<void>((resolve) => { drained = resolve; server.stdin.once("drain", drained); setTimeout(resolve, 50); });
-				server.stdin.removeListener("drain", drained);
+				const drained = Promise.withResolvers<void>();
+				const onDrain = () => drained.resolve();
+				server.stdin.once("drain", onDrain);
+				await withTimeout(drained.promise, 50, undefined);
+				server.stdin.removeListener("drain", onDrain);
 			}
 		}
 		await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now())));
 		const grown = memoryOf(server.pid as number, "VmHWM") - before;
 		const asked = Date.now();
 		server.kill("SIGTERM");
-		const code = await Promise.race([exited, new Promise<"late">((resolve) => setTimeout(resolve, 20_000, "late"))]);
+		const code = await withTimeout(exited, 20_000, "late");
 		const took = Date.now() - asked;
 		if (code === "late") server.kill("SIGKILL");
 		server.stdin.destroy();

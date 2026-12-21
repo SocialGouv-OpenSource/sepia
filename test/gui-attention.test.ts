@@ -16,6 +16,7 @@ import { type Said, said } from "../gui/said.ts";
 import { ATTENTION_RECORD, check } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
+import { withTimeout } from "./fixtures/with-timeout.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 /**
@@ -338,7 +339,7 @@ describe("the attention stream of the GUI's server", () => {
 			assert.equal(changes, FLOOD * 2 + 1);
 			await page.cancel();
 			slow!.resume();
-			const closed = await Promise.race([ended, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))]);
+			const closed = await withTimeout(ended, 10_000, false);
 			const got = Buffer.concat(received);
 			assert.equal(closed, true, `the slow page got ${got.length} bytes of ${bytes} and was not cut`);
 			assert.equal(got.includes('"input":true'), false);

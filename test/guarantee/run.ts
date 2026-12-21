@@ -12,6 +12,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { canConfine, isConfined, runConfined } from "./confined.ts";
+import { COVERED_FAMILIES } from "./whole.ts";
 
 const [family = "all", ...rest] = process.argv.slice(2);
 const flag = (name: string): string | undefined => (rest.includes(`--${name}`) ? rest[rest.indexOf(`--${name}`) + 1] : undefined);
@@ -28,24 +29,34 @@ if (!isConfined()) {
 // Only inside the namespace: this module runs command lines for real.
 const { describe, FAMILIES, statusOf, summaryOf } = await import("./check.ts");
 const names = family === "all" ? Object.keys(FAMILIES) : [family];
-const unknown = names.filter((name) => !Object.hasOwn(FAMILIES, name));
+// A filtered run can legitimately be smaller. The complete gate must still cover every
+// family delegated to it by readonly.guarantee.ts, even if a family is removed by mistake.
+const full = family === "all" && (rest.length === 0 || (rest.length === 2 && rest[0] === "--jobs"));
+const required = full ? Object.keys(COVERED_FAMILIES) : names;
+const unknown = required.filter((name) => !Object.hasOwn(FAMILIES, name));
 if (unknown.length > 0) {
 	console.error(`unknown family ${unknown.join(", ")}; the families are: ${Object.keys(FAMILIES).join(", ")}`);
 	process.exit(2);
 }
 let status = 0;
 for (const name of names) {
-	const started = Date.now();
-	const outcome = await FAMILIES[name].run({ seed: number("seed"), count: number("count"), jobs: number("jobs"), every: number("every"), only: flag("only"), sample: rest.includes("--sample"), control: rest.includes("--control") });
-	const seconds = Math.round((Date.now() - started) / 1000);
+	const started = performance.now();
+	const coverage = full ? COVERED_FAMILIES[name] : undefined;
+	const outcome = await FAMILIES[name].run({
+		track: coverage?.sample, seed: number("seed"), count: number("count"), jobs: number("jobs"),
+		every: number("every"), only: flag("only"), sample: rest.includes("--sample"), control: rest.includes("--control"),
+	});
+	const seconds = Math.round((performance.now() - started) / 1000);
 	console.log(`\n${summaryOf(name, FAMILIES[name].about, outcome, seconds)}`);
 	if (outcome.findings.length > 0) console.log(describe(outcome));
 	for (const line of outcome.timeouts.slice(0, 6)) console.log(`  timed out: ${JSON.stringify(line)}`);
 	for (const line of outcome.unjudged ?? []) console.log(`  never ended: ${JSON.stringify(line)}`);
 	for (const text of outcome.said ?? []) console.log(`  ${text}`);
 	const neverEnd = number("never-end") ?? FAMILIES[name].neverEnd;
-	const ended = statusOf(outcome, { atLeast: number("at-least"), neverEnd });
-	if (ended === 3) console.log(`  only ${outcome.passed} lines passed the engine: the family no longer tests anything`);
+	const atLeast = coverage?.atLeast ?? number("at-least");
+	const ended = statusOf(outcome, { atLeast, neverEnd, sample: coverage?.sample });
+	if (coverage?.sample) console.log(`  ${outcome.samplePassed ?? 0} sample lines passed the engine (minimum ${atLeast})`);
+	else if (ended === 3) console.log(`  only ${outcome.passed} lines passed the engine, expected at least ${atLeast}`);
 	if (ended === 4) console.log(`  ${outcome.unjudged?.length} line(s) never ended, where the family is known to hold ${neverEnd ?? 0} such: it did not judge them`);
 	if (ended === 1) status = 1;
 	else if (ended !== 0 && status === 0) status = ended;

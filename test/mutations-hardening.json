@@ -776,9 +776,9 @@
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\treturn refusal(ui, action === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
 		"replace": "\t\treturn refusal(ui, action === \"feedback\" ? \"feedback\" : \"deny\");",
-		"expect": "tells the model that a question was closed, not that the user refused",
+		"expect": "does not run a command when the dialog is dismissed",
 		"tests": [
-			"test/e2e/review.e2e.ts"
+			"test/e2e/permissions.e2e.ts"
 		]
 	},
 	{
@@ -14226,6 +14226,38 @@
 		"find": "if (sample && !asked && (way.fullOnly",
 		"replace": "if (sample && (way.fullOnly",
 		"expect": "is run when it is asked for by name, in a sample too, and in no other run"
+	},
+	{
+		"name": "the pieces sample disappears from both runs",
+		"file": "test/guarantee/whole.ts",
+		"find": "pieces: { atLeast: 500,",
+		"replace": "// pieces: { atLeast: 500,",
+		"expect": "accounts for every family once across separate and integrated samples",
+		"tests": ["test/guarantee-harness.test.ts"]
+	},
+	{
+		"name": "a complete family hides a sample that ran too few lines",
+		"file": "test/guarantee/check.ts",
+		"find": "limits.sample ? outcome.samplePassed ?? 0 : outcome.passed",
+		"replace": "outcome.passed",
+		"expect": "is 1 for a line that broke the guarantee and 3 for a family that ran too few lines",
+		"tests": ["test/guarantee-harness.test.ts"]
+	},
+	{
+		"name": "a worker tests another line's position after yielding",
+		"file": "test/guarantee/check.ts",
+		"find": "index % options.every !== 0",
+		"replace": "outcome.candidates % options.every !== 0",
+		"expect": "holds the one-based index across a yield and counts only the allowed subset",
+		"tests": ["test/guarantee-harness.test.ts"]
+	},
+	{
+		"name": "every option line counts towards the sample",
+		"file": "test/guarantee/lines.ts",
+		"find": "sampled: sample.delete(line)",
+		"replace": "sampled: (sample.delete(line), true)",
+		"expect": "keeps the option sample exactly once and preserves every line in order",
+		"tests": ["test/guarantee-harness.test.ts"]
 	},
 	{
 		"name": "lines that never ended fail no run",

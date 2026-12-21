@@ -5,8 +5,7 @@
  *
  * Each family runs in a process of its own inside the confined namespace (confined.ts): the
  * lines can write nothing but the run's in-memory scratch space, whatever the engine let
- * through. These are samples sized for the test suite; `task guarantee` runs the families in
- * full.
+ * through. Samples covered by the complete run keep their own minimum counts there.
  */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -14,6 +13,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { canConfine, REPO_ROOT, runConfined } from "./confined.ts";
+import { COVERED_FAMILIES, sampleFlags } from "./whole.ts";
 
 const RUNNER = path.join(REPO_ROOT, "test", "guarantee", "run.ts");
 
@@ -51,16 +51,7 @@ describe("the place where generated command lines are run", { skip }, () => {
 });
 
 describe("a line that runs unasked does, in the real bash, only what was promised", { skip }, () => {
-	it("however a hidden file is spelled", () => holds("spellings", ["--seed", "1", "--count", "2500"], 300));
-	it("whatever an unquoted glob expands to", () => holds("globs", [], 300));
-	it("whatever joins two commands", () => holds("operators", [], 1000));
-	it("with any option of a table program and any value", () => holds("options", ["--sample"], 5000));
-	it("with two options of a table program together, one pair in seven", () => holds("pairs", ["--every", "7"], 2000));
-	it("for random pieces of shell text", () => holds("pieces", ["--seed", "1", "--count", "12000"], 500));
-	it("for the file commands an edit mode allows", () => holds("files", [], 100));
-	it("for whole trees copied and moved, one line in seven", () => holds("copies", ["--every", "7"], 300));
 	it("for git, whatever the repository it finds holds", () => holds("git", ["--sample"], 1500));
-	it("for git, in the very repository git finds: the engine names the directory git uses, or none", () => holds("discovery", [], 300));
 	it("for what a program starts by a name no word of the line shows, with a folder of the PATH inside the project", () => holds("started", ["--sample"], 100));
 	it("for every key of its configuration git documents, alone in the user's own file, one key in twelve", () => holds("keys", ["--sample"], 300));
 	it("as the engine answers with the PATH of the run: a line whose own word leads to a file of the project's folder is not let through", () =>
@@ -135,6 +126,9 @@ describe("a call of pi's own file tools that nothing asks about does what the mo
 	it("on generated calls of read, write, edit, grep, find and ls, judged by the real extension and run by pi's own code", () => holds("tools", ["--sample"], 300));
 });
 
-describe("a line that nothing asks about still reads no file a deny rule covers", { skip }, () => {
-	it("wherever it goes first, by every way bash has of going somewhere", () => holds("denied", [], 500));
-});
+// Keep each test selectable by name for mutations and for task test:guarantee.
+if (process.env.SEPIA_FULL_GUARANTEE_FOLLOWS !== "1") {
+	describe("a line that runs unasked does only what was promised", { skip }, () => {
+		for (const [family, { title, atLeast, sample }] of Object.entries(COVERED_FAMILIES)) it(title, () => holds(family, sampleFlags(sample), atLeast));
+	});
+}

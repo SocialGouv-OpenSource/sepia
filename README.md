@@ -136,7 +136,15 @@ limit. Read "Limitations to know" in [GUIDE.md](GUIDE.md) before relying on a de
 task check
 ```
 
-runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end sessions.
+runs the type checks, Go and Node tests, guarantee tests and end-to-end sessions.
+For a quick iteration on one file, use e.g. `node scripts/scratch.mjs node --test test/gui-launch.test.ts`.
+This keeps the same temporary directory isolation and launcher checks as the suite.
+
+`task check` runs every guarantee family in full. It checks the minimum counts for
+five whole families and for the exact samples of `options`, `pairs`, `copies`,
+`spellings` and `pieces` during that run. Other samples, confinement probes, control
+cases and comparisons against Bash still run separately. Running `task test:guarantee`
+on its own continues to exercise all samples.
 
 | Layer | What it proves | Command |
 |---|---|---|

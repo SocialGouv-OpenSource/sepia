@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { withTimeout } from "../fixtures/with-timeout.ts";
 
 const NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
 const FLAGS = [
@@ -147,7 +148,7 @@ export async function startBrowser(root: string, language: "fr" | "en" = "fr"): 
 			closed = true;
 			page.close();
 			// The browser may close its socket before it answers: the end of its process is the answer.
-			await Promise.race([whole.send("Browser.close").catch(() => undefined), sleep(10_000)]);
+			await withTimeout(whole.send("Browser.close").catch(() => undefined), 10_000, undefined);
 			whole.close();
 			const late = setTimeout(() => program.kill("SIGKILL"), 15_000);
 			await ended; clearTimeout(late);

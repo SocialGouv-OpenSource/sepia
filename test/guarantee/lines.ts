@@ -91,8 +91,7 @@ export function optionsOf(command: readonly string[], cwd: string): string[] {
  * attached, in front of a few operand lists. A sample keeps every option and every value: it
  * gives each value one operand list instead of all of them.
  */
-export function* optionLines(command: readonly string[], cwd: string, sample = false): Generator<string> {
-	const options = optionsOf(command, cwd);
+export function* optionLines(command: readonly string[], options: readonly string[], sample = false): Generator<string> {
 	const seen = new Set<string>();
 	const emit = function* (words: string[]) {
 		const line = lineOf(words);
@@ -115,6 +114,14 @@ export function* optionLines(command: readonly string[], cwd: string, sample = f
 			}
 		}
 	}
+}
+
+/** Each command gets its own set, made with the very same options as the full run.
+ * Match after deduplication, since two different argument lists can emit the same line. */
+export function* coveredOptions(command: readonly string[], options: readonly string[]) {
+	const sample = new Set(optionLines(command, options, true));
+	for (const line of optionLines(command, options)) yield { line, sampled: sample.delete(line) };
+	if (sample.size) throw new Error("The complete option list missed a sample line");
 }
 
 /** Two options of one command together, with no operand and with the current directory. */

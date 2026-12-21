@@ -18,6 +18,7 @@ import { MAX_TITLE } from "../gui/sessions.ts";
 import { check, EVENTS_SNAPSHOT_GAINS } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
+import { withTimeout } from "./fixtures/with-timeout.ts";
 
 // The server console in these probes uses English; the wire assertions remain language-neutral.
 process.env.SEPIA_LANGUAGE = "en";
@@ -322,7 +323,7 @@ describe("the bounds of the GUI's server", () => {
 			assert.match(read, /MARK-end/);
 			await reader.cancel();
 			slow!.resume();
-			const closed = await Promise.race([ended, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))]);
+			const closed = await withTimeout(ended, 10_000, false);
 			slow!.destroy();
 			const got = Buffer.concat(received);
 			assert.equal(closed, true, `the slow page got ${got.length} bytes and was not cut`);

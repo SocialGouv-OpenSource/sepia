@@ -7,6 +7,7 @@ import { COMPACT_DURING_A_QUESTION, COMPACT_DURING_A_RUN, LONGER_LIMITS, ThreadC
 import { type RecordData } from "../gui/dialogs.ts";
 import { GuiError } from "../gui/protocol.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
+import { withTimeout } from "./fixtures/with-timeout.ts";
 
 /** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes; `commandMs` bounds a page's command. */
 function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean, commandMs?: number, activity?: { compacting?: () => boolean; agents?: () => readonly string[]; limits?: Readonly<Record<string, number>> }) {
@@ -357,7 +358,8 @@ it("GUI host consent is answered locally and cannot be replaced by worker questi
   const consent=run.child.consent({provider:'fixture',model:'fixture/one',profile:null},abort.signal);
   const question=run.child.dialogs.replay()[0]!;assert.match(String(question.title),/fixture\/one/);
   await run.child.command({type:'get_state'});assert.equal(run.child.dialogs.waiting,1);
-  run.child.dialogs.answer({type:'extension_ui_response',id:question.id,value:'Allow for this session'});assert.equal(await Promise.race([consent,new Promise(r=>setTimeout(()=>r('unanswered'),500))]),'session');
+  run.child.dialogs.answer({type:'extension_ui_response',id:question.id,value:'Allow for this session'});
+  assert.equal(await withTimeout(consent, 500, "unanswered"), "session");
   assert.ok(run.read().every(r=>r.type!=='extension_ui_response'),'host approval leaked into worker input');
   const cancelled=run.child.consent({provider:'fixture',model:'fixture/two',profile:null},abort.signal);abort.abort();assert.equal(await cancelled,undefined);assert.equal(run.child.dialogs.waiting,0);
  }finally{await run.child.stop();}

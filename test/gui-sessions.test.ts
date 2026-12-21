@@ -21,6 +21,7 @@ import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PR
 import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, NOT_FOUND, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
 import { type Said, said } from "../gui/said.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
+import { withTimeout } from "./fixtures/with-timeout.ts";
 import "./fixtures/own-agent-directory.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { REPO_ROOT } from "./pi-under-test.ts";
@@ -1010,7 +1011,7 @@ async function pageOf(s: { gui: { origin: string; key: string } }) {
 	const recordOf = async (type: string): Promise<void> => {
 		const from = sent.lastIndexOf(type) + 1;
 		for (const deadline = Date.now() + 5000; !sent.slice(from).includes(type);) {
-			const chunk = await Promise.race([reader.read(), new Promise<"late">((resolve) => setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now())))]);
+			const chunk = await withTimeout(reader.read(), Math.max(0, deadline - Date.now()), "late");
 			assert.notEqual(chunk, "late", `no ${type} record came: ${JSON.stringify(sent)}`);
 			if (chunk === "late" || chunk.done) assert.fail("the stream ended");
 			buffer += chunk.value;

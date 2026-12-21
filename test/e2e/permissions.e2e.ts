@@ -46,8 +46,11 @@ describe("default mode", () => {
 
 	it("does not run a command when the dialog is dismissed", async () => {
 		const run = await runSession({ script: { lead: [bash("touch dismissed.txt"), say("done")] }, answer: () => undefined });
+		assert.equal(run.dialogs.length, 1);
 		assert.equal(created(run, "dismissed.txt"), false);
 		assert.equal(run.toolResults[0].isError, true);
+		assert.match(run.toolResults[0].text, /closed without an answer/);
+		assert.doesNotMatch(run.toolResults[0].text, /refused/);
 	});
 
 	it("passes the user's reason for a refusal on to the agent", async () => {

@@ -22,7 +22,8 @@ const packed = (text: string): string => text.replace(/\s+/g, "").replaceAll(CON
  * Answer every page of the dialog that `command` opens with Enter, reading each from the
  * screen. A page that is not on screen in full, choices included, fails the test.
  */
-async function approvePageByPage(terminal: Terminal, titleStart = "Autorisation requise", most = 40): Promise<DialogOnScreen[]> {
+async function approvePageByPage(terminal: Terminal, titleStart = "Autorisation requise", next = "Suite"): Promise<DialogOnScreen[]> {
+	const most = 40;
 	const shown: DialogOnScreen[] = [];
 	terminal.type("go");
 	terminal.keys("Enter");
@@ -32,7 +33,7 @@ async function approvePageByPage(terminal: Terminal, titleStart = "Autorisation 
 		assert.ok(dialog, `page ${page} is not on screen with its choices:\n${screen}`);
 		shown.push(dialog);
 		terminal.keys("Enter");
-		if (!dialog.choices[0].startsWith("Suite")) return shown;
+		if (!dialog.choices[0].startsWith(next)) return shown;
 	}
 	throw new Error(`more than ${most} pages`);
 }
@@ -44,32 +45,6 @@ async function created(terminal: Terminal, name: string): Promise<boolean> {
 }
 
 describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () => {
-	for (const language of ["en", "fr"]) it(`uses ${language} on every page of a native permission dialog without changing its command`, async () => {
-		const words = Array.from({ length: 26 }, (_, index) => String.fromCharCode(97 + index).repeat(39)).join(" ");
-		const command = `echo ${words}; ${make("localized-native.txt")}`;
-		const terminal = await startTerminal({
-			script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] },
-			prepare: sandbox => { sandbox.env.SEPIA_LANGUAGE = language; }, columns: 80, rows: 24,
-		});
-		try {
-			const head = language === "en" ? "Approval required" : "Autorisation requise";
-			const next = language === "en" ? "Continue" : "Suite";
-			terminal.type("go"); terminal.keys("Enter");
-			const shown: DialogOnScreen[] = [];
-			for (let page = 1; page <= 40; page++) {
-				const screen = await terminal.until(text => page === 1 ? text.includes(head) : text.includes(`page ${page}/`), `localized page ${page}`);
-				const dialog = dialogOn(screen, head);
-				assert.ok(dialog, screen); shown.push(dialog);
-				terminal.keys("Enter");
-				if (!dialog.choices[0].startsWith(next)) break;
-			}
-			assert.ok(shown.length > 1);
-			assert.equal(shown.at(-1)!.choices[0], language === "en" ? "Allow once" : "Autoriser une fois");
-			assert.ok(packed(shown.flatMap(dialog => dialog.text).join("")).includes(packed(command)));
-			assert.ok(await created(terminal, "localized-native.txt"));
-		} finally { terminal.close(); }
-	});
-
 	it("shows a short command and its choices at once", async () => {
 		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command: make("short.txt") } }, { text: "done" }] }, columns: 80, rows: 24 });
 		try {
@@ -106,16 +81,28 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 		}
 	});
 
-	it("shows all of a long line of words, page after page, each with its choices", async () => {
+	for (const { name, language, heading, next, once, deny, explain } of [
+		{
+			name: "shows all of a long line of words, page after page, each with its choices",
+			language: "fr", heading: "Autorisation requise", next: "Suite", once: "Autoriser une fois", deny: "Refuser", explain: "Refuser et dire pourquoi",
+		},
+		{
+			name: "uses en on every page of a native permission dialog without changing its command",
+			language: "en", heading: "Approval required", next: "Continue", once: "Allow once", deny: "Deny", explain: "Deny and explain why",
+		},
+	]) it(name, async () => {
 		// The screen wraps at words: one word of 39 columns a row, twice the rows the width tells.
 		const words = Array.from({ length: 26 }, (_, index) => String.fromCharCode(97 + index).repeat(39)).join(" ");
 		const command = `echo ${words}; ${make("long-line.txt")}`;
-		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 80, rows: 24 });
+		const terminal = await startTerminal({
+			script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] },
+			prepare: sandbox => { sandbox.env.SEPIA_LANGUAGE = language; }, columns: 80, rows: 24,
+		});
 		try {
-			const shown = await approvePageByPage(terminal);
+			const shown = await approvePageByPage(terminal, heading, next);
 			assert.ok(shown.length > 1, `${shown.length} page(s)`);
-			for (const dialog of shown.slice(0, -1)) assert.deepEqual(dialog.choices, [dialog.choices[0], "Refuser", "Refuser et dire pourquoi"]);
-			assert.equal(shown[shown.length - 1].choices[0], "Autoriser une fois");
+			for (const dialog of shown.slice(0, -1)) assert.deepEqual(dialog.choices, [dialog.choices[0], deny, explain]);
+			assert.equal(shown[shown.length - 1].choices[0], once);
 			// What was approved has been on screen in full, in the dialogs themselves.
 			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
 			// The line goes on from page to page: a page it is cut at says so, where no line break stands. The rule offered after it is a line of its own.

@@ -57,14 +57,16 @@ tasks:
       - node scripts/apply.ts --dry-run
 
   check:
-    desc: Everything CI would run - types, the carrier's own tests, the desktop's core tests, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
+    desc: Everything CI would run - types, Go tests, unit tests, guarantee controls and all full families, end-to-end sessions
     cmds:
       - task: typecheck
       - task: carrier:test
       - task: desktop:test
       - task: test
-      - task: test:guarantee
+      - task: guarantee:controls
+        vars: { FULL_FOLLOWS: "1" }
       - task: guarantee
+        vars: { CLI_ARGS: "all" }
       - task: test:e2e
 
   typecheck:
@@ -80,7 +82,14 @@ tasks:
   test:guarantee:
     desc: Guarantee tests, sampled - lines the engine lets run unasked are run in the real bash under strace, in a hostile project, inside a namespace where nothing but scratch space can be written
     cmds:
-      - node scripts/scratch.mjs node --test "test/guarantee/*.guarantee.ts"
+      - task: guarantee:controls
+        vars: { FULL_FOLLOWS: "0" }
+
+  guarantee:controls:
+    internal: true
+    cmds:
+      # Set this on the command so an inherited value cannot suppress standalone samples.
+      - SEPIA_FULL_GUARANTEE_FOLLOWS={{shellQuote .FULL_FOLLOWS}} node scripts/scratch.mjs node --test "test/guarantee/*.guarantee.ts"
 
   guarantee:
     desc: The guarantee tests at full size, part of check - a family name, --seed N, --count N, --only PROGRAM after --

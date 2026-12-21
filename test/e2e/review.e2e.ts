@@ -475,14 +475,6 @@ describe("a dialog on a screen that does not draw the call itself", () => {
 		assert.match(asked.title, /1\. Rename the module/);
 		assert.match(asked.title, /2\. Update the imports/);
 	});
-
-	it("tells the model that a question was closed, not that the user refused", async () => {
-		const run = await runSession({ script: { lead: [bash("mkdir closed-question"), say("done")] }, answer: () => undefined });
-		assert.equal(run.dialogs.length, 1);
-		assert.match(run.toolResults[0].text, /closed without an answer/);
-		assert.ok(!run.toolResults[0].text.includes("refused"));
-		assert.equal(existsSync(path.join(run.sandbox.project, "closed-question")), false);
-	});
 });
 
 describe("a pi the GUI's server marks as its own, or one an agent starts from such a thread's shell", () => {

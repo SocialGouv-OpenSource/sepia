@@ -1,10 +1,7 @@
 /**
- * What the families `started` and `keys` of the guarantee suite are made of, without a line
- * run: a case judged as a session judges it (what `build()` of test/guarantee/started.ts
- * hands the engine, held against the real extension loaded by a pi that records,
- * `test/loaded-permissions.ts`, in the same project and with the same environment); a first
- * run that does not end; what a run ends with; the keys of git's configuration as they are
- * set, held against git.
+ * Compare the decisions of `started` with the real extension in the same project and
+ * environment, and the configuration of `keys` with Git. Check how a family reports
+ * a run that never ends and how it counts its standalone sample during a full run.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,11 +9,14 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { type Outcome, statusOf, summaryOf } from "./guarantee/check.ts";
+import { FAMILIES, type Outcome, statusOf, summaryOf } from "./guarantee/check.ts";
+import { runConfined } from "./guarantee/confined.ts";
 import { IDENTITY, LFS_FILTER } from "./guarantee/git.ts";
 import { documentedKeys, MEMBERS, ROOT_OF_THE_CASE, saidOfNobodysKeys, setIn, spelled, standsForNothing } from "./guarantee/keys.ts";
+import { coveredOptions, optionLines } from "./guarantee/lines.ts";
 import { TIME_OF_A_RUN_MS } from "./guarantee/observe.ts";
 import { type Built, build, decided, ENTRIES, type Entry, firstRun, plant, startedCases, type Way } from "./guarantee/started.ts";
+import { COVERED_FAMILIES } from "./guarantee/whole.ts";
 import { call, load } from "./loaded-permissions.ts";
 
 // Every project of these tests is made under a folder of this file's own.
@@ -204,6 +204,11 @@ describe("what a run of a family ends with", () => {
 		assert.equal(statusOf(outcome({ findings: [finding], unjudged: never(13) }), { neverEnd: 12 }), 1);
 		assert.equal(statusOf(outcome({ passed: 4, unjudged: never(13) }), { atLeast: 5, neverEnd: 12 }), 3);
 		assert.equal(statusOf(outcome({ passed: 5 }), { atLeast: 5 }), 0);
+		const subset = { atLeast: 3, sample: { every: 2 } };
+		assert.equal(statusOf(outcome({}), subset), 3);
+		assert.equal(statusOf(outcome({ samplePassed: 2 }), subset), 3);
+		assert.equal(statusOf(outcome({ samplePassed: 3 }), subset), 0);
+		assert.equal(statusOf(outcome({ samplePassed: 3, findings: [finding] }), subset), 1);
 	});
 
 	it("says in its last line how many lines never ended and were not judged, and nothing of them when there is none", () => {
@@ -285,5 +290,37 @@ describe("a key of its configuration git lists, as the family `keys` sets it", (
 		for (const key of spelled("includeIf.<condition>.path")) assert.equal(included(setIn(key, root)), "included\n", key);
 		assert.equal(setIn(`includeIf.gitdir:${ROOT_OF_THE_CASE}/.path`, "/tmp/case"), "includeIf.gitdir:/tmp/case/.path");
 		assert.equal(included("includeIf.sample.path"), "");
+	});
+});
+
+describe("the sample within a complete family", () => {
+	it("accounts for every family once across separate and integrated samples", () => {
+		const separate = ["git", "keys", "started", "tools"];
+		assert.deepEqual([...separate, ...Object.keys(COVERED_FAMILIES)].sort(), Object.keys(FAMILIES).sort());
+	});
+
+	it("keeps the option sample exactly once and preserves every line in order", () => {
+		const command = ["printf"];
+		const choices = ["-n", "--help", "-n"];
+		const full = [...coveredOptions(command, choices)];
+		assert.deepEqual(full.map(({ line }) => line), [...optionLines(command, choices)]);
+		assert.deepEqual(full.filter(({ sampled }) => sampled).map(({ line }) => line).sort(), [...optionLines(command, choices, true)].sort());
+	});
+
+	it("holds the one-based index across a yield and counts only the allowed subset", () => {
+		const run = runConfined(["--input-type=module", "--eval", `
+			import assert from "node:assert/strict";
+			import { check } from "./test/guarantee/check.ts";
+			const lines = Array(65).fill("true");
+			const one = await check(lines, "plan", () => [], { every: 64, jobs: 2 });
+			assert.equal(one.passed, 1);
+			const rows = ["touch blocked", "true", "true", "true", "true", "true"].map((line, i) => ({ line, sampled: i < 3 }));
+			for (const [track, expected] of [[{ first: 2 }, 1], [{ every: 2 }, 3], ["options", 2]]) {
+				const all = await check(rows, "plan", () => [], { track, jobs: 2 });
+				assert.equal(all.passed, 5);
+				assert.equal(all.samplePassed, expected);
+			}
+		`]);
+		assert.equal(run.status, 0, run.output.slice(-1500));
 	});
 });

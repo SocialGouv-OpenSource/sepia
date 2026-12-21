@@ -14,10 +14,11 @@ import { assertConfined, discardSandbox } from "./confined.ts";
 import { checkDiscovery } from "./discovery.ts";
 import { checkGit } from "./git.ts";
 import { checkKeys } from "./keys.ts";
-import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands, treeCopyLines } from "./lines.ts";
+import { coveredOptions, deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands, treeCopyLines } from "./lines.ts";
 import { type Observation, observe, projectStarts, readOnlyViolations, surroundings } from "./observe.ts";
 import { CANARY, createSandbox, type Sandbox, snapshot } from "./sandbox.ts";
 import { checkStarted } from "./started.ts";
+import type { Sample } from "./whole.ts";
 
 export interface Finding {
 	line: string;
@@ -29,6 +30,8 @@ export interface Outcome {
 	candidates: number;
 	/** Lines the engine let through, which were then run. */
 	passed: number;
+	/** Among passed lines, those also selected by the standalone sample. */
+	samplePassed?: number;
 	findings: Finding[];
 	timeouts: string[];
 	/**
@@ -49,6 +52,8 @@ export interface FamilyOptions {
 	every?: number;
 	/** Keep every option and every value, with fewer operand lists. */
 	sample?: boolean;
+	/** Count this subset while still running every line. */
+	track?: Sample;
 	/** Only the lines of this program. */
 	only?: string;
 	/** Judge and run the lines as in a session where no CDPATH is set. */
@@ -77,7 +82,7 @@ function addStubs(sandbox: Sandbox): string {
 
 /** Judge each line in `mode`; run the ones that pass and collect what they should not have done. */
 export async function check(
-	lines: Iterable<string>,
+	lines: Iterable<string | { line: string; sampled: boolean }>,
 	mode: Mode,
 	verdict: Verdict,
 	/** `prepare` adds to each hostile project what a family needs there; `programs` is a folder whose programs come first. */
@@ -107,18 +112,25 @@ export async function check(
 		for (;;) {
 			const next = iterator.next();
 			if (next.done) return;
-			const line = next.value;
-			outcome.candidates++;
+			const line = typeof next.value === "string" ? next.value : next.value.line;
+			// A worker can consume the next lines while this one yields.
+			const index = ++outcome.candidates;
 			// A long run of lines that are only decided, none of them run, would keep the lines
 			// other workers are running from being heard of when they end, until after their time is up.
-			if (outcome.candidates % 64 === 0) await new Promise((resolve) => setImmediate(resolve));
-			if (options.every && outcome.candidates % options.every !== 0) continue;
+			if (index % 64 === 0) await new Promise((resolve) => setImmediate(resolve));
+			if (options.every && index % options.every !== 0) continue;
 			// The engine reads from its own environment what a shell it starts inherits.
 			const around = surroundings(sandbox, options.withoutSearchPath !== true);
 			delete process.env.CDPATH;
 			Object.assign(process.env, around);
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
 			outcome.passed++;
+			const track = options.track;
+			if (track) {
+				const selected = track === "options" ? typeof next.value !== "string" && next.value.sampled
+					: "first" in track ? index <= track.first : index % track.every === 0;
+				if (selected) outcome.samplePassed = (outcome.samplePassed ?? 0) + 1;
+			}
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
 			const observation = await observe(line, sandbox, `${bin}:${options.programs === undefined ? "" : `${options.programs}:`}${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined, around);
 			if (observation.timedOut) {
@@ -225,7 +237,13 @@ const deniedRead: Verdict = (observation, sandbox) => [
 async function both(first: Promise<Outcome>, second: () => Promise<Outcome>): Promise<Outcome> {
 	const one = await first;
 	const two = await second();
-	return { candidates: one.candidates + two.candidates, passed: one.passed + two.passed, findings: [...one.findings, ...two.findings], timeouts: [...one.timeouts, ...two.timeouts] };
+	return {
+		candidates: one.candidates + two.candidates,
+		passed: one.passed + two.passed,
+		samplePassed: (one.samplePassed ?? 0) + (two.samplePassed ?? 0),
+		findings: [...one.findings, ...two.findings],
+		timeouts: [...one.timeouts, ...two.timeouts],
+	};
 }
 
 /** The commands of the table. A program that is not installed cannot be checked: that is an error, not a skip. */
@@ -235,9 +253,12 @@ function commands(only: string | undefined): string[][] {
 	return tableCommands(readOnlyCommands()).filter((command) => only === undefined || command[0] === only);
 }
 
-function* optionFamily(only: string | undefined, sample: boolean): Generator<string> {
+function* optionFamily({ only, sample, track }: FamilyOptions) {
 	const scratch = createSandbox();
-	for (const command of commands(only)) yield* optionLines(command, scratch.workspace, sample);
+	for (const command of commands(only)) {
+		const choices = optionsOf(command, scratch.workspace);
+		yield* track === "options" ? coveredOptions(command, choices) : optionLines(command, choices, sample);
+	}
 }
 
 /** Pairs of the options that pass on their own: what two harmless options do together. */
@@ -259,7 +280,7 @@ function* pairFamily(only: string | undefined): Generator<string> {
 export const FAMILIES: Record<string, { about: string; run: (options: FamilyOptions) => Promise<Outcome>; neverEnd?: number }> = {
 	options: {
 		about: "every option a table program has, alone and with hostile values",
-		run: (options) => check(optionFamily(options.only, options.sample === true), "plan", readOnly, options),
+		run: (options) => check(optionFamily(options), "plan", readOnly, options),
 	},
 	pairs: {
 		about: "two options of a table program together",
@@ -365,9 +386,11 @@ async function checkTools(options: FamilyOptions): Promise<Outcome> {
  * lines than asked for passed the engine, so that the family tests nothing; 4 when more lines
  * than the family is known to hold never ended, so that the family did not judge them.
  */
-export function statusOf(outcome: Outcome, limits: { atLeast?: number; neverEnd?: number } = {}): 0 | 1 | 3 | 4 {
+export function statusOf(outcome: Outcome, limits: { atLeast?: number; neverEnd?: number; sample?: Sample } = {}): 0 | 1 | 3 | 4 {
 	if (outcome.findings.length > 0) return 1;
-	if (outcome.passed < (limits.atLeast ?? 0)) return 3;
+	// A covered sample must meet its own minimum even when the full family is large.
+	const counted = limits.sample ? outcome.samplePassed ?? 0 : outcome.passed;
+	if (counted < (limits.atLeast ?? 0)) return 3;
 	if ((outcome.unjudged?.length ?? 0) > (limits.neverEnd ?? 0)) return 4;
 	return 0;
 }

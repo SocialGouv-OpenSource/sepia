@@ -28,12 +28,18 @@ interface Seen {
 	script: string;
 	args: string[];
 	cwd: string;
-	env: Record<string, string>;
+	envUnchanged: boolean;
 	pid: number;
 }
 
-const SAYS_WHAT_IT_SAW =
-	'import { fileURLToPath } from "node:url";\nprocess.stdout.write(JSON.stringify({ entry: fileURLToPath(import.meta.url), script: process.argv[1], args: process.argv.slice(2), cwd: process.cwd(), env: process.env, pid: process.pid }));\n';
+// Compare the synthetic environment in the child. Even a failed probe must never echo its environment.
+const probeEnv = (base: string) => ({ PATH: path.dirname(process.execPath), root: "kept", entry: "kept", PI_CODING_AGENT_DIR: path.join(base, "an agent directory"), VALUE: "a b\n* $HOME" });
+const saysWhatItSaw = (base: string) => `
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+const envUnchanged = isDeepStrictEqual({ ...process.env }, ${JSON.stringify(probeEnv(base))});
+process.stdout.write(JSON.stringify({ entry: fileURLToPath(import.meta.url), script: process.argv[1], args: process.argv.slice(2), cwd: process.cwd(), envUnchanged, pid: process.pid }));
+`;
 
 interface Made {
 	base: string;
@@ -67,7 +73,7 @@ function repository(name: string, options: { bin?: unknown; kind?: "module" | "c
 	if (options.installed === false) return { base, root, pi, manifest, entry, elsewhere };
 	for (const folder of [path.dirname(entry), path.dirname(left)]) mkdirSync(folder, { recursive: true });
 	writeFileSync(manifest, JSON.stringify({ type: "module", bin: options.bin === undefined ? { [path.basename(REPO_PI)]: "main/pi.js" } : options.bin }));
-	writeFileSync(entry, SAYS_WHAT_IT_SAW);
+	writeFileSync(entry, saysWhatItSaw(base));
 	writeFileSync(left, 'process.stdout.write("a file an older install left");\n');
 	return { base, root, pi, manifest, entry, elsewhere };
 }
@@ -81,7 +87,7 @@ interface Started {
 }
 
 function start(program: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): Started {
-	const run = spawnSync(program, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL" });
+	const run = spawnSync(program, args, { cwd: options.cwd, env: options.env ?? { PATH: process.env.PATH }, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL" });
 	let seen: Seen | undefined;
 	try {
 		seen = JSON.parse(run.stdout) as Seen;
@@ -113,7 +119,7 @@ describe("bin/pi, the pi of this repository,", () => {
 		const underTest = piStart(["--version"]);
 		// Under the gate of the standalone binary bin/pi starts the decoy: there the pi under test alone answers, and `task check` holds bin/pi.
 		const starts: (readonly [string, readonly string[]])[] = [[underTest.program, underTest.args]];
-		if (!PINNED_PI_OUT_OF_REACH) starts.unshift([REPO_PI, ["--version"]]);
+		if (!PINNED_PI_OUT_OF_REACH && underTest.program !== REPO_PI) starts.unshift([REPO_PI, ["--version"]]);
 		for (const [program, args] of starts) {
 			const run = spawnSync(program, args, { cwd: place, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000, killSignal: "SIGKILL" });
 			assert.equal(`${run.status}: ${run.stdout.trim()}${run.stderr}`, `0: ${pinned}`, `${program} --version`);
@@ -158,11 +164,9 @@ describe("bin/pi, the pi of this repository,", () => {
 
 	it("hands pi the environment and the working directory it was started with: it sets nothing and goes nowhere", () => {
 		const made = repository("plain");
-		// A PATH that holds node and nothing else: what a failure prints is no PATH of the machine.
-		const given = { PATH: path.dirname(process.execPath), root: "kept", entry: "kept", PI_CODING_AGENT_DIR: path.join(made.base, "an agent directory"), VALUE: "a b\n* $HOME" };
-		const run = start(made.pi, [], { cwd: made.elsewhere, env: given });
+		const run = start(made.pi, [], { cwd: made.elsewhere, env: probeEnv(made.base) });
 		assert.equal(run.status, 0, run.stderr);
-		assert.deepEqual(run.seen?.env, given);
+		assert.equal(run.seen?.envUnchanged, true);
 		assert.equal(run.seen?.cwd, made.elsewhere);
 	});
 
@@ -200,7 +204,7 @@ describe("bin/pi, the pi of this repository,", () => {
 		const made = repository("plain");
 		assert.equal(reached(start(LAUNCHER, [], { cwd: made.root })), made.entry);
 		assert.equal(reached(start(`./${path.basename(made.pi)}`, [], { cwd: path.dirname(made.pi) })), made.entry);
-		const byName = start(path.basename(made.pi), [], { cwd: made.elsewhere, env: { ...process.env, PATH: `${path.dirname(made.pi)}${path.delimiter}${process.env.PATH}` } });
+		const byName = start(path.basename(made.pi), [], { cwd: made.elsewhere, env: { PATH: `${path.dirname(made.pi)}${path.delimiter}${process.env.PATH}` } });
 		assert.equal(reached(byName), made.entry);
 	});
 
@@ -215,7 +219,7 @@ describe("bin/pi, the pi of this repository,", () => {
 	it("stops a shell that is handed it as a script at its first line of code: no word of it is run", () => {
 		const made = repository("plain");
 		// Messages in one language, whatever the machine speaks.
-		const env = { ...process.env, LC_ALL: "C", LANG: "C" };
+		const env = { PATH: process.env.PATH, LC_ALL: "C", LANG: "C" };
 		for (const shell of ["sh", "bash"]) {
 			// By its name alone, as a shell finds it on the PATH, and by its path.
 			for (const [name, cwd] of [[path.basename(made.pi), path.dirname(made.pi)], [made.pi, made.elsewhere]]) {
@@ -251,8 +255,9 @@ describe("bin/pi, the pi of this repository,", () => {
 		}
 		const unreadable = repository("plain");
 		writeFileSync(unreadable.manifest, '{"bin":');
+		const invalid = start(unreadable.pi, [], { cwd: unreadable.elsewhere });
 		assert.deepEqual(
-			[start(unreadable.pi, [], { cwd: unreadable.elsewhere }).status, start(unreadable.pi, [], { cwd: unreadable.elsewhere }).stderr],
+			[invalid.status, invalid.stderr],
 			[127, `pi: ${JSON.stringify(unreadable.manifest)} names no program for pi. ${setUp(unreadable.root)}.\n`],
 		);
 		for (const [named, reason] of [["gone/pi.js", "ENOENT"], ["main", "no file"]]) {
