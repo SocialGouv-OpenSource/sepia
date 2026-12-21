@@ -7,7 +7,7 @@ import * as quickjs from "quickjs-wasi";
 import { componentAsset, COMPONENT_ROUTES } from "../gui/studio-assets.ts";
 import { evaluate } from "../gui/components/engine.js";
 import { CSP } from "../gui/security.ts";
-import { checkedPlugin, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedPlugin, displayedDesign, installPlugin, pluginAccess, pluginBundle, removePlugin, appendWidgets, blankDesign, checkedComponentResult, checkedReplacement, checkedDesign, compose, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { defaults, readHarness, saveHarness } from "../extensions/shared/harness.ts";
 import { StudioSession, studioRequest } from "../gui/studio.ts";
 import { GuiError } from "../gui/protocol.ts";
@@ -111,6 +111,76 @@ describe("Studio extensions and composable message controls", () => {
 		assert.deepEqual(await third, { status: "cancelled" });
 		assert.equal(session.proposal, undefined);
 		assert.equal((await read(agent)).revision, 0);
+	});
+	const catalog = (...packages: unknown[]) => ({ format: "sepia.catalog/1", packages });
+	it("rejects malformed, ambiguous or oversized catalogs before retaining any package", () => {
+		const item = source();
+		for (const bad of [null, {}, catalog(), { ...catalog(item), grants: ["planner"] }, { ...catalog(item), format: "other" },
+			catalog(item, item), catalog(item, { ...item, values: {} }), catalog(item, { ...item, name: "Same version" }),
+			catalog(...Array.from({ length: 25 }, (_, i) => ({ ...item, version: "1.0." + i })))])
+			assert.throws(() => checkedCatalog(bad));
+		const large = { ...item, widgets: make({ kind: "stack", children: Array.from({ length: 12 }, () => text("a".repeat(1800))) }).widgets };
+		assert.throws(() => checkedCatalog(catalog(...Array.from({ length: 10 }, (_, i) => ({ ...large, version: "1.0." + i })))), /192 KiB/);
+		assert.equal(checkedCatalog(catalog(item, { ...item, version: "2.0.0" })).packages.length, 2);
+	});
+	it("serializes catalog edits independently and retires a withdrawn version before approval", async () => {
+		const agent = place(), session = new StudioSession(), pack = source();
+		const add = (edition: number, item: unknown) => studioRequest(agent, { action: "catalog_add", edition, revision: 0, catalog: catalog(item) });
+		const kept = await add(0, pack);
+		assert.equal(kept.revision, 0);
+		assert.equal(kept.undo, 0);
+		assert.equal(kept.catalog?.edition, 1);
+		await assert.rejects(() => add(0, pack), stale);
+		await assert.rejects(() => add(1, { ...pack, name: "Replaced" }), invalid);
+		await assert.rejects(() => add(1, { ...pack, active: true }), invalid);
+		assert.deepEqual((await add(1, pack)).catalog, kept.catalog);
+		assert.deepEqual(session.exchange(agent, { action: "plugin_versions" }),
+			{ catalog: [{ id: "planner", version: "1.0.0" }], history: [] });
+		assert.throws(() => session.exchange(agent, { action: "plugin_versions", changes: {} }), invalid);
+		const selection = { source: "catalog", id: "planner", version: "1.0.0" };
+		assert.throws(() => session.request(agent, { action: "propose_version", changes: { ...selection, source: "web" } }), invalid);
+		const proposal = session.request(agent, { action: "propose_version", changes: selection });
+		assert.doesNotMatch(JSON.stringify(proposal), /Writing assistant|paragraph|Topic|Plan /);
+		assert.throws(() => session.request(agent, { action: "propose_version", changes: selection }), /pending preview/);
+		const result = session.exchange(agent, { action: "manage_plugin", changes: { id: pack.id, version: pack.version, operation: "install" } });
+		const forgotten = await studioRequest(agent, { action: "catalog_forget", revision: 0, edition: 1, id: pack.id, version: pack.version });
+		assert.deepEqual(forgotten.catalog, { edition: 2, packages: [] });
+		await add(2, { ...pack, name: "Changed after the offer" });
+		await assert.rejects(() => session.decide(agent, session.trial!.sequence, 0, "activate"), stale);
+		assert.deepEqual(await result, { status: "superseded" });
+		assert.equal((await read(agent)).revision, 0);
+		assert.deepEqual((await read(agent)).design, blankDesign());
+	});
+	it("restores one older version with independent consent and leaves unrelated edits and live notes intact", async () => {
+		const agent = place(), pack = source(), session = new StudioSession();
+		const one = installPlugin(blankDesign(), pack);
+		await save(agent, 0, one);
+		await grant(agent, 1, true);
+		await change(agent, "brief.memo", null, "Old private value", 2);
+		const two = installPlugin(one, { ...pack, version: "1.10.0" });
+		await save(agent, 2, two);
+		await grant(agent, 3, true);
+		const later = compose(two, { layout: { density: "compact" }, widgets: [{ id: "other", slot: "sidebar", title: "Keep it", body: text("Personal") }] });
+		await save(agent, 4, later);
+		await change(agent, "brief.memo", "Old private value", "Latest private value", 5);
+		const { id, version } = pack;
+		const versions = session.exchange(agent, { action: "plugin_versions" });
+		assert.deepEqual(versions, { history: [{ id, version }], catalog: [] });
+		await assert.rejects(() => studioRequest(agent, { action: "load_version", id, version, revision: 4 }), stale);
+		const release = await studioRequest(agent, { action: "load_version", id, version, revision: 5 });
+		assert.ok("release" in release);
+		assert.doesNotMatch(JSON.stringify(release.release), /private value|Personal|grants/);
+		assert.throws(() => session.request(agent, { action: "propose_plugin", changes: pack }), /newer version/);
+		session.request(agent, { action: "propose_version", changes: { source: "history", id, version } });
+		const pending = session.exchange(agent, { action: "manage_plugin", changes: { operation: "install", id, version } });
+		const restored = await session.decide(agent, session.trial!.sequence, 5, "approve");
+		assert.deepEqual(await pending, { status: "installed", id, version, active: false });
+		assert.equal(restored?.design.plugins?.[0].version, "1.0.0");
+		assert.equal(restored?.design.widgets.find(w => w.id === "other")!.title, "Keep it");
+		assert.deepEqual(restored?.design.layout, later.layout);
+		assert.equal(restored?.values["brief.memo"], "Latest private value");
+		assert.deepEqual(restored?.grants, []);
+		assert.deepEqual(restored?.versions, [{ id, version: "1.10.0" }]);
 	});
 	it("keeps widget switches local to a reviewed package and suspends child programs with the parent", async () => {
 		const agent = place();

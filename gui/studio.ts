@@ -7,14 +7,16 @@ import { dirname, join } from "node:path";
 import { defaults, fields as preferences, limits, readHarness, type Field, type Harness } from "../extensions/shared/harness.ts";
 import { withPiLock } from "../extensions/shared/pi-lock.ts";
 import { readRegularBytes } from "../extensions/shared/regular-file.ts";
-import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
+import { PLUGIN_TEST_MS, type PluginBundle, blankDesign, checkedDesign, checkedCatalog, addToCatalog, selectVersion, componentState, compose, displayedDesign, enabledWidgets, inputGrants, widgetSwitches, installPlugin, removePlugin, isRecord, pluginAccess, pluginBundle, samePlugin, widgetBundle, type Block, type Design } from "../extensions/shared/studio-design.ts";
 import { GuiError } from "./protocol.ts";
 
 type Values = Record<string, unknown>;
 type Workspace = { design: Design; values: Values };
 type Gallery = { edition: number; items: Design[] };
+type Catalog = { edition: number; packages: PluginBundle[] };
 type Store = {
 	gallery?: Gallery;
+	catalog?: Catalog;
 	/** Application-local grants never travel with a design or an undo entry. */
 	grants?: string[];
 	switches?: Record<string, boolean>;
@@ -91,6 +93,34 @@ function checkedGallery(value: unknown): Gallery {
 	exact(value, "edition", "items");
 	return { edition: value.edition, items: value.items.map(portable) };
 }
+function savedCatalog(value: unknown): Catalog {
+	if (!isRecord(value) || typeof value.edition !== "number" || !Number.isSafeInteger(value.edition) || value.edition < 0 ||
+		!Array.isArray(value.packages)) return invalid();
+	exact(value, "edition", "packages");
+	const packages = value.packages.length ? checkedCatalog({ format: "sepia.catalog/1", packages: value.packages }).packages : [];
+	return { edition: value.edition, packages };
+}
+// Look up only the requested package. Previous private values and unrelated
+// designs stay in the local history, even on a single-package rollback.
+function historyVersions(state: Store) {
+	const found = new Map<string, { id: string; version: string; design: Design }>();
+	for (let i = state.past.length - 1; i >= 0; i--) {
+		const design = state.past[i].design;
+		for (const { id, version } of design.plugins ?? []) {
+			const key = id + "@" + version;
+			if (found.has(key) || state.active.design.plugins?.some(p => p.id === id && p.version === version)) continue;
+			found.set(key, { id, version, design });
+		}
+	}
+	return [...found.values()];
+}
+function savedPlugin(state: Store, source: unknown, id: unknown, version: unknown): PluginBundle {
+	if (typeof id !== "string" || typeof version !== "string") return invalid();
+	if (source === "catalog") return state.catalog?.packages.find(p => p.id === id && p.version === version) ?? conflict();
+	if (source !== "history") return invalid();
+	const selected = historyVersions(state).find(p => p.id === id && p.version === version);
+	return selected ? pluginBundle(selected.design, id) : conflict();
+}
 function read(agent: string): Store {
 	const data = readRegularBytes(fileOf(agent), MAX_BYTES, { follow: false });
 	if ("missing" in data) return { version: 1, revision: 0, active: { design: blankDesign(), values: {} }, past: [], future: [], library: [] };
@@ -100,7 +130,8 @@ function read(agent: string): Store {
 		if (!isRecord(x) || x.version !== 1 || typeof x.revision !== "number" || !Number.isSafeInteger(x.revision) || x.revision < 0 ||
 			!Array.isArray(x.past) || !Array.isArray(x.future) || x.past.length + x.future.length > HISTORY ||
 			!Array.isArray(x.library) || x.library.length > LIBRARY) return unavailable();
-		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []), ...("switches" in x ? ["switches"] : []));
+		exact(x, "version", "revision", "active", "past", "future", "library", ...("gallery" in x ? ["gallery"] : []), ...("grants" in x ? ["grants"] : []), ...("switches" in x ? ["switches"] : []), ...("catalog" in x ? ["catalog"] : []));
+		const catalog = "catalog" in x ? savedCatalog(x.catalog) : undefined;
 		const gallery = "gallery" in x ? checkedGallery(x.gallery) : undefined;
 		const names = new Set<string>();
 		const library = x.library.map((entry: unknown) => {
@@ -123,11 +154,12 @@ function read(agent: string): Store {
 				if (typeof enabled !== "boolean" || !active.design.plugins?.some(p => p.widgets.includes(id))) return unavailable();
 			}
 		}
-		return { version: 1, revision: x.revision, active, switches: switches as Store["switches"], grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery };
+		return { version: 1, revision: x.revision, active, switches: switches as Store["switches"], grants: grants as string[] | undefined, past: x.past.map(workspace), future: x.future.map(workspace), library, gallery, catalog };
 	} catch { return unavailable(); }
 }
 function view(state: Store) {
-	return { ...state.active, ...(state.grants ? { grants: state.grants } : {}),
+	const versions = historyVersions(state).map(({ id, version }) => ({ id, version }));
+	return { ...state.active, ...(versions.length ? { versions } : {}), ...(state.catalog ? { catalog: state.catalog } : {}), ...(state.grants ? { grants: state.grants } : {}),
 		...(state.switches ? { switches: state.switches } : {}), gallery: state.gallery ?? { edition: 0, items: [] }, revision: state.revision, undo: state.past.length, redo: state.future.length, library: state.library.map(entry => entry.name) };
 }
 function sameGrant(key: string, inputs: string[] | undefined, before: Design, after: Design) {
@@ -235,6 +267,24 @@ function change(state: Store, data: Record<string, unknown>) {
 			}
 			break;
 		}
+		case "catalog_add": case "catalog_forget": {
+			const adding = data.action === "catalog_add";
+			exact(data, "action", "revision", "edition", ...(adding ? ["catalog"] : ["id", "version"]));
+			const catalog = state.catalog ??= { edition: 0, packages: [] };
+			if (data.edition !== catalog.edition) return conflict();
+			if (adding) {
+				let next: PluginBundle[];
+				try { next = addToCatalog(catalog.packages, data.catalog); } catch { return invalid(); }
+				if (next.length === catalog.packages.length) return;
+				catalog.packages = next;
+			} else {
+				const i = catalog.packages.indexOf(savedPlugin(state, "catalog", data.id, data.version));
+				if (i < 0) return conflict();
+				catalog.packages.splice(i, 1);
+			}
+			if (!Number.isSafeInteger(++catalog.edition)) return unavailable();
+			return;
+		}
 		case "collect": case "uncollect": {
 			// A template edit does not displace a preview or invalidate a note.
 			const adding = data.action === "collect";
@@ -280,6 +330,12 @@ function change(state: Store, data: Record<string, unknown>) {
 /** Authenticated GUI path only. Invalid or future-version files are never replaced. */
 export async function studioRequest(agent: string, data: Record<string, unknown>, stillCurrent?: () => boolean) {
 	if (data.action === "read") { exact(data, "action"); return view(read(agent)); }
+	if (data.action === "load_version") {
+		exact(data, "action", "revision", "id", "version");
+		const state = read(agent);
+		if (state.revision !== data.revision) return conflict();
+		return { ...view(state), release: savedPlugin(state, "history", data.id, data.version) };
+	}
 	if (data.action === "load") {
 		exact(data, "action", "name");
 		const state = read(agent);
@@ -364,7 +420,7 @@ export class HarnessSuggestions {
 
 type Alternative = { name: string; design: Design };
 type ProposedDesign = { design: Design; name?: string; alternatives?: Alternative[] };
-export type Proposal = ProposedDesign & { sequence: number; revision: number };
+export type Proposal = ProposedDesign & { sequence: number; revision: number; savedVersion?: "history" | "catalog" };
 
 // A set of alternatives shares one sequence and baseline. Build all options
 // before replacing the pending preview. A bad branch leaves it untouched.
@@ -459,7 +515,8 @@ export class StudioSession {
 		if (operation === "install") {
 			// A single-package decision must never approve unrelated pending edits.
 			if (!pending || pending.alternatives || pending.revision !== saved.revision ||
-				!same(installPlugin(saved.active.design, bundle), pending.design))
+				!same(pending.savedVersion ? selectVersion(saved.active.design, savedPlugin(saved, pending.savedVersion, id, version)) :
+					installPlugin(saved.active.design, bundle), pending.design))
 				throw new Error("Invalid compose_ui field: install (propose one isolated plugin first, or let the user review the full preview)");
 		}
 		if (row) {
@@ -502,7 +559,17 @@ export class StudioSession {
 		const result = await writeStudio(agent, state => {
 			check(state);
 			if (operation === "install" || operation === "remove") {
-				const design = operation === "install" ? installPlugin(state.active.design, bundle) : removePlugin(state.active.design, id);
+				const source = operation === "install" ? this.proposal?.savedVersion : undefined;
+				let design: Design;
+				if (source) {
+					try {
+						design = selectVersion(state.active.design, savedPlugin(state, source, id, version));
+						if (!same(design, this.proposal?.design)) return conflict();
+					} catch {
+						pending.finish({ status: "superseded" });
+						return conflict();
+					}
+				} else design = operation === "remove" ? removePlugin(state.active.design, id) : installPlugin(state.active.design, bundle);
 				change(state, { action: "save", revision, design });
 				// The package approval and install are one atomic file update.
 				// Updated programs always start paused, even on immediate activation.
@@ -540,6 +607,16 @@ export class StudioSession {
 	exchange(agent: string, request: unknown, trialChanged: () => void = () => {}) {
 		if (isRecord(request) && (request.action === "inspect_settings" || request.action === "propose_settings"))
 			return this.execution.request(agent, request);
+		if (isRecord(request) && request.action === "plugin_versions") {
+			exact(request, "action");
+			const saved = read(agent);
+			// A model can select by id and version. Names, descriptions, source
+			// code, control labels, operator choices and saved values stay local.
+			return {
+				catalog: (saved.catalog?.packages ?? []).map(({ id, version }) => ({ id, version })),
+				history: historyVersions(saved).map(({ id, version }) => ({ id, version })),
+			};
+		}
 		if (isRecord(request) && request.action === "manage_plugin") {
 			exact(request, "action", "changes");
 			return this.requestDecision(agent, request.changes, trialChanged);
@@ -576,7 +653,7 @@ export class StudioSession {
 		return this.proposal;
 	}
 	request(agent: string, request: unknown) {
-		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose" || request.action === "propose_plugin")) return invalid();
+		if (!isRecord(request) || !(request.action === "inspect" || request.action === "propose" || request.action === "propose_plugin" || request.action === "propose_version")) return invalid();
 		const proposing = request.action !== "inspect";
 		exact(request, "action", ...(proposing ? ["changes"] : []));
 		const saved = read(agent);
@@ -584,8 +661,16 @@ export class StudioSession {
 		const base = pending?.design ?? saved.active.design;
 		let next = pending;
 		if (proposing) {
-			let choices: ProposedDesign;
-			if (request.action === "propose_plugin") {
+			let choices: ProposedDesign & Pick<Proposal, "savedVersion">;
+			if (request.action === "propose_version") {
+				if (pending) throw new Error("Invalid compose_ui field: finish the pending preview before selecting a version");
+				if (!isRecord(request.changes)) return invalid();
+				exact(request.changes, "source", "id", "version");
+				const { source, id, version } = request.changes;
+				if (source !== "catalog" && source !== "history") return invalid();
+				const item = savedPlugin(saved, source, id, version);
+				choices = { design: selectVersion(base, item), savedVersion: source };
+			} else if (request.action === "propose_plugin") {
 				choices = { design: candidate(saved, pending, request.changes).design };
 			} else choices = propose(base, pending, request.changes);
 			this.proposal = next = { sequence: ++this.sequence, revision: saved.revision, ...choices };

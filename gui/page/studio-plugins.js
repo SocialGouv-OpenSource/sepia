@@ -1,6 +1,7 @@
 // Portable local extensions use exactly the same renderer as other widgets.
 // Catalogs, the manifest editor and Creator all go through the same review.
-import { checkedDesign, checkedPlugin, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { checkedCatalog, checkedDesign, checkedPlugin, inputSources, installPlugin, pluginAccess, pluginBundle, removePlugin, samePlugin, widgetBundle } from "../../extensions/shared/studio-design.ts";
+import { catalogPanel, keepVersion, rollbackHint, versionActions } from "/studio-versions.js";
 import { dashboard } from "../../extensions/shared/studio-examples.ts";
 import { copy, button } from "/controls.js";
 import { make, set } from "/dom.js";
@@ -10,7 +11,11 @@ import { codeDetails, testComponent } from "/studio-components.js";
 
 const hint = value => make("p", { class: "note" }, value);
 const box = name => make("div", { class: name });
-const pack = bundle => JSON.stringify(checkedPlugin(bundle), null, 2);
+function pack(bundle, catalog = false) {
+	const payload = catalog ? checkedCatalog(bundle) : checkedPlugin(bundle);
+	const pretty = JSON.stringify(payload, null, 2);
+	return new TextEncoder().encode(pretty).length <= 256 * 1024 ? pretty : JSON.stringify(payload);
+}
 const active = (state, draft, id) => state.grants?.includes(id) && samePlugin(state.design, draft, id);
 
 export function featuredPlugins() {
@@ -96,8 +101,10 @@ export function previewPlugins(current, preview, refresh, ask) {
 		const review = make("details", { class: "sp-review" });
 		const previous = current.design.plugins?.some(p => p.id === plugin.id) ? pluginBundle(current.design, plugin.id) : undefined;
 		const version = versionLabel(plugin, previous);
+		const warning = rollbackHint(bundle, previous);
 		review.append(make("summary", {}, (trial ? "✓ " : "") + t("studio.inspectPlugin") + " · " + plugin.name + " · " + version),
 			hint(plugin.description), permissions(bundle, true, previous), hint(t("studio.trialScope")));
+		if (warning) review.append(warning);
 		if (plugin.composer && current.design.plugins?.some(p => p.id !== plugin.id && p.composer && current.grants?.includes(p.id)))
 			review.append(hint(t("studio.switchPlugin")));
 		const run = button(t(trial ? "studio.stopTrial" : "studio.tryPlugin"), () => {
@@ -154,7 +161,7 @@ function identify(bundle, previous) {
 export function decisionCard(item, host) {
 	const { operation, revision } = item;
 	const bundle = checkedPlugin(item.bundle);
-	const card = box("sp-trial");
+	const card = box("sp-trial"), rollback = make("section", { hidden: true });
 	const summary = { install: "studio.askInstall", enable: "studio.askEnable", pause: "studio.askPause",
 		remove: "studio.askRemove", verify: "studio.askVerify", enable_widget: "studio.askWidgetOn", pause_widget: "studio.askWidgetOff" };
 	const selected = bundle.widgets.find(w => w.id === item.widget);
@@ -202,13 +209,16 @@ export function decisionCard(item, host) {
 	});
 	const decline = button(t("studio.refuseOperation"), () => decide("decline"));
 	controls.append(decline);
-	card.append(title, review, note, receipt, controls);
+	card.append(title, rollback, review, note, receipt, controls);
 	function update() {
 		const state = host.state();
 		if (state && previous !== state) {
 			previous = state;
 			const old = operation === "install" && state.design.plugins?.some(p => p.id === bundle.id) ?
 				pluginBundle(state.design, bundle.id) : undefined;
+			const warning = rollbackHint(bundle, old);
+			rollback.replaceChildren(...(warning ? [warning] : []));
+			set(rollback, "hidden", !warning);
 			access.replaceChildren(permissions(bundle, true, old));
 			if (selected) access.append(hint(t("studio.switchScope")));
 			if ((operation === "enable" || operation === "install") && bundle.composer &&
@@ -303,20 +313,20 @@ function tryBundle(read, result, { click, ask, check, source, valid }) {
 	return test;
 }
 
-function share(read, { row, click, note }) {
-	const actions = row(click(t("studio.copyPlugin"), async () => {
-		await copy(pack(read()));
+function share(read, { row, click, note }, catalog = false) {
+	const actions = row(click(t(catalog ? "studio.copyCatalog" : "studio.copyPlugin"), async () => {
+		await copy(pack(read(), catalog));
 		note(t("controls.copied"), true);
 	}));
 	// When the browser offers a save dialog, write only a reviewed portable
 	// manifest into the user-picked file. The clipboard works on desktop too.
-	if (typeof showSaveFilePicker === "function") actions.append(click(t("studio.savePlugin"), async () => {
+	if (typeof showSaveFilePicker === "function") actions.append(click(t(catalog ? "studio.saveCatalog" : "studio.savePlugin"), async () => {
 		try {
 			const bundle = read();
-			const text = pack(bundle);
-			const destination = await showSaveFilePicker({ suggestedName: bundle.id + "-" + bundle.version + ".sepia.json" });
+			const text = pack(bundle, catalog);
+			const destination = await showSaveFilePicker({ suggestedName: catalog ? "catalog.sepia.json" : bundle.id + "-" + bundle.version + ".sepia.json" });
 			await new Blob([text], { type: "application/json" }).stream().pipeTo(await destination.createWritable());
-			note(t("studio.savedPlugin"), true);
+			note(t(catalog ? "studio.savedCatalog" : "studio.savedPlugin"), true);
 		} catch (error) { if (error?.name !== "AbortError") throw error; }
 	}));
 	return actions;
@@ -334,7 +344,7 @@ export function manager(draft, ui) {
 		row(click(t("studio.creator"), () => { check(); ask(); }, true)));
 	const tab = source.tab;
 	const menu = row();
-	for (const [key, name] of [["installed", "studio.installedPlugins"], ["discover", "studio.discover"], ["import", "studio.importPlugin"], ["build", "studio.fromWidgets"]]) {
+	for (const [key, name] of [["installed", "studio.installedPlugins"], ["discover", "studio.discover"], ["catalog", "studio.catalog"], ["import", "studio.importPlugin"], ["build", "studio.fromWidgets"]]) {
 		const select = click(t(name), () => update(key));
 		set(select, "aria-pressed", String(key === tab));
 		menu.append(select);
@@ -345,6 +355,8 @@ export function manager(draft, ui) {
 		check();
 		update("import", pack(bundle), fromDraft);
 	}
+	const versionsUI = { ...ui, check, inspect, identify, permissions, share, tryItem };
+	if (tab === "catalog") return [...list, ...catalogPanel(draft, versionsUI)];
 	if (tab === "installed") {
 		const entries = new Map(), empty = make("section", { hidden: true });
 		empty.append(hint(t("studio.noMatch")));
@@ -407,7 +419,7 @@ export function manager(draft, ui) {
 			const parts = p.version.split(".").map(Number);
 			if (parts[2] < 999999) versions.append(click(t("studio.nextVersion"), () =>
 				inspect({ ...bundle, version: [parts[0], parts[1], parts[2] + 1].join(".") })));
-			card.append(actions, result, versions);
+			card.append(actions, result, versions, versionActions(bundle, versionsUI));
 			const section = make("section");
 			section.append(card);
 			entries.set(section, [p.name, p.id, p.description, p.version, ...bundle.widgets.map(w => w.title)].join(" ").toLowerCase());
@@ -437,7 +449,7 @@ export function manager(draft, ui) {
 			const next = source.fromDraft ? wrapWidgets(draft, item) : installPlugin(draft, item);
 			preview(next);
 		}, true);
-		section.append(importFile(), inputArea, row(tryItem(read, report), install), report, share(read, ui));
+		section.append(importFile(), inputArea, row(tryItem(read, report), install, keepVersion(read, versionsUI)), report, share(read, ui));
 		return [header, menu, section];
 	}
 

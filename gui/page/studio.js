@@ -16,7 +16,7 @@ import { studioColors } from "/studio-colors.js";
 import { renderWidgets, updateWidgets, showConversation, pluginHealth } from "/studio-widgets.js";
 import { previewPlugins, testCard, decisionCard } from "/studio-plugins.js";
 import { revealEditor } from "/studio-deck.js";
-import { blankDesign, checkedDesign, compose, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
+import { blankDesign, checkedDesign, compose, compareVersions, displayedDesign, widgetSwitches, samePlugin, layoutChoices, panels, slots } from "../../extensions/shared/studio-design.ts";
 
 const request = async data => (await api("studio", data)).json();
 let current, thread, proposal, execution, preview, comparing, harnessDetails = false, creator = false, busy = false;
@@ -602,7 +602,8 @@ function banner(focusCreator = false) {
 		items.push(summary);
 		// A restored proposal may precede the store. Only a live preview can install it.
 		const affected = preview && current ? design.plugins?.filter(p => !samePlugin(current.design, design, p.id)) ?? [] : [];
-		const label = affected.length ? (affected.some(p => current.design.plugins?.some(other => other.id === p.id)) ? "studio.installUpdate" : "studio.installPlugin") : "studio.apply";
+		const restoring = affected.some(p => current.design.plugins?.some(other => other.id === p.id && compareVersions(p.version, other.version) < 0));
+		const label = restoring ? "studio.rollbackPlugin" : affected.length ? (affected.some(p => current.design.plugins?.some(other => other.id === p.id)) ? "studio.installUpdate" : "studio.installPlugin") : "studio.apply";
 		if (preview) items.push(...previewPlugins(current, preview, view => {
 			if (next === preview) render(view);
 		}, (plugin, manifest, reason) => {
@@ -645,6 +646,16 @@ export function wireStudio() {
 		owner: () => JSON.stringify([thread, proposal?.sequence, selected]),
 		state: () => current, draft: () => preview?.design ?? comparing?.design ?? (proposal && proposal.revision === current?.revision ? placedDesign() : current?.design),
 		refresh, change, ask, insert, preview: design => tryDesign(design, proposal?.revision === current?.revision ? proposal?.sequence : undefined),
+		async catalog(data) {
+			const state = current;
+			const response = await request({ ...data, revision: state.revision, edition: state.catalog?.edition ?? 0 });
+			if (state === current) state.catalog = response.catalog;
+		},
+		async release(id, version) {
+			const state = current;
+			const response = await request({ action: "load_version", id, version, revision: state.revision });
+			if (state === current) return response.release;
+		},
 		async gallery(data) {
 			const state = current;
 			const result = await request({ ...data, revision: state.revision, edition: state.gallery?.edition ?? 0 });

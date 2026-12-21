@@ -105,6 +105,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/studio-components.js", { file: new URL("./page/studio-components.js", import.meta.url), type: SCRIPT }],
 	["/studio-nav.js", { file: new URL("./page/studio-nav.js", import.meta.url), type: SCRIPT }],
 	["/studio-plugins.js", { file: new URL("./page/studio-plugins.js", import.meta.url), type: SCRIPT }],
+	["/studio-versions.js", { file: new URL("./page/studio-versions.js", import.meta.url), type: SCRIPT }],
 	["/studio-deck.js", { file: new URL("./page/studio-deck.js", import.meta.url), type: SCRIPT }],
 	["/studio-floating.js", { file: new URL("./page/studio-floating.js", import.meta.url), type: SCRIPT }],
 	["/studio-targets.js", { file: new URL("./page/studio-targets.js", import.meta.url), type: SCRIPT }],

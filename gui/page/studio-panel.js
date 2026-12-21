@@ -4,7 +4,7 @@ import { $, focused, icon, make, set, studioPalette } from "/dom.js";
 import { t, onLanguageChange } from "/i18n.js";
 import { copy } from "/controls.js";
 import { putText } from "/text.js";
-import { checkedPlugin, inputSources, widgetParents, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
+import { checkedPlugin, checkedCatalog, inputSources, widgetParents, pluginBundle, samePlugin, appendWidgets, blankDesign, checkedDesign, compose, widgetBundle, layoutChoices, layoutRanges, colorRegions, paletteKeys, panels, slots, bindings } from "../../extensions/shared/studio-design.ts";
 import { starters, workspaces } from "/studio-catalog.js";
 import { inheritedColors, slotColors, studioColors } from "/studio-colors.js";
 import { widgetTitle } from "/studio-nav.js";
@@ -557,19 +557,25 @@ function importFile(plugin = false) {
 	const screen = status;
 	let generation = 0;
 	file.onchange = async () => {
-		const item = file.files?.[0], before = plugin ? packageEditor.text : source, attempt = ++generation;
+		const item = file.files?.[0], attempt = ++generation;
+		const editing = () => plugin ? packageEditor.tab === "catalog" ? packageEditor.catalogText : packageEditor.text : source;
+		const before = editing();
 		if (!item) return;
 		file.value = "";
 		if (!(item.size > 0 && item.size <= 256 * 1024)) return note(t("studio.fileSize"));
-		const pending = () => active && status === screen && (plugin ? packageEditor.text : source) === before && attempt === generation;
+		const pending = () => active && status === screen && editing() === before && attempt === generation;
 		try {
 			const text = await item.text();
 			if (!pending()) return;
-			const clean = (plugin ? checkedPlugin : checkedDesign)(JSON.parse(text));
-			const value = JSON.stringify(clean, null, 2);
-			if (plugin) packageEditor = { tab: "import", text: value, fromDraft: false }; else source = value;
+			const data = JSON.parse(text);
+			const catalog = plugin && data?.format === "sepia.catalog/1";
+			const clean = (catalog ? checkedCatalog : plugin ? checkedPlugin : checkedDesign)(data);
+			const pretty = JSON.stringify(clean, null, 2);
+			const value = new TextEncoder().encode(pretty).length <= 256 * 1024 ? pretty : JSON.stringify(clean);
+			if (catalog) packageEditor = { tab: "catalog", catalogText: value, text: "", fromDraft: false };
+			else if (plugin) packageEditor = { tab: "import", text: value, fromDraft: false }; else source = value;
 			draw();
-			note(t(plugin ? "studio.pluginReady" : "studio.fileReady"), true);
+			note(t(catalog ? "studio.catalogReady" : plugin ? "studio.pluginReady" : "studio.fileReady"), true);
 		} catch (error) {
 			if (pending()) note(error instanceof SyntaxError ? t("studio.badJSON") : t("studio.badFile"));
 		}

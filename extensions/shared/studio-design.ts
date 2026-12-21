@@ -828,13 +828,48 @@ export function removePlugin(base: Design, id: string): Design {
 	const ids = new Set(widgets.map(w => w.id));
 	return checkedDesign({ ...base, plugins: base.plugins!.filter(p => p.id !== id), widgets: base.widgets.filter(w => !ids.has(w.id)) });
 }
+export type PluginCatalog = { format: "sepia.catalog/1"; packages: PluginBundle[] };
+export function checkedCatalog(value: unknown): PluginCatalog {
+	check(isRecord(value) && value.format === "sepia.catalog/1", "catalog.format");
+	only(value, ["format", "packages"], "catalog");
+	check(Array.isArray(value.packages) && value.packages.length > 0 && value.packages.length <= 24, "catalog.packages (1..24)");
+	const packages = value.packages.map(checkedPlugin);
+	const ids = new Set(packages.map(item => item.id + "@" + item.version));
+	check(ids.size === packages.length, "catalog.packages (duplicate version)");
+	const catalog: PluginCatalog = { format: value.format, packages };
+	check(new TextEncoder().encode(JSON.stringify(catalog)).length <= 192 * 1024, "catalog (max 192 KiB)");
+	return catalog;
+}
+
+/** Never silently replace different content at an existing version. */
+export function addToCatalog(packages: PluginBundle[], incoming: unknown) {
+	const entries = packages.slice();
+	for (const item of checkedCatalog(incoming).packages) {
+		const old = packages.find(p => p.id === item.id && p.version === item.version);
+		if (old) check(JSON.stringify(old) === JSON.stringify(item), "catalog.packages (version already stored with different content)");
+		else entries.push(item);
+	}
+	return checkedCatalog({ format: "sepia.catalog/1", packages: entries }).packages;
+}
+
+export function compareVersions(version: string, previous: string) {
+	const parts = (s: string) => s.split(".").reduce((n, part) => n * 1000000n + BigInt(part), 0n);
+	const a = parts(version), b = parts(previous);
+	return a > b ? 1 : a < b ? -1 : 0;
+}
 export function installPlugin(base: Design, source: unknown, revising = false): Design {
+	return placePlugin(base, source, revising, false);
+}
+/** Only the explicit choice of a saved version can move backwards. */
+export function selectVersion(base: Design, source: unknown): Design {
+	return placePlugin(base, source, false, true);
+}
+function placePlugin(base: Design, source: unknown, revising: boolean, selected: boolean): Design {
 	const { format, widgets, ...info } = checkedPlugin(source);
 	const previous = base.plugins?.find(p => p.id === info.id);
 	if (previous) {
-		const parts = (s: string) => s.split(".").reduce((n, part) => n * 1000000n + BigInt(part), 0n);
-		check(parts(info.version) > parts(previous.version) || revising && info.version === previous.version,
-			"plugin.version (update needs a newer version)");
+		const order = compareVersions(info.version, previous.version);
+		check(order > 0 || revising && order === 0 || selected && order < 0, "plugin.version (update needs a newer version)");
 	}
 	const clean = previous ? removePlugin(base, info.id) : base;
 	const free = new Set(clean.widgets.map(w => w.id));

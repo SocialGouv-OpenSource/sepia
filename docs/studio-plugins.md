@@ -226,6 +226,35 @@ Une erreur permet de joindre le manifeste et un diagnostic au brouillon.
 La demande reste modifiable avant envoi. Un correctif peut garder la version
 d’une proposition encore à l’essai. Une version déjà installée doit augmenter.
 
+## Conserver, partager et rétablir des versions
+
+Dans **Mes extensions**, choisis **Conserver cette version**. Le **Catalogue
+local** accepte aussi un manifeste à conserver depuis l’onglet d’import, ou
+un fichier contenant plusieurs extensions. Cherche un nom, un identifiant
+ou un numéro de version. **Examiner la version** montre les accès, les
+changements par rapport à la version installée et le code à tester.
+
+Le bouton **Copier le catalogue** exporte les manifestes conservés. Le format
+`sepia.catalog/1` contient un tableau `packages` de 1 à 24 manifestes
+`sepia.plugin/1`, dans la limite de 192 Kio en JSON compact. Chaque couple
+identifiant et version est unique. Une version différente doit recevoir un
+nouveau numéro. L’import se fait en deux temps. Examine la liste, puis
+choisis de conserver les versions. Ce choix n’installe aucune extension.
+
+Le catalogue montre aussi les versions disponibles dans les douze dernières
+modifications de l’interface. **Examiner le retour à cette version** ouvre
+un aperçu de l’extension choisie dans l’interface actuelle. **Rétablir en
+pause** conserve les autres widgets ainsi que les saisies encore compatibles.
+La version rétablie demande de nouvelles autorisations. Seules les versions
+que tu conserves explicitement restent disponibles une fois sorties de
+l’historique.
+
+Pour obtenir le même résultat par le fil, demande « Quelles versions de mon
+extension restent disponibles ? Prépare un retour à la version 1.0.0. »
+`plugin_versions` fournit à l’IA les identifiants et les numéros disponibles.
+`propose_version` sélectionne une entrée par `source` (`history` ou `catalog`),
+`id` et `version`. Le code archivé, les libellés et les saisies restent locaux.
+
 ## Activer quelques widgets seulement
 
 Dans **Gérer les extensions → Mes extensions**, déplie **Widgets et réglages**.
