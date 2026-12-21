@@ -2487,7 +2487,8 @@ install in place of this application's old `sepia` package (up to 0.1.0-3).
 extension can remain installed alongside it. The programs keep their names, `sepia`
 and `sepia-desktop`. If the old package was held against updates (`apt-mark hold sepia`),
 unhold it first (`sudo apt-mark unhold sepia`) so `sepia-code` can remove it during
-installation.
+installation. To update `sepia-code`, let active tasks finish and quit Sepia. Open the
+new `.deb` with your software installer, confirm the upgrade and relaunch Sepia.
 
 `task deb` first builds the standalone binary (`task standalone`) and desktop application
 (`task desktop`, on the host itself, outside devbox, against its WebKitGTK 4.1: it needs

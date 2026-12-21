@@ -306,9 +306,16 @@ async function check(base) {
               if (!guided.length || guided.some(s => s.querySelector('pre'))) issues.push('shell code in app walkthrough');
               if (document.querySelector('.technical ~ section:not(.technical)')) issues.push('app guide after terminal guides');
               if (!document.querySelector('#first') || !document.querySelector('#models')) issues.push('first session missing');
-              for (const section of ['tabs','linked']) {
+              const asset = document.querySelector('.platform-picker .package')?.href;
+              const install = document.querySelector('#desktop')?.closest('section')?.querySelector('.package')?.href;
+              const build = document.querySelector('#build')?.closest('section');
+              if (!asset || install !== asset || !build?.textContent.includes('sudo apt install ./' + asset.split('/').pop())) {
+                issues.push('desktop download and APT command disagree');
+              }
+              for (const [section, image] of [['tabs','tabs'], ['linked','links-confirm']]) {
                 const chapter = document.getElementById(section)?.closest('section');
-                if (!chapter?.querySelector('.development') || !chapter.querySelector('.view-detail')) issues.push('incomplete guide ' + section);
+                const src = 'assets/' + image + '-' + document.documentElement.lang + '.webp';
+                if (!chapter?.querySelector('.view-detail img[src="' + src + '"]')) issues.push('incomplete guide ' + section);
               }
               const first = document.querySelector('article h2');
               if (first?.id !== 'desktop' || document.querySelector('.contents nav a')?.hash !== '#desktop') {

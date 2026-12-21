@@ -3,11 +3,11 @@
     {
       "id": "desktop",
       "title": "Installer l’application de bureau",
-      "intro": "La préversion est disponible sur Linux x86-64 au format .deb. Tu peux explorer l’interface et essayer les dispositions du Studio avant de connecter un modèle.",
+      "intro": "Le paquet Linux x86-64 (.deb) 0.1.0-6 inclut les onglets et la messagerie entre sessions. Tu peux explorer l’interface et essayer les dispositions du Studio avant de connecter un modèle.",
       "steps": [
         {
-          "title": "Installer le fichier .deb",
-          "text": "Dans **Téléchargements**, ouvre le fichier avec le gestionnaire de logiciels de Debian ou Ubuntu. Clique sur **Installer** et confirme si ton système le demande."
+          "title": "Installer ou mettre à jour Sepia",
+          "text": "Si tu utilises déjà Sepia, attends la fin des tâches en cours puis quitte l’application. Dans **Téléchargements**, ouvre le nouveau fichier .deb avec le gestionnaire de logiciels de Debian ou Ubuntu. Clique sur **Installer** ou confirme la mise à niveau de **sepia-code**."
         },
         {
           "title": "Ouvrir Sepia",
@@ -326,7 +326,7 @@
         {
           "title": "Installer depuis un terminal",
           "text": "Depuis le dossier du paquet, adapte le nom du fichier à ta version. Pour la préversion téléchargée, utilise les commandes ci-dessous.",
-          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb\nsepia-desktop"
+          "code": "sudo apt install ./sepia-code_0.1.0-6_amd64.deb\nsepia-desktop"
         }
       ],
       "note": "Si tu as compilé Sepia, installe le paquet indiqué par task deb ou ouvre directement .scratch/standalone/sepia-desktop. Le profil de l’application est distinct de celui de pi lancé depuis les sources.",
@@ -426,11 +426,11 @@
     {
       "id": "desktop",
       "title": "Install the desktop app",
-      "intro": "The preview is available as a .deb for x86-64 Linux. Explore the interface and try Studio layouts before connecting a model.",
+      "intro": "The x86-64 Linux package (.deb) 0.1.0-6 includes tabs and messaging between sessions. Explore the interface and try Studio layouts before connecting a model.",
       "steps": [
         {
-          "title": "Install the .deb file",
-          "text": "In **Downloads**, open the file with the software installer on Debian or Ubuntu. Click **Install** and confirm if your system asks."
+          "title": "Install or update Sepia",
+          "text": "If you already use Sepia, let active tasks finish and quit the app. In **Downloads**, open the new .deb with the software installer on Debian or Ubuntu. Click **Install** or confirm the upgrade of **sepia-code**."
         },
         {
           "title": "Open Sepia",
@@ -749,7 +749,7 @@
         {
           "title": "Install from a terminal",
           "text": "From the package folder, replace the filename with your build’s name. These commands use the downloadable preview.",
-          "code": "sudo apt install ./sepia-code_0.1.0-5_amd64.deb\nsepia-desktop"
+          "code": "sudo apt install ./sepia-code_0.1.0-6_amd64.deb\nsepia-desktop"
         }
       ],
       "note": "After building Sepia, install the package printed by task deb or open .scratch/standalone/sepia-desktop directly. The desktop app uses a separate profile from pi run from source.",

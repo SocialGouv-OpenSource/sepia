@@ -2,7 +2,7 @@
 
 # Sepia
 
-**[Download Sepia for Linux · .deb · x86-64](https://github.com/SocialGouv-OpenSource/sepia/releases/download/v0.1.0-preview.1/sepia-code_0.1.0-5_amd64.deb)** · [Installation](#install-the-desktop-app) · [Français](https://socialgouv-opensource.github.io/sepia/) · [English](https://socialgouv-opensource.github.io/sepia/en.html)
+**[Download Sepia for Linux · .deb · x86-64](https://github.com/SocialGouv-OpenSource/sepia/releases/download/v0.1.0-preview.2/sepia-code_0.1.0-6_amd64.deb)** · [Installation](#install-the-desktop-app) · [Français](https://socialgouv-opensource.github.io/sepia/) · [English](https://socialgouv-opensource.github.io/sepia/en.html)
 
 **Ready to go. 100% hackable.**
 
@@ -17,15 +17,20 @@ dashboard or build your own tools with pi extensions.
 
 [![Three conversation tabs in Sepia. Dark theme and Keyboard navigation are linked. The Workshop shows two agents and a CSS edit awaits approval.](website/assets/interface-en.webp)](https://socialgouv-opensource.github.io/sepia/en.html#interface)
 
-*Development build with fictional data. Conversation tabs and linked sessions are not included in the Linux package v0.1.0-preview.1.*
+*Demo session with fictional data.*
 
 ## Quick start
 
 ### Install the desktop app
 
-The [Linux preview](https://github.com/SocialGouv-OpenSource/sepia/releases/tag/v0.1.0-preview.1)
-was built on Ubuntu 24.04 for x86-64. Open the downloaded .deb in your software
-installer, select **Install**, then launch **sepia** from the applications menu.
+The [Linux preview](https://github.com/SocialGouv-OpenSource/sepia/releases/tag/v0.1.0-preview.2)
+includes conversation tabs and linked sessions. On x86-64 Debian or Ubuntu, open
+the downloaded .deb with your software installer, select **Install**, then launch
+**sepia** from the applications menu.
+
+**Already using Sepia?** Let active tasks finish and quit Sepia. Open the new .deb
+with the same installer, confirm the upgrade of `sepia-code` and reopen Sepia.
+You can also use the APT command below for both installation and upgrades.
 
 Try **Compose the interface → Gallery → Writing** without an account. To start
 working with a model, follow these steps.
@@ -37,12 +42,12 @@ working with a model, follow these steps.
 [Desktop walkthrough](https://socialgouv-opensource.github.io/sepia/guides.html#desktop) · [Examples to try](https://socialgouv-opensource.github.io/sepia/examples.html) · [Follow two agents](https://socialgouv-opensource.github.io/sepia/guides.html#team) · [Design your workspace](https://socialgouv-opensource.github.io/sepia/guides.html#studio)
 
 <details>
-<summary>Install the preview with APT</summary>
+<summary>Install or upgrade the preview with APT</summary>
 
 Run these commands from the download folder.
 
 ```bash
-sudo apt install ./sepia-code_0.1.0-5_amd64.deb
+sudo apt install ./sepia-code_0.1.0-6_amd64.deb
 sepia-desktop
 ```
 
@@ -72,7 +77,7 @@ To try the window before installing the package, run `.scratch/standalone/sepia-
 To install it, use the file printed by `task deb`. Adjust the filename if the version changes.
 
 ```bash
-sudo apt install ./.scratch/deb/sepia-code_0.1.0-5_amd64.deb
+sudo apt install ./.scratch/deb/sepia-code_0.1.0-6_amd64.deb
 sepia-desktop
 ```
 
@@ -80,9 +85,8 @@ sepia-desktop
 
 ### Let two conversations work together
 
-In the development build, keep an invitation open in one tab and click **+** to
-start a reviewer in another. Send a message in each. Switch tabs as you write
-and each draft stays where you left it.
+Keep an invitation open in one tab and click **+** to start a reviewer in another.
+Send a message in each. Switch tabs as you write and each draft stays where you left it.
 
 [![Invitation and Review tabs with two-way messaging enabled](website/assets/tabs-bar-en.webp)](https://socialgouv-opensource.github.io/sepia/guides.html#tabs)
 

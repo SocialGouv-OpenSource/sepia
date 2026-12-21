@@ -18,8 +18,6 @@ The home page screenshot and its caption open a native dialog. Both links point 
 
 Use fictional sessions for all captures. For the main image, link Dark theme with Keyboard navigation and keep Quick search independent. For the detailed walkthrough, start Invitation and Review, capture the tabs before linking, then open **Session → Linked sessions**. Capture the recipient list, the consent prompt, the linked tabs, a received message and the remaining allowance. Switch the app language for the French set. Use the same WebP dimensions in the markup and verify the images in the zoom dialog.
 
-The development preview notice applies to both the tabs and message walkthroughs. Update it along with the main README once a published desktop package includes both features.
-
 Guide and reference headings include links to individual sections. Keep their IDs stable when editing titles so that shared links keep working.
 
 The [Studio comparison](studio.mjs) shows the default desktop layout alongside four gallery presets. Capture the same fictional session at 1536 × 1050 for every preset, language and theme. Keep the window size and scroll position fixed so the slider lines up. The dark images use `studio-{preset}-{lang}.webp` and the light ones use `studio-{preset}-light-{lang}.webp`. Verify all four presets with the slider, zoom and keyboard in both themes.

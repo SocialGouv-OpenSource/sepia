@@ -14,8 +14,8 @@ const save = (file, data) => writeFileSync(resolve(output, file), data)
 const read = file => JSON.parse(readFileSync(resolve(source, file)))
 const { version, homepage } = read('../package.json')
 const github = 'https://github.com/SocialGouv-OpenSource/sepia'
-const preview = 'v0.1.0-preview.1'
-const deb = 'sepia-code_0.1.0-5_amd64.deb'
+const preview = 'v0.1.0-preview.2'
+const deb = 'sepia-code_0.1.0-6_amd64.deb'
 const linuxPackage = `${github}/releases/download/${preview}/${deb}`
 const fonts = ['bricolage-grotesque', 'dm-sans', 'ibm-plex-mono']
 const sessionImages = ['tabs','tabs-bar','links-choose','links-confirm','links-reply','links-active']
@@ -54,10 +54,6 @@ for (const lang of ['fr','en']) {
   const sessionsChapter = 'conversation-tabs-and-linked-sessions'
   const sessions = chapter(sessionsChapter)
   const sessionsIndex = sections.indexOf(sessions)
-  const development = `<p class="development">${t(
-    'Aperçu de la version en développement. Les onglets et la messagerie entre sessions ne sont pas inclus dans le .deb ' + preview + '.',
-    'Development preview. Tabs and messages between sessions are not included in the ' + preview + ' .deb.'
-  )}</p>`
   // Both guides keep the same chapter order. Resolve links by English heading ID
   // so adding a translated chapter never shifts the targets of existing links.
   function chapter(id) {
@@ -241,7 +237,6 @@ for (const lang of ['fr','en']) {
         ${tour.map(([area,,title,info],i)=>`<button type="button" aria-pressed="false" data-spot="${area}"><span class="number">${i+1}</span><span><b>${title}</b>${info}</span></button>`).join('')}
       </div>
     </div>
-    ${development}
   </section>
   <section class="exchange" id="sessions">
     <div class="section-title"><h2>${icon('ink')}${t('L’un rédige. L’autre relit.', 'One writes. One reviews.')}</h2>
@@ -328,7 +323,6 @@ for (const lang of ['fr','en']) {
     const group = technical && !guides[index-1].technical ? `<div class="technical-start">${t('Depuis les sources et le terminal','From source and the terminal')} ${commandLink}</div>` : ''
     return `${group}<section${technical?' class="technical"':''}>
       <h2 id="${id}" data-alt="${id}">${illustration(topics[id].art)}${title}${permalink(id)}</h2><p class="lead">${escape(intro)}</p>
-${topics[id].section === sessionsChapter ? development : ''}
 ${id === 'tabs' ? more('#first',t('Préparer l’invitation','Draft the invitation')) : ''}
 ${id === 'linked' ? more('#tabs',t('Préparer les deux onglets','Set up both tabs')) : ''}
 ${id === 'desktop' ? `      <div class="package-actions">${packageLink}<a data-picker href="${install}">${t('Autres systèmes','Other platforms')} ${icon('down')}</a></div>` : ''}
@@ -355,7 +349,6 @@ ${id === 'linked' ? more(href('examples')+'#exchange',t('Vérifier une traductio
     entries.push([pages.examples,title,href('examples')+'#'+id,[textOf(prose(intro)),prompt,textOf(prose(result)),followup].join(' ')])
     return `<section>
       <h2 id="${id}" data-alt="${id}">${illustration(topics[guide].art)}${escape(title)}${permalink(id)}</h2>
-${pair ? development : ''}
       <p>${prose(intro)}</p>${draft(prompt,pair ? t('Dans le deuxième onglet','In the second tab') : undefined)}
       <h3 id="${id}-check" data-alt="${id}-check">${pair ? t('Lier les deux sessions','Link the two sessions') : t('À vérifier','What to check')}${permalink(id+'-check')}</h3>
       <p>${prose(result)}</p>${draft(followup,pair ? t('Dans l’onglet Traduction','In the Translation tab') : t('Pour aller plus loin','Follow-up message'))}
@@ -401,8 +394,7 @@ ${pair ? development : ''}
             entries.push([title,group,link+anchor,''])
           }
           if (depth === '1') return `<h2 data-alt="${alt}" id="${anchor}">${t('Pi et le terminal','Pi and the terminal')}${permalink(anchor)}</h2>`
-          const label = section === sessions && depth === '2' ? development : ''
-          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${permalink(anchor)}</h${depth}>${label}`
+          return `<h${depth} data-alt="${alt}" id="${anchor}">${heading}${permalink(anchor)}</h${depth}>`
         }
         const text = textOf(content)
         if (text.length < 10) return all

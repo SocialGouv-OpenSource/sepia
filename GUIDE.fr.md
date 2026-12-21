@@ -2549,7 +2549,9 @@ place de l'ancien paquet `sepia` de cette application (jusqu'à 0.1.0-3). `sepia
 paquet-là, et lui seul (`sepia (<< 0.2)`) : l'extension d'Emacs peut rester installée à côté. Les
 programmes gardent leurs noms, `sepia` et `sepia-desktop`. Si l'ancien paquet a été bloqué contre
 les mises à jour (`apt-mark hold sepia`), le débloquer d'abord (`sudo apt-mark unhold sepia`), pour
-que `sepia-code` le retire en s'installant.
+que `sepia-code` le retire en s'installant. Pour mettre à jour `sepia-code`, attends la fin des
+tâches en cours et quitte Sepia. Ouvre le nouveau fichier `.deb` avec le gestionnaire de logiciels,
+confirme la mise à niveau puis relance Sepia.
 
 `task deb` construit d'abord le binaire autonome (`task standalone`) et l'application de bureau
 (`task desktop`, sur la machine même, hors de devbox, contre son WebKitGTK 4.1 : il faut ses paquets
