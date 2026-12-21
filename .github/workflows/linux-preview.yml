@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -qq update
-          sudo apt-get -qq install --no-install-recommends build-essential pkg-config dpkg-dev desktop-file-utils librsvg2-bin libwebkit2gtk-4.1-dev libgtk-3-dev
+          sudo apt-get -qq install --no-install-recommends build-essential pkg-config dpkg-dev desktop-file-utils librsvg2-bin librsvg2-common libgdk-pixbuf-2.0-bin libwebkit2gtk-4.1-dev libgtk-3-dev
 
       - name: Verify and prepare pinned build tools
         run: |
@@ -73,8 +73,25 @@ jobs:
       - name: Build Sepia and verify the desktop binaries
         run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off task deb
 
+      - name: Check that the runner can display the installed SVG icon
+        run: grep -q 'image/svg+xml' /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders.cache
+
       - name: Test the package including reproducibility and both launchers
-        run: env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off task test:deb
+        run: |
+          set -euo pipefail
+          # Run the complete test:deb suite. Report only public test locations.
+          cat > "$RUNNER_TEMP/package-reporter.mjs" <<'REPORT'
+          export default async function* report(events) {
+            for await (const event of events) {
+              if (event.type !== 'test:fail') continue
+              const line = Number(event.data.line)
+              if (Number.isInteger(line) && line > 0 && line < 2000) {
+                yield '::error file=test/package/deb.test.ts,line=' + line + '::Package test failed\n'
+              }
+            }
+          }
+          REPORT
+          env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GOPROXY=off node scripts/scratch.mjs node --test --test-reporter="$RUNNER_TEMP/package-reporter.mjs" "test/package/*.test.ts"
 
       - name: Select only the verified Debian package
         run: |
