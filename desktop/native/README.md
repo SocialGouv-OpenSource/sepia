@@ -2,7 +2,37 @@
 
 Ces paquets de qualification sont réservés aux essais sur des comptes jetables. Ne pas les proposer au téléchargement public. L’application embarque Node, Pi, les extensions Sepia et trois programmes Go. L’utilisateur final n’a besoin ni de Node ni de Go ni de Devbox. Les outils de compilation ci-dessous sont réservés au constructeur.
 
-## Matrice de qualification
+## Qualification manuelle dans GitHub Actions
+
+Les paquets produits avant le passage de `fork` à `spawn`, notamment ceux du commit `00e0167`, sont à écarter. Les tests précédents du moteur sous Node ne prouvaient pas que la fenêtre Electron pouvait le démarrer. Dans [Electron 45.8.2](https://raw.githubusercontent.com/electron/electron/v45.8.2/lib/node/init.ts), la protection `RunAsNode` désactivée interdit `child_process.fork()`. La fenêtre lance désormais le Node embarqué par son chemin absolu avec un canal IPC. La protection reste désactivée.
+
+Le point d’entrée [desktop-qualification.yml](../../.github/workflows/desktop-qualification.yml) accepte uniquement une demande manuelle sur `main` de `SocialGouv-OpenSource/sepia`. Le premier job vérifie ces deux conditions sans lire le code. Il appelle [desktop-native.yml](../../.github/workflows/desktop-native.yml) du même commit. Aucun démarrage sur push, demande de fusion, étiquette ou publication. Aucun champ de saisie, jeton fournisseur ou secret de distribution à configurer.
+
+| Machine hébergée par GitHub | Cible vérifiée | Fichier construit et installé dans le job | État natif |
+| --- | --- | --- | --- |
+| `macos-26` | Mac Apple Silicon, Node arm64 | `Sepia-macOS-arm64.dmg` | À exécuter |
+| `macos-26-intel` | Mac Intel, Node x64 | `Sepia-macOS-x64.dmg` | À exécuter |
+| `windows-2025` | Windows x64, volume NTFS | `Sepia-Windows-x64.exe` | À exécuter |
+
+La [documentation GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) exige que le point d’entrée existe sur la branche par défaut du dépôt distant. Après autorisation distincte pour l’envoi de ces fichiers, ouvrir **Actions → Qualify Sepia desktop packages → Run workflow**, sélectionner **main** et vérifier le commit demandé. Aucun envoi ni déclenchement distant n’est nécessaire pour préparer ou vérifier les fichiers localement.
+
+Chaque cible dispose de 50 minutes sur une machine hébergée par GitHub et poursuit ses contrôles si une autre cible échoue. Il reconstruit le paquet pour le commit demandé et le teste dans la même machine jetable. Une réussite ne qualifie pas les octets d’une autre construction. Pour un fichier déjà construit, utiliser `qualify.mjs` sur un hôte natif comme indiqué plus bas.
+
+- Le contrôle compare les architectures du matériel, du runner, de Node, de la fenêtre installée, du Node embarqué et des trois exécutables Go. Un processus x64 sous Rosetta ne remplace pas un Mac Intel. Les scripts vérifient les sommes avant installation et comparent les modules de fenêtre et les routes installés aux sources.
+- Chaque étape obligatoire doit réussir. Les tests portent sur les permissions, le stockage, le refus des liens, les sessions parallèles avec deux modèles locaux simulés, la reprise, deux lancements de la fenêtre et la fermeture des processus enfants. Un bureau indisponible ou un lien de test impossible à créer fait échouer le contrôle. Sous Windows, la désinstallation doit garder le profil et un fichier témoin adjacent.
+- Consigner le SHA de la demande, l’image et sa révision indiquées par GitHub, le nom stable et la somme SHA-384 du paquet, le dernier contrôle réussi et le résultat de chaque job. Une signature ad hoc est contrôlée par `codesign` sur Mac. Developer ID, notarisation, Authenticode, protections au téléchargement et interactions manuelles avec le sélecteur restent des vérifications séparées.
+- Les seules actions tierces sont celles de GitHub, fixées par SHA, avec `contents: read`, sans conservation des identifiants Git ni cache de dépendances Actions. Les sources sont celles du SHA demandé. Les paquets npm sont installés avec leurs verrous, scripts désactivés. Le script [ci.mjs](ci.mjs) fournit [Go 1.26.0](https://go.dev/dl/) à partir de l’archive vérifiée sans afficher l’environnement Go. Le build récupère ses dépendances Go via `proxy.golang.org` et `sum.golang.org`, Node sur `nodejs.org` et Electron sur GitHub.
+- Sous Windows, le bootstrap contrôle l’archive NSIS 3.09 de SourceForge et le paquet `nsis-common` d’Ubuntu. Il en extrait uniquement le composant `zlib-amd64-unicode` manquant et vérifie aussi son empreinte. Les tests utilisent un dossier temporaire court sur NTFS, car [le disque de travail peut utiliser ReFS](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md).
+- Les journaux d’exécution de GitHub contiennent les étapes et les sommes. Les scripts de qualification ne transmettent ni profils, ni captures, ni transcriptions, ni sorties brutes du moteur. Aucun upload d’artefact, aucune release, aucun déploiement, aucune écriture sur le dépôt distant. Les paquets disparaissent avec leurs machines.
+
+Contrôles légers hors GitHub, dans un checkout isolé après les installations npm décrites plus bas.
+
+```sh
+actionlint .github/workflows/desktop-qualification.yml .github/workflows/desktop-native.yml
+node --test --test-concurrency=1 desktop/native/workflow.test.mjs
+```
+
+## Historique de la qualification initiale sur Linux
 
 Résultats du 21 décembre 2026 pour la branche `codex/desktop-cross-platform`, base `4786ebb`. Les constructions ici ont été faites sur Linux x86-64. Les tests de la fenêtre sur OS natif sont encore nécessaires.
 
@@ -17,7 +47,7 @@ Chaque fichier a un compagnon `.sha384`. Les noms sont réservés, sans URL de p
 
 Les images DMG ont passé `7z t`. Les fichiers des moteurs extraits ont été comparés au manifeste SHA-384. L’entrée des applications, Node et les trois exécutables Go de chaque image portent le marqueur ad hoc. Le contrôle `rcodesign verify` sur l’entrée arm64 a signalé une erreur CMS. Le relevé du type de signature indique l’absence de CMS. La validation Apple par `codesign`, Gatekeeper et la notarisation restent ouvertes. Ne pas désactiver les protections du système pour accepter un paquet.
 
-L’installeur final a passé `7z t`. Le moteur installé sous Wine correspond aux 17 210 fichiers attendus. La désinstallation silencieuse a gardé le dossier témoin voisin. Le contrôle d’un projet local a fonctionné. Dans ce même environnement, le nouveau dossier de données n’a pas satisfait la condition d’une liste d’accès avec une seule entrée. Le programme s’est arrêté avant d’y écrire des données privées. Conserver ce refus et vérifier `TestPrivateDirectoryContract` sur NTFS avant de conclure sur Windows.
+L’installeur initial a passé `7z t`. Le moteur installé sous Wine correspond aux 17 210 fichiers attendus. La désinstallation silencieuse a gardé le dossier témoin voisin. Le contrôle d’un projet local a fonctionné. Dans ce même environnement, le nouveau dossier de données n’a pas satisfait la condition d’une liste d’accès avec une seule entrée. Le programme s’est arrêté avant d’y écrire des données privées. Conserver ce refus et vérifier `TestPrivateDirectoryContract` sur NTFS avant de conclure sur Windows.
 
 Les tests Go Windows de création, lecture, modification, liste, refus des chemins ambigus et des liens physiques passent sous Wine. Dans les deux tests de liens symboliques, Wine annonce une création réussie sans fournir le lien attendu au contrôle suivant. Ces deux cas restent en échec. La qualification exige un runner capable de créer de vrais liens symboliques dans le répertoire temporaire, indépendamment des droits de l’utilisateur final.
 
@@ -54,7 +84,7 @@ Le runner construit le paquet, exécute les tests Go, vérifie les chemins, les 
 node desktop/native/qualify.mjs --disposable-host "/chemin/vers/les paquets"
 ```
 
-Le compte et le checkout sont jetables. La qualification refuse un profil Sepia existant. Le scénario crée des projets et des données fictives dans un dossier temporaire. Les deux ouvertures de la fenêtre créent aussi le profil normal du compte de test. L’installation macOS est copiée via `ditto` sur disque après montage en lecture seule et contrôlée avec `codesign --verify --deep --strict`. L’installation Windows utilise le mode silencieux de NSIS et vérifie aussi la désinstallation.
+Le compte et le checkout sont jetables. La qualification refuse un profil Sepia existant. Les modules installés de la fenêtre, les routes et le point d’entrée du moteur doivent correspondre à ce checkout. Le scénario crée des projets et des données fictives dans un dossier temporaire. Les deux ouvertures de la fenêtre créent aussi le profil normal du compte de test. L’installation macOS est copiée via `ditto` sur disque après montage en lecture seule et contrôlée avec `codesign --verify --deep --strict`. L’installation Windows utilise le mode silencieux de NSIS et vérifie aussi la désinstallation.
 
 Le test de moteur utilise la copie installée. Il lance deux sessions Pi, deux modèles servis sur la boucle locale, fait lire `démo.txt` par un agent, vérifie l’exclusion d’une seconde ouverture du même historique, redémarre, refuse l’ancien identifiant d’ouverture et reprend les messages avec le modèle choisi. Le test de fenêtre est distinct. Il exige l’apparition d’une fenêtre après le chargement des dossiers par l’interface authentifiée, puis sa fermeture, la fin des processus enfants et une deuxième ouverture. Le scénario automatisé ne clique pas dans le sélecteur du système. Vérifier également à la main ce sélecteur, le choix du modèle, la confirmation en cours d’activité, le retour au fil et le comportement de la version téléchargée avec les protections normales de l’OS.
 
@@ -102,7 +132,7 @@ node desktop/native/smoke.mjs "$resources"
 
 Les deux processus Pi ont utilisé des modèles synthétiques distincts du même fournisseur local. L’agent a lu le fichier accentué du projet avec l’outil de lecture. L’essai a vérifié le refus d’ouverture en double, le rejet des anciens identifiants après redémarrage, la restauration du modèle et des messages et la fermeture du moteur. Il ne valide pas les adaptateurs de stockage macOS et Windows ni la fenêtre Electron.
 
-Les trois paquets contiennent les sources applicatives du commit local `b0cbeae`. Les commits suivants précisent les tests et la documentation. Les avancées concurrentes de `main` ne sont pas incluses. Les sommes des paquets produits dans cette session se trouvent dans `.scratch/desktop/SHA384SUMS`.
+Les trois paquets initiaux contenaient les sources applicatives du commit local `b0cbeae`. Les commits suivants précisent les tests et la documentation. Ces résultats ne couvrent pas les versions ultérieures. Toute reconstruction impose de vérifier à nouveau ses propres sommes.
 
 ## Limites et frontières de confiance
 

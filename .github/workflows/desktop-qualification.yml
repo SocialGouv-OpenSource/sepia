@@ -1,0 +1,27 @@
+name: Qualify Sepia desktop packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never auto-run on push, PR, tag or release. A manual run on a different
+# ref fails explicitly rather than showing a successful empty matrix.
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Require the reviewed main branch
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          test "$REPOSITORY" = SocialGouv-OpenSource/sepia
+          test "$REF" = refs/heads/main
+
+  qualify:
+    needs: guard
+    uses: ./.github/workflows/desktop-native.yml

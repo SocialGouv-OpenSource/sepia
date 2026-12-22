@@ -1,6 +1,6 @@
 // Supervisor for the installed desktop. Only the engine receives provider data.
 // Pass no shell hooks, loader, proxy or Node options from the launcher.
-import { fork } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -35,17 +35,23 @@ export function manifest(root) {
     return JSON.stringify({ algorithm: "sha384", entries }) + "\n";
 }
 
+// Electron rejects child_process.fork with the RunAsNode fuse off, even
+// with an explicit execPath. Invoke the separate Node executable over IPC.
+export function launchEngine(node, entry, env, home) {
+    return spawn(node, [entry], {
+        env, cwd: home, shell: false, windowsHide: true,
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "ignore", "ignore", "ipc"]
+    });
+}
+
 export function startEngine(resources, source = process.env, home = userInfo().homedir) {
     const root = join(resources, "engine");
     if (manifest(root) !== readFileSync(join(resources, "app", "engine.json"), "utf8")) {
         throw new Error("Installed engine has changed");
     }
-    const engine = fork(join(root, "pkg", "engine.mjs"), [], {
-        execPath: join(root, process.platform === "win32" ? "node.exe" : "node"),
-        execArgv: [], env: engineEnvironment(source, home), cwd: home,
-        detached: process.platform !== "win32", windowsHide: true,
-        stdio: ["ignore", "ignore", "ignore", "ipc"]
-    });
+    const engine = launchEngine(join(root, process.platform === "win32" ? "node.exe" : "node"),
+        join(root, "pkg", "engine.mjs"), engineEnvironment(source, home), home);
     let ended = false;
     const exit = new Promise(resolve => {
         engine.once("error", () => { if (!engine.pid) { ended = true; resolve(1); } });

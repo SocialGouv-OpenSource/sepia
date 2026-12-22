@@ -1,0 +1,57 @@
+name: Native desktop tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'SocialGouv-OpenSource/sepia' && github.ref == 'refs/heads/main'
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            image: macos-26
+          - target: darwin-x64
+            image: macos-26-intel
+          - target: win32-x64
+            image: windows-2025
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - name: Require a disposable GitHub-hosted machine
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+
+      - name: Check out the exact dispatch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+          token: ''
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+          npm ci --prefix desktop/native --ignore-scripts --no-audit --no-fund --loglevel=error
+
+      - name: Verify the native tools, build, install and test the package
+        env:
+          SEPIA_TARGET: ${{ matrix.target }}
+        run: node desktop/native/ci.mjs

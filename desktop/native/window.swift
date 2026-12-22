@@ -19,26 +19,37 @@ func waitFor(_ seconds: TimeInterval, _ predicate: () -> Bool) {
     }
 }
 waitFor(30) { launched != nil }
-guard let app = launched else { exit(1) }
+guard let app = launched, let bundle = app.bundleURL,
+      bundle.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path else { exit(1) }
 waitFor(135) {
     if app.isTerminated { exit(1) }
     guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String:Any]] else { return false }
     return list.contains { window in
-        window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier &&
+        guard let bounds = window[kCGWindowBounds as String] as? [String:Any],
+              let width = bounds["Width"] as? NSNumber, width.intValue >= 700,
+              let height = bounds["Height"] as? NSNumber, height.intValue >= 500 else { return false }
+        return window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier &&
         window[kCGWindowLayer as String] as? Int == 0 &&
         (window[kCGWindowAlpha as String] as? Double ?? 0) > 0
     }
 }
+// Check the observer against a live process before trusting a negative result.
+guard try hasProcess() else { exit(1) }
 guard app.terminate() else { exit(1) }
 waitFor(30) { app.isTerminated }
 Thread.sleep(forTimeInterval: 2)
-let ps = Process()
-ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-ps.arguments = ["-ax", "-o", "comm="]
-let pipe = Pipe()
-ps.standardOutput = pipe
-try ps.run()
-let names = pipe.fileHandleForReading.readDataToEndOfFile()
-ps.waitUntilExit()
-guard ps.terminationStatus == 0, let paths = String(data: names, encoding: .utf8),
-      !paths.contains(url.path + "/Contents/") else { exit(1) }
+if try hasProcess() { exit(1) }
+
+func hasProcess() throws -> Bool {
+    let ps = Process()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-axww", "-o", "comm="]
+    ps.environment = ["LC_ALL": "en_US.UTF-8"]
+    let pipe = Pipe()
+    ps.standardOutput = pipe
+    try ps.run()
+    let names = pipe.fileHandleForReading.readDataToEndOfFile()
+    ps.waitUntilExit()
+    guard ps.terminationStatus == 0, let paths = String(data: names, encoding: .utf8) else { exit(1) }
+    return paths.contains(url.path + "/Contents/")
+}

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Notification, protocol, session, shell } from "electron";
-import { readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startEngine } from "./host.mjs";
 import { desktopProxy, page, preferences } from "./proxy.mjs";
@@ -9,7 +9,13 @@ protocol.registerSchemesAsPrivileged([{ scheme: "wails", privileges: {
 } }]);
 app.enableSandbox();
 const resources = process.resourcesPath;
-app.setPath("userData", join(app.getPath("appData"), "fr.socialgouv.sepia.ui"));
+// setPath expects an existing directory. This profile belongs to Chromium
+// only. Session data and provider credentials stay in the private engine store.
+const profile = join(app.getPath("appData"), "fr.socialgouv.sepia.ui");
+try { mkdirSync(profile, { mode: 0o700 }); }
+catch (error) { if (error.code !== "EEXIST") throw error; }
+if (!lstatSync(profile).isDirectory()) throw new Error("Invalid desktop profile");
+app.setPath("userData", profile);
 app.setAppUserModelId("fr.socialgouv.sepia");
 let win, engine, proxy, quitting = false, confirming = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);

@@ -160,10 +160,10 @@ func TestDirectoryLink(t *testing.T) {
 	r := fixture(t)
 	link := filepath.Join(r.root, "alias")
 	if err := os.Symlink(filepath.Dir(r.path), link); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skip("symlink privilege not available")
-		}
 		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("test requires a real directory symlink")
 	}
 	r.path = filepath.Join(link, "alias.jsonl")
 	if _, err := invoke(r, "a"); err == nil {

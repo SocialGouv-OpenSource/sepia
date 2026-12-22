@@ -148,7 +148,8 @@ function plist(file, fields) {
             "p.write_bytes(plistlib.dumps(data))"
         ].join("\n"), file, JSON.stringify(fields)]);
     } else for (const [field, value] of Object.entries(fields)) {
-        run("/usr/bin/plutil", ["-replace", field, "-string", value, file]);
+        const insert = field === "CFBundleExecutable";
+        run("/usr/bin/plutil", [insert ? "-insert" : "-replace", field, "-string", value, file]);
     }
 }
 
@@ -217,10 +218,19 @@ if (engineOnly && mac) {
     cross.image(dmg);
     finish(dmg);
 } else if (nativeMac) {
-    const framework = join(bundle, "Contents/Frameworks/Electron Framework.framework");
-    for (const helper of helpers) run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", helper]);
-    run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", framework]);
-    run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", bundle]);
+    // Sign from the leaves up. The pinned Electron archives include
+    // unsigned frameworks as well as helpers outside the main framework.
+    const frameworks = join(bundle, "Contents/Frameworks");
+    const sign = path => run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", path]);
+    const libraries = join(frameworks, "Electron Framework.framework/Versions/A");
+    for (const file of ["Libraries/libffmpeg.dylib", "Libraries/libvk_swiftshader.dylib",
+        "Helpers/app_shim_loader", "Helpers/chrome_crashpad_handler"]) sign(join(libraries, file));
+    sign(join(frameworks, "Squirrel.framework/Versions/A/Resources/ShipIt"));
+    for (const name of ["Mantle", "ReactiveObjC", "Squirrel", "Electron Framework"]) {
+        sign(join(frameworks, name + ".framework"));
+    }
+    for (const helper of helpers) sign(helper);
+    sign(bundle);
     run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     const image = join(staging, "Image");
     mkdirSync(image);
