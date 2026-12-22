@@ -1,6 +1,7 @@
 // Run against the installed resources directory. No real provider or profile.
 // A local endpoint consumes only the two synthetic prompts. No request,
 // transcript, credential, port or user path is logged, even on failure.
+import { phase } from "./phases.mjs";
 import { strict as assert } from "node:assert";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -87,9 +88,11 @@ async function quit() {
 }
 const state = async thread => (await api("command", { thread, command: { type: "get_state" } })).data;
 async function check() {
+    phase("engine-start");
     await boot();
     // Test the packaged files through the same origin and allowlist as the
     // renderer. An inventory comparison alone cannot detect missing assets.
+    phase("ui-assets");
     for (const path of routes.page) {
         const resource = await proxy.handle(new Request(page + path.slice(1)));
         assert.equal(resource.status, 200);
@@ -106,10 +109,12 @@ async function check() {
         }
     }
     console.log("PASS installed UI assets", routes.page.length);
+    phase("add-project");
     await host.save("theme", "dark");
     assert.equal((await api("folders")).folders.length, 0);
     assert.ok((await api("folders/check", { path: project })).path);
     console.log("PASS first start, origin, private token and project path");
+    phase("provider");
     await new Promise(resolve => provider.listen(0, "127.0.0.1", resolve));
     await api("providers/save", { id: "local", revision: "missing", definition: {
         name: "Local", key: "none", api: "openai-completions",
@@ -125,9 +130,11 @@ async function check() {
         console.log("PASS provider, two model definitions and theme retained on restart");
         return;
     }
+    phase("parallel-agents");
     const threads = await Promise.all(models.map(model => api("new", { path: project, override: { model: "local/" + model } })));
     assert.ok(threads[0].id !== threads[1].id && threads[0].folder === threads[1].folder);
     const thread = threads[0].id, peer = threads[1].id;
+    phase("session-link");
     const links = await api("session-links", { thread });
     assert.ok(links.peers.some(item => item.id === peer && !item.linked));
     const unconfirmed = { thread, peer, linked: true, revision: links.revision };
@@ -135,23 +142,29 @@ async function check() {
     const after = await api("session-links", { thread: peer });
     assert.ok(after.peers.some(item => item.id === thread && !item.linked));
     console.log("PASS independent agents and refusal of an unconfirmed link");
+    phase("agent-prompt");
     await Promise.all(threads.map(async ({ id }, i) => {
         assert.equal((await state(id)).model?.id, models[i]);
         await api("command", { thread: id, command: { type: "prompt", message: "essai-" + models[i] } });
     }));
+    phase("agent-response");
     for (let i = 0; i < 200 && (seen.size < 2 || await host.busy()); i++) await sleep(100);
     assert.equal(seen.size, 2, "isolated model calls");
     assert.ok(!await host.busy());
+    phase("list-sessions");
     const folder = threads[0].folder;
     const listed = async () => (await api("sessions", { folder })).groups[0].sessions;
     const first = await listed();
     assert.equal(first.length, 2);
+    phase("shutdown");
     assert.ok(!(await post("open", { handle: first[0].handle })).ok);
     await quit();
     console.log("PASS two active sessions, two models, project tool read, local responses and duplicate-open refusal");
+    phase("engine-restart");
     assert.equal((await boot()).settings.theme, "dark");
     assert.equal((await api("folders")).folders[0]?.id, folder);
     assert.ok(!(await post("open", { handle: first[0].handle })).ok);
+    phase("resume");
     const saved = await listed();
     assert.equal(saved.length, 2);
     const session = saved.find(s => s.title.includes("essai-corail"));

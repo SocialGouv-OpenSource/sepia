@@ -16,6 +16,7 @@ try { mkdirSync(profile, { mode: 0o700 }); }
 catch (error) { if (error.code !== "EEXIST") throw error; }
 if (!lstatSync(profile).isDirectory()) throw new Error("Invalid desktop profile");
 app.setPath("userData", profile);
+app.setPath("sessionData", profile);
 app.setAppUserModelId("fr.socialgouv.sepia");
 let win, engine, proxy, quitting = false, confirming = false;
 if (!app.requestSingleInstanceLock()) app.exit(0);

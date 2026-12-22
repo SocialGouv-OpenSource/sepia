@@ -1,5 +1,6 @@
 // Run from the checkout after npm ci in the checkout and in desktop/native.
 // No signing identity, repository credentials or publishing step.
+import { phase } from "./phases.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
@@ -36,6 +37,7 @@ const staging = mkdtempSync(join(artifacts, target + "-"));
 const run = (tool, args, cwd = staging, env = process.env) => execFileSync(tool, args, {
     cwd, env, windowsHide: true, stdio: ["ignore", "inherit", "inherit"]
 });
+phase("tool-versions");
 const toolVersion = execFileSync("go", ["env", "GOVERSION"], { env: goenv, cwd: root, encoding: "utf8" }).trim();
 if (toolVersion !== "go1.26.0" || process.versions.node !== node) throw new Error("Use Go 1.26.0 and Node " + node);
 function digest(path, algorithm = "sha384") {
@@ -68,11 +70,13 @@ function payload(pkg) {
         if (!NOT_CARRIED.includes(path)) copy(join(root, path), join(pkg, path));
     }
     copy(join(root, "LICENSE"), join(pkg, "LICENSE"));
+    phase("dependencies");
     for (const [slot, from] of dependencyClosure(root)) {
         if (!from.startsWith(join(root, "node_modules") + sep)) throw new Error("External dependency");
         cpSync(from, join(pkg, slot), { recursive: true, filter: source => source !== join(from, "node_modules") });
     }
     copy(join(here, "engine.mjs"), join(pkg, "engine.mjs"));
+    phase("go-binaries");
     for (const path of ["carrier/cmd/desktop-store", "carrier/cmd/desktop-project", "desktop/cmd/guardian"]) {
         const output = join(pkg, "bin", basename(path) + suffix);
         run("go", ["build", "-mod=readonly", "-buildvcs=false", "-trimpath", "-ldflags=-s -w", "-o", output, "."], join(root, path), goenv);
@@ -80,12 +84,13 @@ function payload(pkg) {
 }
 function unpack(file, where, names = []) {
     mkdirSync(where, { recursive: true });
-    if (process.platform === "win32") run("tar.exe", ["-xf", file, ...names], where);
+    if (process.platform === "win32") run(join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", file, ...names], where);
     else if (file.endsWith(".zip")) run("unzip", ["-q", file, ...names], where);
     else run("tar", ["-xf", file, ...names], where);
 }
 function finish(path) {
     const out = join(artifacts, basename(path));
+    phase("digest");
     const hash = digest(path);
     renameSync(path, out);
     writeFileSync(out + ".sha384", hash + "  " + basename(path) + "\n");
@@ -124,8 +129,10 @@ function crossTools() {
 }
 
 const runtimeName = "node-v" + node + "-" + target.replace("win32", "win");
+phase("node-archive");
 const nodeFile = obtain("https://nodejs.org/dist/v" + node + "/" + runtimeName + (windows ? ".zip" : mac ? ".tar.gz" : ".tar.xz"), inputs[target][1]);
 const nodePath = windows ? "node.exe" : "bin/node";
+phase("node-unpack");
 unpack(nodeFile, staging, [runtimeName + "/" + nodePath, runtimeName + "/LICENSE"]);
 const nativeMac = mac && process.platform === "darwin";
 const cross = mac && process.platform === "linux" && process.arch === "x64" && process.argv[3] === "--cross-dmg" ? crossTools() : null;
@@ -154,10 +161,13 @@ function plist(file, fields) {
 }
 
 if (!engineOnly) {
+    phase("electron-archive");
     const distribution = obtain("https://github.com/electron/electron/releases/download/v" + electron +
         "/electron-v" + electron + "-" + target + ".zip", inputs[target][0]);
+    phase("electron-unpack");
     unpack(distribution, dir);
     if (mac) {
+        phase("bundle-layout");
         renameSync(join(dir, "Electron.app"), bundle);
         for (const name of ["LICENSE", "LICENSES.chromium.html"]) copy(join(dir, name), join(resources, name));
         plist(join(bundle, "Contents/Info.plist"), { CFBundleName: "Sepia", CFBundleDisplayName: "Sepia",
@@ -179,13 +189,16 @@ if (!engineOnly) {
     const binary = mac ? bundle : join(dir, "Sepia" + suffix);
     const disable = [options.RunAsNode, options.EnableNodeOptionsEnvironmentVariable, options.EnableNodeCliInspectArguments,
         options.GrantFileProtocolExtraPrivileges];
+    phase("electron-fuses");
     await flipFuses(binary, { version: FuseVersion.V1, ...Object.fromEntries(disable.map(n => [n, false])) });
     const wire = await getCurrentFuseWire(binary);
     if (disable.some(n => wire[n] !== FuseState.DISABLE)) throw new Error("Missing Electron restriction");
 }
 
 console.log("Staging", target, relative(root, staging));
+phase("source-inventory");
 payload(pkg);
+phase("engine-layout");
 copy(join(staging, runtimeName, nodePath), join(engine, "node" + suffix));
 copy(join(staging, runtimeName, "LICENSE"), join(engine, "LICENSE-Node"));
 if (!windows) chmodSync(join(engine, "node"), 0o755);
@@ -194,6 +207,7 @@ copy(join(here, "../internal/proxy/routes.json"), join(app, "routes.json"));
 writeFileSync(join(app, "package.json"), JSON.stringify({ name: "sepia-desktop", productName: "Sepia", version, type: "module", main: "main.mjs" }));
 
 
+phase("sign-engine");
 if (nativeMac || cross) {
     // Local ad hoc signatures only. Do not select any certificate, identity
     // or notary credentials from a developer's keychain.
@@ -202,6 +216,7 @@ if (nativeMac || cross) {
         else run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", join(engine, file)]);
     }
 }
+phase("engine-manifest");
 writeFileSync(join(app, "engine.json"), manifest(engine));
 
 if (engineOnly && mac) {
@@ -221,6 +236,7 @@ if (engineOnly && mac) {
     // Sign from the leaves up. The pinned Electron archives include
     // unsigned frameworks as well as helpers outside the main framework.
     const frameworks = join(bundle, "Contents/Frameworks");
+    phase("sign-frameworks");
     const sign = path => run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", path]);
     const libraries = join(frameworks, "Electron Framework.framework/Versions/A");
     for (const file of ["Libraries/libffmpeg.dylib", "Libraries/libvk_swiftshader.dylib",
@@ -229,15 +245,19 @@ if (engineOnly && mac) {
     for (const name of ["Mantle", "ReactiveObjC", "Squirrel", "Electron Framework"]) {
         sign(join(frameworks, name + ".framework"));
     }
+    phase("sign-app");
     for (const helper of helpers) sign(helper);
     sign(bundle);
+    phase("verify-signature");
     run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     const image = join(staging, "Image");
     mkdirSync(image);
     renameSync(bundle, join(image, "Sepia.app"));
     symlinkSync("/Applications", join(image, "Applications"));
     const dmg = join(staging, "Sepia-macOS-" + arch + ".dmg");
+    phase("dmg-create");
     run("hdiutil", ["create", "-volname", "Sepia", "-srcfolder", image, "-format", "UDZO", "-fs", "HFS+", dmg]);
+    phase("dmg-verify");
     run("hdiutil", ["verify", dmg]);
     finish(dmg);
 } else if (windows) {
@@ -252,9 +272,11 @@ if (engineOnly && mac) {
             remove.push((directory ? "RMDir" : "Delete") + ' "$INSTDIR\\' + relative(dir, path).split(sep).join("\\") + '"');
         }
     }
+    phase("nsis-inventory");
     inventory(dir);
     writeFileSync(join(staging, "uninstall.nsh"), "\ufeff" + remove.join("\r\n"));
     copy(join(here, "windows.nsi"), join(staging, "windows.nsi"));
+    phase("nsis-compile");
     run(process.env.MAKENSIS || "makensis", [process.platform === "win32" ? "/V2" : "-V2", "windows.nsi"]);
     finish(join(staging, "Sepia-Windows-x64.exe"));
 } else {

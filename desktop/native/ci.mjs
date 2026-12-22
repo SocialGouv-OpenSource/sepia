@@ -1,5 +1,6 @@
 // Bootstrap for disposable GitHub-hosted desktop runners. Never import user
 // profiles, persist caches or pass the Actions environment on to Sepia.
+import { failure } from "./phases.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
@@ -73,10 +74,11 @@ function prepare(target) {
     const run = (tool, args, cwd = root) => execFileSync(tool, args, {
         cwd, env, timeout: 660000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]
     }).trim();
+    stage = "checkout";
     if (run("git", ["rev-parse", "HEAD"]) !== source.GITHUB_SHA ||
-        run("git", ["status", "--porcelain", "--untracked-files=no"])) throw new Error("Unexpected checkout");
+        run("git", ["-c", "core.autocrlf=false", "status", "--porcelain", "--untracked-files=no"])) throw new Error("Unexpected checkout");
     stage = "native architecture";
-    const hardware = windows ? run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    const hardware = windows ? run("pwsh.exe", ["-NoProfile", "-NonInteractive", "-Command",
         "[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()"])
         : macHardware(run("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"]));
     checkTarget(target, process.platform, process.arch, source.RUNNER_OS, source.RUNNER_ARCH, hardware);
@@ -87,7 +89,7 @@ function prepare(target) {
     const temp = realpathSync.native(mkdtempSync(join(windows ? env.LOCALAPPDATA : tmpdir(), "sp-")));
     if (windows) {
         env.TEMP = env.TMP = temp;
-        const fs = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        const fs = run("pwsh.exe", ["-NoProfile", "-NonInteractive", "-Command",
             "[IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:TEMP)).DriveFormat"]);
         if (fs !== "NTFS" || temp.length > 75) throw new Error("Short local NTFS test directory required");
     }
@@ -101,6 +103,7 @@ function prepare(target) {
     stage = "Go toolchain";
     const [archive, checksum] = go[target];
     const file = fetch("https://go.dev/dl/go1.26.0." + archive, archive, checksum, "sha256");
+    stage = "Go extraction";
     run(windows ? join(env.SystemRoot, "System32/tar.exe") : "/usr/bin/tar", ["-xf", file], temp);
     env.GOROOT = join(temp, "go");
     env.PATH = join(env.GOROOT, "bin") + delimiter + env.PATH;
@@ -119,8 +122,11 @@ function prepare(target) {
         const stub = "zlib-amd64-unicode";
         const extract = (...args) => run(join(env.ProgramFiles, "7-Zip/7z.exe"), [...args, "-y", "-bso0"], temp);
         extract("x", zip);
+        stage = "NSIS deb extraction";
         extract("x", deb, "data.tar.zst");
+        stage = "NSIS zstd";
         extract("x", "data.tar.zst");
+        stage = "NSIS stub";
         extract("e", "data.tar", "-r", stub, "-o" + join(nsis, "Stubs"));
         verify(join(nsis, "Stubs", stub), "sha384",
             "95ff84843c64f1abeabdfe6bb3009bd4b899f64d662b90bdcdd9ee88b8f7e551aec7baffa0b1907b6069443230f7cef8");
@@ -134,7 +140,7 @@ if (import.meta.main) {
     try {
         env = prepare(process.env.SEPIA_TARGET);
     } catch {
-        console.error("FAIL", stage);
+        failure(null, stage);
         process.exit(1);
     }
     console.log("PASS native runner and pinned tools", process.env.SEPIA_TARGET);
