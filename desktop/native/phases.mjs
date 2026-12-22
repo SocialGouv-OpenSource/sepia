@@ -10,7 +10,9 @@ export const stages = [
     "private-storage", "agent-sessions", "window-start", "window-reopen", "profile", "uninstall",
     "engine-start", "ui-assets", "add-project", "provider", "parallel-agents", "session-link",
     "agent-prompt", "agent-response", "list-sessions", "shutdown", "engine-restart", "resume",
-    "window-launch", "window-show", "window-observer", "window-quit", "child-cleanup"
+    "window-launch", "window-show", "window-observer", "window-quit", "child-cleanup",
+    "fixture-request", "fixture-prompt", "read-offered", "read-witness", "read-result",
+    "corail-request", "encre-request", "agents-idle", "agent-state"
 ];
 
 let pending;

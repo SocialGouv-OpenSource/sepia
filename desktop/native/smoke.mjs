@@ -23,21 +23,31 @@ writeFileSync(join(project, "démo.txt"), "lecture-locale-7241");
 const source = { SystemRoot: process.env.SystemRoot, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(home, "AppData"), LANG: "en_US.UTF-8" };
 const models = ["corail", "encre"];
 const seen = new Set();
+let readRequested = false;
+let refused;
+function rejectRequest(res, stage) {
+    refused ??= stage;
+    res.writeHead(400).end();
+}
 const provider = createServer(async (req, res) => {
-    if (req.url !== "/v1/chat/completions" || req.method !== "POST") { res.writeHead(404).end(); return; }
+    if (req.url !== "/v1/chat/completions" || req.method !== "POST") return rejectRequest(res, "fixture-request");
     let body = "";
     for await (const chunk of req) body += chunk;
-    const { model, messages, tools } = JSON.parse(body);
+    let request;
+    try { request = JSON.parse(body); } catch { return rejectRequest(res, "fixture-request"); }
+    const { model, messages, tools } = request ?? {};
     if (!models.includes(model) || !Array.isArray(messages) ||
-        !messages.some(m => m.role === "user" && JSON.stringify(m.content).includes("essai-" + model))) {
-        res.writeHead(400).end(); return;
+        !messages.some(m => m?.role === "user" && JSON.stringify(m.content)?.includes("essai-" + model))) {
+        return rejectRequest(res, "fixture-prompt");
     }
-    const read = model === "corail" && !messages.some(m => m.role === "tool");
-    if (model === "corail" && (read ? !tools?.some(tool => tool.function?.name === "read")
-        : !messages.some(m => m.role === "tool" && JSON.stringify(m.content).includes("lecture-locale-7241")))) {
-        res.writeHead(400).end(); return;
+    const read = model === "corail" && !messages.some(m => m?.role === "tool");
+    if (read) {
+        if (!Array.isArray(tools) || !tools.some(tool => tool?.function?.name === "read")) return rejectRequest(res, "read-offered");
+        readRequested = true;
+    } else if (model === "corail" && (!readRequested ||
+        !messages.some(m => m?.role === "tool" && JSON.stringify(m.content)?.includes("lecture-locale-7241")))) {
+        return rejectRequest(res, "read-witness");
     }
-    if (!read) seen.add(model);
     const answer = read ? { role: "assistant", tool_calls: [{ index: 0, id: "read_demo", type: "function",
         function: { name: "read", arguments: JSON.stringify({ path: "démo.txt" }) } }] }
         : { role: "assistant", content: "Bonjour " + model };
@@ -47,7 +57,7 @@ const provider = createServer(async (req, res) => {
             choices: [{ index: 0, delta, finish_reason }] };
         res.write("data: " + JSON.stringify(data) + "\n\n");
     }
-    res.end("data: [DONE]\n\n");
+    res.end("data: [DONE]\n\n", () => { if (!read) seen.add(model); });
 });
 let host, proxy, key;
 async function boot() {
@@ -148,9 +158,34 @@ async function check() {
         await api("command", { thread: id, command: { type: "prompt", message: "essai-" + models[i] } });
     }));
     phase("agent-response");
-    for (let i = 0; i < 200 && (seen.size < 2 || await host.busy()); i++) await sleep(100);
+    // A cold pair of Pi processes can need the full GUI request budget
+    // plus a project-helper call. Never replay a prompt or hide a refusal.
+    const deadline = performance.now() + 90_000;
+    while (!refused && seen.size < 2 && performance.now() < deadline) await sleep(100);
+    if (refused) {
+        phase(refused);
+        throw new Error("Local provider rejected the request");
+    }
+    phase(!readRequested ? "corail-request" : !seen.has("corail") ? "read-result" : "encre-request");
     assert.equal(seen.size, 2, "isolated model calls");
-    assert.ok(!await host.busy());
+    phase("agents-idle");
+    while (await host.busy()) {
+        if (performance.now() >= deadline) throw new Error("Agents did not settle");
+        await sleep(100);
+    }
+    if (refused) {
+        phase(refused);
+        throw new Error("Local provider rejected the request");
+    }
+    phase("agent-state");
+    for (const [i, thread] of threads.entries()) {
+        const settled = await state(thread.id);
+        assert.equal(settled.model?.id, models[i]);
+        assert.equal(settled.isStreaming, false);
+        assert.equal(settled.isCompacting, false);
+        assert.equal(settled.pendingMessageCount, 0);
+        assert.ok(settled.messageCount >= (i === 0 ? 4 : 2));
+    }
     phase("list-sessions");
     const folder = threads[0].folder;
     const listed = async () => (await api("sessions", { folder })).groups[0].sessions;
