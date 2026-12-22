@@ -60,11 +60,6 @@ func TestWindowsDACL(t *testing.T) {
 	if _, err := invoke(r, ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"con.txt", "file:stream", "file.", "name ", "LPT1"} {
-		if component(name) {
-			t.Fatal("ambiguous component", name)
-		}
-	}
 	// Even an owner-only directory must reject an ACL that would
 	// leave future files without an inheritable grant.
 	sd, err := descriptor(false)
@@ -82,5 +77,18 @@ func TestWindowsDACL(t *testing.T) {
 	}
 	if _, err := invoke(r, ""); err == nil {
 		t.Fatal("a non-inheriting DACL was accepted")
+	}
+}
+
+func TestWindowsComponent(t *testing.T) {
+	for _, name := range []string{"con.txt", "file:stream", "file.", "name ", "LPT1", "Com0", "LpT² .txt", "CONOUT$.dat"} {
+		if component(name) {
+			t.Fatal("ambiguous component", name)
+		}
+	}
+	for _, name := range []string{".sepia-writer.lock", "texte été.txt", "context.md"} {
+		if !component(name) {
+			t.Fatal("ordinary component refused", name)
+		}
 	}
 }

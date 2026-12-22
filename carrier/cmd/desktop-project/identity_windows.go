@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 )
@@ -19,7 +20,14 @@ func ordinary(info os.FileInfo) bool {
 }
 
 func validName(name string) bool {
-	return !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") && !strings.Contains(name, "~")
+	// Windows versions disagree about device names with extensions.
+	// Apply IsLocal to the stem as well, keeping leading-dot files valid.
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.TrimRight(stem, " ")
+	if stem != "" && (!filepath.IsLocal(stem) || strings.EqualFold(stem, "COM0") || strings.EqualFold(stem, "LPT0")) {
+		return false
+	}
+	return filepath.IsLocal(name) && !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") && !strings.Contains(name, "~")
 }
 
 func oneLink(f *os.File, _ os.FileInfo) bool {

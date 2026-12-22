@@ -53,6 +53,24 @@ function verify(file, algorithm, expected) {
     }
 }
 
+// The pinned .deb is an ar archive with short, space-padded names.
+// 7-Zip may descend into the compressed tar and return success without
+// writing data.tar.zst. Read this one member without path extraction.
+export function nsisData(archive) {
+    if (archive.toString("ascii", 0, 8) !== "!<arch>\n") throw new Error("Expected ar archive");
+    for (let at = 8; at + 60 <= archive.length;) {
+        const name = archive.toString("ascii", at, at + 16).trimEnd();
+        const length = archive.toString("ascii", at + 48, at + 58).trimEnd();
+        const start = at + 60;
+        const end = start + Number(length);
+        if (!/^\d+$/.test(length) || end > archive.length ||
+            archive.toString("ascii", at + 58, start) !== "\x60\n") throw new Error("Invalid ar member");
+        if (name === "data.tar.zst") return archive.subarray(start, end);
+        at = end + end % 2;
+    }
+    throw new Error("Missing NSIS payload");
+}
+
 export function checkDispatch(source) {
     if (source.GITHUB_ACTIONS !== "true" || source.RUNNER_ENVIRONMENT !== "github-hosted" ||
         source.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
@@ -124,14 +142,16 @@ function prepare(target) {
         const extract = (...args) => run(join(env.ProgramFiles, "7-Zip/7z.exe"), [...args, "-y", "-bso0"], temp);
         extract("x", zip);
         stage = "NSIS deb extraction";
-        extract("x", deb, "data.tar.zst");
+        const compressed = nsisData(readFileSync(deb));
         stage = "NSIS zstd";
         // Use the pinned Node runtime instead of depending on 7-Zip's
         // optional Zstandard decoder. The verified tar is 6,512,640 bytes.
-        const data = zstdDecompressSync(readFileSync(join(temp, "data.tar.zst")), { maxOutputLength: 16 * 1024 * 1024 });
+        const data = zstdDecompressSync(compressed, { maxOutputLength: 16 * 1024 * 1024 });
+        stage = "NSIS tar";
         writeFileSync(join(temp, "data.tar"), data, { flag: "wx" });
         stage = "NSIS stub";
-        extract("e", "data.tar", "-r", stub, "-o" + join(nsis, "Stubs"));
+        extract("e", "-ttar", "data.tar", "-r", stub, "-o" + join(nsis, "Stubs"));
+        stage = "NSIS stub verification";
         verify(join(nsis, "Stubs", stub), "sha384",
             "95ff84843c64f1abeabdfe6bb3009bd4b899f64d662b90bdcdd9ee88b8f7e551aec7baffa0b1907b6069443230f7cef8");
         env.MAKENSIS = join(nsis, "makensis.exe");

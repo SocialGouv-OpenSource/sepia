@@ -13,6 +13,13 @@ import (
 func component(name string) bool {
 	// Reject device aliases, alternate streams, ambiguous Win32 paths and
 	// UNC/device namespaces before an OS call can contact a remote server.
+	// Windows versions disagree about device names with extensions.
+	// Apply IsLocal to the stem as well, keeping leading-dot files valid.
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.TrimRight(stem, " ")
+	if stem != "" && (!filepath.IsLocal(stem) || strings.EqualFold(stem, "COM0") || strings.EqualFold(stem, "LPT0")) {
+		return false
+	}
 	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "<>:\"/\\|?*") &&
 		strings.TrimRight(name, " .") == name
 }

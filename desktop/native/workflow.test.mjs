@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { checkDispatch, checkTarget, checkWindowsBinary, macHardware } from "./ci.mjs";
+import { checkDispatch, checkTarget, checkWindowsBinary, macHardware, nsisData } from "./ci.mjs";
 import { engineEnvironment, launchEngine } from "./host.mjs";
 
 const source = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
@@ -45,6 +45,17 @@ test("manual dispatch on main, no write permissions, credentials, caches or arti
         "npm ci --prefix desktop/native --ignore-scripts --no-audit --no-fund --loglevel=error",
         "node desktop/native/ci.mjs"
     ]);
+});
+
+test("extract only the NSIS payload, accounting for odd-length ar members", () => {
+    const member = (name, body) => name.padEnd(16) + " ".repeat(32) + String(body.length).padEnd(10) +
+        "\x60\n" + body + (body.length % 2 ? "\n" : "");
+    const control = "!<arch>\n" + member("control.tar.zst", "odd");
+    const archive = Buffer.from(control + member("data.tar.zst", "payload"));
+    assert.equal(nsisData(archive).toString(), "payload");
+    assert.throws(() => nsisData(Buffer.from(control)));
+    assert.throws(() => nsisData(archive.subarray(0, -2)));
+    assert.throws(() => nsisData(archive.subarray(1)));
 });
 
 test("reject implicit events, forks, alternative refs and persistent hosts before setup", () => {

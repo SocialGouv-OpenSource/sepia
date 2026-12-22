@@ -44,7 +44,7 @@ for (const project of ["carrier/cmd/desktop-store", "carrier/cmd/desktop-project
     // JSON stream, which can include arbitrary diagnostics on failure.
     const expected = new Set(["TestSessionLifecycle", "TestIncompleteInputAndBounds", "TestIsolation",
         "TestDirectoryLink", "TestConcurrentServerAndSessionLocks", "TestPrivateDirectoryContract",
-        "TestWindowsDACL", "TestProjectOperations", "TestRefusedTargets", "TestSymbolicLinks"]);
+        "TestWindowsDACL", "TestWindowsComponent", "TestProjectOperations", "TestRefusedTargets", "TestSymbolicLinks"]);
     try {
         execFileSync("go", ["test", "-json", "-p=1", "-mod=readonly", "-count=1", "."], {
             cwd: join(root, project), env: environment, stdio: ["ignore", "pipe", "ignore"], timeout: 600000
