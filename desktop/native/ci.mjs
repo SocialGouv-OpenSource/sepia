@@ -3,7 +3,8 @@
 import { failure } from "./phases.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, openSync, readSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, openSync, readSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { zstdDecompressSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,7 +126,10 @@ function prepare(target) {
         stage = "NSIS deb extraction";
         extract("x", deb, "data.tar.zst");
         stage = "NSIS zstd";
-        extract("x", "data.tar.zst");
+        // Use the pinned Node runtime instead of depending on 7-Zip's
+        // optional Zstandard decoder. The verified tar is 6,512,640 bytes.
+        const data = zstdDecompressSync(readFileSync(join(temp, "data.tar.zst")), { maxOutputLength: 16 * 1024 * 1024 });
+        writeFileSync(join(temp, "data.tar"), data, { flag: "wx" });
         stage = "NSIS stub";
         extract("e", "data.tar", "-r", stub, "-o" + join(nsis, "Stubs"));
         verify(join(nsis, "Stubs", stub), "sha384",
